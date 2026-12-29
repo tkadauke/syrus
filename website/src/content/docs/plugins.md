@@ -533,6 +533,7 @@ migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
 Review **Filing requests** in Incidents before a reference is assigned.
+Open **Filing history** for completed requests or **Older requests** for the next page.
 A signed-in operator with read and write access to all proposed repositories
 can file once or deny with a reason. On the incident page, human responders
 can confirm resolution, review sign-off or reopening. Sharing history with

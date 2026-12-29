@@ -32,6 +32,9 @@ rationale and evidence. Filing requires read and write access to every
 listed repository. Accepting creates one incident and makes the filing
 operator a responder. Denying requires a reason and creates no incident.
 
+Use **Older requests** to page through requests. **Filing history** shows
+completed filings, including denials and withdrawals, separately from pending requests.
+
 Open **Decisions** on an incident to see requests and previous outcomes.
 Any current human responder with access can confirm resolution, sign the
 displayed review or reopen the incident. Sharing history with another

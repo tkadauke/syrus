@@ -168,6 +168,68 @@ RSpec.describe "Incident decisions", type: :request do
     expect(incident.decision_state).to eq("active")
   end
 
+  it "binds the displayed audience even when membership changes immediately after preview" do
+    target = Factories.repository(user: user)
+    reader = Factories.user
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    allow_any_instance_of(Incidents::DecisionPolicy::Expansion).to receive(:audience_preview).and_wrap_original do |original, *args|
+      original.call(*args).tap { RepositoryMembership.create!(repository: target, user: reader, role: "read") }
+    end
+    row = propose(resolution.merge(operation: "expand_audience", proposal: { repository_id: target.id }))
+    expect(row.dig("proposal", "after")).to eq(2)
+    decide(row)
+    expect(response).to have_http_status(:conflict)
+    expect(incident.incident_repositories.count).to eq(1)
+  end
+
+  it "rechecks team write access after acquiring the grant locks" do
+    target = Factories.repository(user: user)
+    team = Team.create!(name: "Responders")
+    TeamMembership.create!(user: peer, team: team, role: "member")
+    grant = TeamRepository.create!(team: team, repository: target, role: "write")
+    Incidents::Responder.create!(user_id: peer.id, incident: incident)
+    row = propose(resolution.merge(operation: "expand_audience", proposal: { repository_id: target.id }))
+    sign_in_as(peer)
+    allow_any_instance_of(Incidents::DecisionPolicy::Expansion).to receive(:lock_access!).and_wrap_original do |original, actor|
+      grant.update!(role: "read")
+      original.call(actor)
+    end
+    decide(row)
+    expect(response).to have_http_status(:forbidden)
+    expect(incident.incident_repositories.count).to eq(1)
+  end
+
+  it "paginates only accessible filings and keeps terminal outcomes in history" do
+    stub_const("Incidents::DecisionPage::PER_PAGE", 1)
+    first = propose(filing)
+    second = propose(filing.merge(idempotency_key: "second"))
+    closed = propose(filing.merge(idempotency_key: "finished"))
+    decide(closed, "denied", reason: "Duplicate")
+    private_repo = Factories.repository(user: user)
+    propose(filing.merge(idempotency_key: "private", proposal: filing[:proposal].merge(repository_ids: [ repo.id, private_repo.id ])))
+    sign_in_as(peer)
+    get path
+    expect(response.parsed_body.fetch("decisions").sole["id"]).to eq(second["id"])
+    get path, params: { before: response.parsed_body.fetch("next_before") }
+    expect(response.parsed_body.fetch("decisions").sole["id"]).to eq(first["id"])
+    expect(response.parsed_body.fetch("next_before")).to be_nil
+    get path, params: { history: "1" }
+    expect(response.parsed_body.fetch("decisions").sole.dig("decision", "reason")).to eq("Duplicate")
+  end
+
+  it "keeps inbox queries constant across distinct sets of repositories" do
+    propose(filing)
+    get path
+    baseline = capture_performance_budget { get path }
+    4.times do |i|
+      other = Factories.repository(user: user)
+      propose(filing.merge(idempotency_key: "other-#{i}", proposal: filing[:proposal].merge(repository_ids: [ other.id ])))
+    end
+    many = capture_performance_budget { get path }
+    expect(response.parsed_body.fetch("decisions").size).to eq(5)
+    expect(many[:sql_count]).to be <= baseline[:sql_count]
+  end
+
   it "denies filing after a write grant is revoked or the plugin is disabled" do
     row = propose(filing)
     sign_in_as(peer)
@@ -194,20 +256,80 @@ end
 RSpec.describe "Concurrent incident decisions", :ci_only do
   self.use_transactional_tests = false
 
-  it "commits only one signature when two eligible responders accept together" do
-    Incidents.register! unless PluginRecord.exists?(name: "incidents")
-    plugin = PluginRecord.find_by!(name: "incidents")
-    previous = plugin.enabled
-    plugin.update!(enabled: true)
-    users = Array.new(2) { Factories.user(admin: false) }
-    repo = Factories.repository(user: users.first)
-    RepositoryMembership.create!(repository: repo, user: users.last, role: "read")
-    incident = Incidents::Incident.create!(title: "Delay", level: "L2", impact: "Slow",
+  let(:users) { Array.new(2) { Factories.user(admin: false) } }
+  let(:repo) { Factories.repository(user: users.first) }
+  let(:incident) do
+    Incidents::Incident.create!(title: "Delay", level: "L2", impact: "Slow",
       incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
-    sessions = users.map do |user|
+  end
+  let(:sessions) do
+    users.map do |user|
       Incidents::Responder.create!(user_id: user.id, incident: incident)
       user.sessions.create!
     end
+  end
+
+  before do
+    Incidents.register! unless PluginRecord.exists?(name: "incidents")
+    @plugin = PluginRecord.find_by!(name: "incidents")
+    @previous = @plugin.enabled
+    @plugin.update!(enabled: true)
+    RepositoryMembership.create!(repository: repo, user: users.last, role: "read")
+  end
+
+  def cleanup_for(row, *extra_repositories)
+    lambda do
+      Incidents::DecisionEvent.where(decision_request: row).delete_all
+      Incidents::DecisionRequest.where(id: row.id).delete_all
+      Incidents::Responder.where(incident: incident).delete_all
+      incident.destroy!
+      repo.destroy!
+      extra_repositories.each(&:destroy!)
+      users.each { |user| complete_memory_offboarding!(user) }
+      @plugin.update!(enabled: @previous)
+    end
+  end
+
+  it "rejects expansion when a simultaneous downgrade holds the target repository lock first" do
+    target = Factories.repository(user: users.first)
+    grant = RepositoryMembership.create!(repository: target, user: users.last, role: "write")
+    row = Current.set(session: sessions.first) do
+      Incidents::Decisions.propose!(action: "expand_audience", incident_id: incident.id, idempotency_key: SecureRandom.uuid,
+        proposal: { repository_id: target.id }, rationale: "Coordinate", evidence: "Shared failure")
+    end
+    outcomes = Queue.new
+    downgrade = lambda do |barrier|
+      target.with_lock do
+        grant.update!(role: "read")
+        barrier.wait(:downgraded)
+        barrier.wait(:checking_access)
+      end
+    end
+    approval_barrier = nil
+    approve = lambda do |barrier|
+      approval_barrier = barrier
+      Current.set(session: sessions.last) do
+        barrier.wait(:downgraded)
+        # SQLite serializes writers at transaction start. On MySQL the
+        # approval can read the old grant until it waits on the target.
+        Incidents::Decisions.decide!(id: row.id, revision: row.revision, outcome: "accepted")
+        outcomes << :accepted
+      rescue Incidents::Decisions::Forbidden
+        outcomes << :forbidden
+      end
+    end
+    allow_any_instance_of(Incidents::DecisionPolicy::Expansion).to receive(:lock_access!).and_wrap_original do |original, actor|
+      approval_barrier.wait(:checking_access)
+      original.call(actor)
+    end
+    run_concurrent_writers([ downgrade, approve ], cleanup: cleanup_for(row, target)) do
+      expect(outcomes.pop).to eq(:forbidden)
+      expect(row.reload.decision).to be_nil
+      expect(incident.incident_repositories.count).to eq(1)
+    end
+  end
+
+  it "commits only one signature when two eligible responders accept together" do
     row = Current.set(session: sessions.first) do
       Incidents::Decisions.propose!(action: "resolve", incident_id: incident.id, idempotency_key: SecureRandom.uuid,
         proposal: { verification: "OK", risks: "None", impact_ended_at: 1.minute.ago.iso8601 },
@@ -224,16 +346,7 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
         end
       end
     end
-    cleanup = lambda do
-      Incidents::DecisionEvent.where(decision_request: row).delete_all
-      Incidents::DecisionRequest.where(id: row.id).delete_all
-      Incidents::Responder.where(incident: incident).delete_all
-      incident.destroy!
-      repo.destroy!
-      users.each { |user| complete_memory_offboarding!(user) }
-      plugin.update!(enabled: previous)
-    end
-    run_concurrent_writers(writers, cleanup:) do
+    run_concurrent_writers(writers, cleanup: cleanup_for(row)) do
       expect([ outcomes.pop, outcomes.pop ]).to contain_exactly("accepted", "conflict")
       expect(Incidents::DecisionEvent.where(decision_request: row, terminal: true).count).to eq(1)
     end
