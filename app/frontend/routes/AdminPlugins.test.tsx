@@ -1466,11 +1466,12 @@ describe("AdminPlugins", () => {
 
   it("reloads after a committed removal fails to publish and shows the server error", async () => {
     let saved = false
+    const message = `Permission denied - /storage/plugins/desired/manifest.json.sig.tmp-${"a".repeat(64)}`
     const path = "/api/v1/app/admin/plugin_installer"
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {
       if (String(input) === path + "/changes/7/confirm") {
         saved = true
-        return jsonResponse({ error: { code: "plugin_change_saved", message: "Storage unavailable" } }, 500)
+        return jsonResponse({ error: { code: "plugin_change_saved", message } }, 500)
       }
       if (String(input) === path)
         return jsonResponse({
@@ -1496,7 +1497,9 @@ describe("AdminPlugins", () => {
     expect(screen.queryByText("Adds access to")).toBeNull()
     expect(screen.queryByText(/\+—/)).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Remove weather" }))
-    expect(await screen.findByText(/weather was removed, but publishing the plugin changes failed. Storage unavailable/)).toBeVisible()
+    const alert = await screen.findByText(`weather was removed, but publishing the plugin changes failed. ${message}`)
+    expect(alert).toBeVisible()
+    expect(alert).toHaveClass("[overflow-wrap:anywhere]")
     expect(screen.queryByText("Remove weather")).toBeNull()
     expect(screen.getByRole("button", { name: "Retry publishing" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
