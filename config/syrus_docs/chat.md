@@ -938,7 +938,9 @@ For a Job prerequisite shared by every child, set
 `epic.dependency_requirements` with the same modes and an external Job
 `proposal_slug` or existing `job_id`. Bare `epic.depends_on_job_ids` wait for
 successful closure. Reserve `epic.depends_on` and
-`epic.depends_on_proposal_slugs` for Epics. Either card can be confirmed
+`epic.depends_on_proposal_slugs` for Epics. Choose an Epic proposal slug
+such as `release-api`. The form `epic:<number>` refers to a filed Epic
+and is reserved. Either card can be confirmed
 first. A withdrawn Job card keeps the filed Epic blocked. A
 `deployment_stage` gate requires delivery to the named upstream stage,
 even after merge.

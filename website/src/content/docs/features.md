@@ -1615,6 +1615,8 @@ ordinary prerequisites. Choose **deployment stage** to enter a stage name
 from the upstream repository. Changing the mode clears the stage. You can
 edit filed Epic prerequisites separately under **Epic dependencies**.
 Save to review the conditions on the card before confirming.
+When naming an Epic proposal, use a slug such as `release-api`.
+Syrus reserves `epic:<number>` for filed Epics.
 
 For example, a client Job can wait for an API proposal
 to reach production even when the two repositories have different stages.
