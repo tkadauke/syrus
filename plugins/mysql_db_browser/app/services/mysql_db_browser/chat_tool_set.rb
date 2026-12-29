@@ -43,6 +43,11 @@ module MysqlDbBrowser
     )
 
     def self.postgresql? = Syrus::Host::DatabaseProfiles.configured?(engine: "postgresql")
+    def self.coworker_discovery_state(chat_session)
+      state = super
+      state == :resource_unconfigured && postgresql? ? :available : state
+    end
+
     def self.gated? = super || (MysqlDbBrowser.enabled? && postgresql?)
     def self.tool_classes = postgresql? ? [ *super, PostgresqlReadTool ] : super
 

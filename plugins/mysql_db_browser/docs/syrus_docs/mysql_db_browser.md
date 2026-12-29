@@ -5,7 +5,31 @@ Credential Store retains referenced credentials and their access history.
 Existing MySQL IDs, agent grants and write settings stay in effect when
 you re-enable the browser. Legacy MySQL tools remain MySQL-specific.
 
+## Add or upgrade connections
+
+Enable Credential Store and DB Browser (`mysql_db_browser`). In **Admin →
+DB Browser → Add**, choose MySQL (3306) or PostgreSQL (5432). Use a dedicated
+database account with minimal privileges. Enter the host and credentials
+separately or paste a URL for the selected engine. The URL field clears
+immediately. **Test** checks a draft without saving it. Leave the password
+blank on an unchanged saved connection to test the stored credential.
+Choose the narrowest credential scope. Enable agent access only when needed.
+
+The upgrade keeps MySQL bookmarks, including `connection_id`, `database`,
+`table` and `tab`. Open an existing bookmark and test the saved connection.
+You can move an inline password to Credential Store by entering it again
+in **Edit**. Check the scope before saving. Create another profile to change
+engines.
+
 ## PostgreSQL
+
+Use a `postgres://` or `postgresql://` URL or fill in the fields. Supply a
+database name. URL options are ignored. TLS always verifies the certificate
+and hostname. For a private CA, make its PEM bundle available via
+`PGSSLROOTCERT` to the web and worker processes. Enter the default schema and
+optional comma-separated search path. The default schema comes first. Leave
+both blank to use the server default. Test with a fresh password after
+editing connection details. Changing the host or port requires a password.
 
 Open a saved PostgreSQL profile in **Admin → DB Browser**. The credential
 must permit `postgresql.admin` on the admin surface. Choose a schema within

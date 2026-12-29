@@ -14,6 +14,7 @@ module MysqlDbBrowser
     SAFE_METADATA_FIELDS = %i[
       id
       label
+      engine
       default_database
       agentic_access_enabled
       allow_writes
