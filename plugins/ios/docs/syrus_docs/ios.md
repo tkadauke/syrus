@@ -175,6 +175,14 @@ visual_review:
       captures: ["Home"]
 ```
 
+Each review creates a blank simulator with the selected device’s hardware
+type and OS. The relay reserves names beginning with `Syrus-Review-` and
+deletes the review device on teardown. Update the Mac relay before using
+this feature. If it cannot create a private simulator, startup fails.
+Keep project and workspace paths inside the delivered tree. Absolute
+paths, parent traversal and symlinks leading outside the tree are rejected.
+Set the container in `project` or `workspace` and omit it from `build.args`.
+
 Syrus sends the working tree to a connected Mac relay, builds and installs
 the app, then launches the built bundle on that Mac. Make sure the Xcode
 project is present in the delivered source. A missing eligible relay or
@@ -224,9 +232,9 @@ worker-local source and `DerivedData`; leftovers from sessions that vanished
 (daemon restart, crash) are swept when another session starts on that worker
 and after a day of inactivity. Changes made on the Mac are never synced back.
 
-Simulator selection and teardown are shared-worker safe. Starts serialize
+Chat sessions exclude review devices from selection, even by UDID. Chat starts serialize
 device selection, boot, and a worker-local claim, so sessions may share a
-booted device without both claiming its boot. A stop never shuts a simulator
+booted device without both claiming its boot. A chat stop never shuts a shared simulator
 down because a separate Run may be using the same worker device; the host-idle
 reaper checks both active Runs and runtime sessions before shutdown. A
 pre-booted simulator's companion stops only after the final claim is released.

@@ -92,17 +92,45 @@ RSpec.describe Ios::RuntimeSessionProvider do
       Mcp::Tools::RuntimeCaptureArtifactTool.call(server_context: context, checkpoint_label: target.captures.sole)
     end
 
+    it "keeps an unrelated chat and a review on separate devices until cleanup" do
+      daemon
+      chat = relay.call("ios_simulator", "start_session", {}, session: "chat")
+      session = lifecycle.start!
+      private_id = session.metadata.fetch("simulator_udid")
+      expect(private_id).not_to eq(chat.fetch("simulator_udid"))
+      expect { relay.call("ios_simulator", "start_session", { udid: private_id }, session: "other") }
+        .to raise_error(RuntimeRelay::RemoteError, /no available simulator/)
+      expect(relay.call("ios_simulator", "start_session", {}, session: "other")["simulator_udid"]).to eq(udid)
+      expect(capture).not_to be_error
+      expect(driver.calls).to include([ :screenshot, private_id ])
+      lifecycle.stop!
+      expect(driver.list_devices.map(&:udid)).to eq([ udid ])
+      expect(driver.list_devices.first).to be_booted
+    end
+
+    [ [ "project", "../outside.xcodeproj" ], [ "workspace", "/tmp/outside.xcworkspace" ] ].each do |key, path|
+      it "rejects an external #{key} before xcodebuild" do
+        daemon
+        target.build.replace(key => path, "scheme" => "App")
+        expect { lifecycle.start! }.to raise_error(/inside the delivered workspace/)
+        expect(runner.streams.map(&:first).flatten).not_to include("xcodebuild")
+        lifecycle.stop!
+      end
+    end
+
     it "delivers, builds, launches, inspects and saves a single labeled PNG on the review Run" do
       daemon
       expect(Syrus::Host::ChatMediaLibrary).not_to receive(:materialize_captured_image!)
       session = lifecycle.start!
+      private_id = session.metadata.fetch("simulator_udid")
+      expect(private_id).not_to eq(udid)
       expect(session.reload).to have_attributes(job: job, run: review_run, chat_session: nil, relay_worker_key: "mac-1")
       expect(session.metadata).to include("worker_source_path" => worker_tree, "scheme" => "App")
       expect(File.read(File.join(worker_tree, "App.xcodeproj/project.pbxproj"))).to eq("// project")
       expect(relay.calls.find { |call| call[:method] == "build" }.fetch(:params)).to include(
-        workspace_path: worker_tree, project: "App.xcodeproj", scheme: "App", simulator_udid: udid
+        workspace_path: worker_tree, project: "App.xcodeproj", scheme: "App", simulator_udid: private_id
       )
-      expect(driver.calls).to include([ :launch, udid, "com.example.App", [ "-ui" ], {} ])
+      expect(driver.calls).to include([ :launch, private_id, "com.example.App", [ "-ui" ], {} ])
       inspection = Mcp::Tools::RuntimeInspectTool.call(server_context: context)
       expect(JSON.parse(inspection.content.first[:text])).to include("element_count" => 3)
       expect(Mcp::Tools::RuntimeSnapshotTool.call(server_context: context).content).to include(

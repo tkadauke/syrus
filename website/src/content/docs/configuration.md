@@ -330,8 +330,10 @@ step, so missing terminal coverage cannot be reported as a successful skip.
 For an iOS app, enable the iOS plugin and connect a Mac relay with Xcode,
 an iOS simulator, `idb`, and `idb_companion`. The host running the review
 tools needs libvips and the `images` bundle group for PNG validation.
-Set the project path relative to
-the repository root. Replace the scheme, launch arguments, and checkpoint
+Update the Mac relay to support creating a fresh simulator for each review.
+The relay deletes that simulator on teardown. If creation fails, the review
+stops before capture. Set the project or workspace path relative to the
+repository root and keep it inside the delivered source tree. Replace the scheme, launch arguments, and checkpoint
 with values for your app.
 
 ```yaml
