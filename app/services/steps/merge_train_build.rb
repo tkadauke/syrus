@@ -19,6 +19,10 @@ module Steps
   class MergeTrainBuild < Base
     include MergeTrainStep
 
+    # A changed member head invalidates the operator's confirmation.
+    recovers :branch_diverged, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     # This step owns the integration workspace. Retrying a run-scoped
     # transient in place would reuse a partially built train, so the merge
     # train policy rebuilds the whole unit instead.
