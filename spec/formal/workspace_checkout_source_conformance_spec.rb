@@ -107,6 +107,7 @@ RSpec.describe "Break-glass workspace checkout-source model conformance" do
       FileUtils.mkdir_p(WorkflowWorkspace.path_for(failed).join(".git"))
       allow(FileUtils).to receive(:cp_r).and_raise(Errno::ENOSPC) unless input.fetch("snapshot_complete")
     end
+    root.join("target").mkdir if input.fetch("blocked")
     point = WorkflowWorkspaceRecovery::Candidate.new(ref: "refs/syrus/repair", sha: "a" * 40,
       published_at: Time.current, id: 1, source: "run_checkpoint")
     candidates = input.fetch("durable_available") ? [ point ] : []
