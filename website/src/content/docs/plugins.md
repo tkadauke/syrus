@@ -1269,6 +1269,20 @@ and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
 `version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
 for activation. Include `from_check_id` for a rewind.
 
+Open **Data Invariants → Violations** at `/data_invariants/violations` to
+filter episodes by status or search by identity, episode, rule or reason.
+Open an episode to compare masked evidence and follow recurrences.
+Viewing violations, rules, checks and Job links requires separate access.
+Only Jobs you can see appear. With the target's `acknowledge` grant you
+can record one reasoned decision per open episode, including a waiver,
+acceptance of legacy data or a reported prevention change. A new episode
+after such a report is flagged. No decision verifies a repair.
+
+**Recheck rule** uses run permission and your database credential access.
+It requests a check of the active rule, which may cover only a subset of
+identities. Suspended observation and inconclusive checks preserve the
+last known status.
+
 Each committed page adds one occurrence per violation to the check history.
 The target, rule, identity generation and declared keys identify an episode.
 Use an optional `discriminator_column` to distinguish multiple violations for

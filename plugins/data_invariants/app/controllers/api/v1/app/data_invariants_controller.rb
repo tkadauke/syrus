@@ -6,13 +6,13 @@ module Api
 
         before_action :require_access
         rescue_from ActiveRecord::RecordNotFound, with: :unavailable
-        rescue_from ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique, ActionController::ParameterMissing do
+        rescue_from ActiveRecord::ReadOnlyRecord, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique, ActionController::ParameterMissing do
           render_error("invalid_record", I18n.t("api.data_invariants.read_unavailable"), status: :unprocessable_content)
         end
 
         def index
           render json: { rules: views.allowed?("rules"), checks: views.allowed?("checks"),
-            targets: access.targets?, create_target: user.admin? }
+            violations: views.allowed?("violations"), targets: access.targets?, create_target: user.admin? }
         end
 
         def targets
@@ -52,6 +52,7 @@ module Api
           reason = result[:rule][:invalid_reason]
           can_check = user.admin? || rule_record.view_grants.exists?(user_id: user.id, resource: "checks")
           result[:rule].merge!(actions: access.permissions(rule_record.target), checks: can_check,
+            violations: user.admin? || rule_record.view_grants.exists?(user_id: user.id, resource: "violations"),
             recovery: reason && I18n.t("api.data_invariants.recovery.#{reason}"),
             versions: choices.map do |version|
               { id: version.id, number: version.number, incremental: !!version.evaluation.dig("cursor", "strategy") }
@@ -75,6 +76,41 @@ module Api
 
         def check
           render json: { check: history.check(views.checks.find(id(:check_id))) }
+        end
+
+        def violations
+          deny! unless views.allowed?("violations")
+          scope = views.violations
+          if params[:rule_id]
+            scope = scope.where(rule_id: views.rules.find(id(:rule_id)).id)
+          end
+          if params[:check_id]
+            check = views.checks.find(id(:check_id))
+            scope = scope.where(rule_id: check.rule_id, id: check.occurrences.select(:violation_id))
+          end
+          filter = DI::ViolationFilter.new(params[:q], user)
+          render json: episodes.list(filter.apply(scope), before: id(:before_id)).merge(filter: filter.tree)
+        end
+
+        def violation
+          render json: episodes.detail(episode, before: id(:before_id), related_before: id(:related_before), jobs_before: id(:jobs_before))
+        end
+
+        def disposition
+          access.actions.authorize_target!(episode.rule.target, :acknowledge)
+          reason = params.require(:reason)
+          deny! unless String === reason && DI::Violation::DECISIONS.include?(params[:decision])
+          episode.tolerate!(params[:decision], reason.strip)
+          render json: { id: episode.id }
+        end
+
+        def recheck
+          rule = episode.rule
+          version = episodes.recheck_version(episode)
+          deny! unless version && version == id(:version_id)
+          result = command("run", target_id: rule.target_id, rule_id: rule.id, version_id: version)
+          result.delete(:check_id) unless views.checks.exists?(id: result[:check_id])
+          render json: result
         end
 
         def preview
@@ -124,6 +160,8 @@ module Api
         def views = access.views
         def history = DI::AppHistory.new(access)
         def read(**args) = DI::ReadQueries.new(views, args.merge(before_id: id(:before_id)).compact)
+        def episodes = @episodes ||= DI::ViolationHistory.new(access)
+        def episode = @episode ||= views.violations.find(id(:violation_id))
         def rule_record = @rule_record ||= views.rules.find(id(:rule_id))
         def rule_args = { target_id: rule_record.target_id, rule_id: rule_record.id }
         def deny! = raise(ActiveRecord::RecordNotFound)
