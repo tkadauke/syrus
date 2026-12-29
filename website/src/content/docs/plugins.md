@@ -1215,6 +1215,8 @@ control activation, and `run_data_invariant_rule` to queue a manual check.
 `reset_data_invariant_cursor` stages a reset or rewind for the next scan.
 
 Each durable action requires `confirm: true` and approval for the exact request.
+Approval details show the cursor operation and `confirm_same_identity` when
+supplied. They omit SQL and bind values.
 Use numeric target, rule and version IDs. Administrators have all actions.
 Other operators need separate target grants for editing, testing, activation,
 execution and cursor changes. Viewing and connection management confer no
