@@ -657,21 +657,40 @@ module App
 
       def landing_queue_entries_json
         blocker_jobs_by_id = landing_queue_blocker_jobs_by_id
+        preload_blocker_membership_counts(blocker_jobs_by_id.values)
         blocker_statuses = dashboard_statuses_for(blocker_jobs_by_id.values)
         bundle_job_counts = landing_queue_bundle_job_counts(blocker_jobs_by_id.values)
 
         landing_queue_entries.map do |key, jobs|
           blocker_ids = jobs.flat_map { |job| Array(job.landing_queue_blocker_job_ids) }.uniq
+          blockers = blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }
+          job_ids = jobs.map(&:id)
+          # Cached dependency edges can outlive access to a blocker.
+          visible_ids = (job_ids + blockers.map(&:id)).to_set
+          edges = jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq
           {
             key: key,
             position: jobs.filter_map(&:landing_queue_entry_position).min,
-            job_ids: jobs.map(&:id),
-            blocker_jobs: blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }.map do |job|
+            job_ids: job_ids,
+            blocker_jobs: blockers.map do |job|
               landing_queue_blocker_job_json(job, key, bundle_job_counts, blocker_statuses.fetch(job.id))
             end,
-            dependency_edges: jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq
+            dependency_edges: edges.select do |edge|
+              visible_ids.include?(edge["from_job_id"] || edge[:from_job_id]) &&
+                visible_ids.include?(edge["to_job_id"] || edge[:to_job_id])
+            end
           }
         end
+      end
+
+      # Blockers can come from repositories outside the current page.
+      def preload_blocker_membership_counts(blockers)
+        counts = @job_runtime_repository_membership_counts_by_repo_id ||= {}
+        missing = blockers.map(&:repository_id).uniq - counts.keys
+        return if missing.empty?
+
+        sizes = RepositoryMembership.where(repository_id: missing).group(:repository_id).count
+        missing.each { |id| counts[id] = sizes.fetch(id, 0) }
       end
 
       # Blocker jobs are loaded outside the paginated current-page scope, so a
@@ -683,7 +702,7 @@ module App
         keys = jobs.filter_map { |job| job.landing_queue_entry_key if job.landing_queue_entry_key.to_s.start_with?("job_bundle:") }.uniq
         return {} if keys.empty?
 
-        Job.where(landing_queue_entry_key: keys).group(:landing_queue_entry_key).count
+        Job.visible_to(user).where(landing_queue_entry_key: keys).group(:landing_queue_entry_key).count
       end
 
       def current_landing_queue_jobs
