@@ -324,7 +324,15 @@ describe("dashboard DataTable migrations", () => {
       { step: "prepare", completed: 0, total: 0 }
     ].map((progress, index) => job({ id: index + 1, latest_workflow_progress: progress }))
     renderWithProviders(
-      <JobsDashboardTable columns={["issue", "latest"]} controls={controls} items={items} landingQueueEntries={[]} prefix="" sortState={sortState()} t={(key) => key} />
+      <JobsDashboardTable
+        columns={["issue", "latest"]}
+        controls={controls}
+        items={items}
+        landingQueueEntries={[]}
+        prefix=""
+        sortState={sortState()}
+        t={(key) => key}
+      />
     )
     expect(screen.getAllByRole("progressbar")).toHaveLength(4)
     const prepare = screen.getByRole("progressbar", { name: "Prepare" })
