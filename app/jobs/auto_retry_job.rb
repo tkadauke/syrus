@@ -14,17 +14,14 @@ class AutoRetryJob < ApplicationJob
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
     return if attempt.performed_at.present? || attempt.skipped_reason.present?
 
-    if (reason = attempt.stale_pending_reason)
-      attempt.skip_stale_pending!(reason, reason_code: attempt.stale_pending_reason_code)
-      log(attempt, "auto-retry skipped: #{reason}")
+    if (skip = attempt.stale_pending_skip)
+      attempt.skip_stale_pending!(skip.reason, reason_code: attempt.stale_pending_reason_code, disposition: skip.disposition)
+      log(attempt, "auto-retry skipped: #{skip.reason}")
       return
     end
 
     if stale_attempt?(attempt)
-      attempt.update!(
-        skipped_reason: stale_attempt_reason(attempt),
-        skipped_reason_code: "source_workflow_superseded"
-      )
+      attempt.skip!(stale_attempt_reason(attempt), reason_code: "source_workflow_superseded", disposition: AutoRetryAttempt::WAIT_DISPOSITION)
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
       return
@@ -35,6 +32,7 @@ class AutoRetryJob < ApplicationJob
     return if skip_if_provider_delay_no_longer_matches(attempt)
     return if skip_if_failure_no_longer_retryable(attempt)
     return if reschedule_if_provider_blocked(attempt)
+    return if reschedule_if_probe_failing(attempt)
     return if reschedule_if_failed_worker_host_still_critical(attempt)
     return if reschedule_if_active_work_owns_failed_step_retry(attempt)
     return if reschedule_if_manually_paused(attempt)
@@ -50,9 +48,9 @@ class AutoRetryJob < ApplicationJob
     elsif retry_result_active_work_lock?(result)
       reschedule_for_active_work_lock_result(attempt, result)
     else
-      attempt.update!(
-        skipped_reason: result.error.presence || "retry could not be started",
-        skipped_reason_code: (result.reason_code if result.respond_to?(:reason_code))
+      attempt.skip!(
+        result.error.presence || "retry could not be started",
+        reason_code: (result.reason_code if result.respond_to?(:reason_code))
       )
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
@@ -61,7 +59,7 @@ class AutoRetryJob < ApplicationJob
     reschedule_for_active_work_unit(attempt, e)
   rescue StandardError => e
     if defined?(attempt) && attempt&.persisted? && attempt.performed_at.blank? && attempt.skipped_reason.blank?
-      attempt.update!(skipped_reason: "auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
+      attempt.skip!("auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
       WorkUnits::AutoRetryBackoff.clear!(attempt)
     end
     raise
@@ -108,6 +106,37 @@ class AutoRetryJob < ApplicationJob
     attempt.enqueue_retry_job!(wait_until: retry_after)
     log(attempt, "auto-retry waits while the Job is paused; next check #{retry_after.iso8601}")
     true
+  end
+
+  # The attempt's failure depends on something outside the Job (the network, the
+  # GitHub API, the database). While that dependency's typed probe fails, the
+  # same attempt waits for it: no attempt is created or skipped, so the wait
+  # neither advances the ladder nor gives a rung back (ProbeWait). The wait is
+  # bounded; when it expires the attempt runs.
+  def reschedule_if_probe_failing(attempt)
+    probe = Probes.for_problem(attempt.failure_classification)
+    return false unless probe
+
+    now = Time.current
+    started_at = attempt.probe_wait_started_at || now
+    result = probe.call(**probe_context(attempt))
+    decision = ProbeWait.decide(result: result, started_at: started_at, now: now)
+    return false unless decision.hold?
+
+    attempt.update!(probe_wait: probe.probe_name.to_s, probe_wait_started_at: started_at, scheduled_at: decision.retry_at)
+    attempt.enqueue_retry_job!(wait_until: decision.retry_at)
+    log(attempt, "auto-retry waits on probe #{probe.probe_name} (#{result.status}#{" #{result.code}" if result.code}); next check #{decision.retry_at.iso8601}")
+    true
+  end
+
+  def probe_context(attempt)
+    job = attempt.job
+    {
+      repository: job&.repository,
+      user: job&.user,
+      provider: attempt.agent_provider,
+      workflow: attempt.workflow
+    }
   end
 
   def reschedule_if_provider_blocked(attempt)
@@ -191,9 +220,9 @@ class AutoRetryJob < ApplicationJob
     fresh = RunFailureClassifier.persist!(attempt.run)
     return false if fresh.classification == attempt.failure_classification
 
-    attempt.update!(
-      skipped_reason: "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry",
-      skipped_reason_code: "failure_classification_changed"
+    attempt.skip!(
+      "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry",
+      reason_code: "failure_classification_changed", disposition: AutoRetryAttempt::WAIT_DISPOSITION
     )
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
@@ -245,7 +274,7 @@ class AutoRetryJob < ApplicationJob
       fresh: fresh
     )
 
-    attempt.update!(skipped_reason: not_retryable_skip_reason(attempt, fresh), skipped_reason_code: "not_retryable")
+    attempt.skip!(not_retryable_skip_reason(attempt, fresh), reason_code: "not_retryable")
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     true
@@ -270,7 +299,8 @@ class AutoRetryJob < ApplicationJob
 
     attempt.skip_stale_pending!(
       "default provider changed from #{attempt.agent_provider} to #{desired_provider}; reconciler will retry with #{desired_provider}",
-      reason_code: "default_provider_changed"
+      reason_code: "default_provider_changed",
+      disposition: AutoRetryAttempt::WAIT_DISPOSITION
     )
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)

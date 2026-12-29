@@ -98,6 +98,7 @@ class RepoDefaultBranchSyrusYml
   end
 
   def cache(result, revision)
+    RepositoryConfigIssue.observe_config!(repository, result)
     RepoDefaultBranchSyrusYmlCache.new(repository: repository, user: user)
       .write(result: result, revision: revision.id)
   end

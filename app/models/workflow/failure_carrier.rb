@@ -57,4 +57,13 @@ module Workflow::FailureCarrier
   def ensure_failure_problem
     declare_problem_from_last_failed_run(evidence: { undeclared_fail_site: true }) if problem_code.blank?
   end
+
+  # A failure the declared Problem says is the repository's own configuration
+  # (the base branch is gone) opens a repository issue, which holds the
+  # main-grader schedule until its probe passes. Reads the carried code only.
+  def open_repository_config_issue
+    return unless problem_code == RepositoryConfigIssue::Kind::BaseBranchMissing.kind_name
+
+    RepositoryConfigIssue.open_from_problem!(job&.repository, problem)
+  end
 end

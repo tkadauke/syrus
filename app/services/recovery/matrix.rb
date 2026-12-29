@@ -141,12 +141,12 @@ module Recovery
         landing = LandingFailureCode.from_problem(Problem[problem.code])
         {
           "landing_failure_code" => landing&.code,
-          "merge_train_rung" => MergeTrainFailurePolicy.rung_name_for(
+          "merge_train_rung" => RepairLadder.merge_train_rung_name(
             config_determined: true,
             ladder: nil,
             instance_default: "restart",
             attempt_number: 1,
-            retry_budget_limit: AutoRetryAttempt.retry_budget_limit_for(problem.code)
+            retry_budget_limit: RepairLadder.automatic_limit_for(problem.code)
           ),
           "step_repair_semantics" => step_entry.repair_semantics.to_s
         }

@@ -82,7 +82,7 @@ class DefaultProviderChangeWakeup
         failure_classification: ProviderUsageLimit::CLASSIFICATION
       )
       .map do |attempt|
-        attempt.skip_stale_pending!(stale_attempt_reason, reason_code: "default_provider_changed")
+        attempt.skip_stale_pending!(stale_attempt_reason, disposition: AutoRetryAttempt::WAIT_DISPOSITION, reason_code: "default_provider_changed")
         attempt.id
       end
   end

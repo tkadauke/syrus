@@ -26,7 +26,13 @@ class FailureReclassification
     raise Invalid, "reason is required" if reason.blank?
 
     previous_code = classification.classification
-    write_verdict!(previous_code)
+    # The verdict and its ladder scope change together: a failure alias that
+    # cannot be written leaves the old verdict, so a retry of the repair sees
+    # the same previous code. The redrive runs after the commit.
+    ActiveRecord::Base.transaction do
+      write_verdict!(previous_code)
+      continue_ladder_scope!(previous_code)
+    end
     redrive!
     classification
   end
@@ -53,6 +59,18 @@ class FailureReclassification
       classified_at: Time.current
     )
     classification.save!
+  end
+
+  # The failure keeps the ladder scope of the code it was reclassified from, so
+  # the reclassification cannot restart the ladder
+  # (formal/SyrusModel/RepairLadder.lean `per_problem_scope_bounded`).
+  def continue_ladder_scope!(previous_code)
+    job = run.job
+    return unless job
+
+    RepairLadderCursor.alias_scope!(
+      job: job, agent_provider: run.agent_provider.presence || job.agent_provider, from: previous_code, to: problem.code
+    )
   end
 
   def redrive!

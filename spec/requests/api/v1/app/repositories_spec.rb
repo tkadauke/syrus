@@ -91,6 +91,21 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(parse_body.dig("error", "code")).to eq("unauthorized")
   end
 
+  it "lists the open configuration issues that hold a repository's main-grader schedule" do
+    repository = Factories.repository(user: user)
+    RepositoryConfigIssue.open!(repository, kind: "base_branch_missing", evidence: { branch: "trunk" })
+    RepositoryConfigIssue.open!(repository, kind: "invalid_configuration")
+    RepositoryConfigIssue.clear!(repository, kind: "invalid_configuration")
+    sign_in_as(user)
+
+    get "/api/v1/app/repositories/#{repository.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["config_issues"]).to contain_exactly(
+      a_hash_including("kind" => "base_branch_missing", "state" => "open", "evidence" => { "branch" => "trunk" })
+    )
+  end
+
   it "returns a static readiness report for an accessible repository" do
     user.update!(github_token: "github-token")
     repository = Factories.repository(user: user)
@@ -821,6 +836,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(body).not_to have_key("tabs")
     expect(body["counts"]).to include("running" => 1, "queued" => 1, "failed_7d" => 2)
     expect(body["provider_retry_status"]).to include("agent_provider_label" => "Codex")
+    expect(body["config_issues"]).to eq([])
     expect(body.dig("provider_retry_status", "provider_circuit")).to include("provider" => "codex", "open" => false)
     expect(body["credential_status"]).to include(
       "mode" => "pat",

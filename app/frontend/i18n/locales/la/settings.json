@@ -884,6 +884,8 @@
     "insight_starting": "Incipit...",
     "run_insight": "Analysin consilii age",
     "view_insights": "Consilia videre",
+    "config_issue_base_branch_missing": "Probatio rami principalis intermissa est: ramus basis '{{branch}}' in remoto iam non exstat. Eum restitue vel alium ramum basis elige; probatio redit cum inspectio transierit.",
+    "config_issue_invalid_configuration": "Probatio rami principalis intermissa est: configuratio receptaculi invalida est ({{note}}). .syrus.yml in ramo praeposito corrige; probatio redit cum inspectio transierit.",
     "retries_paused": "Iterationes {{provider}} pausatae sunt: {{reason}}.",
     "provider_degraded": "provisor infirmus videtur",
     "poll_failed": "Interrogatio receptaculi defecit.",

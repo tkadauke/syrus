@@ -18,6 +18,27 @@ RSpec.describe PollMainBranchHealthJob do
     allow_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for).and_return(summary)
   end
 
+  it "does not poll while a repository configuration issue holds the schedule" do
+    RepositoryConfigIssue.open!(repository, kind: "invalid_configuration", evidence: { note: "bad yaml" })
+    allow(Probes::RepositoryConfig).to receive(:call).and_return(Probes::Result.new(probe: :repository_config, status: :failed, code: :syrus_yml_invalid))
+
+    expect_any_instance_of(GithubClient).not_to receive(:branch_head_sha)
+
+    described_class.perform_now(repository.id)
+  end
+
+  it "polls again once the issue's probe passes and clears it" do
+    RepositoryConfigIssue.open!(repository, kind: "invalid_configuration", evidence: { note: "bad yaml" })
+    allow(Probes::RepositoryConfig).to receive(:call).and_return(Probes::Result.new(probe: :repository_config, status: :passed))
+    stub_sha(sha)
+    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+
+    described_class.perform_now(repository.id)
+
+    expect(RepositoryConfigIssue.open_issues.where(repository_id: repository.id)).to be_empty
+    expect(repository.reload.last_health_checked_sha).to eq(sha)
+  end
+
   it "delays autonomous polling while the persisted rate limit is exhausted" do
     user.update!(
       gh_rate_limit_remaining: 0,

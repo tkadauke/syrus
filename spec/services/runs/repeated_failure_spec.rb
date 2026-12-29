@@ -168,7 +168,7 @@ RSpec.describe Runs::RepeatedFailure do
 
   describe "AutoRetryAttempt outage budget" do
     it "retries an outage on its own backoff, capped by a backstop above the old ladder" do
-      expect(AutoRetryAttempt.retry_budget_limit_for("github_api_transient")).to eq(AutoRetryAttempt::MAX_OUTAGE_ATTEMPTS)
+      expect(RepairLadder.automatic_limit_for("github_api_transient")).to eq(AutoRetryAttempt::MAX_OUTAGE_ATTEMPTS)
       expect(AutoRetryAttempt::MAX_OUTAGE_ATTEMPTS).to be > AutoRetryAttempt::MAX_ATTEMPTS
       expect(AutoRetryAttempt.backoff_for("provider_transient", 1)).to eq(5.minutes)
       expect(AutoRetryAttempt.backoff_for("provider_transient", 7)).to eq(20.minutes)

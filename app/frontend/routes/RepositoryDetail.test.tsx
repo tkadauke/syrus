@@ -64,6 +64,7 @@ function repositoryDetailPayload() {
       agent_provider_label: "Claude",
       provider_circuit: { provider: "claude", open: false, reason: null, retry_after: null, failure_count: 0, job_count: 0, signature: null }
     },
+    config_issues: [],
     can_edit: true,
     can_release_triage_jobs: false,
     needs_triage_count: 0,
@@ -345,6 +346,34 @@ describe("RepositoryDetailRoute more menu", () => {
     expect(await screen.findByText("Claude retries are paused: usage limit.")).toBeInTheDocument()
     await openMoreMenu()
     expect(screen.queryByRole("menuitem", { name: /Retry .* failed/ })).not.toBeInTheDocument()
+  })
+
+  it("shows a repository configuration issue that holds main-branch grading", async () => {
+    renderRoute({
+      config_issues: [
+        {
+          id: 1,
+          kind: "base_branch_missing",
+          state: "open",
+          evidence: { branch: "trunk" },
+          detected_at: "2026-12-24T12:00:00Z",
+          last_probed_at: null,
+          last_probe_code: null
+        },
+        {
+          id: 2,
+          kind: "invalid_configuration",
+          state: "open",
+          evidence: { note: "bad yaml" },
+          detected_at: "2026-12-24T12:00:00Z",
+          last_probed_at: null,
+          last_probe_code: null
+        }
+      ]
+    })
+
+    expect(await screen.findByText(/the base branch 'trunk' no longer exists on the remote/)).toBeInTheDocument()
+    expect(screen.getByText(/the repository configuration is invalid \(bad yaml\)/)).toBeInTheDocument()
   })
 
   it("links to the skill launch picker from the more menu", async () => {

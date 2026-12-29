@@ -14,6 +14,7 @@ class MainGraderWorkflowJob < Syrus::Host::BackgroundJob
     repository = Repository.find_by(id: repository_id)
     return unless repository
     return if repository.archived?
+    return if Syrus::Host::RepositoryConfigIssue.hold_schedule?(repository)
     health_branch = base_branch.presence || repository.default_branch
     return if MainBranchHealth::HealthCheck.conclusive_grader_result_exists?(repository: repository, branch: health_branch, sha: sha)
     return if active_grading_workflow?(repository) || active_main_branch_repair_workflow?(repository, sha)

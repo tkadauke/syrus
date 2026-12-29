@@ -958,6 +958,11 @@ function Actions({
           ) : null}
         </div>
       </div>
+      {(payload.config_issues ?? []).map((issue) => (
+        <PanelMessage key={issue.id} tone="warning">
+          {t(`repository.config_issue_${issue.kind}`, { branch: issue.evidence.branch ?? "", note: issue.evidence.note ?? "" })}
+        </PanelMessage>
+      ))}
       {retryStatus.provider_circuit.open ? (
         <PanelMessage tone="warning">
           {t("repository.retries_paused", {

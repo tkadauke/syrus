@@ -251,7 +251,7 @@ module WorkEngine
         end
 
         def retry_budget_limit(retry_classification)
-          AutoRetryAttempt.retry_budget_limit_for(retry_classification)
+          RepairLadder.automatic_limit_for(retry_classification)
         end
 
         def retry_whole_workflow_safe?
@@ -349,12 +349,11 @@ module WorkEngine
           agent_provider = run.agent_provider.presence || run.workflow&.agent_provider
           return nil if agent_provider.blank?
 
-          AutoRetryAttempt.budget_scope_for(
+          RepairLadderCursor.next_attempt_number(
             job: run.job,
             agent_provider: agent_provider,
-            failure_classification: retry_classification,
-            run: run
-          ).count + 1
+            problem_code: retry_classification
+          )
         end
 
         def retry_classification_for(run)

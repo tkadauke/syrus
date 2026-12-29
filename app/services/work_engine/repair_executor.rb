@@ -393,12 +393,12 @@ module WorkEngine
             )
               locked_skip = skipped("retry already pending until #{scheduled_at.iso8601}")
             else
-              attempt_number = AutoRetryAttempt.budget_scope_for(
+              cursor = RepairLadderCursor.lock_for(
                 job: job,
                 agent_provider: agent_provider,
-                failure_classification: classification,
-                run: source_run
-              ).lock.count + 1
+                problem_code: classification
+              )
+              attempt_number = cursor.next_attempt_number
               if attempt_number > retry_budget_limit(classification)
                 locked_skip = skipped("retry budget exhausted for #{agent_provider}/#{classification}")
               else
@@ -441,13 +441,14 @@ module WorkEngine
             .find_each do |attempt|
               attempt.skip_stale_pending!(
                 "default provider changed from #{previous_provider} to #{current_provider}; reconciler will retry with #{current_provider}",
-                reason_code: "default_provider_changed"
+                reason_code: "default_provider_changed",
+                disposition: AutoRetryAttempt::WAIT_DISPOSITION
               )
             end
         end
 
         def retry_budget_limit(classification)
-          AutoRetryAttempt.retry_budget_limit_for(classification)
+          RepairLadder.automatic_limit_for(classification)
         end
 
         DELAYED_RETRY_DEDUP_CLASSIFICATIONS = [ "rate_limited", ProviderUsageLimit::CLASSIFICATION ].freeze
@@ -1362,13 +1363,9 @@ module WorkEngine
           return skipped("#{repair_job.slug} is #{repair_job.state}, not approved") unless repair_job.approved?
           return skipped("#{repair_job.slug} is not a main-branch repair Job") unless BaseBranchHealth.repair_job?(repair_job)
 
-          with_transition_reason do
-            if workflow.job&.landing? && workflow.job.may_defer_landing?
-              workflow.job.defer_landing!
-              workflow.job.save!
-            end
-            StepDispatcher.fail_unstartable_landing_workflow!(workflow, StepDispatcher::MAIN_HEALTH_BLOCK_REASON)
-          end
+          # Parked, never failed: the landing keeps its place and only gives the
+          # repository slot to the repair.
+          workflow.work_unit&.release_landing_locks!
 
           repair_workflow = LandingQueueProcessor.try_land!(repair_job)
           repair_workflow ? success("released blocked landing slot and dispatched #{repair_workflow.slug} for #{repair_job.slug}") : skipped("main repair Job did not land")
@@ -1442,12 +1439,7 @@ module WorkEngine
               reason: "stale_auto_retry",
               artifacts: workflow.artifacts
             )
-            if attempt.skipped_reason.blank?
-              attempt.update!(
-                skipped_reason: "source workflow was already superseded",
-                skipped_reason_code: "source_workflow_superseded"
-              )
-            end
+            attempt.skip!("source workflow was already superseded", reason_code: "source_workflow_superseded", disposition: AutoRetryAttempt::WAIT_DISPOSITION) if attempt.skipped_reason.blank?
             cancel_requesting_intent!(workflow)
           end
           WorkEngine::Reconciler.request(source: self.class.name, job: workflow.job)

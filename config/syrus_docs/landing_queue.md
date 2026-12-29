@@ -77,6 +77,8 @@ A failed Job keeps its approval so a landing that could not start can be restore
 
 A landing that cannot place a step on any live worker, including a worker that fails an environment check the step needs, keeps its approval and waits in `approved` (`waiting_for_capable_worker`) until a capable worker is live. It is not relaunched in the meantime.
 
+A landing that cannot start yet is parked rather than failed: a failed dependency, a stack or Job that is not ready, no live capable worker before its first Run, or a landing slot given up so a main-branch repair can land. It stays queued with the reason, returns the repository's landing slot, and is rechecked automatically, so a start refusal never fails the Workflow or spends a retry budget.
+
 Before dispatch, Syrus rechecks current approval policy and approver access. A Job without a recorded approval never starts a landing. A no-longer-valid approval blocks without being overrideable for solo Jobs, Epic trains, and bundles.
 
 An operator can override an overridable landing blocker once for a Job. The override applies to the exact blocker it was granted for (its kind and details, such as which checks were failing or which Job's CI repair was running). A different blocker of the same kind later needs its own override.

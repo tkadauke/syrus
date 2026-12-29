@@ -61,7 +61,7 @@ RSpec.describe MergeTrainFailurePolicy do
   it "stops using the instance default once the retry budget is spent" do
     AppSetting.current.update!(merge_train_failure_policy: "keep_assembly")
     stub_ladder(nil)
-    limit = AutoRetryAttempt.retry_budget_limit_for("worker_died")
+    limit = RepairLadder.automatic_limit_for("worker_died")
 
     within_budget = described_class.resolve(repository: repository, attempt_number: limit, retry_classification: "worker_died")
     past_budget = described_class.resolve(repository: repository, attempt_number: limit + 1, retry_classification: "worker_died")

@@ -129,7 +129,7 @@ class StepDispatcher
     clear_start_blocked!(workflow, LANDING_PAUSE_BLOCK_REASON)
 
     if workflow.job.dependencies_failed_for_execution?
-      return fail_unstartable_landing_workflow!(workflow, "landing start blocked: dependency failed") if workflow.landing_workflow?
+      return park_landing_start!(workflow, DEPENDENCY_FAILED_BLOCK_REASON, details: failed_dependency_details(workflow.job)) if workflow.landing_workflow?
 
       cancel_unstartable_rebase_workflow!(workflow, DEPENDENCY_FAILED_BLOCK_REASON)
       unless RebaseWorkflowSelector::TRIGGER_KINDS.include?(workflow.trigger_kind)
@@ -144,7 +144,7 @@ class StepDispatcher
       stack_resolution = JobStackResolver.new(workflow.job, workflow: workflow).resolve!
       unless stack_resolution.ready?
         reason = stack_resolution.reason || STACK_BLOCK_REASON
-        return fail_unstartable_landing_workflow!(workflow, "landing start blocked: #{reason}") if workflow.landing_workflow?
+        return park_landing_start!(workflow, reason, details: stack_resolution.blocker) if workflow.landing_workflow?
 
         cancel_unstartable_rebase_workflow!(workflow, reason)
         unless RebaseWorkflowSelector::TRIGGER_KINDS.include?(workflow.trigger_kind)
@@ -160,12 +160,10 @@ class StepDispatcher
     clear_start_blocked!(workflow, WITHDRAWN_APPROVAL_BLOCK_REASON)
 
     unless workflow.job.ready_for_execution?
-      reason = if workflow.job.blocked_by_epic_before_execution?
-        "landing start blocked: waiting for Epic to release"
-      else
-        "landing start blocked: job not ready for execution"
+      if workflow.landing_workflow?
+        details = { "waiting_for_epic_release" => workflow.job.blocked_by_epic_before_execution? }
+        return park_landing_start!(workflow, JOB_BLOCK_REASON, details: details)
       end
-      return fail_unstartable_landing_workflow!(workflow, reason) if workflow.landing_workflow?
 
       cancel_unstartable_rebase_workflow!(workflow, JOB_BLOCK_REASON)
       unless RebaseWorkflowSelector::TRIGGER_KINDS.include?(workflow.trigger_kind)
@@ -653,7 +651,11 @@ class StepDispatcher
     )
   end
 
-  def self.fail_unstartable_landing_workflow!(workflow, reason, details: nil, next_check_at: nil, extra_artifacts: {},
+  # A landing already under way (an earlier step ran) that cannot place its next
+  # step fails and is held, because parking it in flight would give up the
+  # repository slot mid-landing (LandingSlot.cannotPlace). A landing that has
+  # not started is parked instead (park_landing_start!).
+  def self.fail_in_flight_landing_workflow!(workflow, reason, details: nil, next_check_at: nil, extra_artifacts: {},
                                               failure_code: LandingFailureCode::LANDING_START_BLOCKED)
     artifacts = (workflow.artifacts || {}).merge(
       "failure_reason" => reason,
@@ -668,6 +670,24 @@ class StepDispatcher
     workflow.declare_problem_for_reason(failure_code, evidence: { reason: reason })
     workflow.fail! if workflow.may_fail?
     workflow.save!
+    nil
+  end
+
+  # A landing that cannot start yet (a dependency failed, its stack is not
+  # ready, the Job is not ready, no worker can place it, main is broken) is
+  # parked as a WAIT, like the admission path below: it stays queued, its
+  # WorkUnit is blocked with the reason, which gives the repository landing slot
+  # back (PrestartSlot), and it looks again after the backoff. It is never
+  # failed: a start refusal is a condition outside the landing's own work, so
+  # it is not an attempt and cannot spend a retry budget (ProbeWait,
+  # LandingSlot.held_not_relaunched).
+  def self.park_landing_start!(workflow, reason, details: nil, backoff: START_BLOCKED_BACKOFF)
+    return nil if start_blocked_backoff_active?(workflow, reason)
+
+    record_start_blocked!(workflow, reason, backoff: backoff, details: details)
+    WorkflowPhaseAdmissionJob.enqueue_once(workflow.id, wait: backoff, priority: workflow.solid_queue_priority)
+    schedule_landing_queue_recheck!(workflow, backoff)
+    warn_if_stuck_queued(workflow, reason)
     nil
   end
 
@@ -1076,12 +1096,13 @@ class StepDispatcher
       "phase_step_kind" => step.kind,
       "phase_step_position" => step.position
     )
-    # A landing never parks in flight: parking gives up the landing slot while
-    # the landing is still mid-way. Fail it and hold it until a capable worker
-    # is live (LandingCapabilityHold); it keeps its approval.
-    if workflow.landing_workflow?
+    # A landing already under way never parks: parking gives up the landing slot
+    # while the landing is still mid-way. Fail it and hold it until a capable
+    # worker is live (LandingCapabilityHold); it keeps its approval. One that has
+    # not started parks as a WAIT below, like any other start refusal.
+    if workflow.landing_workflow? && !workflow.queued_landing_before_first_run?
       LandingCapabilityHold.record!(workflow, decision, step: step)
-      fail_unstartable_landing_workflow!(
+      fail_in_flight_landing_workflow!(
         workflow,
         "#{LandingFailureCode::NO_CAPABLE_WORKER}: no live worker can run #{step.kind} " \
           "(requires #{decision.requirements.to_h.to_json})",

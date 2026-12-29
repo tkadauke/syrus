@@ -153,6 +153,10 @@ Common blockers include:
   until an operator re-approves it,
 - repository policy that pauses landing while main-branch health is broken.
 
+A landing that cannot start for one of these reasons is parked, not failed. It
+stays queued with the reason shown, gives the repository's landing slot back,
+and Syrus rechecks it automatically, so waiting never uses up a retry budget.
+
 The dashboard's landing queue explains the active queue status. The Job detail
 page shows the latest workflow and, when admin debugging is enabled, the Work
 Intent and Work Unit that Syrus is using internally to schedule the attempt.

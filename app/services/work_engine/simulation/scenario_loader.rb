@@ -697,7 +697,7 @@ module WorkEngine
           job = jobs.fetch(attrs.fetch("job").to_s)
           workflow = workflow_for_auto_retry_attempt(job, attrs)
           run = run_for_auto_retry_attempt(workflow, attrs)
-          AutoRetryAttempt.create!(
+          attempt = AutoRetryAttempt.create!(
             job: job,
             workflow: workflow,
             run: run,
@@ -710,6 +710,12 @@ module WorkEngine
             skipped_reason: attrs["skipped_reason"],
             skipped_reason_code: attrs["skipped_reason_code"]
           )
+          # A WAIT hands its rung back when it settles, as it does in
+          # production: replay the skip through the same path.
+          if attrs["skip_disposition"] == AutoRetryAttempt::WAIT_DISPOSITION
+            attempt.update_columns(skipped_reason: nil, skip_disposition: nil)
+            attempt.skip!(attrs.fetch("skipped_reason"), disposition: AutoRetryAttempt::WAIT_DISPOSITION)
+          end
         end
       end
 

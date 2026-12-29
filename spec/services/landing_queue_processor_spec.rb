@@ -377,12 +377,11 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     expect(workflow.job).to eq(fix_job)
     expect(workflow.trigger_kind).to eq("auto_merge")
     expect(fix_job.reload).to be_landing
-    expect(blocked.reload).to be_approved
-    expect(blocked_workflow.reload).to be_failed
-    expect(blocked_workflow.artifact("start_blocked_details")).to include(
-      "preempted_by_job_id" => fix_job.id,
-      "preempted_by_job_slug" => fix_job.slug
-    )
+    # The blocked landing is parked, never failed: it keeps its place and its
+    # start block, and the repository slot goes to the repair.
+    expect(blocked.reload).to be_landing
+    expect(blocked_workflow.reload).to be_queued
+    expect(WorkUnits::StartBlock.for(blocked_workflow).blocked_for?(StepDispatcher::MAIN_HEALTH_BLOCK_REASON)).to be(true)
   end
 
   it "lets an urgent Job preempt a landing workflow paused by urgent-job admission" do

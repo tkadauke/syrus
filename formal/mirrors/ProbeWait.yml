@@ -1,0 +1,24 @@
+models:
+- model: ProbeWait.lean
+  mirrors:
+  - path: app/services/probe_wait.rb
+    owner: ProbeWait
+    method: self.decide
+    sha: 8938538479864f44
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: reschedule_if_probe_failing
+    sha: cacfa5e3c2b066e0
+  conformance:
+    mode: fixture
+    oracle: probe_wait
+    spec: spec/formal/probe_wait_conformance_spec.rb
+    domain: 'The fixture compares the decision (hold, release or expire) for caps of one to
+      four seconds, a passing or failing probe, and a wait of zero to six seconds, replayed
+      through ProbeWait.decide. The retry time of a hold, the probe, and the clock are not
+      part of the model: the model abstracts the probe to a pass flag and the clock to the
+      seconds already waited. That a wait never creates, skips or charges an attempt, and
+      never moves the rung cursor (wait_never_advances_ladder), is checked by
+      spec/jobs/auto_retry_job_spec.rb against AutoRetryJob#reschedule_if_probe_failing.
+
+      '
