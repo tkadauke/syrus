@@ -104,24 +104,54 @@ function DecisionCard({ row }: { row: Request }) {
 
 export function Decisions({ reference }: { reference?: string }) {
   const { t } = useT("incidents")
-  const url = reference ? `${path}?incident_id=${encodeURIComponent(reference)}` : path
+  const [before, setBefore] = useState<number | null>(null)
+  const [history, setHistory] = useState(false)
+  const params = new URLSearchParams()
+  if (reference) params.set("incident_id", reference)
+  if (history) params.set("history", "1")
+  if (before) params.set("before", String(before))
+  const url = params.size ? `${path}?${params}` : path
   const { data, isError } = useQuery({
     queryKey: ["incidentDecisions", url],
-    queryFn: ({ signal }) => getJson<{ decisions: Request[]; state: string | null }>(url, { signal }),
+    queryFn: ({ signal }) => getJson<{ decisions: Request[]; state: string | null; next_before: number | null }>(url, { signal }),
     gcTime: 0,
     retry: false
   })
   if (isError) return <p role="alert">{t("unavailable")}</p>
-  if (!data?.decisions?.length) return null
+  if (!data?.decisions || (reference && !before && !data.decisions.length)) return null
   return (
     <section className="space-y-3 break-words">
       <h2 className="font-semibold">
-        {t(reference ? "decisions" : "inbox")}
+        {t(reference ? "decisions" : history ? "history" : "inbox")}
         {data.state && ` · ${t(data.state)}`}
       </h2>
+      {!data.decisions.length && <p>{t("noRequests")}</p>}
       {data.decisions.map((row) => (
         <DecisionCard key={row.id} row={row} />
       ))}
+      <div className="flex flex-wrap gap-2">
+        {!reference && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setBefore(null)
+              setHistory(!history)
+            }}
+          >
+            {t(history ? "inbox" : "history")}
+          </Button>
+        )}
+        {before && (
+          <Button variant="secondary" onClick={() => setBefore(null)}>
+            {t("latest")}
+          </Button>
+        )}
+        {data.next_before && (
+          <Button variant="secondary" onClick={() => setBefore(data.next_before)}>
+            {t("olderRequests")}
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
