@@ -57,6 +57,43 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     expect(entries.map(&:blocked_reason)).to all(eq(key: "landing_repair_exhausted"))
   end
 
+  it "batches stack membership and circuit reads through the landing listing for dirty and behind PRs" do
+    jobs = Array.new(4) do |i|
+      target = Factories.job_record(state: "failed", branch_name: "topic", pr_number: 12)
+      kind = i.even? ? "rebase" : "stack_rebase"
+      if i.odd?
+        Factories.job_record(repository: target.repository, issue_number: 43, parent_job: target,
+          branch_name: "child", pr_number: 13, state: "implemented")
+      end
+      2.times { fail_run(kind, "force_push", "handoff_fix_missing", job: target) }
+      target.update_columns(state: "approved", approved_at: Time.current, approved_via: "operator",
+        auto_merge_enabled: true, github_mergeable_state: i.even? ? "dirty" : "behind")
+      target
+    end
+    processor = LandingQueueProcessor.new
+    reads = lambda do |targets|
+      sql = []
+      capture = ->(*args) { sql << args.last[:sql] unless args.last[:name] == "SCHEMA" }
+      ActiveRecord::Base.uncached do
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          entries = processor.entries(Job.where(id: targets))
+          expect(entries.map(&:job_id)).to match_array(targets.map(&:id))
+          expect(entries.map(&:blocked_reason)).to all(eq(key: "rebase_cap_reached"))
+        end
+      end
+      # Other queue gates perform independent checks. Count the stack edge
+      # reads and the per-definition terminal history lookups specifically.
+      [ sql.grep(/WHERE .*["`]jobs["`]\.["`]parent_job_id["`] (?:=|IN)/i).size,
+        sql.grep(/COALESCE\(work_units.kind, workflows.trigger_kind\)/i).size ]
+    end
+    baseline = reads.call(jobs.first(2))
+    expect(baseline).to all(be_positive)
+    expect(reads.call(jobs)).to eq(baseline)
+
+    Workflow.create!(job: jobs.first, trigger_kind: "rebase", state: "succeeded")
+    expect(processor.send(:blockage_for, jobs.first.reload, consume_override: true)[:blocked_reason]).to be_nil
+  end
+
   it "rechecks the circuit at dispatch and starts a new history after success" do
     2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit") }
     definition = "auto_merge"
