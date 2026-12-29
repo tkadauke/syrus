@@ -1631,9 +1631,7 @@ function LatestWorkflow({ job }: { job: DashboardJobItem }) {
         ) : null}
         <StatusPill state={job.latest_workflow_state} />
       </div>
-      {progress && progress.step && progress.completed >= 0 && progress.completed < progress.total ? (
-        <WorkflowProgress progress={progress} />
-      ) : null}
+      {progress && progress.step && progress.completed >= 0 && progress.completed < progress.total ? <WorkflowProgress progress={progress} /> : null}
     </div>
   )
 }
