@@ -72,7 +72,7 @@ RSpec.describe AgentProviders do
         raise "summary failed" if dirs.size == 2
         :ok
       end
-      call = -> { adapter.run_once(prompt: "summary", log_sink: ->(*) {}, timeout: 10, max_turns: 1) }
+      call = -> { adapter.run_once(prompt: "summary", log_sink: ->(*) { }, timeout: 10, max_turns: 1) }
       expect(call.call).to eq(:ok)
       expect { call.call }.to raise_error("summary failed")
       expect(call.call).to eq(:ok)

@@ -572,5 +572,4 @@ RSpec.describe ManualAgenticRun::GithubAccess do
       proxy&.stop
     end
   end
-
 end
