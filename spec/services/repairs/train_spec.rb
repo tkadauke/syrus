@@ -98,13 +98,46 @@ RSpec.describe Repairs::Train do
     expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved approved])
   end
 
+  [ false, true ].each do |eject|
+    it "refuses a new prerequisite on a #{eject ? 'deferred' : 'later'} member committed before the Job locks" do
+      conflict(jobs.second) if eject
+      inserted = false
+      allow(Lineage).to receive(:lock_all!).and_wrap_original do |original, records|
+        if !inserted && records.map(&:id) == jobs.map(&:id) && records.all?(Job)
+          inserted = true
+          # Simulate the row committed by another transaction without taking
+          # that writer's locks in the repair transaction.
+          JobDependency.insert_all!([ { job_id: jobs.first.id, depends_on_job_id: jobs.second.id, source: "manual" } ])
+        end
+        original.call(records)
+      end
+
+      expect { repair(eject: eject ? jobs.second.id : nil) }.to raise_error(PendingActions::PreconditionMoot) do |error|
+        expect(error.reason_code).to eq("train_members_changed")
+      end
+      expect(inserted).to be(true)
+      expect(MergeTrain.where(epic:).count).to eq(1)
+      expect(train.members.reload.map(&:state)).to eq(%w[failed failed failed])
+      expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved approved])
+    end
+  end
+
   it "loads parent and dependency targets before scanning the recorded order" do
     jobs.second.update_column(:parent_job_id, jobs.first.id)
     jobs.last.dependencies.create!(depends_on_job: jobs.second, source: :manual)
-    rows = described_class.new(train).members
+    candidate = described_class.new(train)
+    loads = 0
+    count_edges = ->(event) { loads += 1 if event.payload[:name] == "JobDependency Load" }
+    ActiveSupport::Notifications.subscribed(count_edges, "sql.active_record") do
+      expect(candidate.send(:ordered?)).to be(true)
+    end
+    expect(loads).to eq(1)
+    rows = candidate.members
     expect(rows.second.job.association(:parent_job)).to be_loaded
     expect(rows.map { |row| row.job.association(:dependencies).loaded? }).to all(be(true))
-    expect(rows.last.job.dependencies.first.association(:depends_on_job)).to be_loaded
+    edge = rows.last.job.dependencies.first
+    expect(edge.association(:depends_on_job)).to be_loaded
+    expect(edge.depends_on_job.association(:deployment_stage_statuses)).to be_loaded
   end
 
   it "offers the same source on the Epic and every member, gated by execution access" do
