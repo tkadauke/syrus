@@ -134,6 +134,52 @@ RSpec.describe BreakGlass::Workspace do
     expect(run.step_agent_diff).to include("-broken", "+original")
   end
 
+  %w[info info/exclude].each do |component|
+    [ :initial, :reuse ].each do |phase|
+      it "refuses a linked .git/#{component} during #{phase} without changing the target" do
+        seed(source)
+        workspace.setup if phase == :reuse
+        checkout = phase == :initial ? source : workspace.path
+        external = Pathname(@root).join("external")
+        external.mkdir
+        sentinel = external.join("exclude")
+        sentinel.write("private")
+        link = checkout.join(".git", component)
+        FileUtils.remove_entry(link)
+        link.make_symlink(component == "info" ? external : sentinel)
+
+        expect { workspace.setup }.to raise_error(described_class::Unavailable) do |error|
+          expect(error.declared_problem.code.to_s).to eq("workspace_checkout_invalid")
+        end
+        expect(sentinel.read).to eq("private")
+        expect(workspace.path).not_to exist if phase == :initial
+      end
+    end
+  end
+
+  it "uses trusted configuration and disables retained hooks for publication, including after reuse" do
+    seed(source)
+    hook = source.join(".git/hooks/pre-push")
+    hook.write("#!/bin/sh\necho \"$2\" > hook-ran\nexit 1\n")
+    hook.chmod(0o755)
+    remote = Pathname(@root).join("dummy-credential.git")
+    git.run("init", "--bare", remote.to_s)
+    [ source, workspace.path ].each do |checkout|
+      git.run("config", "core.hooksPath", ".git/hooks", chdir: checkout.to_s)
+      git.run("config", "url.invalid.pushInsteadOf", remote.to_s, chdir: checkout.to_s)
+      workspace.setup
+      expect(git.run("remote", "get-url", "origin", chdir: workspace.path.to_s).strip).to eq(repository.remote_url)
+      expect(git.run("config", "core.hooksPath", chdir: workspace.path.to_s).strip).to eq("/dev/null")
+    end
+
+    step = workflow.steps.create!(kind: "push", position: 1)
+    push = Steps::Push.new(Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude"))
+    push.send(:push_branch, git, remote.to_s)
+    expect(workspace.path.join("hook-ran")).not_to exist
+    expect(git.run("rev-parse", "refs/heads/repair", chdir: remote.to_s)).to eq(git.run("rev-parse", "HEAD", chdir: source.to_s))
+    expect(git.run("config", "core.hooksPath", chdir: source.to_s).strip).to eq(".git/hooks")
+  end
+
   it "refuses a busy source even when recovery could be attempted" do
     seed(source)
     lock = WorkflowWorkspace.lock_path_for(failed)
