@@ -96,7 +96,7 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   it "registers seven confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
-    expect(definitions.size).to eq(14)
+    expect(definitions.size).to eq(15)
     definitions = definitions.select { |entry| DataInvariants::PermissionProvider::VIEW_OPERATIONS.key?(entry[:name]) }
     expect(definitions.size).to eq(7)
     definitions.each do |definition|

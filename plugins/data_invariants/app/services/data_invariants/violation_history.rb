@@ -27,7 +27,7 @@ module DataInvariants
         summary[:resolution_check] = basis[2].to_i if check_access && record.rule.checks.exists?(id: basis[2])
       end
       jobs = ReadQueries.new(@views, violation_id: record.id, before_id: jobs_before).list_data_invariant_job_links
-      { violation: summary, episodes: episodes, related_before: more, jobs: jobs[:job_links],
+      { violation: summary, filing: JobFiling.new(record.rule, @access.context).preview(record.id), episodes: episodes, related_before: more, jobs: jobs[:job_links],
         jobs_before: jobs[:next_before_id] }.merge(events(record, before, check_access))
     end
 
