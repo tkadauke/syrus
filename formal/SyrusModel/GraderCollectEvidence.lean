@@ -164,5 +164,17 @@ theorem rerun_pass_only_on_evidence {ci : Bool} (batch : List RerunEntry)
       exact False.elim (kept ((RepairReuse.rerun_graders_never_carries_red_forward e.member).mp hreset))
     · rfl
 
+/-- A review decision can release the review continuation only. The grader
+collector still requires the complete independent plan before consuming. -/
+def afterReview (released : Bool) (input : List Evidence) : Nat :=
+  if released then (collect false input).overridesConsumed else 0
+
+theorem review_preserves_grader_gate (released : Bool) (input : List Evidence)
+    (h : afterReview released input > 0) :
+    released = true ∧ (applyOverrides input).1.all accepted = true := by
+  cases released with
+  | false => simp [afterReview] at h
+  | true => exact ⟨rfl, override_consumed_only_when_gate_can_advance (by simpa [afterReview] using h)⟩
+
 end GraderCollectEvidence
 end SyrusModel

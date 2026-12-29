@@ -154,6 +154,24 @@ RSpec.describe "Job repair availability conformance", type: :request do
     [ job, workflow, run ]
   end
 
+  it "offers only the bound budget retry and rechecks it on submission" do
+    job, workflow, run = failed_attempt
+    provider = AgentProviders.for(run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    run.update!(agent_outcome: "error_max_turns", artifacts: { "exhausted_turn_budget" => 42 })
+    option = payload(job).dig("actions", "agent_retries").sole
+    expect(option).to include("operation" => "increase_budget", "max_turns" => 84)
+    post option.fetch("path").sub(option.fetch("choice"), "stale"), as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workflow.reload).to be_failed
+    post option.fetch("path"), as: :json
+    expect(response).to have_http_status(:ok)
+    expect(workflow.reload.latest_run.artifacts.dig("operator_retry", "max_turns")).to eq(84)
+    expect(job.recovery_interventions.last.action).to eq("increase_budget")
+  end
+
   it "preserves a no-progress guidance requirement after workspace cleanup" do
     job, workflow, run = failed_attempt(cleaned_up: true)
     workflow.update!(failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
@@ -332,7 +350,7 @@ RSpec.describe "Job repair availability conformance", type: :request do
     entries = payload(job).dig("actions", "repair_availability")
     executable = %w[
       retry_step retry_from_source rerun_graders resume_session answer_question repair_ci new_attempt rebase
-      rebuild_train eject_member hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
+      rebuild_train eject_member hold close_no_change abandon release_lock recheck_external increase_budget switch_provider reconcile break_glass approve reopen
     ]
     reserved = Repairs::Availability::OPERATIONS - executable
 

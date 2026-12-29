@@ -23,6 +23,126 @@ models:
       rows; the mirrored `active?` predicate pins the same status definition for
       the locked recheck.
   mirrors:
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    constant: BUDGET
+    sha: 2678f6a2f7d93249
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    constant: AUTH
+    sha: aaad8ab9dea42d8d
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: initialize
+    sha: 86b0b62bf627353e
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: choices
+    sha: 48a11dd1983e1950
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: run
+    sha: abfd34d02d5fa363
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: job
+    sha: 458f79b8c53c29e3
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: user
+    sha: 6fc0b38c54669d80
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: code
+    sha: e54620b89a182a3c
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: matches_source?
+    sha: a67cf0526afde63f
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: account_for
+    sha: 8b173132909cd356
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: usable?
+    sha: 8c01dfc65b261800
+  - path: app/services/repairs/agent_retry.rb
+    owner: AgentRetry
+    method: current_choice
+    sha: cb4c3721fa2a7ab2
+  - path: app/services/repairs/agent_retry.rb
+    owner: Choice
+    method: identity
+    sha: bd4984faeb092bf1
+  - path: app/services/repairs/agent_retry.rb
+    owner: Choice
+    method: attributes
+    sha: 01c8e1ff430163a5
+  - path: app/services/repairs/agent_retry.rb
+    owner: Choice
+    method: presentation
+    sha: 1bfc1e205a87d6d9
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: initialize
+    sha: c938a4cd5a0049f1
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: selection
+    sha: 61f09d3e1ea626d1
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: probe?
+    sha: 78c1c7ef00159a58
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: enqueue_probe
+    sha: f69f2f581970f14f
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: execute
+    sha: a11b1d3e8aac3dbf
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: recovery_action
+    sha: afc55c8b71f144c8
+  - path: app/services/retry_jobs/modes/agent_retry.rb
+    owner: AgentRetry
+    method: preflight
+    sha: 1f2baebb94445381
+  - path: app/jobs/recheck_agent_job.rb
+    owner: RecheckAgentJob
+    method: perform
+    sha: 89c7e40a9e5ec77c
+  - path: app/jobs/recheck_agent_job.rb
+    owner: RecheckAgentJob
+    method: finish
+    sha: ba1b65e1aaf3e207
+  - path: app/services/provider_probes/request.rb
+    owner: Request
+    method: initialize
+    sha: d28b4bc5827c61ea
+  - path: app/services/provider_probes/request.rb
+    owner: Request
+    method: invoke
+    sha: 7688f59e9a896af1
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: passed_probe?
+    sha: 9780a4deff0f5111
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: build_run_for!
+    sha: 529cf36cf61c182f
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: 399effc1c7778ab1
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: run_agent
+    sha: 8faf84496d9ed5be
   - path: app/services/provider_routing/hold_admission.rb
     owner: HoldAdmission
     method: apply!

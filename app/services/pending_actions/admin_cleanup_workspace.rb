@@ -56,7 +56,7 @@ module PendingActions
         )
       end
 
-      Repairs::Availability.for(workflow.job).fetch("recheck_external")
+      nil
     end
   end
 end

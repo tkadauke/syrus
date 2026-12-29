@@ -23,11 +23,15 @@ const ACTION_KEYS: Record<JobRecoveryDecision["recommended_action"], string> = {
 }
 
 const HISTORY_ACTIONS: Record<string, string> = {
+  increase_budget: "recovery_increased_budget",
+  switch_provider: "recovery_switched_provider",
+  recheck_external: "recovery_rechecked_provider",
   hold: "recovery_held",
   release_lock: "recovery_locks_released"
 }
 
 const HISTORY_REASONS: Record<string, string> = {
+  recheck_external: "recovery_rechecked_provider",
   scheduled_retry: "recovery_scheduled_retry",
   queued_relaunch: "recovery_queued_relaunch",
   runaway_protection: "recovery_runaway_protection",
@@ -44,6 +48,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const repairs = <RepairControls command={command} payload={payload} />
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
   const rerun = payload.actions.can_write ? payload.actions.rerun_graders_action : null
+  const choices = payload.actions.can_write ? payload.actions.agent_retries ?? [] : []
   const closure = decision.mode === "closure"
   const operatorDirected = decision.recommended_action === "operator_only"
   const action =
@@ -121,6 +126,11 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
             {operatorDirected && !rerun ? t("recovery_available_options") : t("recovery_next_step", { action: rerun?.label ?? actionLabel })}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {choices.map((option) => (
+              <Button key={option.choice} disabled={command.isPending} onClick={() => command.mutate({ method: "post", path: option.path })}>
+                {option.label}
+              </Button>
+            ))}
             {rerun ? (
               <Button disabled={command.isPending} onClick={() => command.mutate({ method: "post", path: rerun.path })}>
                 {rerun.label}
@@ -143,7 +153,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
           <p className="text-xs text-text-muted">{blocker.message}</p>
         ) : !payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{t("recovery_action_permission_disabled")}</p>
-        ) : !action && !closure && !rerun ? (
+        ) : !action && !closure && !rerun && !choices.length ? (
           <p className="text-xs text-text-muted">{t(operatorDirected ? "recovery_operator_no_action" : "recovery_action_unavailable")}</p>
         ) : null}
         <details className="text-xs text-text-muted">
