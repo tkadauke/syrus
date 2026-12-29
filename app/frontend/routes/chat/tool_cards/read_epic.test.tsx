@@ -47,6 +47,7 @@ describe("read_epic tool card", () => {
         display_number: "the Tier 1 tool-card work",
         title: "Tier 1 Custom Tool Cards",
         state: "running",
+        depends_on_jobs: [{ unresolved_ref: "api-rollout", satisfaction_mode: "landed" }],
         depends_on_epics: [{ id: 288, display_number: "EPIC-58", title: "Extension point", state: "merged" }],
         dependent_epics: [{ id: 300, display_number: "EPIC-70", title: "Tier 2", state: "pending" }]
       },
@@ -55,6 +56,7 @@ describe("read_epic tool card", () => {
 
     render(<>{readEpicToolCard.renderExpanded(context({ parsedResult }))}</>)
 
+    expect(screen.getByText("api-rollout")).toBeInTheDocument()
     expect(screen.getByText("Depends on")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "EPIC-58" })).toHaveAttribute("href", "/epics/288")
     expect(screen.getByText(/merged/)).toBeInTheDocument()
