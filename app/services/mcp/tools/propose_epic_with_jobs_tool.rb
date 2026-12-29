@@ -414,6 +414,7 @@ module Mcp::Tools
           next if job[:depends_on].any? || job[:depends_on_job_ids].any? || job[:depends_on_epic_ids].any?
 
           job[:depends_on] = [ jobs.fetch(index - 1).fetch(:slug) ]
+          job[:dependency_requirements] = ProposalJobDependencyRequirements.normalize([], depends_on_slugs: job[:depends_on])
         end
       end
 
