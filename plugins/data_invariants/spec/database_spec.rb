@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
 require "pg"
 require "mysql2"
 
@@ -99,6 +100,7 @@ RSpec.describe DataInvariants::Database do
 
   describe "PostgreSQL" do
     let(:client) { instance_double(PG::Connection) }
+    include_context "responsive PostgreSQL connection"
     let(:result) { instance_double(PG::Result) }
 
     before do
@@ -110,7 +112,7 @@ RSpec.describe DataInvariants::Database do
       PG::UndefinedTable => :invalid_schema }.each do |error, status|
       it "reports #{error} during planning without disclosing diagnostics" do
         allow(PG).to receive(:connect).and_yield(client)
-        allow(client).to receive(:exec)
+        allow(client).to receive(:send_query)
         expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, [])
         expect(client).to receive(:set_single_row_mode)
         expect(client).to receive(:get_result).and_return(result)
@@ -126,7 +128,7 @@ RSpec.describe DataInvariants::Database do
     it "does not dispatch a read when cancelled as EXPLAIN finishes" do
       cancelled = false
       allow(PG).to receive(:connect).and_yield(client)
-      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query)
       expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, [])
       expect(client).to receive(:set_single_row_mode)
       allow(client).to receive(:get_result).and_return(result, nil)
@@ -134,12 +136,12 @@ RSpec.describe DataInvariants::Database do
       expect(result).to receive(:each).and_yield({ "QUERY PLAN" => "Seq Scan on accounts (cost=1)" })
       expect(result).to receive(:clear) { cancelled = true }
       expect(test_draft(cancelled: -> { cancelled })).to include(status: :cancelled, rows: 0)
-      expect(client).to have_received(:exec).with("ROLLBACK")
+      expect(client).to have_received(:send_query).with("ROLLBACK")
     end
 
     it "orders real and double precision cursors using the installed PostgreSQL decoders" do
       allow(PG).to receive(:connect).and_yield(client)
-      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query)
       allow(client).to receive(:send_query_params)
       allow(client).to receive(:set_single_row_mode)
       allow(client).to receive(:get_result).and_return(nil)
@@ -155,6 +157,46 @@ RSpec.describe DataInvariants::Database do
       end
     end
 
+    it "checks preview cancellation during a blocked write" do
+      cancelled = false
+      allow(PG).to receive(:connect).and_yield(client)
+      allow(client).to receive(:send_query)
+      allow(client).to receive(:flush).and_return(false)
+      socket = double("socket")
+      allow(client).to receive(:socket_io).and_return(socket)
+      expect(socket).to receive(:wait_writable).with(0.25).once do
+        cancelled = true
+        nil
+      end
+      expect(test_draft(cancelled: -> { cancelled })).to include(status: :cancelled, rows: 0)
+    end
+
+    %i[setup stream].each do |phase|
+      it "closes a stalled PostgreSQL connection during #{phase} at the client deadline" do
+        closed = false
+        allow(PG).to receive(:connect) do |&block|
+          block.call(client)
+        ensure
+          closed = true
+        end
+        stalled = phase == :setup
+        allow(client).to receive(:send_query)
+        allow(client).to receive(:send_query_params) { stalled = true }
+        allow(client).to receive(:set_single_row_mode)
+        time = 0.0
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { time }
+        allow(client).to receive(:block) do |seconds|
+          time += seconds if stalled
+          !stalled
+        end
+        expect { database.each_row("SELECT 1", timeout_ms: 600) { } }.to raise_error(DataInvariants::RuntimeBudget::Exhausted)
+        expect(time).to be_within(0.001).of(0.6)
+        expect(closed).to be(true)
+        expect(client).not_to have_received(:send_query).with("ROLLBACK")
+      end
+    end
+
     it "clears a failed result and exits the connection block without sending further commands" do
       closed = false
       allow(PG).to receive(:connect) do |&block|
@@ -162,8 +204,8 @@ RSpec.describe DataInvariants::Database do
       ensure
         closed = true
       end
-      expect(client).to receive(:exec).with("BEGIN READ ONLY")
-      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 5000")
+      expect(client).to receive(:send_query).with("BEGIN READ ONLY")
+      expect(client).to receive(:send_query).with("SET LOCAL statement_timeout = 5000")
       expect(client).to receive(:send_query_params).with(/EXPLAIN SELECT/, [])
       expect(client).to receive(:set_single_row_mode)
       expect(client).to receive(:get_result).and_return(result)
@@ -177,8 +219,8 @@ RSpec.describe DataInvariants::Database do
     it "leases a restricted login, streams typed parameters and clears each result" do
       expect(PG).to receive(:connect).with(hash_including(host: "reports.example.org", password: "private-login",
         user: "reader", dbname: "reports", sslmode: "verify-full")).and_yield(client)
-      expect(client).to receive(:exec).with("BEGIN READ ONLY").ordered
-      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 750").ordered
+      expect(client).to receive(:send_query).with("BEGIN READ ONLY").ordered
+      expect(client).to receive(:send_query).with("SET LOCAL statement_timeout = 750").ordered
       expect(client).to receive(:send_query_params).with("WITH x AS (SELECT $1 AS id) SELECT id, '?' FROM x",
         [ { type: 20, value: "42" } ]).ordered
       expect(client).to receive(:set_single_row_mode).ordered
@@ -187,7 +229,7 @@ RSpec.describe DataInvariants::Database do
       expect(result).to receive(:each).ordered.and_yield({ "id" => "42" })
       expect(result).to receive(:clear).ordered
       expect(client).to receive(:get_result).ordered.and_return(nil)
-      expect(client).to receive(:exec).with("ROLLBACK").ordered
+      expect(client).to receive(:send_query).with("ROLLBACK").ordered
       rows = []
       database.each_row("WITH x AS (SELECT ? AS id) SELECT id, '?' FROM x", binds: [ bind ], timeout_ms: 750) { |row| rows << row }
       expect(rows).to eq([ { "id" => "42" } ])
@@ -196,8 +238,8 @@ RSpec.describe DataInvariants::Database do
 
     it "reads raw aliases on both empty passes in one repeatable-read transaction" do
       allow(PG).to receive(:connect).and_yield(client)
-      expect(client).to receive(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
-      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 500").ordered
+      expect(client).to receive(:send_query).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
+      expect(client).to receive(:send_query).with("SET LOCAL statement_timeout = 500").ordered
       expect(client).to receive(:send_query_params).with("SELECT id FROM accounts", []).twice
       expect(client).to receive(:set_single_row_mode).twice
       allow(client).to receive(:get_result).and_return(result, nil, result, nil)
@@ -205,7 +247,7 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:fields).and_return([ "id" ])
       allow(result).to receive(:each)
       expect(result).to receive(:clear).twice
-      expect(client).to receive(:exec).with("ROLLBACK").ordered
+      expect(client).to receive(:send_query).with("ROLLBACK").ordered
 
       columns = []
       source = database.verify("SELECT id FROM accounts", binds: [], timeout_ms: 500,
@@ -219,7 +261,7 @@ RSpec.describe DataInvariants::Database do
     it "checks cancellation after consuming the first read's final result" do
       cancelled = false
       allow(PG).to receive(:connect).and_yield(client)
-      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query)
       expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, []).ordered
       expect(client).to receive(:send_query_params).with(/\ASELECT /, []).once.ordered
       expect(client).to receive(:set_single_row_mode).twice
@@ -244,13 +286,13 @@ RSpec.describe DataInvariants::Database do
       plan = instance_double(PG::Result, check: nil)
       expect(plan).to receive(:each).and_yield({ "QUERY PLAN" => "Seq Scan on private (cost=2)" })
       expect(plan).to receive(:clear)
-      expect(client).to receive(:exec).with("BEGIN READ ONLY").ordered
-      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 200").ordered
+      expect(client).to receive(:send_query).with("BEGIN READ ONLY").ordered
+      expect(client).to receive(:send_query).with("SET LOCAL statement_timeout = 200").ordered
       params = [ { type: 20, value: "42" } ]
       expect(client).to receive(:send_query_params).with("EXPLAIN SELECT $1 AS id", params).ordered
-      expect(client).to receive(:exec).with("ROLLBACK").ordered
-      expect(client).to receive(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
-      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 200").ordered
+      expect(client).to receive(:send_query).with("ROLLBACK").ordered
+      expect(client).to receive(:send_query).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
+      expect(client).to receive(:send_query).with("SET LOCAL statement_timeout = 200").ordered
       expect(client).to receive(:send_query_params).with("SELECT $1 AS id", params).ordered
       expect(client).to receive(:set_single_row_mode).twice
       allow(client).to receive(:get_result).and_return(plan, nil, result)

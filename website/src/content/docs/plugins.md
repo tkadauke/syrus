@@ -1232,8 +1232,9 @@ limits each read to two seconds and each check to 90 seconds and 50 page
 attempts. Row and JSON byte limits apply per read and across the check.
 Statement and connection counts carry across automatic retries. The default
 of four connection attempts allows three lag deferrals and a final attempt.
-Lower limits can stop a check sooner. A budget failure leaves the outcome
-unknown.
+Lower limits can stop a check sooner. PostgreSQL checks also enforce
+deadlines and poll for cancellation while waiting for a server response.
+A budget failure leaves the outcome unknown.
 
 Configure `replica_credential_id` before publishing to use a read replica.
 Checks never fall back to the primary. When available, check details show

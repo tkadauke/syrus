@@ -117,8 +117,11 @@ A single candidate query reads one page with one statement on one
 connection. Session setup and cleanup do not count as reads. Rule row
 and byte limits still apply separately to accepted candidates. Exceeding a
 budget leaves the outcome unknown and preserves the last completed cursor.
-Cancellation is checked between reads and during streaming. A blocked
-driver call may take until its timeout to return.
+Cancellation is checked between reads and during streaming. PostgreSQL
+also checks for cancellation while waiting for a response, including during
+session setup and replica observation. If the server stops responding, the
+worker closes the connection at the earlier of the read and check deadlines.
+A blocked MySQL call may take until its socket timeout to return.
 
 To prefer a read replica, configure `replica_credential_id` on the target
 before publishing. Publication, tests and checks use that credential.
