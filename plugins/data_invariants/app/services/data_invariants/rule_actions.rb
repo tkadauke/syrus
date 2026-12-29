@@ -19,19 +19,24 @@ module DataInvariants
 
     def activate
       rule = Rule.find(params[:id])
-      context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: rule_operator)
-      RuleActivation.new(rule, context).activate!(version_id: positive_id(params[:version_id]),
+      ActionPolicy.new(rule_context).authorize_activation!(rule.target, params[:operation])
+      RuleActivation.new(rule, rule_context).activate!(version_id: positive_id(params[:version_id]),
         operation: params[:operation], from_check_id: positive_id(params[:from_check_id]))
       render json: { rule: rule_payload(rule.reload) }
     end
 
     def disable
       rule = Rule.find(params[:id])
+      ActionPolicy.new(rule_context).authorize!(rule.target, :activate)
       RuleActivation.disable!(rule)
       render json: { rule: rule_payload(rule) }
     end
 
     private
+
+    def rule_context
+      @rule_context ||= Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: rule_operator)
+    end
 
     def positive_id(value)
       return if value.nil?
