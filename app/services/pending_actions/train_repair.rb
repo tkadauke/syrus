@@ -1,7 +1,12 @@
 module PendingActions
   class TrainRepair < Base
     def repair_action? = true
-    def repair_snapshot_targets = train.member_jobs
+
+    def repair_snapshot_targets
+      repair = Repairs::Train.new(train)
+      repair.refuse!(:not_applicable) unless repair.authorized?(user)
+      repair.members.map(&:job)
+    end
 
     def execute
       job = train.jobs.find(payload.fetch("job_id"))

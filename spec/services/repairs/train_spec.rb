@@ -140,6 +140,26 @@ RSpec.describe Repairs::Train do
     expect(edge.depends_on_job.association(:deployment_stage_statuses)).to be_loaded
   end
 
+  it "checks visibility once for all members and requires ownership of each" do
+    user.update!(global_role: "user") if user.admin?
+    candidate = described_class.new(train)
+    expect(Job).to receive(:visible_to).with(user).once.and_call_original
+    expect(candidate.authorized?(user)).to be(true)
+    jobs.last.update!(owner_user: Factories.user)
+    expect(described_class.new(train).authorized?(user)).to be(false)
+    expect(described_class.new(train).authorized?(Factories.user(admin: true))).to be(true)
+  end
+
+  it "refuses to snapshot the train after a member changes owner" do
+    user.update!(global_role: "user") if user.admin?
+    invocation = PendingActions::ApiInvocation.new(action_key: "rebuild_merge_train", user:, reason: "Retry",
+      payload: { job_id: jobs.first.id, train_id: train.id, heads: described_class.new(train).heads })
+    command = PendingActions::RebuildMergeTrain.new(invocation)
+    expect(command.repair_snapshot_targets).to eq(jobs)
+    jobs.last.update!(owner_user: Factories.user)
+    expect { command.repair_snapshot_targets }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
   it "offers the same source on the Epic and every member, gated by execution access" do
     expect(App::MergeTrainStatus.for_epic(epic, user:)[:repairs]).to include(operation: "rebuild_train", job_id: jobs.first.id)
     jobs.each do |job|

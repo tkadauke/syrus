@@ -56,7 +56,7 @@ module Mcp::Tools
 
         if operation
           return Mcp::Tools.invalid("operation and reason disagree") unless Repairs::JobOperation::CLOSURES[operation] == reason
-          return Mcp::Tools.invalid("Job unavailable") unless current_user.admin? || job.user_id == current_user.id
+          return Mcp::Tools.invalid("Job unavailable") unless JobPolicy.new(current_user, job).manage_execution?
           entry = Repairs::Availability.new(job).public_send(operation)
           return Mcp::Tools.invalid(entry.message) unless entry.available?
         end
