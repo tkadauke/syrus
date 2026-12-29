@@ -251,5 +251,38 @@ theorem steps_lock_safe {w w' : World nI nU nK} (hu : w.UniqueRuntime) (h : w.Ho
   | refl => exact ⟨hu, h⟩
   | tail _ hstep ih => exact step_lock_safe ih.1 ih.2 hstep
 
+/-- Model the locked mutation after authorization, key binding and dry-run
+    checks. The ownership world stores Workflow presence and terminal state.
+    It omits Runs and trigger kinds, so noLiveRun and blockedPrimary are
+    observations from the locked preflight, computed in Kernel.Preservation.
+    The latter veto applies only to stale-only cleanup of active holders. -/
+def releaseAllowed (u : Fin nU) (noLiveRun blockedPrimary : Bool) : Bool :=
+  let unit := w.unit u
+  noLiveRun && (unit.workflow.isNone || unit.workflowTerminal) &&
+    (unit.state.terminal || (unit.workflow.isSome && !blockedPrimary))
+
+def releaseLock (u : Fin nU) (noLiveRun blockedPrimary : Bool) : World nI nU nK :=
+  if w.releaseAllowed u noLiveRun blockedPrimary then
+    if (w.unit u).state.terminal then w.releaseAll u
+    else ((w.setState u .cancelled).releaseAll u).sync u
+  else w
+
+theorem release_lock_inactive (u : Fin nU) (k : Fin nK) (noLiveRun blockedPrimary : Bool)
+    (dropped : (w.releaseLock u noLiveRun blockedPrimary).holder k ≠ w.holder k) :
+    noLiveRun = true ∧ ((w.unit u).workflow.isNone || (w.unit u).workflowTerminal) = true ∧
+      ((w.releaseLock u noLiveRun blockedPrimary).unit u).state.terminal = true := by
+  unfold releaseLock at dropped ⊢
+  split
+  · rename_i allowed
+    unfold releaseAllowed at allowed
+    simp only [Bool.and_eq_true] at allowed
+    refine ⟨allowed.1.1, allowed.1.2, ?_⟩
+    split
+    · rename_i ht
+      simp [ht]
+    · simp [sync_unit, UnitState.terminal]
+  · rename_i denied
+    simp [denied] at dropped
+
 end World
 end SyrusModel

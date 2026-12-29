@@ -37,18 +37,15 @@ module RetryJobs
         workflow = source_workflow
         plan ||= Recovery::Plan.for(workflow)
         decision = RecoveryDecision.new(plan).decision
-        if guidance_required?(decision) && @retry_context.blank?
-          return RetryFailedStepEnqueuer::Result.new(
-            run: nil, workflow: nil, step: nil,
-            error: "Guidance is required to repair a grader loop that stopped for no measurable progress."
-          )
-        end
+        return refused("Guidance is required to repair a grader loop that stopped for no measurable progress.") if guidance_required?(decision) && @retry_context.blank?
+
         OperatorRetryContext.with_context(workflow, @retry_context) do
           arguments = {
             workflow:,
             failed_step: plan.step,
             disable_session_resume: plan.disable_session_resume?,
-            restart_grade_loop: plan.restart_grade_loop?
+            restart_grade_loop: plan.restart_grade_loop?,
+            availability_operation: :retry_step
           }
           arguments[:agent_provider] = alternate_provider(plan) if alternate_provider_recovery?(plan)
           RetryFailedStepEnqueuer.call(**arguments)
@@ -61,6 +58,10 @@ module RetryJobs
       end
 
       private
+
+      def refused(message)
+        RetryFailedStepEnqueuer::Result.new(run: nil, workflow: nil, step: nil, error: message)
+      end
 
       def guidance_required?(decision)
         decision.guidance == "required" && !decision.recommended_action.in?(%w[operator_only wait])

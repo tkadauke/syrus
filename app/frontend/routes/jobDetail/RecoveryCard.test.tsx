@@ -14,6 +14,67 @@ function payload(actions: Partial<JobDetailPayload["actions"]>, job: Record<stri
 }
 
 describe("RecoveryCard", () => {
+  it("confirms closure separately from retry and binds release to the offered holder", () => {
+    const control = command()
+    const operations = ["close_no_change", "abandon", "hold", "release_lock"]
+    const data = payload({
+      recovery_decision: { kind: "no_changes_produced", mode: "closure", recommended_action: "close_no_change", explanation: "No changes", evidence: {} },
+      repair_availability: Object.fromEntries(operations.map((operation) => [operation, { operation, status: "available" as const, available: true }])),
+      releasable_work_unit_id: 83
+    })
+    render(<RecoveryCard command={control} payload={data} />)
+    for (const [index, name] of ["Close as not needed", "Abandon Job", "Hold relaunches", "Release locks for WorkUnit 83"].entries()) {
+      fireEvent.click(screen.getByRole("button", { name }))
+      expect(control.mutate).toHaveBeenLastCalledWith({
+        method: "post",
+        path: `/api/v1/app/jobs/${data.job.id}/repair`,
+        body: index === 3 ? { operation: "release_lock", work_unit_id: 83 } : { operation: operations[index] },
+        confirm: expect.any(String)
+      })
+    }
+  })
+
+  it("describes hold and lock release history without exposing internal reason codes", () => {
+    const actor = { actor: "Operator", actor_type: "human", origin: "UI" }
+    const data = payload({
+      recovery_decision: { kind: "no_changes_produced", mode: "closure", recommended_action: "close_no_change", explanation: "No changes", evidence: {} },
+      recovery_timeline: [
+        { ...actor, id: 1, action: "hold", reason: "scheduled_retry" },
+        { ...actor, id: 2, action: "release_lock", reason: "inactive_holder" }
+      ]
+    })
+    render(<RecoveryCard command={command()} payload={data} />)
+    expect(screen.getByText("Relaunches held")).toBeVisible()
+    expect(screen.getByText("Scheduled retry")).toBeVisible()
+    expect(screen.getByText("Locks released")).toBeVisible()
+    expect(screen.getByText("Inactive lock holder")).toBeVisible()
+  })
+
+  it("releases a hold through the existing unpause command", () => {
+    const control = command()
+    const data = payload({
+      repair_availability: { hold: { operation: "hold", status: "hidden", available: false, reason_code: "already_paused" } }
+    })
+    render(<RecoveryCard command={control} payload={data} />)
+    fireEvent.click(screen.getByRole("button", { name: "Unpause Job" }))
+    expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: `/api/v1/app/jobs/${data.job.id}/unpause` })
+  })
+
+  it("offers a hold outside failed Jobs and hides lock release without an authorized holder", () => {
+    const data = payload(
+      {
+        repair_availability: {
+          hold: { operation: "hold", status: "available", available: true },
+          release_lock: { operation: "release_lock", status: "available", available: true }
+        }
+      },
+      { state: "queued" }
+    )
+    render(<RecoveryCard command={command()} payload={data} />)
+    expect(screen.getByRole("button", { name: "Hold relaunches" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: /Release locks/ })).toBeNull()
+  })
+
   it("explains measured and excluded failures before execution metadata", () => {
     render(
       <RecoveryCard
@@ -163,8 +224,8 @@ describe("RecoveryCard", () => {
           recovery_action: {
             key: "answer_question",
             label: "Answer question",
-            path: "/resume",
-            body: { source_run_id: 42, recovery_action: "answer_question" }
+            path: "/api/v1/app/agent_questions/7/answer",
+            body: { answer_question: true }
           }
         })}
       />
@@ -178,8 +239,8 @@ describe("RecoveryCard", () => {
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
       {
         method: "post",
-        path: "/resume",
-        body: { source_run_id: 42, recovery_action: "answer_question", retry_context: "Use PostgreSQL." }
+        path: "/api/v1/app/agent_questions/7/answer",
+        body: { answers: ["Use PostgreSQL."] }
       },
       expect.any(Object)
     )
@@ -263,6 +324,8 @@ describe("RecoveryCard", () => {
     expect(screen.queryByRole("heading", { name: "Recovery history" })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Retry with ..." }))
+    expect(screen.getByText("Pick a provider and add the feedback required for this retry prompt.")).toBeVisible()
+    expect(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)).toBeDisabled()
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Try a fresh implementation." } })
     fireEvent.click(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)!)
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(

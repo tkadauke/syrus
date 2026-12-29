@@ -67,6 +67,12 @@ module PendingActions
       define_method(:repair_snapshot_targets) { [ repair_action_job_or_nil ] }
     end
 
+    def self.availability_operation(operation = nil)
+      return @availability_operation = operation.to_s if operation
+
+      @availability_operation || (superclass.availability_operation if superclass.respond_to?(:availability_operation))
+    end
+
     def initialize(action)
       PendingActions::Invocation.assert_compatible!(action)
       @action = action
@@ -79,6 +85,20 @@ module PendingActions
 
     def authorize_execution!
       require_admin! if self.class.admin_only?
+    end
+
+    def validate_availability(errors)
+      entry = repair_availability_entry
+      return unless entry && !entry.available?
+
+      errors.add(:payload, entry.message)
+    end
+
+    def revalidate_availability!
+      entry = repair_availability_entry
+      return unless entry && !entry.available?
+
+      raise PreconditionMoot.new(entry.message, reason_code: entry.reason_code)
     end
 
     def perform
@@ -140,6 +160,14 @@ module PendingActions
     private
 
     attr_reader :action
+
+    def repair_availability_entry
+      operation = self.class.availability_operation
+      return unless operation.present?
+
+      job = repair_action_job_or_nil
+      Repairs::Availability.new(job).public_send(operation) if job
+    end
 
     def require_admin!
       raise ArgumentError, "Admin access required." unless user.admin?

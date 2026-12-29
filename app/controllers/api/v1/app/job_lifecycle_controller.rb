@@ -147,29 +147,42 @@ module Api
           artifacts = ctx.present? ? { "replay_context" => ctx } : nil
           agent_provider = params[:agent_provider].to_s.presence
 
+          mode = RetryJobs::Modes::Auto.new(job: job)
+          preflight = mode.preflight
+          unless preflight.eligible?
+            render_error("repair_unavailable", preflight.message, status: :unprocessable_content)
+            return
+          end
+
           selected_workflow = job.workflows.find_by(id: params[:branch_divergence_workflow_id])
           source_workflow = selected_workflow&.artifact("branch_divergence").present? ? selected_workflow : job.latest_workflow
-          result = RecoveryInterventions::Perform.call(
-            job:, source_workflow:, action: "rerun_check", mode: "auto",
-            actor_type: "operator", actor: Current.user, origin: "job_page",
-            reason: params[:reason], guidance: ctx.presence
-          ) do
-            RetryWorkflowEnqueuer.call(
-              job: job,
-              artifacts: artifacts,
-              agent_provider: agent_provider,
-              provider_validation: :retry_alternate
-            )
+          result = Job.transaction do
+            job.lock!
+            locked_preflight = mode.preflight
+            raise ArgumentError, locked_preflight.message unless locked_preflight.eligible?
+            mark_branch_divergence_retry_choice!(job)
+            RecoveryInterventions::Perform.call(
+              job:, source_workflow:, action: "rerun_check", mode: "auto",
+              actor_type: "operator", actor: Current.user, origin: "job_page",
+              reason: params[:reason], guidance: ctx.presence
+            ) do
+              RetryWorkflowEnqueuer.call(
+                job: job,
+                artifacts: artifacts,
+                agent_provider: agent_provider,
+                provider_validation: :retry_alternate
+              )
+            end
           end
           unless result.success?
             render_error("validation_failed", result.error, status: :unprocessable_content)
             return
           end
-          mark_branch_divergence_retry_choice!(job)
-
           Metrics::ProductUsage.record(:job_retried)
           notice = agent_provider.present? ? lifecycle_t("retry_enqueued_with_provider", provider: agent_provider.titleize) : lifecycle_t("retry_enqueued")
           render_job(job.reload, message: notice, changed: [ "workflows", "runs" ], tab: "workflows")
+        rescue ArgumentError => e
+          render_error("repair_unavailable", e.message, status: :unprocessable_content)
         end
 
         def retry_implementation
@@ -209,6 +222,10 @@ module Api
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
           source_workflow = job.latest_workflow
+          if (refusal = RestartJobs::Operation.preflight(job))
+            render_error("repair_unavailable", refusal, status: :unprocessable_content)
+            return
+          end
           new_job = nil
           RecoveryInterventions::Perform.call(
             job:, source_workflow:, action: "restart", mode: "restart",
@@ -401,6 +418,17 @@ module Api
           job.reopen!
           job.save!
           render_job(job.reload, message: reopen_notice(prior_reason), changed: [ "state" ])
+        end
+
+        def repair
+          job = find_mutable_job
+          return unless authorize_job_mutation!(job)
+
+          operation = params[:operation].to_s
+          Repairs::JobOperation.call(job:, operation:, user: Current.user, origin: "UI", work_unit_id: params[:work_unit_id])
+          render_job(job.reload, message: I18n.t("repairs.#{operation}.done"), changed: %w[state manual_pause workflows runs])
+        rescue PendingActions::PreconditionMoot => error
+          render_error(error.reason_code, error.message, status: :unprocessable_content)
         end
 
         def pause

@@ -1,6 +1,7 @@
 module PendingActions
   class ForceRebase < Base
     action_key "force_rebase"
+    availability_operation :rebase
 
     def perform
       job = repair_action_job
@@ -54,6 +55,21 @@ module PendingActions
     repairs_job!
 
     private
+
+    def repair_availability_entry
+      job = repair_action_job_or_nil
+      return unless job
+
+      entry = Repairs::Availability.for(job).fetch("rebase")
+      return entry unless entry.available? && job.branch_name.blank?
+
+      Repairs::Availability::Entry.new(
+        operation: "rebase",
+        status: "disabled",
+        reason_code: "missing_branch",
+        message: I18n.t("repairs.availability.missing_branch")
+      )
+    end
 
     def bypass_front_of_queue?
       payload.fetch("bypass_front_of_queue", true) != false

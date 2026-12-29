@@ -14,12 +14,13 @@ module App
       "operator_only" => "Operator decision needed"
     }.freeze
 
-    def self.for(job)
-      new(job).as_json
+    def self.for(job, can_release_lock: false)
+      new(job, can_release_lock:).as_json
     end
 
-    def initialize(job)
+    def initialize(job, can_release_lock: false)
       @job = job
+      @can_release_lock = can_release_lock
     end
 
     def as_json
@@ -29,7 +30,9 @@ module App
         recovery: recovery_action,
         failed_step: failed_step_action,
         failed_step_blocker: failed_step_blocker&.as_json,
-        implementation: implementation_action
+        implementation: implementation_action,
+        availability: repair_availability.entries.transform_values(&:as_json),
+        releasable_work_unit_id: repair_availability.releasable_unit&.id
       }
     end
 
@@ -63,14 +66,7 @@ module App
     end
 
     def failed_step_action
-      return if job.no_change_needed?
-      return if latest_workflow&.infrastructure_workflow?
-      return if branch_divergence_resolved?
-      return unless latest_workflow&.retry_available?
-      return unless failed_step
-      return unless RetryFailedStepEnqueuer.resumable?(workflow: latest_workflow, failed_step:)
-      return if merge_train_dispatch_blocked?
-      return if failed_step_blocker
+      return unless repair_availability.retry_step.available?
 
       {
         key: "retry_failed_step",
@@ -85,7 +81,7 @@ module App
 
     def recovery_action
       action = recovery_decision.recommended_action
-      return if action.in?(%w[operator_only wait])
+      return if action.in?(%w[operator_only wait close_no_change abandon])
 
       if action == "fresh_implementation"
         return implementation_action&.merge(label: recovery_action_label)
@@ -93,7 +89,13 @@ module App
 
       source_run_id = recovery_decision.evidence[:source_run_id]
       if action.in?(%w[resume answer_question])
-        return unless source_run_id
+        if action == "answer_question"
+          question = AgentQuestion.active.joins(:run).find_by(runs: { job_id: job.id })
+          return unless question
+          return { key: action, label: recovery_action_label, path: "/api/v1/app/agent_questions/#{question.id}/answer", body: { answer_question: true } }
+        end
+
+        return unless source_run_id && repair_availability.resume_session.available?
 
         return {
           key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",
@@ -103,6 +105,10 @@ module App
 
       base = failed_step_action
       base&.merge(key: action, label: recovery_action_label, body: { recovery_action: action })
+    end
+
+    def repair_availability
+      @repair_availability ||= Repairs::Availability.new(job, can_release_lock: @can_release_lock)
     end
 
     def failed_step_blocker

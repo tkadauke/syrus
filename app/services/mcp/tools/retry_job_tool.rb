@@ -90,7 +90,7 @@ module Mcp::Tools
           end
           [ job.id, { job:, source:, decision:, effective_mode: } ]
         end
-        operator_decisions = recoveries.values.select { |recovery| recovery[:effective_mode] == "operator_only" }
+        operator_decisions = recoveries.values.select { |recovery| recovery[:effective_mode].in?(%w[operator_only closure]) }
         if operator_decisions.any?
           return Mcp::Tools.invalid(
             "Recovery requires an operator decision; inspect the recovery evidence and choose an explicit supported retry mode."

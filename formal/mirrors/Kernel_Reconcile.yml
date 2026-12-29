@@ -1,6 +1,10 @@
 models:
 - model: Kernel/Reconcile.lean
   mirrors:
+  - path: app/services/repair_preflight.rb
+    owner: RepairPreflight
+    method: terminal_lock_blockers
+    sha: 6ad505c9750e5459
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: classify_terminal_workflows_with_active_descendants
@@ -36,7 +40,7 @@ models:
   - path: app/services/work_units/terminal_workflow_sync.rb
     owner: TerminalWorkflowSync
     method: sync_work_unit_from_terminal_workflow
-    sha: 6b2924751230ef31
+    sha: 55a98cfbfe6581d2
   - path: app/models/workflow.rb
     owner: Workflow
     method: cancel_active_descendants!

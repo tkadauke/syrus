@@ -1,13 +1,17 @@
 module PendingActions
   class AdminRetryStep < Base
     action_key "admin_retry_step"
+    availability_operation :retry_step
 
     def execute
       workflow = Workflow.find(payload.fetch("workflow_id"))
       step_slug = payload.fetch("step_slug").to_s
       failed_step = RetryFailedStepEnqueuer.failed_step_for(workflow)
       unless failed_step&.kind == step_slug
-        raise ArgumentError, "Step '#{step_slug}' is not the retryable failed step on #{workflow.slug}."
+        raise PreconditionMoot.new(
+          "Step '#{step_slug}' is no longer the retryable failed step on #{workflow.slug}.",
+          reason_code: "failed_step_changed"
+        )
       end
 
       progress!("Retrying #{step_slug} in #{workflow.slug}...")
@@ -47,6 +51,13 @@ module PendingActions
     def repair_snapshot_targets
       workflow = Workflow.find_by(id: payload["workflow_id"])
       [ workflow&.job ]
+    end
+
+    private
+
+    def repair_availability_entry
+      workflow = Workflow.find_by(id: payload["workflow_id"])
+      Repairs::Availability.for(workflow.job).fetch("retry_step") if workflow
     end
   end
 end

@@ -27,7 +27,7 @@ RSpec.describe RetryJobs::Modes::FailedStep do
     described_class.new(job: job, source_workflow_id: workflow.id, retry_context: "Add the two legacy entries.").execute
 
     expect(RetryFailedStepEnqueuer).to have_received(:call).with(
-      workflow:, failed_step: nil, disable_session_resume: false, restart_grade_loop: false
+      workflow:, availability_operation: :retry_step, failed_step: nil, disable_session_resume: false, restart_grade_loop: false
     )
     expect(workflow.reload.artifact("replay_context")).to include("Add the two legacy entries.")
   end

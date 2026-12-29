@@ -709,6 +709,7 @@ RSpec.describe "Filters::Chips" do
         repository: repo,
         issue_number: 6,
         state: "approved",
+        landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
         landing_failure_reason: "landing start blocked: workflow admission budget"
       )
       repair_running = Factories.job_record(repository: repo, issue_number: 7, state: "failed")
@@ -744,6 +745,7 @@ RSpec.describe "Filters::Chips" do
         repository: repo,
         issue_number: 44,
         state: "approved",
+        landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
         landing_failure_reason: "landing start blocked: workflow admission budget"
       )
       healthy = Factories.job_record(repository: repo, issue_number: 43, state: "approved")

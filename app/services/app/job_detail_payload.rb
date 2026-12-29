@@ -1318,7 +1318,7 @@ module App
       planned_execution_override = runtime_inputs.fetch(:planned_execution_override)
 
       retry_restart_actions = action_eligibility_phase("retry_restart") do
-        retry_actions = ::App::JobRetryActions.for(@job)
+        retry_actions = ::App::JobRetryActions.for(@job, can_release_lock: writable && can_administer)
         {
           recovery_decision: retry_actions[:recovery_decision],
           recovery_timeline: retry_actions[:recovery_timeline],
@@ -1328,11 +1328,9 @@ module App
           can_retry_from_failed_step: writable && retry_actions[:failed_step].present?,
           retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
           retry_implementation_action: writable ? retry_actions[:implementation] : nil,
-          can_restart: writable && !active_runtime_work && !@job.backlog? && !@job.cron? && !@job.no_change_needed? &&
-            (
-              (@job.closed? && @job.infrastructure?) ||
-              (@job.failed? && retry_actions[:implementation].blank? && retry_actions[:failed_step].blank? && @job.landing_failure_reason.blank?)
-            ),
+          repair_availability: retry_actions[:availability],
+          releasable_work_unit_id: retry_actions[:releasable_work_unit_id],
+          can_restart: writable && RestartJobs::Operation.preflight(@job).nil?,
           reset_job_action: reset_job_action(writable),
           retry_agent_options: @job.retry_with_agent_providers(
             configured_agent_providers: configured_agent_providers
@@ -1360,6 +1358,7 @@ module App
       end
 
       pr_landing_actions = action_eligibility_phase("pr_landing") do
+        repair_availability = Repairs::Availability.new(@job)
         # Investigation Jobs share :implemented with the normal approve-and-land
         # pipeline, but reviewing one ends in Close rather than Approve.
         approvable_job = @job.implemented? && !@job.approved? && !@job.investigation?
@@ -1372,10 +1371,10 @@ module App
             !RebaseWorkflowSelector.active_merge_train_for_stack?(@job),
           can_check_mergeability: writable && mutable_runtime_job && has_tracked_pr,
           can_recheck_pr_checks: writable && mutable_runtime_job && has_tracked_pr && @job.pr_checks_state.in?(%w[failing pending]),
-          can_approve: can_review && approvable_job && @job.can_add_job_approval?(@user),
+          can_approve: can_review && approvable_job && @job.can_add_job_approval?(@user) && repair_availability.approve.available?,
           can_unapprove: can_review && @job.may_unapprove?,
           can_close_investigation: writable && @job.investigation? && @job.implemented?,
-          can_reopen: writable && @job.closed? && !@job.infrastructure?,
+          can_reopen: writable && repair_availability.reopen.available?,
           can_unland: writable && Unlanding::Eligibility.enabled? && unland_json(@job)[:state] == "landed",
           can_override_pr_checks_landing_blocker: writable && landing_blocker_overridable,
           can_override_inherited_pr_checks: writable && landing_blocker_overridable,

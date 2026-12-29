@@ -915,8 +915,12 @@ export function RetryFeedbackDialog({
     if (required && !trimmedFeedback) return
 
     const body = { ...(input.body as Record<string, unknown> | undefined) }
+    if (body.answer_question) {
+      delete body.answer_question
+      body.answers = [trimmedFeedback]
+    }
     if (provider && provider !== defaultProvider) body.agent_provider = provider
-    if (trimmedFeedback) body.retry_context = trimmedFeedback
+    if (trimmedFeedback && !body.answers) body.retry_context = trimmedFeedback
     command.mutate({ ...input, method: "post", body }, { onSuccess: onClose })
   }
 
@@ -940,7 +944,9 @@ export function RetryFeedbackDialog({
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100" id="retry-feedback-title">
               {t("retry_feedback_title")}
             </h2>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("retry_feedback_description")}</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {t(required ? "retry_feedback_description_required" : "retry_feedback_description")}
+            </p>
           </div>
           <button
             aria-label={t("close_retry_feedback")}

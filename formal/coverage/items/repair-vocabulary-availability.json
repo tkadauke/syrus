@@ -1,0 +1,17 @@
+{
+  "id": "repair-vocabulary-availability",
+  "area": "recovery",
+  "title": "Offered repair operations agree with their ordered executor gates",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Repairs::Availability, RetryFailedStepEnqueuer",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "RepairVocabulary.lean",
+  "notes": "offered_iff_accepted symbolically proves agreement for all 26 vocabulary operations and every assignment of the gate vocabulary, including absence of an existing pull request for successful no-change closure; disabled_reason_is_failing_gate proves a reported gate actually fails. The generated request matrix samples accepted and refused states for each executable operation and pins reserved operations hidden. Status remains partial because persistence, authorization, live-worker observations, and concurrent post-render changes are assumptions represented by Boolean inputs rather than an exhaustive Ruby oracle; executor transactions and focused regressions cover those boundaries."
+}

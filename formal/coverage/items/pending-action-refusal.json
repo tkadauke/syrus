@@ -1,0 +1,17 @@
+{
+  "id": "pending-action-refusal",
+  "area": "retries",
+  "title": "Unavailable repairs create no card and lapsed confirmations cancel as moot",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PendingActions::Base availability validation and ChatPendingAction confirmation",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PendingActionRefusal.card_only_if_available, PendingActionRefusal.confirm_or_moot",
+  "notes": "The Lean model proves the abstract two-check protocol: a pending card implies proposal-time availability, and confirmation after a valid proposal either confirms or cancels according to the recheck. Ruby conformance is intentionally side-effect based rather than executable: focused MCP specs establish refusal before persistence, while ChatPendingAction and per-command regression specs establish typed moot cancellation after a lapsed precondition. The model does not claim to prove each operation-specific availability predicate."
+}
