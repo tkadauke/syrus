@@ -38,6 +38,7 @@ module Steps
     TARGET_SELECTIONS_ARTIFACT_KEY = "grader_target_selections".freeze
 
     def call
+      Generate.require_verified_landing!(workflow)
       workspace.setup
       workflow.set_artifact!(CARRIED_FORWARD_ARTIFACT_KEY, [])
       workflow.set_artifact!(DEDUPLICATED_ARTIFACT_KEY, [])
