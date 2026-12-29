@@ -82,6 +82,45 @@ RSpec.describe Repairs::AgentRetry do
   context "after authentication failure" do
     let(:code) { "provider_auth_expired" }
 
+    it "finishes quietly when another probe reopens the workflow during the external call" do
+      retry_mode = mode("recheck_external")
+      first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      passed = ProviderProbes::ResultMapper::Result.new("passed", nil, {})
+      replacement = nil
+      allow(AgentProviders.for("claude")).to receive(:probe) do
+        unless replacement
+          replacement = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+          RecheckAgentJob.perform_now(replacement.id, user.id, "job_page")
+        end
+        passed
+      end
+
+      RecheckAgentJob.perform_now(first.id, user.id, "job_page")
+      expect(first.reload.result_code).to eq("passed")
+      expect(workflow.reload).to be_running
+      expect(step.runs.count).to eq(2)
+      expect(job.recovery_interventions.count).to eq(1)
+      expect { expect(retry_mode.enqueue_probe(actor: user, origin: "job_page")).to be_nil }
+        .not_to change(ProviderProbe, :count)
+    end
+
+    it "uses the locked Run when a repeatable-read snapshot still points at an older probe" do
+      retry_mode = mode("recheck_external")
+      first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      first.update!(state: "completed", result_code: "passed")
+      # SQLite cannot retain a MySQL pre-lock snapshot. Give the executor
+      # the exact choices a plain read in that snapshot would have returned.
+      stale = Repairs::Availability.new(job).offered_choices
+      replacement = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      expect(stale.first.source.artifacts["retry_probe_id"]).to eq(first.id)
+      allow_any_instance_of(Repairs::Availability).to receive(:offered_choices).and_return(stale)
+
+      expect(retry_mode.execute(probe: first)).not_to be_success
+      expect(run.reload.artifacts["retry_probe_id"]).to eq(replacement.id)
+      expect(workflow.reload).to be_failed
+      expect(step.runs.count).to eq(1)
+    end
+
     it "ignores a late pass from a superseded probe and admits only the current one" do
       retry_mode = mode("recheck_external")
       first, latest = Array.new(2) { retry_mode.enqueue_probe(actor: user, origin: "job_page") }

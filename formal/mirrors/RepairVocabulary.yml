@@ -12,7 +12,6 @@ models:
       matrix in spec/requests/api/v1/app/repair_availability_conformance_spec.rb
       separately checks the other operations and persistence boundaries.
   mirrors:
-<<<<<<< ours
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: self.with_execution_lock
@@ -41,7 +40,6 @@ models:
     owner: RetryJob
     method: repair_availability_entry
     sha: 34e622d00680489d
-=======
   - path: app/services/repairs/availability.rb
     owner: Availability
     constant: OPERATIONS
@@ -114,7 +112,6 @@ models:
     owner: Availability
     method: resumable_run
     sha: c66c6bbb221f997d
->>>>>>> theirs
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: active_retry_run?
@@ -362,10 +359,7 @@ models:
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
     method: execute
-<<<<<<< ours
-    sha: 1ade4a8414a8618d
-=======
-    sha: 55d437da2b6ad626
+    sha: a765d00be6859f4b
   - path: app/services/retry_jobs/mode.rb
     owner: Mode
     constant: MODES
@@ -681,7 +675,7 @@ models:
   - path: app/controllers/api/v1/app/job_run_commands_controller.rb
     owner: JobRunCommandsController
     method: retry_step
-    sha: 4b3bd82ebb2b0df1
+    sha: 46a623383ddff293
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: run_again
