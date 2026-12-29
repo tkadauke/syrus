@@ -1,5 +1,5 @@
 import { jsonResponse } from "../testSupport"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -44,7 +44,7 @@ describe("JobPreviewCard", () => {
     renderCard(42)
     await waitFor(() => expect(screen.getByText("Add dark mode")).toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toBeInTheDocument()
-    expect(screen.getByText("open")).toBeInTheDocument()
+    expect(screen.getByText("Unknown")).toBeInTheDocument()
   })
 
   it("renders from the normalized entity store without refetching when preview fields are already known", () => {
@@ -73,9 +73,42 @@ describe("JobPreviewCard", () => {
     const queryClient = renderCard(42)
     expect(queryClient.getQueryData(["jobs", "42"])).toMatchObject({ job: { work_status: { effective_state: "repairing" } } })
 
+    expect(screen.getByText("Repairing")).toBeInTheDocument()
     expect(screen.getByText("Already loaded")).toBeInTheDocument()
     expect(screen.getByText("Loaded from the job detail route.")).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("keeps an incomplete closed preview neutral, then responds to outcome-only and reason-only corrections", async () => {
+    const fields = {
+      id: 42,
+      state: "closed",
+      issue_title: "Release",
+      title_pending: false,
+      issue_body: "",
+      start_blocked_reason: null,
+      start_blocked_count: null,
+      start_blocked_details: null,
+      start_blocked_next_check_at: null,
+      start_blocked_at: null
+    }
+    upsertEntity({ kind: "jobs", id: 42, fields })
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        job: { ...fields, closure_reason: "pr_merged", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }
+      })
+    )
+    renderCard(42)
+    expect(screen.getByText("Closed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "neutral")
+    expect(await screen.findByText("Merged")).toBeInTheDocument()
+    act(() => {
+      upsertEntity({ kind: "jobs", id: 42, fields: { closure_reason: null } })
+    })
+    expect(screen.getByText("Closed")).toBeInTheDocument()
+    act(() => {
+      upsertEntity({ kind: "jobs", id: 42, fields: { work_status: { state: "closed", effective_state: "merged", outcome: "merged" } } })
+    })
+    expect(screen.getByText("Merged")).toBeInTheDocument()
   })
 
   it("refetches from a job event after the preview fields are already loaded", async () => {
@@ -115,7 +148,7 @@ describe("JobPreviewCard", () => {
       })
     )
     const queryClient = renderCard(42)
-    await waitFor(() => expect(screen.getByText("queued")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Queued")).toBeInTheDocument())
 
     applyAppEvent(queryClient, {
       type: "job.updated",
@@ -125,7 +158,7 @@ describe("JobPreviewCard", () => {
     })
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.getByText("running")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Running")).toBeInTheDocument())
     expect(screen.getByText("Updated title")).toBeInTheDocument()
   })
 
@@ -284,7 +317,7 @@ describe("JobPreviewCard", () => {
   it("compact: still shows slug and state badge", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
-        job: { id: 42, state: "open", issue_title: "Add dark mode", issue_body: "" }
+        job: { id: 42, state: "landing", issue_title: "Add dark mode", issue_body: "" }
       })
     )
     render(
@@ -295,7 +328,8 @@ describe("JobPreviewCard", () => {
       </QueryClientProvider>
     )
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toBeInTheDocument())
-    expect(screen.getByText("open")).toBeInTheDocument()
+    expect(screen.getByText("Landing").closest(".shadow-lg")).toHaveClass("w-40")
+    expect(document.querySelector("[data-work-motion=dock]")).toBeInTheDocument()
   })
 
   it("renders deployment stage pipeline when deployment_stages are present", async () => {
@@ -391,7 +425,7 @@ describe("JobCompactCard", () => {
 
   it("renders the state pill", () => {
     render(<JobCompactCard label="EPIC-1 / #1 T" state="merged" />)
-    expect(screen.getByText("merged")).toBeInTheDocument()
+    expect(screen.getByText("Merged")).toBeInTheDocument()
   })
 
   it("applies focal ring styling when isFocal is true", () => {

@@ -1,12 +1,12 @@
-import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { fetchJobDetail } from "../api/jobs"
+import { useJobPreview } from "./JobPreviewCard"
 import { useT } from "../hooks/useT"
+import { resolveJobStatus } from "../lib/workStatus"
 import { MergeablePill } from "./MergeablePill"
 import { Card, Skeleton } from "./Card"
 import { CopyableSlug } from "./CopyableSlug"
 import { RelativeTimestamp } from "./RelativeTimestamp"
-import { StatusPill } from "./StatusPill"
+import { WorkStatusPill, WorkStatusAttention } from "./WorkStatus"
 
 function ExternalLinkIcon({ className = "" }: { className?: string }) {
   return (
@@ -20,41 +20,38 @@ function ExternalLinkIcon({ className = "" }: { className?: string }) {
 
 export function PrPreviewCard({ jobId, prNumber, prUrl }: { jobId: number; prNumber: number; prUrl: string }) {
   const { t } = useT("jobs")
-  const { data, isPending } = useQuery({
-    queryKey: ["jobs", String(jobId)],
-    queryFn: ({ signal }) => fetchJobDetail(String(jobId), "", { signal }),
-    staleTime: 30_000
-  })
+  const { job, isPending } = useJobPreview(jobId)
 
   if (!prUrl) return null
   if (isPending) return <PrPreviewSkeleton />
-  if (!data) return null
+  if (!job) return null
 
-  const { job } = data
+  const status = resolveJobStatus(job)
   const title = job.issue_title ?? (job.title_pending ? t("preview_generating_title") : "")
   const truncatedTitle = title.length > 120 ? title.slice(0, 120) + "…" : title
 
   return (
     <Card variant="preview">
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <CopyableSlug className="text-xs" slug={`PR #${prNumber}`} />
         <a
           aria-label={t("preview_open_pr_on_github", { number: prNumber })}
-          className="text-gray-400 hover:text-brand dark:text-gray-500 dark:hover:text-brand-emphasis"
+          className="text-text-muted hover:text-brand"
           href={prUrl}
           rel="noopener noreferrer"
           target="_blank"
         >
           <ExternalLinkIcon className="h-3.5 w-3.5" />
         </a>
-        <StatusPill state={job.state} />
+        <WorkStatusPill status={status} />
+        <WorkStatusAttention status={status} />
       </div>
       {truncatedTitle && (
-        <Link className="mb-3 block text-sm text-gray-900 hover:underline dark:text-gray-100" to={`/jobs/${jobId}`}>
+        <Link className="mb-3 block text-sm text-text-primary hover:underline" to={`/jobs/${jobId}`}>
           {truncatedTitle}
         </Link>
       )}
-      <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+      <div className="flex items-center gap-2 text-xs text-text-secondary">
         <MergeablePill value={job.pr_mergeable} />
         {job.pr_mergeable_checked_at && <RelativeTimestamp value={job.pr_mergeable_checked_at} />}
       </div>
