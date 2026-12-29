@@ -12,6 +12,7 @@ import {
 } from "react"
 import { Link } from "react-router-dom"
 import { pluginSlugPreviewCardComponentForPrefix, type PluginSlugPreviewCardProps } from "../pluginSlugPreviewCards"
+import { registerDismissLayer } from "../lib/dismissLayers"
 import { hrefForSlugReference, type SlugReferenceRegistryEntry } from "../lib/slugReferenceRegistry"
 import { useT } from "../hooks/useT"
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard"
@@ -41,6 +42,7 @@ interface SlugReferenceCardProps {
   id: number
   slug?: string
   children: ReactNode
+  previewOnClick?: boolean
   onOpenChange?: (open: boolean) => void
 }
 
@@ -75,7 +77,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
-export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenChange }: SlugReferenceCardProps) {
+export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenChange, previewOnClick }: SlugReferenceCardProps) {
   const { t } = useT("common")
   const [isOpen, setIsOpen] = useState(false)
   const [surfaceIsMounted, setSurfaceIsMounted] = useState(false)
@@ -91,12 +93,15 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
   const href = hrefForSlugReference(entry, id)
   const hasActions = Boolean(href || entry.copyable)
 
-  const { refs, floatingStyles } = useFloating({
+  const { refs, elements, floatingStyles } = useFloating({
     middleware: [offset(8), flip({ padding: 8 }), autoPlacement({ padding: 8 }), shift({ padding: 8 })]
   })
 
+  const modal = elements.domReference?.closest<HTMLElement>('[aria-modal="true"]')
+
   const open = useCallback(
     (mode: "preview" | "actions") => {
+      if (openTimer.current) clearTimeout(openTimer.current)
       if (mode === "preview" && !entry.previewAvailable) return
       if (mode === "actions" && !entry.previewAvailable && !hasActions) return
       if (unmountTimer.current) clearTimeout(unmountTimer.current)
@@ -115,6 +120,7 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
   )
 
   const close = useCallback(() => {
+    if (openTimer.current) clearTimeout(openTimer.current)
     if (enterFrame.current !== null) {
       window.cancelAnimationFrame(enterFrame.current)
       enterFrame.current = null
@@ -137,6 +143,10 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
       setSurfaceIsMounted(false)
     }
   }, [onOpenChange, surfaceMode])
+
+  useEffect(() => {
+    if (isOpen && modal && surfaceMode === "actions") return registerDismissLayer(close)
+  }, [isOpen, modal, surfaceMode, close])
 
   const handleReferenceEnter = useCallback(() => {
     if (!entry.previewAvailable) return
@@ -163,14 +173,17 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
 
   const handleClick = useCallback(
     (event: MouseEvent<HTMLSpanElement>) => {
-      if (canHover.current) return
+      if (canHover.current) {
+        if (previewOnClick) open("preview")
+        return
+      }
       if (!entry.previewAvailable && !hasActions) return
 
       event.preventDefault()
       event.stopPropagation()
       open("actions")
     },
-    [entry.previewAvailable, hasActions, open]
+    [entry.previewAvailable, hasActions, open, previewOnClick]
   )
 
   const handleFocus = useCallback(() => {
@@ -204,16 +217,18 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
       close()
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close()
+      if (event.key !== "Escape") return
+      if (previewOnClick) event.preventDefault()
+      close()
     }
 
     document.addEventListener("pointerdown", handlePointerDown)
-    document.addEventListener("keydown", handleKeyDown)
+    document.addEventListener("keydown", handleKeyDown, previewOnClick)
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown)
-      document.removeEventListener("keydown", handleKeyDown)
+      document.removeEventListener("keydown", handleKeyDown, previewOnClick)
     }
-  }, [close, isOpen, refs.floating, refs.reference])
+  }, [close, isOpen, previewOnClick, refs.floating, refs.reference])
 
   useEffect(() => {
     return () => {
@@ -243,6 +258,14 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
         aria-expanded={wrapperIsInteractive ? isOpen : undefined}
         aria-haspopup={wrapperIsInteractive ? "dialog" : undefined}
         aria-label={wrapperIsInteractive ? t("slug_reference.surface_label", { slug }) : undefined}
+        onBlur={
+          previewOnClick && surfaceMode === "preview"
+            ? (event) => {
+                if (!refs.floating.current?.contains(event.relatedTarget)) close()
+              }
+            : undefined
+        }
+        data-slug-tap-preview={!canHover.current && (entry.previewAvailable || hasActions) ? "" : undefined}
         onClickCapture={handleClick}
         onFocus={handleFocus}
         onKeyDownCapture={handleKeyDown}
@@ -256,7 +279,7 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
         {children}
       </span>
       {surfaceIsMounted && (
-        <FloatingPortal>
+        <FloatingPortal root={modal ?? undefined}>
           <div
             aria-label={surfaceMode === "actions" ? t("slug_reference.surface_label", { slug }) : undefined}
             className={floatingClassName}
@@ -358,6 +381,7 @@ type LegacySlugHoverCardProps = {
   prefix?: string
   href?: string | null
   children: ReactNode
+  previewOnClick?: boolean
   onOpenChange?: (open: boolean) => void
 }
 
@@ -386,12 +410,12 @@ function legacyEntry(prefix: string, type: string, options: { hrefTemplate?: str
   }
 }
 
-export function SlugHoverCard({ kind, prefix, href, id, children, onOpenChange }: LegacySlugHoverCardProps) {
+export function SlugHoverCard({ kind, prefix, href, id, children, onOpenChange, previewOnClick }: LegacySlugHoverCardProps) {
   const baseEntry = prefix ? { ...legacyEntries.plugin, prefix, pluginPreviewComponent: pluginSlugPreviewCardComponentForPrefix(prefix) } : legacyEntries[kind]
   const entry = href ? { ...baseEntry, hrefTemplate: href, linkable: true } : baseEntry
 
   return (
-    <SlugReferenceCard entry={entry} id={id} onOpenChange={onOpenChange}>
+    <SlugReferenceCard entry={entry} id={id} onOpenChange={onOpenChange} previewOnClick={previewOnClick}>
       {children}
     </SlugReferenceCard>
   )

@@ -5,10 +5,11 @@ module DataInvariants
     def self.on_tick
       return unless DataInvariants.enabled?
 
-      Check.active.where(updated_at: ...15.minutes.ago).find_each do |check|
-        check.with_lock do
-          check.stop!("failed", "worker_timeout") if check.updated_at < 15.minutes.ago
-        end
+      cutoff = 15.minutes.ago
+      Check.active.where(updated_at: ...cutoff).find_each do |check|
+        next if check.state == "queued" && check.scheduled_at >= cutoff
+
+        Scheduler.retry_or_stop!(check, "failed", "worker_timeout", stale_before: cutoff)
       end
       Scheduler.schedule_due!
     end

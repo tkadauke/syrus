@@ -30,7 +30,7 @@ module RuntimeImages
           recipe_digest: recipe_digest, recipe: recipe, requester_kind: requester_kind.to_s, requester_ref: requester_ref.to_s,
           max_attempts: Config.max_attempts
         )
-        request.source_archive.attach(source_archive) if source_archive
+        request.source_archive.attach(StoredUpload.blob!(**source_archive)) if source_archive
         request.save!
         Audit.record("build.queued", outcome: "ok", namespace: namespace, actor: request.requester_kind, details: audit_details(request))
         request

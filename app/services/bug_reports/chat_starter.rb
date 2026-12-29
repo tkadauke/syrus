@@ -53,7 +53,7 @@ module BugReports
         content = { "text" => prompt_text }
         stored = chat_attachments.map do |pending|
           record = chat_session.chat_file_attachments.build(name: pending["name"], mime_type: pending["mime_type"], byte_size: pending["body"].bytesize, checksum: "pending")
-          record.file.attach(io: StringIO.new(pending["body"]), filename: pending["name"], content_type: pending["mime_type"])
+          record.file.attach(StoredUpload.blob!(io: StringIO.new(pending["body"]), filename: pending["name"], content_type: pending["mime_type"]))
           record.save!
           { "id" => record.id }
         end

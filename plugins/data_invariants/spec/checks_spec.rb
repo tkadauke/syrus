@@ -1,8 +1,13 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
 require "pg"
 
 RSpec.describe DataInvariants::CheckJob, type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+  include_context "responsive PostgreSQL connection"
+
   let(:admin) { Factories.user(admin: true) }
+  let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
   let(:path) { "/api/v1/admin/data_invariants" }
   let(:credential) do
@@ -14,37 +19,99 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   let(:source) { DataInvariants::Database::Source.new("reports", credential.updated_at) }
   let(:client) { double("PostgreSQL") }
   let(:rows) { [ { "id" => 7 }, { "id" => 9 } ] }
-  let(:offsets) { [] }
+  let(:seeks) { [] }
   let(:check) { DataInvariants::Scheduler.manual!(rule, user: admin) }
 
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
-    context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin)
     adapter = target.database(context: context)
     allow(DataInvariants::Database).to receive(:for).and_return(adapter)
+    # Reuse the driver's two-pass fixture for the activation preview.
+    allow(adapter).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      adapter.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
     allow(adapter).to receive(:verify) do |_, on_columns:, **|
       2.times { |pass| on_columns.call([ "id" ], pass) }
       source
     end
     DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 0,
-      adapter: "postgresql", sql: "SELECT id FROM accounts WHERE id > ? ORDER BY id LIMIT ? OFFSET ?",
-      identity_columns: [ "id" ], parameters: %w[start size offset].zip([ 3, 1, 0 ]).map do |name, value|
-        { "name" => name, "type" => "integer", "value" => value }
-      end, cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
-      pagination: { "limit" => "size", "offset" => "offset" }, consistency: "snapshot")
-    rule.update!(enabled: true)
+      adapter: "postgresql", sql: "SELECT id FROM accounts WHERE id > ?",
+      identity_columns: [ "id" ], parameters: [ { "name" => "start", "type" => "integer", "value" => 3 } ],
+      cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
+      pagination: { "columns" => [ "id" ], "page_size" => 1 }, consistency: "snapshot")
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
+    rule.reload
 
     # Exercise the snapshot, bind and result paths without a live external server.
     allow(adapter).to receive(:with_client).and_yield(client, source)
-    allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t", "replay_epoch" => "123450" } ])
+    allow(client).to receive(:send_query)
     allow(client).to receive(:type_map_for_results=)
     allow(client).to receive(:set_single_row_mode)
     allow(client).to receive(:send_query_params) do |_, binds|
-      offsets << binds.last.fetch(:value).to_i
+      seeks << binds[-2].fetch(:value)&.to_i
       result = double("result", fields: [ "id" ], check: true, clear: nil)
-      allow(result).to receive(:each) { |&block| rows.slice(offsets.last, 1).each(&block) }
+      allow(result).to receive(:each) do |&block|
+        rows.select { |row| !seeks.last || row["id"] > seeks.last }.first(binds.last.fetch(:value).to_i).each(&block)
+      end
       allow(client).to receive(:get_result).and_return(result, nil)
     end
+  end
+
+  {
+    PG::UndefinedColumn => "schema_drift",
+    PG::UndefinedFunction => "schema_drift",
+    PG::DatatypeMismatch => "schema_drift",
+    PG::SyntaxError => "invalid_query"
+  }.each do |exception, code|
+    it "suspends a rule on #{exception} and exposes redacted recovery instructions" do
+      allow(client).to receive(:send_query_params).and_raise(exception, "private diagnostic")
+      described_class.perform_now(check.id)
+      expect(check.reload.outcome).to eq("unknown")
+      expect(rule.reload.state).to eq("invalid")
+      get "#{path}/rules", headers: headers
+      expect(response.parsed_body.fetch("rules").sole).to include("observability" => "suspended",
+        "invalid_reason" => { "code" => code, "version_id" => check.rule_version_id }, "recovery" => be_present)
+      expect(response.body).not_to include("private", "SELECT", "credential_id")
+      expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
+    end
+  end
+
+  it "requires a fresh successful test to recover after credential revocation" do
+    credential.update!(revoked_at: Time.current)
+    described_class.perform_now(check.id)
+    expect(rule.reload.invalid_reason.fetch("code")).to eq("missing_credentials")
+    expect(seeks).to be_empty
+    expect { rule.update!(enabled: true) }.to raise_error(ActiveRecord::RecordInvalid)
+    credential.update!(revoked_at: nil)
+    restored = DataInvariants::Database::Source.new("reports", credential.updated_at)
+    adapter = target.database(context: context)
+    allow(adapter).to receive(:preview) do |_, on_columns:, **|
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      restored
+    end
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: check.rule_version_id, operation: "resume")
+    expect(rule.reload).to have_attributes(state: "enabled", invalid_reason: nil)
+  end
+
+  it "serves the same lifecycle controls to signed-in administrators" do
+    sign_in_as(admin)
+    base = "/api/v1/app/admin/data_invariants/rules"
+    get base
+    expect(response.parsed_body.fetch("rules").sole).to include("state" => "enabled")
+    post "#{base}/#{rule.id}/disable"
+    expect(response.parsed_body.fetch("rule")).to include("state" => "disabled")
+    post "#{base}/#{rule.id}/activate", params: { operation: "resume", version_id: rule.active_version_id }, as: :json
+    expect(response.parsed_body.fetch("rule")).to include("state" => "enabled")
+  end
+
+  it "fences a running check even if the rule resumes before its statement finishes" do
+    allow(client).to receive(:send_query).with("ROLLBACK") do
+      DataInvariants::RuleActivation.disable!(rule)
+      DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.active_version_id, operation: "resume")
+    end
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "disabled", outcome: "unknown", failure: { "code" => "rule_disabled" })
+    expect(rule.reload).to be_enabled
   end
 
   it "claims each due interval once, jitters on the consumed plugin queue and keeps manual cadence independent" do
@@ -61,12 +128,38 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect { DataInvariants::Callbacks.on_tick }.to change(rule.checks, :count).by(1)
   end
 
+  it "uses only the locked target lookup for scheduling jitter" do
+    reads = []
+    capture = lambda do |*, payload|
+      reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_targets/i)
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      DataInvariants::Scheduler.schedule_due!
+    end
+    expect(reads.size).to eq(1)
+    expect(rule.checks.sole.trigger_kind).to eq("scheduled")
+  end
+
+  it "honors cancellation while waiting for replica observations" do
+    time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { time }
+    expect(client).to receive(:block).with(0.25).once do |seconds|
+      time += seconds
+      DataInvariants::Check.find(check.id).cancel!
+      false
+    end
+    described_class.perform_now(check.id)
+    expect(check.reload.state).to eq("cancelled")
+    expect(seeks).to be_empty
+  end
+
   it "batches the latest scheduled checks for rules that are not due" do
     version = rule.current_version
     12.times do |index|
       sibling = target.rules.create!(name: "Sibling #{index}", max_rows: rule.max_rows)
       sibling.versions.build(version.attributes.slice("sql", "number", "evaluation")).save!(context: :publication)
-      sibling.update!(enabled: true)
+      DataInvariants::RuleActivation.new(sibling, context).activate!(version_id: sibling.current_version.id, operation: "full_reset")
       DataInvariants::Scheduler.due!(sibling).cancel!
     end
     DataInvariants::Scheduler.due!(rule)
@@ -87,15 +180,172 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     record = rule.checks.sole
     expect(record).to have_attributes(trigger_kind: "manual", outcome: "unknown", target: target)
     2.times { described_class.perform_now(record.id) }
-    expect(offsets).to eq([ 0, 1, 2 ])
-    expect(client).to have_received(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
-    expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 3, rows_processed: 2,
+    expect(seeks).to eq([ nil, 7 ])
+    expect(client).to have_received(:send_query).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
+    expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 2, rows_processed: 2,
       violation_count: 2, bytes_processed: rows.sum { |row| row.to_json.bytesize }, cursor_lower: [ 3 ], cursor_upper: [ 9 ],
       started_at: be_present, finished_at: be_present, server_time: Time.at(123456),
-      observations: { "available" => true, "replica" => true, "replay_epoch" => "123450" })
+      observations: { "available" => true, "replica" => true, "replay_epoch" => "123450", "lag_seconds" => 6.0 })
     get "#{path}/checks/#{record.id}", headers: headers
     expect(response.parsed_body.fetch("check")).to include("outcome" => "violations")
-    expect(response.body).not_to include("cursor", "SELECT", "private")
+    expect(response.body).not_to include("cursor", "page_checkpoint", "SELECT", "private")
+  end
+
+  it "bounds physical reads including lookahead and stops before a page past the budget" do
+    target.update!(runtime_limits: { pages: 1, query_ms: 1500 })
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "failed", pages_completed: 1, outcome: "unknown",
+      failure: { "code" => "limit_exceeded" })
+    expect(check.runtime_usage).to include("connections" => 1, "rows" => 2, "pages" => 1, "statements" => 2)
+    expect(client).to have_received(:send_query).with("SET LOCAL statement_timeout = 1500")
+    expect(seeks).to eq([ nil ])
+    expect(rule.reload).to be_enabled
+  end
+
+  it "does not grant a new connection or elapsed budget on retry" do
+    target.update!(runtime_limits: { connections: 1 })
+    check.update!(runtime_usage: { connections: 1 })
+    expired = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expired.update!(first_started_at: 11.minutes.ago)
+    [ check, expired ].each do |record|
+      described_class.perform_now(record.id)
+      expect(record.reload.failure).to eq("code" => "limit_exceeded")
+    end
+    expect(client).not_to have_received(:send_query)
+  end
+
+  it "defers excess starts without consuming a connection or duplicating delivery" do
+    target.update!(runtime_limits: { starts_per_minute: 1 })
+    described_class.perform_now(check.id)
+    other = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect { 2.times { described_class.perform_now(other.id) } }.to have_enqueued_job(described_class).with(other.id).once
+    expect(other.reload).to have_attributes(state: "queued", runtime_usage: { "deferrals" => 1 },
+      failure: { "code" => "rate_limited" })
+    expect(other.scheduled_at).to be_between(29.seconds.from_now, 61.seconds.from_now)
+    other.cancel!
+    expect(other.reload.state).to eq("cancelled")
+  end
+
+  it "backs off under pool pressure and eventually releases the reservation" do
+    allow(DataInvariants::Check.connection_pool).to receive(:stat).and_return(waiting: 1)
+    4.times do
+      check.update!(scheduled_at: 1.second.ago)
+      described_class.perform_now(check.id)
+      check.reload
+    end
+    expect(check).to have_attributes(state: "skipped", failure: { "code" => "pool_pressure" })
+    expect(seeks).to be_empty
+  end
+
+  it "defers lagging replicas before reading candidates and filters status fields" do
+    target.update!(runtime_limits: { max_lag_seconds: 5 })
+    observation.merge!("position" => "A/FF", "extra" => "private")
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "queued", failure: { "code" => "replica_pressure" })
+    expect(check.observations).to include("lag_seconds" => 6, "position" => "A/FF")
+    expect(check.observations.to_json).not_to include("private")
+    expect(seeks).to be_empty
+  end
+
+  [ true, false ].each do |recovered|
+    it "allows three lag deferrals then #{recovered ? 'completes on recovery' : 'skips under persistent pressure'}" do
+      target.update!(runtime_limits: { max_lag_seconds: 5 })
+      3.times do |index|
+        described_class.perform_now(check.id)
+        expect(check.reload.state).to eq("queued")
+        expect(check.runtime_usage).to include("connections" => index + 1, "deferrals" => index + 1)
+        travel_to(check.scheduled_at + 1.second)
+      end
+      expect(seeks).to be_empty
+      observation["replay_epoch"] = "123455" if recovered
+      described_class.perform_now(check.id)
+      expect(check.reload.runtime_usage).to include("connections" => 4)
+      expect(check.state).to eq(recovered ? "completed" : "skipped")
+      expect(check.failure).to eq(recovered ? nil : { "code" => "replica_pressure" })
+    ensure
+      travel_back
+    end
+  end
+
+  it "honors an explicit connection cap during lag backoff" do
+    target.update!(runtime_limits: { max_lag_seconds: 5, connections: 1 })
+    described_class.perform_now(check.id)
+    travel_to(check.reload.scheduled_at + 1.second) { described_class.perform_now(check.id) }
+    expect(check.reload.failure).to eq("code" => "limit_exceeded")
+    expect(check.runtime_usage).to include("connections" => 1)
+  end
+
+  it "samples aggregate work and recurrence without exporting row or credential labels" do
+    described_class.perform_now(check.id)
+    rule.violations.first.resolve!(reason: "confirmed")
+    described_class.perform_now(DataInvariants::Scheduler.manual!(rule, user: admin).id)
+    pending = DataInvariants::Scheduler.manual!(rule, user: admin)
+    pending.update!(scheduled_at: 1.minute.ago)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    sampler = DataInvariants::MetricsSampler
+    sampler.sample!
+    values = Rails.cache.read(sampler::CACHE_KEY)
+    expect(values).to include(checks_due: 1, checks_running: 0, checks_failed: 0, violations_open: 2,
+      violations_recurring: 1, scan_lag_seconds: be >= 60, cursor_age_seconds: be >= 0,
+      "pages" => 4, "rows" => 6, "bytes" => be_positive, "query_ms" => be_positive, "deferrals" => 0)
+    expect(values.values).to all(be_a(Numeric))
+    Syrus::Host::Installer.sync!
+    expect(Syrus::Metrics.samplers).to include(sampler)
+    sampler.refresh_gauges!
+    rendered = Syrus::Metrics.render.lines.grep(/^syrus_data_invariants_/)
+    expect(rendered.size).to eq(values.size)
+    expect(rendered.join).not_to include("{", "private", "Reports", "Owners")
+    Rails.cache.delete(sampler::CACHE_KEY)
+    sampler.refresh_gauges!
+    expect(Syrus::Metrics.render.lines.grep(/^syrus_data_invariants_/)).to be_empty
+  end
+
+  it "stops a long stream on cancellation before delivering the next row" do
+    check.start!
+    budget = DataInvariants::RuntimeBudget.new(target, check)
+    time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(budget).to receive(:now) { time }
+    expect do
+      budget.query(5000) do
+        budget.row!(rows.first)
+        DataInvariants::Check.find(check.id).cancel!
+        time += 0.3
+        budget.row!(rows.last)
+      end
+    end.to raise_error(DataInvariants::Database::Rejected)
+    expect(budget.usage["rows"]).to eq(1)
+    expect(check.reload.pages_completed).to eq(0)
+  end
+
+  it "keeps bound and inline values out of debug logs and slow SQL samples" do
+    samples = []
+    performance = Syrus::Host::PerformanceLogging
+    allow(performance).to receive(:enabled?).and_return(true)
+    allow(performance).to receive(:slow_sql_threshold_ms).and_return(0)
+    allow(performance).to receive(:emit) { |event| samples << event.fetch("sql", nil) }
+    output = StringIO.new
+    logger = ActiveSupport::Logger.new(output)
+    allow(ActiveRecord::Base).to receive(:logger).and_return(logger)
+    check.update!(cursor_lower: [ 928374 ], cursor_upper: [ 928375 ], page_checkpoint: { "key" => [ 928376 ] })
+    DataInvariants::Check.with_connection do |connection|
+      connection.unprepared_statement do
+        check.update!(page_checkpoint: { "key" => [ "inline_sentinel" ] })
+        version = rule.versions.build(number: 2, sql: "SELECT id FROM sql_sentinel",
+          evaluation: rule.current_version.evaluation.merge("parameters" => [ "bind_sentinel" ]))
+        version.save!(context: :publication)
+      end
+    end
+    expect(check.reload.page_checkpoint).to eq("key" => [ "inline_sentinel" ])
+    [ output.string, samples.join ].each do |log|
+      expect(log).to include("data_invariants_checks")
+      expect(log).not_to match(/92837[456]|inline_sentinel|sql_sentinel|bind_sentinel/)
+    end
+  end
+
+  it "keeps SQL, bind values and seek keys out of record inspection" do
+    check.update!(cursor_lower: [ 928374 ], cursor_upper: [ 928375 ], page_checkpoint: { "key" => [ 928376 ] })
+    expect(check.inspect).not_to match(/92837[456]/)
+    expect(check.rule_version.inspect).not_to include("SELECT", "parameters")
   end
 
   it "only passes after a complete empty result" do
@@ -138,7 +388,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "disabled", outcome: "unknown", finished_at: be_present,
       failure: { "code" => "plugin_disabled" })
-    expect(offsets).to eq([ 0 ])
+    expect(seeks).to eq([ nil ])
   end
 
   it "rejects queued checks even when the disable job arrives after re-enablement" do
@@ -150,7 +400,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     PluginLifecycleJob.perform_now(plugin.name, "on_disable")
 
     described_class.perform_now(scheduled.id)
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
     expect(scheduled.reload).to have_attributes(state: "disabled", outcome: "unknown",
       failure: { "code" => "plugin_disabled" })
     rows.clear
@@ -161,7 +411,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   it "cannot pass an empty read spanning both toggles before lifecycle delivery" do
     plugin = PluginRecord.find_by!(name: "data_invariants")
     rows.clear
-    allow(client).to receive(:exec).with("ROLLBACK") do
+    allow(client).to receive(:send_query).with("ROLLBACK") do
       plugin.update!(enabled: false)
       plugin.update!(enabled: true)
       PluginLifecycleJob.perform_now(plugin.name, "on_disable")
@@ -192,7 +442,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
   it "acknowledges a disable request after the final empty page without passing" do
     rows.clear
-    allow(client).to receive(:exec).with("ROLLBACK") { DataInvariants::Check.disable_active! }
+    allow(client).to receive(:send_query).with("ROLLBACK") { DataInvariants::Check.disable_active! }
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "disabled", pages_completed: 1, outcome: "unknown",
       finished_at: be_present, failure: { "code" => "plugin_disabled" })
@@ -219,15 +469,28 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     allow(DataInvariants::Database.for(target, context: nil)).to receive(:with_client).and_yield(client, changed)
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "failed", outcome: "unknown")
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
+  end
+
+  it "keeps a jittered check queued until its scheduled time" do
+    target.update!(runtime_limits: { jitter_seconds: 1800 })
+    rule.update!(interval_seconds: 3600)
+    allow(DataInvariants::Scheduler).to receive(:rand).with(0..1800).and_return(1800)
+    scheduled = DataInvariants::Scheduler.due!(rule)
+    [ -1.minute, 1.second, 14.minutes ].each do |offset|
+      travel_to(scheduled.scheduled_at + offset) { DataInvariants::Callbacks.on_tick }
+      expect(scheduled.reload.state).to eq("queued")
+    end
+    travel_to(scheduled.scheduled_at + 16.minutes) { DataInvariants::Callbacks.on_tick }
+    expect(scheduled.reload.failure).to eq("code" => "worker_timeout")
   end
 
   it "expires abandoned work and ignores late delivery" do
-    check.update_columns(updated_at: 16.minutes.ago)
+    check.update_columns(updated_at: 16.minutes.ago, scheduled_at: 16.minutes.ago)
     DataInvariants::Callbacks.on_tick
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(outcome: "unknown", failure: { "code" => "worker_timeout" })
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 
   it "skips a full target before opening a connection" do
@@ -238,11 +501,11 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     target.update!(max_pending_checks: 0)
     skipped = DataInvariants::Scheduler.manual!(rule, user: admin)
     expect(skipped).to have_attributes(outcome: "unknown", failure: { "code" => "target_pressure" })
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 
   it "does not pass disabled or unavailable checks and never persists diagnostics" do
-    allow(client).to receive(:exec).and_raise(PG::Error, "private diagnostic")
+    allow(client).to receive(:send_query).and_raise(PG::Error, "private diagnostic")
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "unavailable", outcome: "unknown")
     expect(check.failure.to_json).not_to include("private")
@@ -259,6 +522,6 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     rule.update!(enabled: false)
     described_class.perform_now(other.id)
     expect(other.reload).to have_attributes(state: "disabled", outcome: "unknown")
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 end

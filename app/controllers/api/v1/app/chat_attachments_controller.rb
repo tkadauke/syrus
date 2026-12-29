@@ -18,7 +18,7 @@ module Api
             next if pending_bytes + bytes.bytesize > ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES
 
             record = chat.chat_file_attachments.build(name: upload.original_filename, mime_type: policy.mime_type, byte_size: bytes.bytesize, checksum: "pending")
-            record.file.attach(io: StringIO.new(bytes), filename: ChatAttachmentPolicy.sanitize_filename(upload.original_filename), content_type: policy.mime_type)
+            record.file.attach(StoredUpload.blob!(io: StringIO.new(bytes), filename: ChatAttachmentPolicy.sanitize_filename(upload.original_filename), content_type: policy.mime_type))
             record.save!
             record
           end

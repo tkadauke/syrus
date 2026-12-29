@@ -1670,10 +1670,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.integer "violation_count", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "page_checkpoint"
+    t.json "runtime_usage"
+    t.datetime "first_started_at"
     t.index ["rule_id", "trigger_kind", "id"], name: "idx_on_rule_id_trigger_kind_id_a3525f0d05"
     t.index ["rule_version_id"], name: "index_data_invariants_checks_on_rule_version_id"
     t.index ["state", "updated_at"], name: "index_data_invariants_checks_on_state_and_updated_at"
+    t.index ["target_id", "first_started_at"], name: "index_data_invariants_checks_on_target_id_and_first_started_at"
     t.index ["target_id", "state"], name: "index_data_invariants_checks_on_target_id_and_state"
+    t.index ["updated_at"], name: "index_data_invariants_checks_on_updated_at"
+  end
+
+  create_table "data_invariants_occurrences", force: :cascade do |t|
+    t.integer "violation_id", null: false
+    t.integer "check_id", null: false
+    t.string "fingerprint", limit: 64, null: false
+    t.datetime "detected_at", null: false
+    t.json "evidence", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["check_id", "fingerprint"], name: "index_data_invariants_occurrences_on_check_id_and_fingerprint", unique: true
+    t.index ["violation_id"], name: "index_data_invariants_occurrences_on_violation_id"
   end
 
   create_table "data_invariants_rule_versions", force: :cascade do |t|
@@ -1699,6 +1716,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.string "job_policy"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "invalid_reason"
+    t.json "pending_cursor"
+    t.bigint "active_version_id"
     t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
     t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
     t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"
@@ -1713,8 +1733,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "updated_at", null: false
     t.integer "max_concurrent_checks", default: 1, null: false
     t.integer "max_pending_checks", default: 20, null: false
+    t.json "runtime_limits"
+    t.bigint "replica_credential_id"
     t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
+  end
+
+  create_table "data_invariants_violations", force: :cascade do |t|
+    t.integer "target_id", null: false
+    t.integer "rule_id", null: false
+    t.integer "identity_generation", null: false
+    t.string "fingerprint", limit: 64, null: false
+    t.text "identity_values", limit: 67108864, null: false
+    t.datetime "first_detected_at", null: false
+    t.datetime "last_detected_at", null: false
+    t.bigint "detection_count", null: false
+    t.json "current_evidence", null: false
+    t.string "disposition"
+    t.text "disposition_reason"
+    t.datetime "disposition_at"
+    t.datetime "resolved_at"
+    t.text "resolution_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "open_slot", default: 1
+    t.index ["fingerprint", "open_slot"], name: "index_data_invariants_violations_on_fingerprint_and_open_slot", unique: true
+    t.index ["rule_id"], name: "index_data_invariants_violations_on_rule_id"
+    t.index ["target_id"], name: "index_data_invariants_violations_on_target_id"
+    t.check_constraint "(resolved_at IS NULL AND open_slot IS NOT NULL AND open_slot = 1) OR (resolved_at IS NOT NULL AND open_slot IS NULL)", name: "data_invariants_episode_slot"
   end
 
   create_table "design_doc_agent_runs", force: :cascade do |t|

@@ -1143,6 +1143,39 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
+In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
+leaves the active version running. Select a version, choose a cursor action
+and use **Test and activate**. Every activation requires a successful bounded
+test. Reset for the first scan or a change to the source, identity generation
+or cursor. Compatible incremental versions can resume from the last completed
+interval or rewind to an earlier completed check ID. A failed scan preserves
+the last completed cursor.
+
+Disabling a rule suspends observation, scheduling and automatic Job eligibility.
+Job eligibility reflects the saved policy and rule state. Checks do not file Jobs.
+Queued checks stop and running checks cannot commit further pages. Open
+violations, check history, versions and cursors remain intact. An invalid rule
+shows recovery instructions. Check cursor types and comparison operators
+when a column type changes. Restore missing credentials, repair the schema
+or publish corrected SQL, then test and activate again.
+
+Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
+and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
+`version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
+for activation. Include `from_check_id` for a rewind.
+
+Each committed page adds one occurrence per violation to the check history.
+The target, rule, identity generation and declared keys identify an episode.
+Use an optional `discriminator_column` to distinguish multiple violations for
+one record. Include it in any pagination key. Compatible edits preserve the
+first and latest detection times and the count. Keep evidence columns separate
+from identity keys, discriminators and fixed or incremental cursors. Evidence snapshots mask all
+non-null values and are limited to 4,096 JSON bytes. Waivers and acceptance
+of legacy data retain their reasons while detections continue. Resolution
+ends the episode. A recurrence starts a new one without the previous decision.
+Only a successful targeted check or complete scan can confirm that an
+identity is gone. Partial, failed, cancelled or disabled checks leave it open.
+
 Internal draft tests run plain EXPLAIN and compare two bounded reads without
 saving a version, activating a rule, advancing its cursor or opening violations.
 Reports flag full scans and uncertain ordering and include up to five masked
@@ -1154,10 +1187,66 @@ processing results.
 
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.
+
+To opt into keyset pagination, set `pagination` to
+`{"columns":["tenant_id","id"],"page_size":50}` or use a single key such as
+`["id"]`. List the complete unique identity in ascending sort order. Project
+immutable, non-null signed integer columns directly and leave ordering and
+limits to the engine. Offset pagination is rejected. A separate incremental
+cursor is optional. Row and byte limits cover the whole check.
+
+For incremental selection with or without pagination, set `cursor` to
+`{"strategy":"append_only","columns":["id"],"overlap":20}` for increasing
+integer keys or `{"strategy":"updated_at","columns":["updated_at","id"],"overlap":60}`
+for UTC timestamps with an integer tie-breaker. Project non-null cursor
+columns directly. The database supplies the maximum key or server time
+before the scan. Overlap rechecks a range of keys or seconds for late commits
+and timestamp rounding. A reset starts without a lower bound. Only a completed
+interval advances its cursor. Before scanning the interval, Syrus rechecks
+up to 100 open identities, oldest detections first, subject to the rule's
+limits. Confirmed historical violations count once even if the interval also
+includes them. Preventing new bad writes leaves existing violations open.
+
+Add `"reconcile_interval_seconds":86400` inside `cursor` for a daily full
+scan, or choose another positive interval in seconds. Full scans start on
+their own schedule, can find older rows outside the window and leave the
+incremental cursor unchanged. Omit the setting to skip scheduled full scans.
+
+After an interruption, a statement-consistent check can retry once from its
+last committed page. Inserts ahead of the key can appear in the new snapshot.
+Earlier inserts wait for a new check. Checks requiring a single snapshot
+stop if it is lost. Cancelled checks do not resume.
+
 Enabled rules run at their configured intervals with up to 30 seconds of
-jitter. The scheduler checks for due rules about once a minute. Scheduled
+jitter by default. The scheduler checks for due rules about once a minute. Scheduled
 runs use the publishing administrator’s permissions. Each target defaults to
-one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
+one running check, 20 pending checks and 60 starts per rolling minute.
+A full queue skips new work. Busy targets, rate limits, connection pool
+pressure and excessive replica lag delay checks by 30–60 seconds up to
+three times. The 15-minute timeout for abandoned queued work starts no
+earlier than scheduled delivery. You can cancel during this delay. Checks do not file Jobs.
+
+Set target `runtime_limits` to bound work. For example,
+`{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`
+limits each read to two seconds and each check to 90 seconds and 50 page
+attempts. Row and JSON byte limits apply per read and across the check.
+Statement and connection counts carry across automatic retries. The default
+of four connection attempts allows three lag deferrals and a final attempt.
+Lower limits can stop a check sooner. PostgreSQL checks also enforce
+deadlines and poll for cancellation while waiting for a server response.
+A budget failure leaves the outcome unknown.
+
+Configure `replica_credential_id` before publishing to use a read replica.
+Checks never fall back to the primary. When available, check details show
+replication position and lag. Set `max_lag_seconds` in `runtime_limits` to
+defer checks on excessive or unknown lag. PostgreSQL measures time since
+the last replayed transaction, which can increase on an idle database.
+
+The `syrus_data_invariants_` gauges on `/metrics` report ready, running and
+failed checks, scheduling delay, cursor age, page attempts, streamed rows
+and bytes, query time, throttling and open or recurring violations. They
+carry no row values, query text or credential labels.
+
 When you disable the plugin, queued checks stop immediately. Running checks
 keep their target slots until they stop or expire, even if you re-enable the plugin.
 An immediate re-enable cannot turn an interrupted check into a pass.
@@ -1168,6 +1257,17 @@ To run a saved rule manually, send an administrator request to
 `POST /api/v1/admin/data_invariants/checks/{check_id}/cancel`. Only a completed
 check with no violations passes. Incomplete, skipped, disabled, cancelled,
 failed and unavailable checks have an unknown outcome.
+
+Manual incremental checks default to `{"operation":"resume"}`. Use
+`{"operation":"rewind","from_check_id":42}` to replay from a completed check
+of the same version or `{"operation":"full_reset"}` to read from the beginning.
+A successful full reset accepts a lower maximum or corrected database clock
+and clears the cursor for an empty append-only result. A failed reset leaves
+the previous cursor in place.
+For a failed or unavailable statement-consistent check with a saved page,
+send `{"operation":"resume","from_check_id":42}` before a newer check completes
+to continue within the original bounds. Check details show the operation and
+source check IDs without exposing cursor values.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
 under **Admin → Plugins**. External targets reference a Credential Store ID.

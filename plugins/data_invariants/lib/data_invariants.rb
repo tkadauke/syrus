@@ -19,9 +19,35 @@ module DataInvariants
       { name: "data_invariants.postgresql", label: "Data Invariants PostgreSQL", description: "PostgreSQL read-only login for Data Invariants." }
     ]
 
+    metrics do
+      gauge :checks_due, comment: "Queued checks ready to run"
+      gauge :checks_running, comment: "Checks holding a target slot"
+      gauge :checks_failed, comment: "Failed or unavailable checks in the past five minutes"
+      gauge :scan_lag_seconds, comment: "Seconds overdue for the oldest queued check"
+      gauge :cursor_age_seconds, comment: "Age of the oldest active version's last completed cursor in seconds"
+      gauge :violations_open, comment: "Unresolved violation episodes"
+      gauge :violations_recurring, comment: "Open violations with a prior resolved episode"
+      gauge :pages, comment: "Page attempts on checks updated in the past five minutes"
+      gauge :rows, comment: "Rows read by checks updated in the past five minutes"
+      gauge :bytes, comment: "JSON bytes read by checks updated in the past five minutes"
+      gauge :query_ms, comment: "Query milliseconds on checks updated in the past five minutes"
+      gauge :deferrals, comment: "Deferrals and queue pressure skips on checks updated in the past five minutes"
+      sampler MetricsSampler
+    end
+
     tick_interval 1.minute
     home_queue :plugin_data_invariants_maintenance
     lifecycle callback_providers: "DataInvariants::Callbacks"
+
+    provides admin_pages: "DataInvariants::AdminPages"
+    frontend routes: { "data_invariants/AdminRules" => "app/frontend/routes/AdminRules.tsx" },
+      i18n: [ "app/frontend/i18n/locales/*/data_invariants.json" ]
+    route :get, "/admin/data_invariants", to: "spa#show"
+    route :get, "/api/v1/app/admin/data_invariants/rules", to: "api/v1/app/admin/data_invariants#rules"
+    route :post, "/api/v1/app/admin/data_invariants/rules/:id/activate", to: "api/v1/app/admin/data_invariants#activate"
+    route :post, "/api/v1/app/admin/data_invariants/rules/:id/disable", to: "api/v1/app/admin/data_invariants#disable"
+    route :post, "/api/v1/admin/data_invariants/rules/:id/activate", to: "api/v1/admin/data_invariants#activate"
+    route :post, "/api/v1/admin/data_invariants/rules/:id/disable", to: "api/v1/admin/data_invariants#disable"
 
     toolkit permissions: "DataInvariants::PermissionProvider"
     route :get, "/api/v1/admin/data_invariants/targets", to: "api/v1/admin/data_invariants#targets"

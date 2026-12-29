@@ -21,13 +21,22 @@ module DataInvariants
           check.stop!("disabled", "disabled")
           next false
         end
+        next false if check.failure && check.scheduled_at.future?
+
         target = check.target
         running = Check.where(target_id: target.id, state: Check::OCCUPIED).lock.pluck(:id)
         if running.size >= target.max_concurrent_checks
-          check.stop!("skipped", "target_busy")
-          next false
+          next Scheduler.defer!(check, "target_busy")
         end
-        check.update!(state: "running", started_at: Time.current)
+        if Check.connection_pool.stat.fetch(:waiting).positive?
+          next Scheduler.defer!(check, "pool_pressure")
+        end
+        rate = target.limits.fetch("starts_per_minute")
+        starts = Check.where(target_id: target.id, first_started_at: 1.minute.ago..)
+        if !check.first_started_at && starts.lock.limit(rate).pluck(:id).size >= rate
+          next Scheduler.defer!(check, "rate_limited")
+        end
+        check.start!
       end
     end
 
@@ -35,29 +44,51 @@ module DataInvariants
       user = Syrus::Host::Users.where(id: check.user_id).first
       return check.stop!("unavailable", "administrator_unavailable") unless user&.admin?
 
+      return invalidate(check, "missing_credentials") unless check.target.credential_available?
+
       context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
       database = check.target.database(context: context)
-      source = database.scan(CheckPages.new(check, database))
-      check.with_lock do
+      pages = CheckPages.new(check, database)
+      begin
+        source = database.scan(pages)
+      ensure
+        pages.budget.save! if check.running_attempt?
+      end
+      Check.transaction do
+        rule = Rule.lock.find(check.rule_id)
+        check.lock!
+        next unless check.current_attempt?
         next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
-        if !DataInvariants.enabled? || !check.rule.enabled?
+        if !DataInvariants.enabled? || !rule.enabled? || rule.active_version_id != check.rule_version_id
           check.stop!("disabled", "disabled")
-        elsif !source || !database.source_current?(source) || check.pages_completed.zero?
+        elsif !pages.complete || !source || !database.source_current?(source) || check.pages_completed.zero?
           check.stop!("unavailable", "source_unavailable")
         else
+          pages.budget.guard!(poll: false)
+          pages.finish!
+          pages.budget.guard!(poll: false)
+          rule.update!(pending_cursor: nil) if rule.pending_cursor && !check.reconciliation?
           check.update!(state: "completed", finished_at: Time.current)
         end
       end
-    rescue Database::InvalidSql, Database::InvalidSchema
-      check.stop!("failed", "invalid_query")
-    rescue Database::Interrupted
-      check.stop!("failed", "interrupted")
-    rescue Database::Unavailable
-      check.stop!("unavailable", "database_unavailable")
-    rescue RuleSample::Truncated
+    rescue RuntimeBudget::Pressure
+      Scheduler.defer!(check, "replica_pressure")
+    rescue RuntimeBudget::Exhausted, RuleSample::Truncated
       check.stop!("failed", "limit_exceeded")
+    rescue Database::InvalidSql
+      invalidate(check, "invalid_query")
+    rescue Database::InvalidSchema, RuleSample::Invalid
+      invalidate(check, "schema_drift")
+    rescue RuleDefinition::Invalid
+      invalidate(check, "invalid_query", "rejected")
+    rescue Database::Interrupted
+      Scheduler.retry_or_stop!(check, "failed", "interrupted")
+    rescue Database::Unavailable
+      return invalidate(check, "missing_credentials") unless check.target.credential_available?
+
+      Scheduler.retry_or_stop!(check, "unavailable", "database_unavailable")
     rescue Database::Rejected
       if DataInvariants.enabled? && check.rule.reload.enabled?
         check.stop!("failed", "rejected")
@@ -66,6 +97,18 @@ module DataInvariants
       end
     rescue StandardError
       check.stop!("failed", "execution_failed")
+    end
+
+    def invalidate(check, reason, failure = reason)
+      Rule.transaction do
+        rule = Rule.lock.find(check.rule_id)
+        check.lock!
+        next check.acknowledge_stop! if check.stopping?
+        next unless check.running_attempt?
+
+        check.stop!("failed", failure)
+        RuleActivation.invalidate!(rule, check.rule_version_id, reason)
+      end
     end
   end
 end

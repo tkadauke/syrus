@@ -219,7 +219,7 @@ class VideoWalkthroughs::AnalysisJob < Syrus::Host::PluginJob
       # transaction so a mid-swap failure can't leave the row's content_type/
       # byte_size describing the old webm while the stored blob is the new mp4.
       new_blob = File.open(mp4, "rb") do |io|
-        ActiveStorage::Blob.create_and_upload!(io: io, filename: "#{base}.mp4", content_type: "video/mp4")
+        Syrus::Host::StoredUpload.blob!(io: io, filename: "#{base}.mp4", content_type: "video/mp4")
       end
 
       ActiveRecord::Base.transaction do

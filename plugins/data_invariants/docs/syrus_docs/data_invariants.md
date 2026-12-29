@@ -18,26 +18,54 @@ The responses omit SQL, evaluation settings and credential handles. Agent
 permissions for observation and management ask for each invocation. Enabling
 the plugin does not add chat tools.
 
+## Rule lifecycle
+
+Open **Admin → Data Invariants** to see the active and latest saved versions.
+A new rule is a draft. Publishing an edit leaves an enabled rule on its active
+version. Choose the version and cursor action, then **Test and activate**.
+Activation runs a fresh bounded draft test. An unsuccessful test of a different
+candidate leaves the active version in place.
+
+**Disable** suspends observation, scheduling and automatic Job eligibility.
+Queued work stops immediately. Running checks stop at the next safe boundary,
+even after a quick re-enable. Open violations remain open. The last completed
+cursor, check history and versions remain available.
+
+For automation, use these administrator endpoints under
+`/api/v1/admin/data_invariants/rules/{id}`.
+
+- `POST /disable` suspends an active rule.
+- `POST /activate` takes a `version_id` from the rule inventory and an explicit
+  `operation`. Choose `full_reset` for first activation, a changed identity,
+  source or cursor, or a scan from the beginning. For a compatible incremental
+  version, `resume` carries the last completed upper bound. Use `rewind` with
+  `from_check_id` to replay from a completed interval of the previous active
+  version at or before that bound. The rule applies the configured overlap.
+  Run a normal check or wait for the schedule. A failed or cancelled scan
+  leaves the decision pending until a successful interval commits.
+
+An invalid rule suspends observation. The inventory includes `invalid_reason`
+with a code and version ID, plus recovery instructions. For `schema_drift`,
+restore the expected tables, columns, cursor types and comparison operators
+or publish a corrected version. For `missing_credentials`, restore the target credential. For
+`invalid_query`, correct the SQL and publish a new version. Test and activate
+again to resume. A transient connection failure leaves the rule enabled.
+
 ## Running checks
 
 The scheduler looks for due rules about once a minute. The first tick after
 activation can schedule a check. Later ticks use the rule interval, skip
-overlapping scheduled runs and add up to 30 seconds of random delay. Scheduled
+overlapping scheduled runs and add up to 30 seconds of random delay by default. Scheduled
 checks use the administrator who published that version. Manual requests use
 the requesting administrator and leave the schedule unchanged.
 
 Use an administrator bearer token with the following endpoints. Replace
 `{id}` with a rule ID for creation and a check ID for inspection or cancellation.
 
-- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the current saved version.
+- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the active version.
 - `GET /api/v1/admin/data_invariants/checks/{id}` returns progress and the outcome.
 - `POST /api/v1/admin/data_invariants/checks/{id}/cancel` requests cancellation.
   A running statement may take until its timeout to stop.
-
-Each target defaults to one concurrent check and 20 pending checks.
-A check that encounters a full queue or a busy target is recorded as skipped.
-A pending limit of zero suspends new work on that target. Checks without
-progress for 15 minutes expire on a later tick.
 
 Disabling the plugin stops queued checks immediately. In-flight checks stay
 in `disabling` or `cancelling` with an unknown outcome and keep their target
@@ -47,9 +75,97 @@ does not resume those checks, even if you switch it back on immediately.
 A complete empty result is passing. Each returned row counts as one violation.
 Queued, running, skipped, disabled, cancelled, failed and unavailable checks
 all have an unknown outcome, even with zero violations. Counts cover completed
-pages. Limits apply across the whole check. Checks start at the published
-cursor bound and read pages in one snapshot. PostgreSQL reports replica status
+pages. Limits apply across the whole check. Checks read pages in one snapshot per attempt. PostgreSQL reports replica status
 and the last replay time when available. The API omits cursor values and rows.
+
+## Runtime limits and metrics
+
+Each target defaults to one concurrent check, 20 queued checks and 60 new
+check starts per rolling minute. A full queue skips new work. Set the pending
+limit to zero to suspend admission. A busy target, a rate limit, workers
+waiting for a local database connection or a failed replica lag check
+defers the same check for 30–60 seconds. After three deferrals, continued
+pressure skips it. You can cancel during backoff. Checks without progress
+for 15 minutes expire on a later tick unless eligible for a keyset retry.
+For queued checks, the 15 minutes start at the scheduled delivery time or
+the last update, whichever comes later. Each lag probe uses a connection
+attempt, so a lower connection limit can stop a check before all three
+deferrals are used.
+
+Set overrides in the target's `runtime_limits` object. For example,
+`{"starts_per_minute":10,"pages":50,"check_ms":90000,"query_ms":2000}`
+allows ten starts per minute and limits each check to 50 page attempts
+and 90 seconds. Values are positive integers, except that `jitter_seconds`
+may be zero.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `query_ms` | 60000 | One read, also capped by the rule timeout and remaining check time |
+| `query_rows` | 10001 | Rows streamed by one read |
+| `query_bytes` | 20971520 | JSON bytes streamed by one read |
+| `check_ms` | 600000 | Elapsed time since first start, including retries |
+| `statements` | 10010 | Read statements including clock, status, bounds and probes |
+| `pages` | 10000 | Candidate page attempts |
+| `rows` | 21000 | Streamed rows across reads, including probes and lookahead |
+| `bytes` | 67108864 | Streamed JSON bytes across reads |
+| `connections` | 4 | Connection attempts across the check, including replica lag probes |
+| `starts_per_minute` | 60 | New checks per target |
+| `jitter_seconds` | 30 | Maximum scheduling delay, capped at half the interval |
+| `max_lag_seconds` | Off | Defer if lag exceeds this threshold or cannot be observed |
+
+A single candidate query reads one page with one statement on one
+connection. Session setup and cleanup do not count as reads. Rule row
+and byte limits still apply separately to accepted candidates. Exceeding a
+budget leaves the outcome unknown and preserves the last completed cursor.
+Cancellation is checked between reads and during streaming. PostgreSQL
+also checks for cancellation while waiting for a response, including during
+session setup and replica observation. If the server stops responding, the
+worker closes the connection at the earlier of the read and check deadlines.
+A blocked MySQL call may take until its socket timeout to return.
+
+To prefer a read replica, configure `replica_credential_id` on the target
+before publishing. Publication, tests and checks use that credential.
+An unavailable replica never redirects work to the primary. Changing the
+source requires a new version and identity reset. PostgreSQL reports the
+replay position and age of the last replayed transaction when available.
+An idle source can have an old replay timestamp even when caught up.
+MySQL uses the executed log position and seconds behind source when the
+login can read replica status. Avoid granting additional privileges solely
+for telemetry.
+
+The enabled plugin exports unlabeled gauges under `syrus_data_invariants_`
+on `/metrics`. `checks_due` counts ready queued checks, `checks_running`
+counts occupied slots and `checks_failed` counts failures and unavailable
+checks over five minutes. `scan_lag_seconds` measures the oldest queued
+delay and `cursor_age_seconds` measures the oldest last successful cursor
+update among active versions. `violations_open` includes tolerated episodes.
+`violations_recurring` counts open identities with a prior resolved episode.
+`pages`, `rows`, `bytes`, `query_ms` and `deferrals` sum work on checks updated
+in the last five minutes. Deferrals include queue pressure skips. These
+gauges can include the same check across successive samples. No query
+text, login, row values or cursor keys appear in metric labels.
+
+## Violation history
+
+Each committed page records one occurrence per detected violation for that
+check. An interrupted check keeps earlier committed pages. A retry skips those
+pages. An episode closes automatically only when a successful targeted read
+or a complete scan of the current rule version confirms its absence. A fixed
+cursor, an explicit SQL limit or a scan resumed across snapshots cannot
+establish complete coverage. Failed, truncated, cancelled, disabled and
+unavailable checks leave episodes open.
+
+A violation stays in the same episode across repeated checks and compatible
+rule edits. Its first detection, latest detection and count cover that episode.
+Each occurrence keeps its own evidence snapshot. Only declared evidence
+columns are included. Nulls remain null and every other value becomes
+`[redacted]` before storage. Snapshots stop at 4,096 JSON bytes.
+
+A waiver or acceptance of legacy data requires a reason. Further detections
+still count and preserve that decision. Explicit resolution records its reason
+and ends the episode. If the same violation returns, a new episode starts
+without the earlier waiver or acceptance. These records are internal and
+the check endpoint continues to return counts only.
 
 ## Definitions
 
@@ -58,8 +174,7 @@ credential. For `mysql` or `postgresql`, reference an active Credential Store
 record by numeric ID. Keep connection strings, usernames and passwords in
 Credential Store. Never put secrets in SQL or names.
 
-Rules start disabled. Save a version before enabling a rule. The highest
-version number is current. Each publication records the exact SQL, adapter,
+Save a version before activating a draft. Each publication records the exact SQL, adapter,
 typed parameters, output columns, consistency, pagination, cursor and limits.
 Edits append a version. A stale edit must be retried from the latest version.
 The inventory endpoints remain read-only.
@@ -72,7 +187,12 @@ Use a unique output alias for each declared column. Return exactly the declared
 identity, evidence and cursor columns, including when no rows match.
 
 - Choose one or more ordered identity columns. Use nonblank text or integers
-  that identify the same violation across runs. Keep evidence separate.
+  that identify the same violation across runs. Keep evidence separate from
+  identity, discriminator and cursor columns. Checks save cursor values to
+  resume reads, so both fixed and incremental cursors reject evidence columns.
+  If one record can have several distinct violations, declare a separate
+  `discriminator_column` such as `field_id`. Apply the same identity rules to
+  that column and include it in the pagination key.
   Reset identity when changing the columns, their order, observed types,
   adapter, credential reference or resolved source (host, port, database or
   username). A source change during validation invalidates the sample.
@@ -86,9 +206,7 @@ identity, evidence and cursor columns, including when no rows match.
 - Declare parameters in placeholder order with a unique name, type and value.
   Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
   timestamps with a time zone. Values may be null. Never include secrets.
-- For pagination, name the integer limit and offset parameters. Start at
-  offset zero and use a positive limit within the row budget. Order pages
-  deterministically. For incremental checks, pair each ascending cursor column
+- For a fixed starting point, pair each ascending cursor column
   with a matching parameter. Start with all nulls or a complete lower bound.
   Every returned cursor must advance strictly beyond the previous one.
 - Choose statement consistency or require a snapshot across pages. Validation
@@ -96,6 +214,98 @@ identity, evidence and cursor columns, including when no rows match.
   timeout, row count and combined JSON byte budget. Duplicate, null or
   changing identities invalidate the sample. An empty result validates the
   aliases but cannot establish identity types. Validation retains no sample rows.
+
+### Keyset pagination
+
+Omit `pagination` for a single read. To page by one key, use
+`{"columns":["id"],"page_size":50}`. For a composite identity, a rule such as
+`SELECT tenant_id, id FROM accounts WHERE owner_id IS NULL` can use
+`{"columns":["tenant_id","id"],"page_size":50}`. Include every identity column
+exactly once. Choose immutable, non-null signed 64-bit integer columns whose
+combined values are unique. The first columns may repeat. The complete tuple
+must increase strictly. Null, duplicate and out-of-order keys fail the check.
+
+Use a single SELECT with direct key columns, optionally qualified or aliased
+with AS. Omit subqueries, set operations, window functions, ORDER BY, LIMIT
+and OFFSET. Offset pagination is rejected. Republish offset-based rules with
+keyset settings before running them. The engine orders the keys ascending
+and binds the page boundary and size. Page size must be between one and
+the rule's row limit. The engine looks one row ahead to detect ties across
+pages. Only committed rows count toward progress.
+
+Pagination does not require an incremental cursor. The checkpoint belongs to
+one check. Fixed parameters stay the same on each new check. With statement
+consistency, a database interruption or worker timeout after a committed
+page can trigger one automatic retry from the last committed key. The retry
+keeps the remaining row and byte budgets. Its new snapshot can include inserts
+ahead of the key. Inserts at or behind the key wait for a new check. Choose
+snapshot consistency to require one snapshot throughout. Losing that snapshot
+ends the check with an unknown outcome. Cancellation and disablement prevent
+automatic resumption.
+
+### Incremental selection
+
+Omit a cursor strategy to keep reading the full rule result or to use fixed
+parameters. To opt in, set `cursor` on the rule version. Use a single SELECT
+with direct cursor columns and the same query restrictions as keyset pagination.
+Leave the interval predicates to the engine. Pagination remains optional and
+continues to order by immutable identity, even when timestamps change.
+
+- Use `{"strategy":"append_only","columns":["id"],"overlap":20}` for an
+  immutable, increasing signed 64-bit integer key. Before scanning, the
+  database computes the maximum key in the rule result. The next check
+  includes keys from that maximum minus 20 through the new maximum.
+  With zero overlap it starts strictly after the previous maximum.
+- Use `{"strategy":"updated_at","columns":["updated_at","id"],"overlap":60}`
+  for mutable rows. Use a UTC timestamp updated on every relevant change
+  and a stable signed 64-bit integer that breaks ties. The upper bound
+  includes every tie at the target database's current time. The next check
+  includes all ties starting 60 seconds before that time.
+
+Cursor values must be non-null. Overlap defaults to zero. Size it for delayed
+commits, replica lag and timestamp rounding. Changes further behind the
+cursor need a rewind or reset. Repeated observations of the same identity
+share a fingerprint within the rule's identity generation.
+
+Before scanning candidates, each incremental check rechecks up to 100 open
+identities, oldest detection first, against the original rule without cursor
+bounds. This separate read uses the rule's timeout and byte limit and never
+requests more identities than the row limit. It includes waived and accepted
+episodes. A fix that prevents new bad writes leaves existing bad rows open.
+An empty interval cannot close an untested episode. Row and byte progress
+describe the candidate scan. The violation count includes confirmed older
+rows, counting an identity seen in both reads once.
+
+To also scan the entire rule daily, add `"reconcile_interval_seconds":86400`
+to the cursor object. Use a positive integer in seconds. Omit it to disable
+scheduled full scans. The first full scan is due immediately. Subsequent
+`reconciliation` checks have their own schedule and use the rule's pagination
+and limits without reading or advancing the incremental watermark. They can
+discover historical rows missed by the incremental window. A full scan must
+finish in one attempt to close absent episodes.
+
+A reset starts without a lower bound. Only a completed check advances
+the cursor. A second request while that version is active is skipped. Check
+details include the strategy, operation, overlap and source check IDs under
+`observations.cursor`. Bounds, page keys and fingerprints stay private.
+
+Send one of these JSON bodies to the manual check endpoint.
+
+- `{"operation":"resume"}` starts at the latest successful cursor. This is
+  also the default for manual and scheduled checks.
+- `{"operation":"resume","from_check_id":42}` continues a failed or unavailable
+  statement-consistent check with a committed page. It keeps the original
+  bounds, page progress and remaining budgets. A newer completed check
+  invalidates this request.
+- `{"operation":"rewind","from_check_id":42}` starts from a completed check's
+  upper bound with the configured overlap.
+- `{"operation":"full_reset"}` scans from the beginning to a fresh upper bound.
+  Use it after a database clock correction or when the maximum key falls.
+  Only a successful reset can move the cursor backward or clear it when
+  an append-only result is empty.
+
+References must belong to the current rule version. A failed rewind or reset
+leaves the previous completed cursor intact.
 
 ### Draft tests
 
@@ -129,8 +339,11 @@ unsupported feature, check the target server version and SQL dialect.
   10,000 rows and 10 MiB per pass.
 - Up to 32 named evidence columns are eligible for disclosure. The default empty
   list permits none. Wildcards and duplicate names are rejected.
-- Leave Job policy unset for no filing. Use `root_cause` for preventing new
-  violations or `remediation` for correcting existing data.
+- Job policy records the intent to prevent new violations (`root_cause`) or
+  correct existing data (`remediation`). The inventory reports
+  `automatic_job_filing_eligible` only as a policy indicator. It is true for
+  enabled rules with a policy and false for drafts, disabled or invalid rules.
+  Checks do not enqueue or create Jobs.
 
 ## External database access
 

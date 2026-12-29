@@ -170,6 +170,7 @@ module Syrus
         McpPagination: "Mcp::Pagination",
         MentionablesResolver: "Mentionables::Resolver",
         CommandRedactor: "CommandRedactor",
+        StoredUpload: "StoredUpload",
         Paginatable: "Paginatable",
         CapabilityPresentation: "Permissions::CapabilityPresentation",
         ToolPayloadRedactor: "ToolPayloadRedactor",
@@ -596,7 +597,7 @@ module Syrus
         PublicController: [ "Bases deliberately credential-free plugin API controllers; core implementation details are not promised.", %w[params render] ],
         ProcessRunner: [ "Runs managed plugin subprocesses with host cancellation and confinement; backend internals are not promised.", %w[new run capture start mounts agent_mounts probe_mounts forwarded_env] ],
         OperationalLogging: [ "Emits structured plugin diagnostic events; subscribers and storage are not promised.", %w[ingest] ],
-        PerformanceLogging: [ "Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals.", %w[phase recent_slow_sql] ],
+        PerformanceLogging: [ "Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals.", %w[phase recent_slow_sql suppress] ],
         Metrics: [ "Fetches plugin-declared metrics instruments; registry mutation and core declarations are not promised.", %w[counter gauge histogram registry] ],
         PluginRegistry: [ "Registers manifests and reads extension providers; reset, health, and cache internals are not promised.", %w[register register_direct providers_for capability_providers providers_with_owner_for extension_point?] ],
         PluginInvocation: [ "Contains plugin provider failures behind the shared runtime health boundary; runtime-health internals are not promised.", %w[call] ],
@@ -691,6 +692,7 @@ module Syrus
         MentionablesResolver: [ "Finds a mentionable by kind and id and resolves the mentions in a message; resolution order is not promised.", %w[find resolve] ],
         ColorPalette: [ "Validates accent colors and picks the next unused default agent color; the palette itself is not promised.", %w[HEX_PATTERN next_default_color default_agent_order] ],
         CommandRedactor: [ "Redacts secrets from command output and structured values; redaction rules are not promised.", %w[redact redact_value] ],
+        StoredUpload: [ "Uploads bytes to Active Storage before any row refers to them and returns the saved blob to attach, so a storage failure records nothing; the storage service is not promised.", %w[blob! from_upload!] ],
         CapabilityPresentation: [ "Builds the human-facing capability and operation names and descriptions a capability descriptor carries from its capability and operation identifiers; the wording may change between releases.", %w[for] ],
         ToolPayloadRedactor: [ "Redacts secret-looking keys, values and inline assignments from a tool payload or text before it is returned to an agent; REDACTED is the placeholder it writes. The patterns it recognizes may grow.", %w[redact redact_text REDACTED] ],
         EvidenceRedactor: [ "Redacts a nested evidence value (hashes, arrays and strings) before it is surfaced in an MCP tool result.", %w[call] ],
@@ -1029,6 +1031,15 @@ module Syrus
           register_contracts(SERVICE_CONTRACTS)
           register_contracts(FACADE_CONTRACTS)
           register_contracts(STATIC_CONTRACTS)
+        end
+
+        # Drops every alias before a code reload unloads the classes they
+        # point at. Plugin engines' to_prepare hooks run before the host's own
+        # (which reinstalls the aliases), so an alias left in place would hand
+        # them the unloaded class, whose lexical lookups no longer autoload.
+        # With the aliases gone, Host.const_missing resolves the fresh class.
+        def remove_aliases!
+          ALIASES.each_key { |name| Host.send(:remove_const, name) if Host.const_defined?(name, false) }
         end
 
         private

@@ -90,7 +90,7 @@ module ChatAttachments
         byte_size: bytes.bytesize,
         checksum: Digest::MD5.base64digest(bytes)
       )
-      blob = ActiveStorage::Blob.create_and_upload!(
+      blob = StoredUpload.blob!(
         io: StringIO.new(bytes),
         filename: name,
         content_type: mime_type

@@ -2,6 +2,9 @@ module DataInvariants
   class RuleVersion < Syrus::Host::Record
     self.table_name = "data_invariants_rule_versions"
 
+    SENSITIVE_COLUMNS = %w[sql evaluation].freeze
+    include SensitiveWrites
+
     belongs_to :rule, inverse_of: :versions, optional: false
     attribute :evaluation, :json, default: -> { {} }
 
