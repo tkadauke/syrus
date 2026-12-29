@@ -4,18 +4,6 @@ RSpec.describe "Break-glass worker and budget conformance" do
   let(:workflow) { Workflow.create!(job: Factories.job, trigger_kind: "break_glass_repair", agent_provider: "codex") }
   let(:step) { Step.create!(workflow: workflow, kind: "break_glass_repair", position: 0) }
 
-  def resolver_for(toolchain, healthy: true)
-    resolver = RunQueueResolver.new(workflow: workflow, step: step)
-    # Model the live heartbeat at the Solid Queue boundary, including a
-    # worker that consumes the queue but lacks the required class.
-    allow(resolver).to receive(:live_worker_payloads).and_return([ {
-      hostname: "candidate", queues: [ "runs_gh_broker" ],
-      capabilities: { "os" => [ "linux" ], "toolchain" => toolchain },
-      capability_diagnostics: { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => healthy ? [] : [ "gh" ] } }
-    } ])
-    resolver
-  end
-
   let(:prepare) { Step.create!(workflow: workflow, kind: "prepare", position: 1) }
   let(:grader) do
     Step.create!(workflow: workflow, kind: "grader", position: 2,
@@ -23,27 +11,29 @@ RSpec.describe "Break-glass worker and budget conformance" do
       details: { "name" => "mac", "required_capabilities" => { "os" => [ "macos" ], "arch" => [ "arm64" ] } })
   end
 
-  it "routes the workspace and retries to Linux brokers while independent graders use their own Mac queue" do
+  it "routes the workspace and retries to standard Linux workers while independent graders use their own Mac queue" do
     allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
     rows = FormalConformance.cases("break_glass")
     expect(rows.size).to eq(64)
-    rows.uniq { |row| row.values_at("distributed", "repair", "workflow", "broker", "healthy") }.each do |row|
+    rows.uniq { |row| row.values_at("distributed", "repair", "workflow", "ghPassed", "healthy") }.each do |row|
       workflow.trigger_kind = row.fetch("workflow") ? "break_glass_repair" : "retry"
       candidate = row.fetch("repair") ? step : prepare
       candidate = grader if row.fetch("distributed")
       resolver = RunQueueResolver.new(workflow: workflow, step: candidate)
-      check = row.fetch("repair") ? "gh" : "git"
-      diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => row.fetch("healthy") ? [] : [ check ] } }
+      failed = []
+      failed << "git" unless row.fetch("healthy")
+      failed << "gh" unless row.fetch("ghPassed")
+      diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => failed } }
       # Stub the live Solid Queue heartbeat boundary in the single-database test environment.
       allow(resolver).to receive(:live_worker_payloads).and_return([
-        { hostname: "linux", queues: [ "runs_gh_broker" ], capability_diagnostics: diagnostics,
-          capabilities: { "os" => [ "linux" ], "toolchain" => row.fetch("broker") ? [ "gh_broker" ] : [] } },
+        { hostname: "linux", queues: [ "runs" ], capability_diagnostics: diagnostics,
+          capabilities: { "os" => [ "linux" ] } },
         { hostname: "mac", queues: [ "runs-macos-arm64" ], capability_diagnostics: diagnostics,
           capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] } }
       ])
       decision = resolver.resolve
-      expect(decision.queue_name).to eq(row.fetch("needsBroker") ? "runs_gh_broker" : "runs-macos-arm64")
-      expect(Array(decision.requirements["toolchain"]).include?("gh_broker")).to eq(row.fetch("needsBroker"))
+      expect(decision.queue_name).to eq(row.fetch("distributed") ? "runs-macos-arm64" : "runs")
+      expect(decision.requirements).not_to have_key("toolchain")
       expect(decision.blocked?).to eq(!row.fetch("eligible")), row.inspect
     end
   end
@@ -69,24 +59,5 @@ RSpec.describe "Break-glass worker and budget conformance" do
   rescue Steps::Base::StepFailed => error
     expect(error.problem.code).to eq("repair_budget_exhausted")
     error.evidence.fetch(:limit)
-  end
-
-  it "requires explicit broker membership even on a wildcard or local worker" do
-    resolver = resolver_for([ "any" ])
-    expect(resolver.resolve).to be_blocked
-    allow(WorkerCapabilities).to receive(:current).and_return(capabilities: { "os" => [ "linux" ] })
-    expect(resolver.locally_satisfied?).to be(false)
-  end
-
-  it "keeps the class requirement when the repair step runs under a retry trigger" do
-    workflow.update!(trigger_kind: "retry")
-    expect(resolver_for([]).resolve).to be_blocked
-    expect(resolver_for([ "gh_broker" ]).resolve).not_to be_blocked
-  end
-
-  it "only subscribes the broker class to the repair queue" do
-    expect(WorkerCapabilities.queue_names_for("runs", capabilities: { os: "linux" })).not_to include("runs_gh_broker")
-    expect(WorkerCapabilities.queue_names_for("runs", capabilities: { os: "linux", toolchain: "gh_broker" }))
-      .to include("runs_gh_broker")
   end
 end

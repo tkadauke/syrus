@@ -92,15 +92,6 @@ RSpec.describe "queue partitioning" do
     { resume: resume, dispatch: dispatch, regular: regular }
   end
 
-  it "connects the separate GitHub CLI image to the break-glass queue" do
-    image = ROOT.join("Dockerfile.break-glass").read
-    expect(image).to include("apt-get install -y --no-install-recommends gh", "gh --version")
-    capabilities = image[/^ENV SYRUS_WORKER_CAPABILITIES=(\S+)/, 1]
-    config = image[/SOLID_QUEUE_CONFIG=(\S+)/, 1]
-    expect(queues_for(config, capabilities: capabilities)[:regular]).to include("runs_gh_broker")
-    expect(queues_for(config, capabilities: "os:linux")[:regular]).not_to include("runs_gh_broker")
-  end
-
   it "declares every multi-queue worker as a YAML array, not a space/comma-joined string" do
     # Solid Queue 1.4 does not split a space- or comma-separated queue string:
     # `Array("resume-x runs")` is one literal phantom queue, so the worker

@@ -560,14 +560,13 @@ structure BreakGlassInput where
   workflow : Bool
   timedOut : Bool
   requested : Bool
-  broker : Bool
+  ghPassed : Bool
   healthy : Bool
   elapsed : Nat
   calls : Nat
   deriving ToJson, FromJson
 
 structure BreakGlassOutput where
-  needsBroker : Bool
   stop : Bool
   failure : String
   eligible : Bool
@@ -577,20 +576,18 @@ structure BreakGlassOutput where
 def breakGlass : Model :=
   Model.ofFn "break_glass" .sampled
     (fun (i : BreakGlassInput) =>
-      let required := BreakGlass.needsBroker i.distributed i.repair i.workflow
-      ({ needsBroker := required,
-         eligible := BreakGlass.eligible required i.broker i.healthy,
+      ({ eligible := BreakGlass.eligible i.repair i.ghPassed i.healthy,
          stop := BreakGlass.stop i.requested i.elapsed i.calls,
          failure := BreakGlass.failure i.timedOut i.elapsed i.calls,
          remaining := BreakGlass.remaining i.elapsed i.calls } : BreakGlassOutput))
-    ([false, true].flatMap fun broker =>
+    ([false, true].flatMap fun ghPassed =>
       [false, true].flatMap fun healthy =>
         [899, 900].flatMap fun elapsed =>
           [99, 100].flatMap fun calls =>
-            [⟨false, true, true, false, false, broker, healthy, elapsed, calls⟩,
-             ⟨false, true, false, true, true, broker, healthy, elapsed, calls⟩,
-             ⟨false, false, true, false, true, broker, healthy, elapsed, calls⟩,
-             ⟨true, false, true, true, false, broker, healthy, elapsed, calls⟩])
+            [⟨false, true, true, false, false, ghPassed, healthy, elapsed, calls⟩,
+             ⟨false, true, false, true, true, ghPassed, healthy, elapsed, calls⟩,
+             ⟨false, false, true, false, true, ghPassed, healthy, elapsed, calls⟩,
+             ⟨true, false, true, true, false, ghPassed, healthy, elapsed, calls⟩])
 
 /-! ## `recovery_retryability`: declaration safety -/
 

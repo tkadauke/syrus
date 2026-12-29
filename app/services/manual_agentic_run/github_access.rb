@@ -8,21 +8,28 @@ require "tmpdir"
 require "uri"
 
 module ManualAgenticRun
-  # Run-scoped broker. Agent-visible wrappers know only a local socket; the
+  # Wrappers present a per-run capability over a local socket. The real
   # credential and authoritative audit buffer remain in the worker process.
   class GithubAccess
     PERMISSIONS = { contents: "write", pull_requests: "write", issues: "write" }.freeze
     DESTRUCTIVE_GH = /\Aapi .*\s(?:-X|--method)(?:=|\s)+(?:DELETE|PUT)/i
+    BROKER_KEY = "SYRUS_GITHUB_BROKER_KEY".freeze
+    ISOLATED_ENV = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+                      GH_HOST GH_REPO SYRUS_GITHUB_REPOSITORY SYRUS_GITHUB_BROKER_KEY].index_with(nil).freeze
+    DIRECTORIES = {}
     REGISTRY = {}
     REGISTRY_MUTEX = Mutex.new
 
     def self.for(run) = new(run)
 
+    def self.isolated_environment(dir)
+      ISOLATED_ENV.merge("GH_CONFIG_DIR" => File.join(dir, "config"))
+    end
+
     def self.cleanup(run)
-      REGISTRY_MUTEX.synchronize { REGISTRY.delete(run.id) }&.stop
-      dir = run.step.workflow.artifact("manual_agentic_run_github_wrapper_dir")
-      FileUtils.remove_entry_secure(dir) if dir.present? && File.directory?(dir)
-      run.step.workflow.set_artifact!("manual_agentic_run_github_wrapper_dir", nil) if dir.present?
+      broker, dir = REGISTRY_MUTEX.synchronize { [ REGISTRY.delete(run.id), DIRECTORIES.delete(run.id) ] }
+      broker&.stop
+      FileUtils.remove_entry_secure(dir) if dir && File.directory?(dir)
     rescue StandardError => e
       Rails.logger.warn("[ManualAgenticRun::GithubAccess] cleanup failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
     end
@@ -39,31 +46,16 @@ module ManualAgenticRun
     def enabled? = REPAIR_KINDS.include?(@run.step.kind) && @workflow.artifact("manual_agentic_run_github_access") == true
 
     def environment
-      return {} unless enabled?
-      installation = @repository.installation
-      raise ArgumentError, "break-glass GitHub access requires an active GitHub App installation" unless installation&.active? && installation.covers_repository?(@repository)
-      raise ArgumentError, "repository GitHub id is required for scoped access" if @repository.github_repository_id.blank?
-
-      grant = installation.scoped_token(repository: @repository, permissions: PERMISSIONS)
-      raise ArgumentError, "scoped GitHub credential is already expired" unless grant.fetch(:expires_at) > Time.current
-      dir = Dir.mktmpdir("syrus-github-run-#{@run.id}-")
-      socket_path = File.join(dir, "broker.sock")
-      broker = Broker.new(socket_path:, proxy_dir: dir, token: grant.fetch(:token), expires_at: grant.fetch(:expires_at), repository: @repository.slug,
-        destructive: @workflow.artifact("manual_agentic_run_github_destructive") == true,
-        commands: { "gh" => real_command("gh"), "git" => real_command("git") }, run: @run,
-        workspace_path: WorkflowWorkspace.path_for(@workflow)).start
-      self.class::REGISTRY_MUTEX.synchronize do
-        raise "break-glass GitHub broker already exists for Run #{@run.id}" if self.class::REGISTRY.key?(@run.id)
-        self.class::REGISTRY[@run.id] = broker
+      dir = REGISTRY_MUTEX.synchronize do
+        raise "GitHub environment already exists for Run #{@run.id}" if DIRECTORIES.key?(@run.id)
+        DIRECTORIES[@run.id] = Dir.mktmpdir("syrus-github-run-#{@run.id}-")
       end
-      %w[gh git].each { |name| write_wrapper(dir, name, socket_path) }
-      @workflow.set_artifact!("manual_agentic_run_github_wrapper_dir", dir)
-      @workflow.set_artifact!("manual_agentic_run_github_credential_expires_at", grant.fetch(:expires_at).iso8601)
-      { "PATH" => "#{dir}:#{ENV.fetch('PATH', '')}", "GH_HOST" => "github.com", "GH_REPO" => @repository.slug,
-        "SYRUS_GITHUB_REPOSITORY" => @repository.slug }
+      env = self.class.isolated_environment(dir)
+      return env unless enabled?
+
+      start_broker(dir, env)
     rescue StandardError
-      broker&.stop
-      FileUtils.remove_entry_secure(dir) if dir.present? && File.directory?(dir)
+      self.class.cleanup(@run) if dir
       raise
     end
 
@@ -80,6 +72,31 @@ module ManualAgenticRun
 
     private
 
+    def start_broker(dir, env)
+      installation = @repository.installation
+      raise ArgumentError, "break-glass GitHub access requires an active GitHub App installation" unless installation&.active? && installation.covers_repository?(@repository)
+      raise ArgumentError, "repository GitHub id is required for scoped access" if @repository.github_repository_id.blank?
+
+      commands = %w[gh git].index_with { |name| real_command(name) }
+      probe = WorkerEnvironmentSmoke::Shell.new.run([ commands.fetch("gh"), "--version" ], env: env)
+      raise ArgumentError, "gh is unavailable on this worker" unless probe.success?
+
+      grant = installation.scoped_token(repository: @repository, permissions: PERMISSIONS)
+      raise ArgumentError, "scoped GitHub credential is already expired" unless grant.fetch(:expires_at) > Time.current
+      capability = SecureRandom.hex(32)
+      socket_path = File.join(dir, "broker.sock")
+      broker = Broker.new(socket_path:, proxy_dir: dir, token: grant.fetch(:token), expires_at: grant.fetch(:expires_at), repository: @repository.slug,
+        destructive: @workflow.artifact("manual_agentic_run_github_destructive") == true,
+        commands:, capability:, run: @run,
+        workspace_path: WorkflowWorkspace.path_for(@workflow))
+      REGISTRY_MUTEX.synchronize { REGISTRY[@run.id] = broker }
+      broker.start
+      %w[gh git].each { |name| write_wrapper(dir, name, socket_path) }
+      @workflow.set_artifact!("manual_agentic_run_github_credential_expires_at", grant.fetch(:expires_at).iso8601)
+      env.merge(BROKER_KEY => capability, "PATH" => "#{dir}:#{ENV.fetch('PATH', '')}", "GH_HOST" => "github.com", "GH_REPO" => @repository.slug,
+        "SYRUS_GITHUB_REPOSITORY" => @repository.slug)
+    end
+
     def real_command(name)
       ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |part| File.join(part, name) }.find { |path| File.file?(path) && File.executable?(path) } || raise(ArgumentError, "#{name} is unavailable on this worker")
     end
@@ -89,7 +106,7 @@ module ManualAgenticRun
         #!/usr/bin/env ruby
         require "json"; require "socket"
         socket = UNIXSocket.new(#{socket_path.inspect})
-        socket.puts(JSON.generate(command: #{name.inspect}, args: ARGV, cwd: Dir.pwd))
+        socket.puts(JSON.generate(capability: ENV[#{BROKER_KEY.inspect}], command: #{name.inspect}, args: ARGV, cwd: Dir.pwd))
         response = JSON.parse(socket.read)
         $stdout.write(response.fetch("stdout", "")); $stderr.write(response.fetch("stderr", ""))
         exit Integer(response.fetch("exit_status", 1))
@@ -98,8 +115,9 @@ module ManualAgenticRun
     end
 
     class Broker
-      def initialize(socket_path:, proxy_dir:, token:, expires_at:, repository:, destructive:, commands:, run: nil, workspace_path: nil)
+      def initialize(socket_path:, proxy_dir:, token:, expires_at:, repository:, destructive:, commands:, capability:, run: nil, workspace_path: nil)
         @socket_path, @token, @expires_at, @repository = socket_path, token, expires_at, repository
+        @capability = capability
         @proxy_dir = proxy_dir
         @destructive, @commands = destructive, commands
         @run = run
@@ -151,6 +169,9 @@ module ManualAgenticRun
       end
 
       def execute(request)
+        unless ActiveSupport::SecurityUtils.secure_compare(@capability, request["capability"].to_s)
+          return { stdout: "", stderr: "GitHub broker authorization failed\n", exit_status: 77 }
+        end
         raise "scoped GitHub credential expired" unless @expires_at > Time.current
         name, args = request.fetch("command"), Array(request.fetch("args")).map(&:to_s)
         raise "unsupported command" unless @commands.key?(name)
@@ -203,7 +224,7 @@ module ManualAgenticRun
       def repo_refs(args) = args.filter_map { |arg| arg[%r{(?:github\.com[:/]|repos/)([^/\s]+/[^/\s]+)}, 1] }
 
       def command_environment(name)
-        return @proxy.gh_environment.merge("GH_REPO" => @repository) if name == "gh"
+        return @proxy.gh_environment.merge("GH_REPO" => @repository, "GH_CONFIG_DIR" => File.join(@proxy_dir, "provider-config")) if name == "gh"
 
         @proxy.git_environment.merge("GIT_TERMINAL_PROMPT" => "0")
       end

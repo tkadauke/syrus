@@ -17,6 +17,10 @@ RSpec.describe "Dockerfile" do
     expect(dockerfile.index("ARG WORKER_DEPS_IMAGE")).to be < dockerfile.index(/^FROM /)
   end
 
+  it "installs and verifies the GitHub CLI in the standard worker image" do
+    expect(worker_deps_stage).to match(/apt-get install --no-install-recommends -y [^&]*\bgh\b[^&]*&& gh --version/)
+  end
+
   def stage(name, until_stage = nil)
     pattern =
       if until_stage

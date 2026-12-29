@@ -7,14 +7,11 @@ publication, summary, push and GitHub outcome verification are tracked for
 drift because they carry the repair kind. They cannot decide worker membership
 or the budget at a checkpoint, so their side effects and failures are excluded.
 
-`repair` is the dedicated step registry binding (role and worker class), even
-on retry. Other roles, including the execution gate's candidate and fallback,
-are equivalent here because none activates this budget. `workflow` is the
-template's class requirement. `distributed` is the existing immutable target
-decision. Queue subscription, affinity, liveness, platform compatibility,
-drain and version checks are assumed satisfied for the candidate under test.
-`healthy` means no blocking smoke or observed gap for that step, including
-the Ruby policy for missing reports. Only explicit broker membership counts.
+`repair` is the dedicated step binding, including on retry. It requires the
+gh smoke check. Prepare and independent grader steps have no such requirement.
+The sampled candidates already satisfy standard placement, affinity, version
+and queue constraints. `healthy` covers all other required checks. `ghPassed`
+means no reported gh failure. Credential issuance is outside this model.
 
 Elapsed time is whole seconds since the recorded start (or initialization
 when absent), since ceil(deadline - now) <= 0 exactly at expiry. Calls are
@@ -26,10 +23,7 @@ latency, termination, cleanup and external effects are outside these decisions.
 -/
 namespace SyrusModel.BreakGlass
 
-def needsBroker (distributed repair workflow : Bool) :=
-  !distributed && (repair || workflow)
-
-def eligible (required broker healthy : Bool) := (!required || broker) && healthy
+def eligible (repair ghPassed healthy : Bool) := (!repair || ghPassed) && healthy
 
 def remaining (elapsed calls : Nat) : Bool := elapsed < 900 && calls < 100
 
@@ -40,16 +34,12 @@ def failure (timedOut : Bool) (elapsed calls : Nat) : String :=
   if timedOut || elapsed >= 900 then "time"
   else if calls >= 100 then "tool_calls" else "none"
 
-theorem independent_target (repair workflow : Bool) :
-    needsBroker true repair workflow = false := by simp [needsBroker]
+theorem repair_requires_gh (ghPassed healthy : Bool)
+    (h : eligible true ghPassed healthy) :
+    ghPassed = true ∧ healthy = true := by simpa [eligible] using h
 
-theorem repair_requires_broker (workflow broker healthy : Bool)
-    (h : eligible (needsBroker false true workflow) broker healthy) :
-    broker = true ∧ healthy = true := by simpa [needsBroker, eligible] using h
-
-theorem workspace_requires_broker (repair broker healthy : Bool)
-    (h : eligible (needsBroker false repair true) broker healthy) :
-    broker = true ∧ healthy = true := by simpa [needsBroker, eligible] using h
+theorem independent_target (ghPassed healthy : Bool) :
+    eligible false ghPassed healthy = healthy := by simp [eligible]
 
 theorem bounded (elapsed calls : Nat) (requested : Bool)
     (h : stop requested elapsed calls = false) :

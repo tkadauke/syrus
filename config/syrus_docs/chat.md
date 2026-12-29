@@ -915,12 +915,13 @@ provider-verifiable `expected_outcomes`. The confirmation identifies the
 repository, GitHub App identity, permissions, credential use, external-write
 risk, and whether destructive operations were separately requested.
 
-Confirmation starts a `break_glass_repair` Workflow on a worker advertising
-`toolchain:gh_broker`. A failed `gh` check blocks the repair agent. Each repair
-Run stops at 15 minutes or 100 provider-reported tool calls and requires
-operator review if either limit is reached.
-Distributed graders use their own target requirements and can run on workers
-without the broker capability.
+Confirmation starts a `break_glass_repair` Workflow using standard worker
+placement. The standard Linux image includes `gh`. A failed `gh` check blocks
+the repair before authentication. Ordinary agents do not inherit GitHub
+tokens, saved CLI logins or another Run's broker access. Each repair Run
+stops at 15 minutes or 100 provider-reported tool calls and requires operator
+review if either limit is reached. Distributed graders use their own target
+requirements.
 
 The credential exists only for that manual Run, is scoped to the Job's
 repository, and is removed when the agent invocation ends. Authenticated

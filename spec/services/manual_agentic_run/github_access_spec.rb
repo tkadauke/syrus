@@ -37,7 +37,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "does not place the credential in the ambient agent environment or audit evidence" do
     env = access.environment
-    expect(env).not_to have_key("GH_TOKEN")
+    expect(env["GH_TOKEN"]).to be_nil
     wrapper_dir = env.fetch("PATH").split(":").first
     expect(Dir.children(wrapper_dir)).to contain_exactly("broker-ca.pem", "broker.sock", "gh", "git")
     expect(Dir.glob("#{wrapper_dir}/**/*").select { |path| File.file?(path) }.map { |path| File.binread(path) }.join).not_to include("ghs_top_secret")
@@ -47,6 +47,68 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect(status).to be_success
     expect(err).not_to include("ghs_top_secret")
     expect(access.collect_audit!.to_json).not_to include("ghs_top_secret")
+  end
+
+  it "checks gh before requesting a grant even if the worker previously passed smoke" do
+    allow(access).to receive(:real_command).with("gh").and_return(File.join(real_command_dir, "missing"))
+    expect_any_instance_of(Installation).not_to receive(:scoped_token)
+    expect { access.environment }.to raise_error(ArgumentError, /gh is unavailable/)
+    expect(described_class::REGISTRY).not_to have_key(run.id)
+    expect(described_class::DIRECTORIES).not_to have_key(run.id)
+  end
+
+  it "isolates an ordinary agent from inherited tokens and saved gh logins" do
+    workflow.set_artifact!("manual_agentic_run_github_access", false)
+    cached = File.join(real_command_dir, ".config", "gh")
+    FileUtils.mkdir_p(cached)
+    File.write(File.join(cached, "hosts.yml"), "github.com:\n  oauth_token: saved\n")
+    keys = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SYRUS_GITHUB_BROKER_KEY]
+    ambient = keys.index_with("ambient").merge("HOME" => real_command_dir, "GH_CONFIG_DIR" => cached)
+    probe = <<~'RUBY'
+      config = ENV.fetch("GH_CONFIG_DIR", File.join(ENV.fetch("HOME"), ".config", "gh"))
+      abort if ARGV.any? { |key| ENV.key?(key) } || File.exist?(File.join(config, "hosts.yml"))
+    RUBY
+    command = [ RbConfig.ruby, "-e", probe, *keys ]
+    expect(Open3.capture3(ambient.merge(access.environment), *command).last).to be_success
+    %w[prepare grader].each do |kind|
+      capture = ProcessRunner.new(env: ambient, command:, mounts: ProcessRunner.mounts(real_command_dir),
+        network: kind, timeout: 10, kind:, run: run).capture
+      expect(capture).to be_success
+    end
+  end
+
+  it "rejects another live Run's wrapper and revoked access on the same worker" do
+    first = access.environment
+    repair = Step.create!(workflow: workflow, kind: "break_glass_repair", position: 1)
+    second_run = Run.create!(job: job, step: repair, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
+    other = described_class.new(second_run)
+    allow(other).to receive(:real_command).and_return(real_command)
+    second = other.environment
+    first_dir, second_dir = [ first, second ].map { |env| env.fetch("PATH").split(":").first }
+    args = [ "api", "/repos/acme/widgets" ]
+    first_wrapper = File.join(first_dir, "gh")
+    second_wrapper = File.join(second_dir, "gh")
+    expect(Open3.capture3(second, first_wrapper, *args).last.exitstatus).to eq(77)
+    expect(Open3.capture3(first, second_wrapper, *args).last.exitstatus).to eq(77)
+    summary = Step.create!(workflow: workflow, kind: "summarize_amend", position: 2)
+    ordinary_run = Run.create!(job: job, step: summary, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
+    ordinary = described_class.for(ordinary_run).environment
+    expect(Open3.capture3(first.merge(ordinary), first_wrapper, *args).last.exitstatus).to eq(77)
+    expect(access.collect_audit!).to be_empty
+    described_class.cleanup(run)
+    expect(File.exist?(first_dir)).to be(false)
+    expect(Open3.capture3(second, second_wrapper, *args).last).to be_success
+    expect(other.collect_audit!.size).to eq(1)
+    described_class.cleanup(second_run)
+    expect(File.exist?(second_dir)).to be(false)
+
+    subsequent = access.environment
+    wrapper = File.join(subsequent.fetch("PATH").split(":").first, "gh")
+    expect(Open3.capture3(first, wrapper, *args).last.exitstatus).to eq(77)
+    expect(Open3.capture3(subsequent, wrapper, *args).last).to be_success
+  ensure
+    described_class.cleanup(second_run) if second_run
+    described_class.cleanup(ordinary_run) if ordinary_run
   end
 
   it "keeps the real credential out of provider subprocess environments" do
@@ -90,7 +152,9 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
     expect(access).to be_enabled
     expect(described_class.new(summarize_run)).not_to be_enabled
-    expect(described_class.new(summarize_run).environment).to eq({})
+    expect(described_class.new(summarize_run).environment.fetch(described_class::BROKER_KEY)).to be_nil
+  ensure
+    described_class.cleanup(summarize_run) if summarize_run
   end
 
   it "keeps earlier runs' audit entries when a later run collects its own" do

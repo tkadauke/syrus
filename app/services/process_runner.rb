@@ -746,7 +746,17 @@ class ProcessRunner
   end
 
   def run
-    @backend.run(execution_request)
+    # Repository scripts inherit HOME for their toolchains. Give gh a clean
+    # config even during a confirmed repair's prepare and grader steps.
+    return @backend.run(execution_request) unless @run && %w[prepare grader].include?(@kind)
+
+    Dir.mktmpdir("syrus-gh-config") do |dir|
+      original_env = @env
+      @env = @env.merge(ManualAgenticRun::GithubAccess.isolated_environment(dir))
+      @backend.run(execution_request)
+    ensure
+      @env = original_env
+    end
   ensure
     # The command's overlay died with its namespace; surface what it wrote.
     @namespace_mount&.export_outputs!
