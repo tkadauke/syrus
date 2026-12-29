@@ -214,6 +214,32 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(JSON.parse(response.body)).to include("restart_required" => true)
   end
 
+  it "confirms a saved installation and queues publication when storage is unavailable" do
+    sign_in_as(admin)
+    external = PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: Digest::SHA256.hexdigest("archive"),
+      source: "upload", trust_label: "unsigned_local", size_bytes: 7)
+    PluginArtifacts.store!(external, StringIO.new("archive"))
+    change = PluginInstaller.new(actor: admin).stage_release!("weather")
+
+    Dir.mktmpdir do |root|
+      disk = ActiveStorage::Service::DiskService.new(root:)
+      allow(ActiveStorage::Blob).to receive(:service).and_return(disk)
+      allow(disk).to receive(:upload).and_raise(IOError)
+      expect {
+        post "/api/v1/app/admin/plugin_installer/changes/#{change.id}/confirm"
+      }.to have_enqueued_job(PublishPluginDesiredStateJob)
+      expect(response).to have_http_status(:ok)
+      expect(change.reload.status).to eq("confirmed")
+      expect(PluginDesiredState.current.revision).to eq(0)
+
+      allow(disk).to receive(:upload).and_call_original
+      PublishPluginDesiredStateJob.perform_now
+      manifest = JSON.parse(disk.download(PluginDesiredState::Publisher::MANIFEST_KEY))
+      expect(manifest.fetch("plugins").sole.fetch("digest")).to eq(external.content_digest)
+      expect(PluginDesiredState.current.revision).to eq(1)
+    end
+  end
+
   it "stages and confirms removal instead of deleting immediately" do
     allow(PluginDesiredState::Publisher).to receive(:publish!)
     PluginInstallation.create!(plugin_name: "weather", plugin_release: release)

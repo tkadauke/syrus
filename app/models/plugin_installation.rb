@@ -54,6 +54,6 @@ class PluginInstallation < ApplicationRecord
   end
 
   def publish_desired_state
-    PluginDesiredState::Publisher.publish!
+    PluginDesiredState::Publisher.publish_after_commit
   end
 end
