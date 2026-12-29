@@ -5,6 +5,13 @@ RSpec.describe RepositoryMembership do
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: repo_owner) }
 
+  it "locks the destination repository when adding a grant" do
+    repo
+    expect(Repository).to receive(:lock).and_call_original
+
+    repo.repository_memberships.create!(user: user, role: "read")
+  end
+
   it "accepts a valid role" do
     membership = repo.repository_memberships.build(user: user, role: "read")
     expect(membership).to be_valid
