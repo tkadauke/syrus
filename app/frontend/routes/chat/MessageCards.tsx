@@ -39,6 +39,7 @@ import { useT } from "../../hooks/useT"
 import { errorMessage } from "../../lib/errorMessage"
 import { mergeChatPayloadUpdate } from "../../lib/chatCache"
 import { redactToolCardText, redactToolCardValue, toolCardPayloadSizeLabel } from "../../toolCardSecurity"
+import { toolPresentationEntryFor } from "../../toolPresentationRegistry"
 import { isChatRasterImage, type ChatQueryKey } from "./constants"
 import { chatPinsPath, chatPinsQueryKey, useChatPins } from "./pins"
 import {
@@ -1233,7 +1234,7 @@ const ToolGroupContent = memo(function ToolGroupContent({ chatSessionId, item, p
   }
 
   const details = item.calls
-    .map((call) => toolCardAwareResultSummary(call, presentation, timeZone))
+    .map((call) => toolCardAwareResultSummary(call, presentation, timeZone) || runningCommandPreview(call))
     .filter(Boolean)
     .join(", ")
   const summary = item.summary_label || item.tool
@@ -1493,6 +1494,12 @@ function TruncatedToolResult({ marker }: { marker: TruncatedResultMarker }) {
 
 function toolCardName(call: ChatToolGroupItem["calls"][number]) {
   return normalizedToolName(call.raw_name || call.tool_name)
+}
+
+function runningCommandPreview(call: ChatToolGroupItem["calls"][number]) {
+  if (toolCallSettled(call) || toolPresentationEntryFor(call.raw_name || call.tool_name).toolName !== "Bash") return null
+  const command = isPlainObject(call.raw_payload) && call.raw_payload.command
+  return typeof command === "string" ? redactToolCardText(command) : null
 }
 
 function toolCardAwareResultSummary(call: ChatToolGroupItem["calls"][number], presentation?: ToolCardContext["presentation"], timeZone?: string) {

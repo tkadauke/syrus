@@ -1542,7 +1542,7 @@ describe("tool result rendering", () => {
   })
 
   it("keeps a live in-progress tool call collapsed until the operator expands it", () => {
-    const command = "bin/rspec spec/models/job_spec.rb\n  && npm run lint"
+    const command = "API_TOKEN=private-example bin/rspec spec/models/job_spec.rb\n  && npm run lint"
     const item: ChatToolGroupItem = {
       type: "tool_group",
       tool: "Bash",
@@ -1572,8 +1572,9 @@ describe("tool result rendering", () => {
     expect(screen.getAllByText("Bash")).toHaveLength(1)
     expect(screen.getByText("Running")).toBeInTheDocument()
     const preview = screen.getByTestId("tool-group-preview")
-    expect(preview).toBeEmptyDOMElement()
-    expect(preview).not.toHaveAttribute("title")
+    const expected = "API_TOKEN=[redacted] bin/rspec spec/models/job_spec.rb && npm run lint"
+    expect(preview.textContent).toBe(expected)
+    expect(preview).toHaveAttribute("title", expected)
     expect(screen.queryByText("Raw details")).not.toBeInTheDocument()
 
     expandToolGroup("Bash")
