@@ -1,0 +1,107 @@
+models:
+- model: BreakGlassFence.lean
+  conformance:
+    mode: sampled
+    oracle: break_glass_fence
+    spec: spec/formal/break_glass_conformance_spec.rb
+    domain: >-
+      Vary running and repair owners, direct and indirect membership through
+      a stack Workflow, Step or Run, the locked retry check and a surrendered
+      repository key. The common Job lock serializes reservation and mutation.
+  mirrors:
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.repairs
+    sha: a390efb29d98ff35
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.unfenced
+    sha: ce55309af9ee3ab7
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.synchronize
+    sha: d99c67285f6f26ba
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: with_pending_attempt
+    sha: fa56bf990f2cec27
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: perform_unfenced
+    sha: 5031e726eaece736
+  - path: app/services/work_definitions/built_ins.rb
+    owner: Rebase
+    method: lock_keys_for
+    sha: 7284f6cb123793cc
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: reserve!
+    sha: 5261e33974b0a900
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.active_job_ids
+    sha: 95e747f83d9f39a5
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.job_sets
+    sha: 915b98b51a937622
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.take_keys!
+    sha: bbc919c55afd2305
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.plan_jobs
+    sha: 904183a1e041da22
+  - path: app/services/work_definitions/built_ins.rb
+    owner: BreakGlassRepair
+    method: lock_keys_for
+    sha: 50ef888296106e64
+  - path: app/services/work_engine/repair_planner.rb
+    owner: RepairPlanner
+    method: call
+    sha: 044c87e705fda701
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: execute
+    sha: eb0461320d6ff7d1
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: perform
+    sha: 61860ebfc8375e98
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: mark_worker_died!
+    sha: 9817c64aa2ef93ac
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RedriveStackedPublication
+    method: perform
+    sha: 4efce4bdb7e46359
+  - path: app/services/steps/state_synchronizer.rb
+    owner: StateSynchronizer
+    method: from_latest_terminal_run!
+    sha: 42366248ee5d86ab
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: execute_fenced
+    sha: 48ec8203a89448fb
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: with_fence
+    sha: cfb962fb54c756ad
+  - path: app/services/work_engine/repair_executor.rb
+    owner: WorkerDeathRetry
+    method: execute_fenced
+    sha: 9dad9b267f9861f8
+  - path: app/services/work_engine/repair_executor.rb
+    owner: MarkWorkerDiedAndResumeFailedStep
+    method: retry_kind
+    sha: 2fef281136000f7e
+  - path: app/services/work_engine/repair_executor.rb
+    owner: MarkWorkerDiedAndRetryFailedStep
+    method: retry_kind
+    sha: b24bcf3cc56db80c
+  - path: app/services/work_engine/repair_executor.rb
+    owner: MarkWorkerDiedAndRetryWorkflow
+    method: retry_kind
+    sha: 48d082bbba6ee0d2
