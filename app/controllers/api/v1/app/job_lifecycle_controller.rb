@@ -425,6 +425,20 @@ module Api
           return unless authorize_job_mutation!(job)
 
           operation = params[:operation].to_s
+          if %w[rebuild_train eject_member].include?(operation)
+            train = MergeTrain.where(id: MergeTrainMember.where(job_id: job.id).select(:merge_train_id)).find(params[:train_id])
+            if current_invocation_context && restrict_invocation_relation(train.jobs).count != train.members.count
+              raise ActiveRecord::RecordNotFound
+            end
+            eject = job.id if operation == "eject_member"
+            if params[:preview] == true
+              Repairs::Train.new(train, eject:).verify!(Current.user)
+              return render json: { verified: true }
+            end
+            workflow = LandingRetrier.repair!(train:, user: Current.user, origin: "UI", eject:)
+            return render json: { workflow_id: workflow.id }
+          end
+
           Repairs::JobOperation.call(job:, operation:, user: Current.user, origin: "UI", work_unit_id: params[:work_unit_id])
           render_job(job.reload, message: I18n.t("repairs.#{operation}.done"), changed: %w[state manual_pause workflows runs])
         rescue PendingActions::PreconditionMoot => error

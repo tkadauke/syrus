@@ -14,6 +14,40 @@ class LandingRetrier
     def any? = reapproved_jobs.any? || recovered_jobs.any? || workflow.present?
   end
 
+  # Explicit operator repairs never grant approvals. Verify GitHub before
+  # taking locks, then repeat the local gates on locked membership and Jobs.
+  def self.repair!(train:, user:, origin:, eject: nil, reason: nil)
+    preview = Repairs::Train.new(train, eject:).verify!(user)
+    MergeTrain.transaction(requires_new: true) do
+      train.lock!
+      repair = Repairs::Train.new(train, eject:, lock: true)
+      Lineage.lock_all!(repair.members.map(&:job))
+      repair.refuse!(:train_members_changed) unless repair.identity == preview.identity && repair.authorized?(user)
+      blocker = repair.blocker
+      repair.refuse!(blocker) if blocker
+
+      if (member = repair.ejected)
+        member.job.unapprove! if member.job.approved?
+        member.update!(state: "ejected")
+      end
+      workflow = repair.dispatcher.try_dispatch!
+      repair.refuse!(:merge_train_dispatch_blocked) unless workflow
+
+      action = eject ? "eject_member" : "rebuild_train"
+      repair.members.each do |row|
+        row.job.recovery_interventions.create!(
+          action:, actor_type: "human", actor_id: user.id, actor_display: user.display_name,
+          origin:, recovery_kind: action, recovery_mode: action, reason:, performed_at: Time.current,
+          source_workflow: repair.source_workflow, resulting_workflow: workflow,
+          failure_evidence: { train_id: train.id, heads: repair.heads, ejected_job_id: eject }
+        )
+      end
+      workflow
+    end
+  rescue WorkUnits::Launcher::LockConflict
+    preview.refuse!(:active_work_lock)
+  end
+
   def self.call(scope) = new(scope).call
   def self.rebuild_merge_train!(scope) = new(scope).rebuild_merge_train!
 

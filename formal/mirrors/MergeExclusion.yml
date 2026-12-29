@@ -24,6 +24,50 @@ models:
       the cases; lock wait timeouts and stale-lock release by the reconciler are not
       modelled.'
   mirrors:
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: blocker
+    sha: 3451604d6a2385ea
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: landing_locked?
+    sha: d35992b697555c84
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: latest?
+    sha: c4e0971203f9241e
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: dispatcher
+    sha: e91ecdd3fd0fa454
+  - path: app/services/landing_retrier.rb
+    owner: LandingRetrier
+    method: self.repair!
+    sha: a4ed61981721dc7f
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: initialize
+    sha: 762c415948dc9ecf
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: try_dispatch!
+    sha: c5b51211e3b9dc43
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: blocker_reason
+    sha: 2ae379c46f973790
+  - path: app/services/job_bundle_dispatcher.rb
+    owner: JobBundleDispatcher
+    method: initialize
+    sha: 7df72a7d8e27f04b
+  - path: app/services/job_bundle_dispatcher.rb
+    owner: JobBundleDispatcher
+    method: try_dispatch!
+    sha: 46ccbf02db03c0ac
+  - path: app/services/job_bundle_dispatcher.rb
+    owner: JobBundleDispatcher
+    method: blocker_reason
+    sha: 1406fca0d2d91a8c
   - path: app/services/emergency_land/lander.rb
     owner: Lander
     method: with_merge_lock

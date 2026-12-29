@@ -277,12 +277,31 @@ RSpec.describe "Job repair availability conformance", type: :request do
     end
   end
 
+  it "checks a train before confirmation and refuses a changed PR on execution" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    train.members.create!(job:, position: 0, head_sha: "a" * 40)
+    client = instance_double(GithubClient)
+    allow(GithubClient).to receive(:for).and_return(client)
+    pr = Struct.new(:state, :mergeable, :head).new("open", true, Struct.new(:sha).new("a" * 40))
+    allow(client).to receive(:pull_request).and_return(pr)
+    expect(offered?(job, "rebuild_train")).to be(true)
+    repair(job, "rebuild_train", train_id: train.id, preview: true)
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to be_approved
+    pr.state = "closed"
+    repair(job, "rebuild_train", train_id: train.id)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(job.reload).to be_approved
+  end
+
   it "keeps every reserved operation hidden while it has no executor" do
     job = Factories.job_record(user:, repository:)
     entries = payload(job).dig("actions", "repair_availability")
     executable = %w[
       retry_step retry_from_source rerun_graders resume_session answer_question repair_ci new_attempt rebase
-      hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
+      rebuild_train eject_member hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
     ]
     reserved = Repairs::Availability::OPERATIONS - executable
 

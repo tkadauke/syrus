@@ -24,11 +24,13 @@ module App
       "succeeded" => "landed"
     }.freeze
 
-    def self.for_epic(epic) = new(epic).payload
-    def self.for_job(job) = job.epic ? for_epic(job.epic) : nil
+    def self.for_epic(epic, user: nil) = new(epic, user:).payload
+    def self.for_job(job, user: nil) = new(job.epic, job:, user:).payload
 
-    def initialize(epic)
+    def initialize(epic, job: nil, user: nil)
       @epic = epic
+      @job = job
+      @user = user
     end
 
     def payload
@@ -39,6 +41,7 @@ module App
       step = current_step(workflow)
       {
         id: train.id,
+        repairs: repairs(train),
         state: train.state,
         phase: phase(train, workflow, step),
         branch: train.integration_branch,
@@ -54,7 +57,31 @@ module App
 
     private
 
+    def repairs(train)
+      return [] unless @user && train.state == "failed"
+
+      repair = Repairs::Train.new(train)
+      return [] unless repair.authorized?(@user)
+      return [] if @job && !repair.heads.key?(@job.id)
+
+      actions = []
+      if repair.blocker.nil?
+        actions << { operation: "rebuild_train", job_id: @job&.id || repair.heads.keys.first }
+      end
+      if (id = repair.conflict_id) && Repairs::Train.new(train, eject: id).blocker.nil?
+        actions << { operation: "eject_member", job_id: id }
+      end
+      actions
+    end
+
     def current_train
+      unless @epic
+        train = Repairs::Train.latest(@job)
+        return train if train&.bundle_backed? && train.state == "failed" && !@job.closed?
+
+        return
+      end
+
       MergeTrain
         .includes(:members)
         .where(epic_id: @epic.id)

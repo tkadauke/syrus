@@ -1,4 +1,8 @@
 {
+  "rebuild_train": "Rebuild train",
+  "eject_member": "Eject JOB-{{id}} and rebuild",
+  "rebuild_train_confirm": "Rebuild this train from the verified pull requests?",
+  "eject_member_confirm": "Defer JOB-{{id}} and withdraw its approval. Rebuild the train without it?",
   "recovery_held": "Relaunches held",
   "recovery_locks_released": "Locks released",
   "recovery_scheduled_retry": "Scheduled retry",
