@@ -6,7 +6,8 @@ models:
     spec: spec/formal/workspace_checkout_source_conformance_spec.rb
     domain: >-
       The first setup of a confirmed failed-tree repair under its preparation
-      lock. Exhausts precondition refusal, local presence, copy completion, durable availability and
+      lock. Unsafe Git metadata or failure to install trusted configuration
+      counts as blocked. Exhausts precondition refusal, local presence, copy completion, durable availability and
       SHA match. Worker eligibility, Git transport and file contents are
       observations supplied by routing, recovery and the filesystem.
   mirrors:
@@ -33,7 +34,7 @@ models:
   - path: app/services/break_glass/workspace.rb
     owner: Workspace
     method: prepare!
-    sha: bb4520bcb3e12c26
+    sha: 0e8216d06ec51726
   - path: app/services/break_glass/workspace.rb
     owner: Workspace
     method: snapshot
@@ -118,3 +119,19 @@ models:
     owner: BreakGlassRepair
     method: self.skip_push?
     sha: b0d1573422cb21aa
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: secure_checkout!
+    sha: d104b281a9912740
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: ensure_entry!
+    sha: bfc5a3190d5351b5
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: with_directory
+    sha: 17642376bc650a25
+  - path: app/services/git_info_exclude.rb
+    owner: GitInfoExclude
+    method: append_entry
+    sha: a18a46c5484d1ae6
