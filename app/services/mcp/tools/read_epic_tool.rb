@@ -2,6 +2,7 @@ require "mcp"
 
 module Mcp::Tools
   class ReadEpicTool < MCP::Tool
+    extend EpicToolSupport
     extend AuthorizationSupport
     singleton_class.prepend(AuthorizationSupport::ToolDispatch)
 
@@ -28,14 +29,18 @@ module Mcp::Tools
           includes: [
             :repository,
             { depends_on_epics: :repository },
-            { dependent_epics: :repository },
-            { jobs: [ :repository, :deployment_stage_statuses, { dependencies: { depends_on_job: :repository } } ] }
+            { dependent_epics: :repository }
           ]
         )
-        child_jobs = visible_child_jobs(epic, current_user).to_a.sort_by { |job| [ job.created_at, job.id ] }
+        jobs = epic_job_scope(current_user, admin: admin?)
+        child_jobs = jobs.where(epic_id: epic.id)
+          .preload(:repository, :deployment_stage_statuses, dependencies: { depends_on_job: :repository })
+          .order(:created_at, :id).to_a
         deployment_stages_plan = RepoDeploymentStagesReader.for_repository(epic.repository) if child_jobs.any? { |job| job.landed_sha.present? }
 
-        children = child_jobs.map { |job| job_payload(job, deployment_stages_plan: deployment_stages_plan) }
+        target_ids = child_jobs.flat_map { |job| job.dependencies.filter_map(&:depends_on_job_id) }
+        visible_targets = jobs.where(id: target_ids).ids.to_set
+        children = child_jobs.map { |job| job_payload(job, visible_targets:, deployment_stages_plan:) }
         McpToolPayloads::JobReferenceStatus.add!(children.flat_map { |child| child[:depends_on_jobs] }, context: mcp_context)
         Mcp::Tools.success(
           epic: epic_payload(epic, child_jobs: child_jobs),
@@ -69,10 +74,6 @@ module Mcp::Tools
         }
       end
 
-      def visible_child_jobs(epic, user)
-        Job.visible_to(user, scope: epic.jobs)
-      end
-
       def epic_reference(epic)
         {
           id: epic.id,
@@ -84,7 +85,7 @@ module Mcp::Tools
         }
       end
 
-      def job_payload(job, deployment_stages_plan: nil)
+      def job_payload(job, visible_targets:, deployment_stages_plan: nil)
         {
           id: job.id,
           kind: job.kind,
@@ -105,13 +106,13 @@ module Mcp::Tools
           repository: job.repository.slug,
           landed_sha: job.landed_sha,
           commits_behind_base: job.commits_behind_base,
-          depends_on_jobs: job.dependencies.order(:id).filter_map { |dependency| dependency_reference(dependency) },
+          depends_on_jobs: job.dependencies.sort_by(&:id).filter_map { |dependency| dependency_reference(dependency, visible_targets) },
           created_at: job.created_at&.iso8601,
           updated_at: job.updated_at&.iso8601
         }.merge(deployment_stages_payload(job, plan: deployment_stages_plan))
       end
 
-      def dependency_reference(dependency)
+      def dependency_reference(dependency, visible_targets)
         if dependency.pending?
           {
             pending: true,
@@ -120,7 +121,7 @@ module Mcp::Tools
             unresolved_ref_state: dependency.pending_reference_state,
             source: dependency.source
           }.merge(dependency_requirement_payload(dependency))
-        elsif dependency.depends_on_job
+        elsif visible_targets.include?(dependency.depends_on_job_id) && dependency.depends_on_job
           job_reference(dependency.depends_on_job, dependency: dependency).merge(dependency_requirement_payload(dependency))
         end
       end

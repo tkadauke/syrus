@@ -26,7 +26,7 @@ module Mcp::Tools
         scope = state ? scope.where(state: state) : scope.where.not(state: Epic::ARCHIVED_STATE)
 
         epics = scope.limit(normalize_limit(limit)).preload(:repository).to_a
-        children = Job.visible_to(chat_session.user, scope: Job.where(epic_id: epics.map(&:id)))
+        children = epic_job_scope(chat_session.user).where(epic_id: epics.map(&:id))
         counts = Hash.new { |hash, id| hash[id] = Hash.new(0) }
         children.group(:epic_id, :state).count.each { |(id, state), count| counts[id][state] = count }
 
