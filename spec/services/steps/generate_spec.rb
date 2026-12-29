@@ -198,6 +198,85 @@ RSpec.describe Steps::Generate do
     end
   end
 
+  describe "landing generation" do
+    def git(*args)
+      GitRunner.new.run(*args, chdir: @ws_path.to_s).strip
+    end
+
+    def trusted_generator(command)
+      config = SyrusYml.new({ "generated" => [ { "command" => command, "generates" => "docs/*.md" } ] }.to_yaml).parse
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
+        RepoDefaultBranchSyrusYml::Result.new(config: config, source: ".syrus.yml", note: nil)
+      )
+    end
+
+    before do
+      allow(handler.workflow).to receive(:trigger_kind).and_return("auto_merge")
+      allow(handler).to receive(:commit_agent_changes).and_call_original
+      git("init", "-q")
+      git("config", "user.name", "Test")
+      git("config", "user.email", "test@example.org")
+      @ws_path.join("docs").mkdir
+      @ws_path.join("app.rb").write("original")
+      write_syrus_yml("generated:\n  - command: echo changed > app.rb\n    generates: app.rb\n")
+      git("add", ".")
+      git("commit", "-qm", "Initial checkout")
+    end
+
+    it "uses default-branch commands and commits only their declared output" do
+      trusted_generator("echo updated > 'docs/new file.md'")
+      handler.call
+      expect(git("diff", "--name-only", "HEAD^", "HEAD")).to eq("docs/new file.md")
+      expect(@ws_path.join("app.rb").read).to eq("original")
+    end
+
+    it "rejects undeclared tracked edits even after a soft command failure" do
+      trusted_generator("echo updated > docs/api.md && echo changed > app.rb && exit 1")
+      head = git("rev-parse", "HEAD")
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /undeclared/)
+      expect(git("rev-parse", "HEAD")).to eq(head)
+      expect(git("diff", "--cached", "--name-only")).to be_empty
+    end
+
+    it "rejects undeclared untracked files" do
+      trusted_generator("echo changed > extra.rb")
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /undeclared/)
+    end
+
+    it "rejects an undeclared file already staged by a merge train generator" do
+      allow(handler.workflow).to receive(:trigger_kind).and_return("merge_train")
+      trusted_generator("echo updated > docs/api.md")
+      allow(handler).to receive(:run_shell) do
+        @ws_path.join("app.rb").write("changed")
+        git("add", "app.rb")
+      end
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /undeclared/)
+    end
+
+    it "rejects a generator that committed changes itself" do
+      trusted_generator("echo updated > docs/api.md")
+      allow(handler).to receive(:run_shell) { git("commit", "--allow-empty", "-qm", "Unexpected commit") }
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /changed HEAD/)
+    end
+
+    it "stops before grading if a commit hook adds an undeclared file" do
+      trusted_generator("echo updated > docs/api.md")
+      hook = @ws_path.join(".git/hooks/pre-commit")
+      hook.dirname.mkpath
+      hook.write("#!/bin/sh\necho changed > app.rb && git add app.rb\n")
+      hook.chmod(0o755)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /differs from verified/)
+    end
+
+    it "fails closed when the default branch cannot be read" do
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
+        RepoDefaultBranchSyrusYml::Result.new(config: nil, source: "none", note: nil, outcome: :unavailable)
+      )
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /default.branch/)
+      expect(@ws_path.join("app.rb").read).to eq("original")
+    end
+  end
+
   describe "generated: false" do
     it "disables codegen entirely" do
       write_syrus_yml("generated: false\n")
