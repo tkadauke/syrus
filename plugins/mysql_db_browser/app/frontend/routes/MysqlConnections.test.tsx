@@ -1,3 +1,4 @@
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -655,7 +656,12 @@ describe("MysqlConnections", () => {
     }
     expect(document.body.textContent).not.toContain("private@value")
     const row = (await screen.findByText("PostgreSQL")).closest("tr")!
+    const copy = vi.fn().mockResolvedValue(undefined)
+    stubClipboardWriteText(copy)
+    fireEvent.click(within(row).getByRole("button", { name: "Copy 2 to clipboard" }))
+    expect(copy).toHaveBeenCalledWith("2")
     fireEvent.click(within(row).getByRole("button", { name: "Edit" }))
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Copy 2 to clipboard" })).toBeVisible()
     expect(screen.getByLabelText("Engine")).toBeDisabled()
     expect(screen.getByLabelText("Password")).toHaveValue("")
   })
@@ -884,6 +890,7 @@ describe("MysqlConnections", () => {
       expect(screen.getByText("Read-only")).toBeInTheDocument()
 
       const card = screen.getByText("Staging").closest("article") as HTMLElement
+      expect(within(card).getByRole("button", { name: "Copy 1 to clipboard" })).toBeVisible()
       expect(within(card).getByRole("button", { name: "Connect" })).toBeInTheDocument()
       expect(within(card).getByRole("button", { name: "Test" })).toBeInTheDocument()
       expect(within(card).getByRole("button", { name: "Edit" })).toBeInTheDocument()

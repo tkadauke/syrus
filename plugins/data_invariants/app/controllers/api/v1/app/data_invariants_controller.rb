@@ -260,8 +260,20 @@ module Api
 
         def target_payload(record)
           actions = access.permissions(record)
-          record.attributes.slice("id", "name", "adapter", "max_concurrent_checks", "max_pending_checks")
+          payload = record.attributes.slice("id", "name", "adapter", "max_concurrent_checks", "max_pending_checks")
             .merge(actions: actions, in_use: actions.include?("connections") && (record.replica_credential_id.present? || record.rules.exists?))
+          return payload unless actions.include?("connections") && DI::Target::EXTERNAL_ADAPTERS.include?(record.adapter)
+
+          bindings = { connection_id: record.connection_id, replica_connection_id: record.replica_connection_id }.compact
+          return payload if bindings.empty?
+
+          service = Syrus::Host::DatabaseProfiles.connections(context: access.context, consumer: "data_invariants")
+          profiles = Array(service&.invariant_profiles(bindings.values)).index_by(&:id)
+          payload.merge(bindings.select do |key, id|
+            profile = profiles[id]
+            credential_id = key == :connection_id ? record.credential_id : record.replica_credential_id
+            profile && profile.engine == record.adapter && profile.credential_store_credential_id == credential_id
+          end)
         end
 
         def save_target(record)

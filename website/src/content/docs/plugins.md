@@ -1338,7 +1338,11 @@ even when its credential is unavailable.
 Open **Data Invariants** beside **Monitors** at `/data_invariants`.
 Legacy Admin links redirect after authorization. Under **Database targets**,
 administrators can register an external database by saved DB Browser connection ID.
-Connection managers can rename targets and change the connection before adding rules.
+Copy **Connection ID** from the DB Browser list or the **Edit** dialog.
+Under **Manage connection**, connection managers can see the IDs of profiles
+they can access. Leave **Saved connection ID** blank to rename a target without
+changing its binding. You can replace the connection before adding rules if
+the target has no replica.
 Non-admin operators need credentials scoped to them for the `api` surface.
 The session API lives under `/api/v1/app/data_invariants`.
 
