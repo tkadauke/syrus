@@ -8,7 +8,7 @@ import { MysqlQueryResultPanel } from "./MysqlQueryResultPanel"
 // Raw SQL editor running through the same guardrailed execution endpoint as
 // the Content tab. A manual "Run" action (useMutation), not a declarative
 // query - re-running the same statement should always hit the server again.
-export function MysqlQueryTab({ connectionId }: { connectionId: number }) {
+export function MysqlQueryTab({ connectionId, postgresql }: { connectionId: number; postgresql: boolean }) {
   const { t } = useT("mysql_db_browser")
   const [sql, setSql] = useState("")
   const run = useMutation({ mutationFn: (statement: string) => executeMysqlQuery(connectionId, statement) })
@@ -38,7 +38,7 @@ export function MysqlQueryTab({ connectionId }: { connectionId: number }) {
           >
             {run.isPending ? t("query_running") : t("query_run")}
           </button>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{t("query_read_only_hint")}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">{postgresql ? t("postgresql_hint") : t("query_read_only_hint")}</p>
         </div>
       </form>
 
