@@ -145,7 +145,11 @@ original single-target behavior, or a plural array param
 pending action per id. Passing both or neither is rejected before anything is
 created. `close_job` is deliberately single-target: it requires a registered
 semantic reason and any references or note declared by that reason, so each
-Job's evidence remains explicit. `approve_job` and `unapprove_job` keep executing immediately and
+Job's evidence remains explicit. Only the current execution owner or an
+administrator can close a Job. Syrus rechecks this permission before cancelling
+work or closing the Job, including when the request omits `operation`.
+
+`approve_job` and `unapprove_job` keep executing immediately and
 synchronously for a single `job_id` (unchanged behavior, no pending action
 at all), but a `job_ids` array now goes through the same grouped
 pending-confirmation path where applicable, since batching several

@@ -8,6 +8,18 @@ module Repairs
       new(job, user, origin).call(operation, work_unit_id:, note:, metadata:, references:)
     end
 
+    def self.with_execution_lock(job, user)
+      Job.transaction do
+        Lineage.lock_active_work!(job)
+        job.reload(lock: true)
+        unless JobPolicy.new(user, job).manage_execution?
+          raise PendingActions::PreconditionMoot.new(I18n.t("repairs.availability.execution_forbidden"), reason_code: "execution_forbidden")
+        end
+
+        yield
+      end
+    end
+
     def initialize(job, user, origin)
       @job = job
       @user = user
@@ -18,10 +30,7 @@ module Repairs
       refuse!(:not_applicable) unless OPERATIONS.include?(operation)
       return release_lock(work_unit_id) if operation == "release_lock"
 
-      Job.transaction do
-        Lineage.lock_active_work!(job)
-        job.reload(lock: true)
-        refuse!(operation == "hold" ? :execution_forbidden : :not_applicable) unless JobPolicy.new(user, job).manage_execution?
+      self.class.with_execution_lock(job, user) do
         availability = Availability.new(job)
         entry = availability.public_send(operation)
         refuse!(entry.reason_code) unless entry.available?
