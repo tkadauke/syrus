@@ -82,6 +82,8 @@ module DataInvariants
           pack: { "id" => id, "version" => version, "checksum" => checksum, "rule_id" => key })
       end
       Rule.transaction do
+        # Publication, activation and scheduling all lock the rule before its target.
+        Rule.lock.order(:id).find(existing.values.map(&:rule_id)) if existing.any?
         target.lock!
         raise Conflict unless inventory(target) == existing
 
@@ -96,10 +98,15 @@ module DataInvariants
     def inventory(target)
       prefix = "#{id}/"
       members = target.rules.where("name LIKE ? ESCAPE '!'", "#{Rule.sanitize_sql_like(prefix, '!')}%").order(:id)
+      return {} if members.load.empty?
+
+      latest = RuleVersion.where(rule_id: members.map(&:id)).group(:rule_id).select("rule_id, MAX(number)")
+      by_rule = RuleVersion.where("(rule_id, number) IN (?)", latest).index_by(&:rule_id)
       releases = Set.new
       versions = members.to_h do |rule|
         key = rule.name.delete_prefix(prefix)
-        current = rule.current_version
+        current = by_rule[rule.id]
+        current.rule = rule if current
         pack = current&.evaluation&.dig("pack")
         raise Conflict unless @definitions.key?(key) && pack && pack.values_at("id", "rule_id") == [ id, key ]
 
