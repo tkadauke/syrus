@@ -1312,6 +1312,7 @@ la:
     unauthorized: "Tessera pontis MCP valida requiritur."
     name_required: "Da tesserae nomen."
   repairs:
+    rerun_graders: "Gradores qui defecerunt iterum exsequi"
     retry_from_source: "Ex fonte iterum tempta"
     source_warning: "Iterum ex %{source} ad %{sha}. Nova copia mutationes nondum publicatas vel mandatas et statum sessionis localis non continet."
     close_no_change:
