@@ -30,8 +30,9 @@ module Incidents
 
         request = DecisionRequest.create_or_find_by!(idempotency_key: idempotency_key) do |row|
           row.assign_attributes(attrs)
-          row.audience_preview = policy.audience_preview
-          row.revision = revision(row, policy)
+          snapshot = policy.snapshot
+          row.audience_preview = policy.audience_preview(snapshot)
+          row.revision = revision(row, snapshot)
         end
         if request.previously_new_record?
           policy.validate!
@@ -57,9 +58,9 @@ module Incidents
     end
     private_class_method :supersede!
 
-    def self.revision(request, policy)
+    def self.revision(request, snapshot)
       Digest::SHA256.hexdigest(JSON.generate([
-        request.action, request.proposal.sort, request.rationale, request.evidence, policy.snapshot
+        request.action, request.proposal.sort, request.rationale, request.evidence, snapshot
       ]))
     end
 
@@ -78,7 +79,9 @@ module Incidents
           raise Forbidden unless policy.visible?(user)
           raise Conflict unless request.revision == revision
 
+          policy.lock_access!(user)
           if outcome == "withdrawn"
+            raise Forbidden unless policy.visible?(user)
             raise Forbidden unless request.requester.actor_kind == "human" && request.requester.user_id == user.id
           else
             policy.authorize!(user)
@@ -89,7 +92,7 @@ module Incidents
             next prior
           end
 
-          stale = request.revision != self.revision(request, policy)
+          stale = request.revision != self.revision(request, policy.snapshot)
           if stale
             outcome = "superseded"
             reason = nil

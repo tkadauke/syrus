@@ -24,6 +24,19 @@ module Incidents
       visible?(user) && Responder.exists?(incident: incident, user_id: user.id)
     end
 
+    # Hold the grants used by accessible_to and writable_by through the audit
+    # insert. A role downgrade need not change the set of readers.
+    def lock_access!(user)
+      ids = access_repository_ids
+      Syrus::Host::RepositoryRecord.where(id: ids).order(:id).lock.pluck(:id)
+      Syrus::Host::RepositoryMembershipRecord.where(repository_id: ids).order(:id).lock.pluck(:id)
+      teams = Syrus::Host::TeamRepositoryRecord.where(repository_id: ids).order(:id).lock.pluck(:team_id)
+      Syrus::Host::TeamMembershipRecord.where(team_id: teams).order(:id).lock.pluck(:id)
+      user.reload(lock: true)
+    end
+
+    def access_repository_ids = repository_ids
+
     def authorize!(user)
       raise Decisions::Forbidden unless eligible?(user) && Responder.where(incident: incident, user_id: user.id).lock.first
     end
@@ -41,7 +54,7 @@ module Incidents
     end
 
     def replacement_key = nil
-    def audience_preview = nil
+    def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
     def requires_incident? = true
 
@@ -104,11 +117,20 @@ module Incidents
 
       def workflow_scope?(repository_id) = false
 
-      def audience_preview
-        { "repository" => target.slug, "before" => audience.last.size, "after" => expanded.last.size }
+      def access_repository_ids = repository_ids | [ target_id ]
+
+      def audience_preview(snapshot)
+        current, expanded, slug = snapshot
+        _, readers = current.last
+        { "repository" => slug, "before" => readers.size, "after" => expanded.last.size }
       end
 
-      def snapshot = [ super, expanded, target.slug ]
+      def snapshot
+        current = super
+        ids, readers = current.last
+        expanded = [ ids | [ target_id ], (readers | audience([ target_id ]).last).sort ]
+        [ current, expanded, target.slug ]
+      end
 
       def apply!(user)
         IncidentRepository.create!(incident: incident, repository: target)
@@ -120,14 +142,17 @@ module Incidents
       private
 
       def target = Syrus::Host::RepositoryRecord.find(target_id)
-      def expanded = audience(repository_ids | [ target_id ])
     end
 
     class Filing < DecisionPolicy
       def repository_ids = proposal.fetch("repository_ids")
       def requires_incident? = false
       def workflow_scope?(repository_id) = repository_ids == [ repository_id ]
-      def audience_preview = { "repositories" => repositories.order(:id).map(&:slug) }
+
+      def audience_preview(snapshot)
+        { "repositories" => snapshot.last.map { |owner, name| "#{owner}/#{name}" } }
+      end
+
       def snapshot = [ audience, repositories.order(:id).pluck(:owner, :name) ]
       def resulting_state = "active"
 
@@ -139,7 +164,6 @@ module Incidents
       def eligible?(user) = visible?(user)
 
       def authorize!(user)
-        repositories.order(:id).lock.load
         raise Decisions::Forbidden unless eligible?(user)
       end
 
