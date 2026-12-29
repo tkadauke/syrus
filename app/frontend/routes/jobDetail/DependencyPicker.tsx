@@ -14,7 +14,14 @@ type DependencyPickerProps<T extends string | number> = {
 }
 
 export function DependencyPicker<T extends string | number>({
-  label, noMatches, query, options, disabled, onQuery, onChoose, onCancel
+  label,
+  noMatches,
+  query,
+  options,
+  disabled,
+  onQuery,
+  onChoose,
+  onCancel
 }: DependencyPickerProps<T>) {
   const { t } = useT("jobs")
   const inputId = useId()
@@ -30,7 +37,9 @@ export function DependencyPicker<T extends string | number>({
       }}
     >
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs font-medium uppercase text-text-secondary" htmlFor={inputId}>{label}</label>
+        <label className="text-xs font-medium uppercase text-text-secondary" htmlFor={inputId}>
+          {label}
+        </label>
         <button
           className="py-1 text-xs text-text-secondary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
