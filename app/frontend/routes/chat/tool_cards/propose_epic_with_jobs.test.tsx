@@ -29,6 +29,18 @@ describe("propose_epic_with_jobs tool card", () => {
     expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("Epic proposal: tier-2-cards (proposed, 2 Jobs)")
   })
 
+  it("summarizes the default success gate between Epic children", () => {
+    const parsedResult = {
+      slug: "release",
+      state: "proposed",
+      child_jobs: [
+        { slug: "api", state: "proposed" },
+        { slug: "ui", state: "proposed", depends_on: ["api"], dependency_requirements: [{ proposal_slug: "api", satisfaction_mode: "success" }] }
+      ]
+    }
+    expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("ui → api — success")
+  })
+
   it("uses locale-aware count plurals while preserving proposal text", async () => {
     const previousLanguage = i18n.language
     const oneChild = { slug: "operator-slug", title: "Operator title", state: "proposed", child_jobs: [{ slug: "child", state: "proposed" }] }

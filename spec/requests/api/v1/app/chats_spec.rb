@@ -5464,6 +5464,45 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(epic.dependencies.pluck(:slug)).to eq([ "prepare" ])
   end
 
+  it "retains both prerequisites when a Job slug matches a resolved Epic token during another edit" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    token = "epic:#{Factories.epic(user: user, repository: repository).id}"
+    upstream = chat.proposals.create!(slug: token, title: "Publish", body: "Publish.")
+    gate = { "proposal_slug" => token, "satisfaction_mode" => "landed" }
+    epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate([ token ]), dependency_requirements: [ gate ])
+    epic.dependency_edges.create!(depends_on: upstream)
+    job = Factories.job_record(user: user, repository: repository)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{epic.id}", params: { proposal: {
+      dependency_requirements: [ { job_id: job.id, satisfaction_mode: "closed" } ]
+    } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(epic.reload.epic_dependency_tokens).to eq([ token ])
+    expect(epic.dependencies).to contain_exactly(upstream)
+    expect(epic.dependency_requirements).to contain_exactly(gate, { "job_id" => job.id, "satisfaction_mode" => "closed" })
+  end
+
+  it "removes an implicit sibling edge even when the form sends its stale success requirement" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.")
+    sibling = chat.proposals.create!(parent_proposal: epic, slug: "api", kind: "job", title: "API", body: "Publish.")
+    child = chat.proposals.create!(parent_proposal: epic, slug: "ui", kind: "job", title: "UI", body: "Build.")
+    child.dependency_edges.create!(depends_on: sibling)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{child.id}", params: { proposal: {
+      dependency_slugs: [], dependency_requirements: [ { proposal_slug: sibling.slug, satisfaction_mode: "success" } ]
+    } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(child.reload.dependencies).to be_empty
+    expect(child.dependency_requirements).to eq([])
+    expect(parse_body.dig("proposal", "dependency_requirements")).to eq([])
+  end
+
   it "returns the refreshed Epic after a child edit and rejects a same-train landing gate" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository)
