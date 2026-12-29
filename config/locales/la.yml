@@ -1363,6 +1363,8 @@ la:
       existing_pull_request: "Cursus subsequens sine mutationibus petitionem integrationis exstantem absolvere non potest."
       no_change_evidence_missing: "Nullus error recens absentiam mutationum confirmat."
       already_paused: "Hoc opus iam sistitur."
+      fresh_confirmation_required: "Ad GitHub iterum adeundum novam reparationem confirma."
+      execution_forbidden: "Exsecutionem huius operis administrare non potes."
       no_relaunch: "Nullus conatus exspectat."
       no_stale_lock: "Nullum vinculum obsoletum solvi potest."
       available: "Praesto"
