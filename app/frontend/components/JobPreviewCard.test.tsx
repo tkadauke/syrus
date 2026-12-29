@@ -53,6 +53,7 @@ describe("JobPreviewCard", () => {
       fields: {
         id: 42,
         state: "open",
+        work_status: { state: "open", effective_state: "repairing", outcome: null },
         issue_title: "Already loaded",
         issue_body: "Loaded from the job detail route.",
         title_pending: false,
@@ -67,7 +68,8 @@ describe("JobPreviewCard", () => {
       source: "test"
     })
 
-    renderCard(42)
+    const queryClient = renderCard(42)
+    expect(queryClient.getQueryData(["jobs", "42"])).toMatchObject({ job: { work_status: { effective_state: "repairing" } } })
 
     expect(screen.getByText("Already loaded")).toBeInTheDocument()
     expect(screen.getByText("Loaded from the job detail route.")).toBeInTheDocument()
