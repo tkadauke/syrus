@@ -65,6 +65,16 @@ module CredentialStore
       InvariantAccess.new(context, @profiles, id, background)
     end
 
+    # Discovery uses the same read grant as execution, even when the
+    # caller can administer or browse other connections.
+    def invariant_choices
+      return [] unless consumer == "data_invariants" && context&.user && !restricted?
+
+      InvariantAccess.new(context, @profiles, nil, false).choices.map do |profile|
+        profile.to_h.slice(:id, :label, :engine, :default_database, :default_schema)
+      end
+    end
+
     # Binding and migration can inspect existing browser grants without
     # granting permission to execute an invariant.
     def invariant_profile(id, lock: false)

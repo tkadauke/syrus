@@ -31,6 +31,8 @@ module Admin
       "run_data_invariant_rule" => "generic",
       "reset_data_invariant_cursor" => "generic",
       "list_data_invariant_rules" => "generic",
+      "list_data_invariant_connections" => "generic",
+      "bind_data_invariant_connection" => "generic",
       "read_data_invariant_rule" => "generic",
       "list_data_invariant_checks" => "generic",
       "read_data_invariant_check" => "generic",

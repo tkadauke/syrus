@@ -12,6 +12,7 @@ la:
       invalid_cursor_operation: "Elige operationem cursoris validam et probationem huic regulae versioni congruentem."
       invalid_activation: "Verifica versionem, cursorem et nexum ad basim datorum. Activatio probationem finitam prosperam requirit."
       recovery:
+        connection_changed: "Nexus mutatus est. Versionem novissimam aperi, proba et iterum publica, deinde restitutione plena activa."
         schema_drift: "Verifica tabulam, columnas et genera clavium. Restitue schema aut versionem emendatam publica, deinde proba et activa."
         missing_credentials: "Restitue documenta accessus, deinde regulam proba et activa."
         invalid_query: "Emenda SQL et versionem novam publica, deinde eam proba et activa."
