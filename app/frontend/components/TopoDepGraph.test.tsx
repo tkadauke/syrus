@@ -1,13 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  type GraphEdge,
-  type GraphNode,
-  TopoDepGraph,
-  computeNodeLayers,
-  computeOrderedColumns,
-} from "./TopoDepGraph"
+import { type GraphEdge, type GraphNode, TopoDepGraph, computeNodeLayers, computeOrderedColumns } from "./TopoDepGraph"
 
 const mockNavigate = vi.fn()
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -132,7 +126,10 @@ describe("computeOrderedColumns", () => {
 
     const columns = computeOrderedColumns(nodes, edges)
 
-    expect(columnIds(columns)).toEqual([["a", "b"], ["d", "c"]])
+    expect(columnIds(columns)).toEqual([
+      ["a", "b"],
+      ["d", "c"]
+    ])
   })
 
   it("routes a multi-layer edge through dummy layers without distorting unrelated card order", () => {
@@ -192,13 +189,7 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders a button for each node showing its label", () => {
-    renderGraph(
-      [
-        node("epic_1", { label: "EPIC-1 My Epic" }),
-        node("epic_2", { label: "EPIC-2 Other Epic" }),
-      ],
-      []
-    )
+    renderGraph([node("epic_1", { label: "EPIC-1 My Epic" }), node("epic_2", { label: "EPIC-2 Other Epic" })], [])
     expect(screen.getByText("My Epic")).toBeInTheDocument()
     expect(screen.getByText("Other Epic")).toBeInTheDocument()
   })
@@ -210,15 +201,25 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders the state pill for each node", () => {
-    renderGraph([
-      node("epic_1", { state: "in_progress", work_status: { state: "in_progress", effective_state: "landing", outcome: null } }),
-      node("job_2", { kind: "job", state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
-      node("job_3", { kind: "job", state: "closed" }),
-      node("job_4", { kind: "job", state: "queued" }),
-      node("job_5", { kind: "job", state: "running" }),
-      node("job_6", { kind: "job", state: "failed" })
-    ], [])
-    for (const [label, tone] of [["Landing", "info"], ["Merged", "success"], ["Closed", "neutral"], ["Queued", "info"], ["Running", "info"], ["Failed", "danger"]]) {
+    renderGraph(
+      [
+        node("epic_1", { state: "in_progress", work_status: { state: "in_progress", effective_state: "landing", outcome: null } }),
+        node("job_2", { kind: "job", state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
+        node("job_3", { kind: "job", state: "closed" }),
+        node("job_4", { kind: "job", state: "queued" }),
+        node("job_5", { kind: "job", state: "running" }),
+        node("job_6", { kind: "job", state: "failed" })
+      ],
+      []
+    )
+    for (const [label, tone] of [
+      ["Landing", "info"],
+      ["Merged", "success"],
+      ["Closed", "neutral"],
+      ["Queued", "info"],
+      ["Running", "info"],
+      ["Failed", "danger"]
+    ]) {
       expect(screen.getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
     }
     expect(document.querySelectorAll("[data-work-motion=spin]")).toHaveLength(1)
