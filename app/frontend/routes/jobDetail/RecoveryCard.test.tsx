@@ -23,15 +23,46 @@ describe("RecoveryCard", () => {
       releasable_work_unit_id: 83
     })
     render(<RecoveryCard command={control} payload={data} />)
-    for (const [index, name] of ["Close as not needed", "Abandon Job", "Hold relaunches", "Release locks for WorkUnit 83"].entries()) {
+    expect(screen.queryByText("Abandon Job")).toBeNull()
+    const inlineOperations = operations.filter((operation) => operation !== "abandon")
+    for (const [index, name] of ["Close as not needed", "Hold relaunches", "Release locks for WorkUnit 83"].entries()) {
       fireEvent.click(screen.getByRole("button", { name }))
       expect(control.mutate).toHaveBeenLastCalledWith({
         method: "post",
         path: `/api/v1/app/jobs/${data.job.id}/repair`,
-        body: index === 3 ? { operation: "release_lock", work_unit_id: 83 } : { operation: operations[index] },
+        body: index === 2 ? { operation: "release_lock", work_unit_id: 83 } : { operation: inlineOperations[index] },
         confirm: expect.any(String)
       })
     }
+  })
+
+  it("leaves no repair row on an approved Job when only abandonment is available", () => {
+    const data = payload(
+      {
+        recovery_decision: { kind: "no_verdict", mode: "wait", recommended_action: "wait", explanation: "", evidence: {} },
+        repair_availability: { abandon: { operation: "abandon", status: "available", available: true } }
+      },
+      { state: "approved" }
+    )
+    const { container } = render(<RecoveryCard command={command()} payload={data} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("does not feature abandonment even when recommended by recovery", () => {
+    const data = payload({
+      recovery_decision: {
+        kind: "no_changes_produced",
+        mode: "closure",
+        recommended_action: "abandon",
+        headline: "Abandon Job",
+        explanation: "Cancel active work?",
+        evidence: {}
+      },
+      repair_availability: { abandon: { operation: "abandon", status: "available", available: true } }
+    })
+    render(<RecoveryCard command={command()} payload={data} />)
+    expect(screen.getByText("Automatic recovery stopped")).toBeInTheDocument()
+    expect(screen.queryByText(/Abandon Job|Cancel active work/)).toBeNull()
   })
 
   it("describes hold and lock release history without exposing internal reason codes", () => {
