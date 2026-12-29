@@ -1,12 +1,8 @@
 require "mysql2"
 
 module MysqlDbBrowser
-  # Schema introspection for an explicit external MySQL connection (host,
-  # port, brokered or legacy credentials) - as opposed to AdminMysql::Inspector, which
-  # always introspects Syrus's own ActiveRecord::Base.connection. Mirrors
-  # AdminMysql::Inspector's safe-section/timeout-hint/truncation design, but
-  # is built around a standalone Mysql2::Client so it can point at any
-  # registered MysqlConnection.
+  # Normalize both catalog adapters into the same table and column payloads.
+  # The database field denotes a PostgreSQL schema within the saved database.
   class SchemaInspector
     MAX_TABLES = 500
     MAX_COLUMNS = 1_000
@@ -33,12 +29,13 @@ module MysqlDbBrowser
     def databases
       with_client do |client|
         rows = query(client, :databases)
+        limit = dialect.schema_limit(rows)
 
         {
           available: true,
           generated_at: Time.current.iso8601,
-          databases: rows.map { |row| database_payload(row) }
-        }
+          databases: rows.first(limit).map { |row| database_payload(row) }
+        }.tap { |payload| payload[:truncated] = true if rows.size > limit }
       end
     end
 
@@ -81,12 +78,14 @@ module MysqlDbBrowser
 
     attr_reader :connection, :context, :tool_name
 
+    def dialect = Dialect.for(connection)
+
     def with_client(&block)
       service = Syrus::Host::DatabaseProfiles.connections(context: credential_context,
-        consumer: tool_name || CredentialMaterial::ADMIN_TOOL_NAME)
+        consumer: tool_name || dialect.admin)
       raise Unavailable, "Database connection unavailable" unless service
 
-      service.with_mysql_metadata(connection.id, &block)
+      dialect.metadata(service, connection.id, &block)
     rescue CredentialStore::DatabaseConnections::Unavailable => e
       raise Unavailable, e.message
     end
@@ -117,7 +116,7 @@ module MysqlDbBrowser
     end
 
     def system_schema?(database)
-      SYSTEM_SCHEMAS.include?(database.to_s)
+      dialect.system_schema?(database.to_s)
     end
 
     def safe_section

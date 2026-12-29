@@ -27,7 +27,7 @@ function qualify(table: string, column: string) {
 function aggregationAlias(aggregation: MysqlBuilderAggregation): string {
   if (aggregation.alias) return aggregation.alias
   if (aggregation.column === "*") return "row_count"
-  return `${aggregation.function}_${aggregation.column.split(".")[1] ?? aggregation.column}`
+  return `${aggregation.function}_${aggregation.column.slice(aggregation.column.indexOf(".") + 1).replace(/[^A-Za-z0-9_]/gu, "_")}`
 }
 
 // Given the table currently selected as the join target, resolves which

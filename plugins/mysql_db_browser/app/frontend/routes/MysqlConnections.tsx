@@ -53,7 +53,7 @@ const EMPTY_FORM: MysqlConnectionInput = {
   credential_scope_type: "user"
 }
 
-type BrowseTarget = { connectionId: number; label: string }
+type BrowseTarget = { postgresql: boolean; connectionId: number; label: string }
 type BrowseSelection = { database: string; table: string; tab: "content" | "structure" | "builder" }
 type BrowseDeepLink = { connectionId: number; selection: BrowseSelection | null }
 type FormTarget = "create" | MysqlConnectionRow
@@ -119,7 +119,7 @@ export function MysqlConnections() {
     if (browsing || !deepLink || !connections.data) return
 
     const connection = connections.data.mysql_connections.find((candidate) => candidate.id === deepLink.connectionId)
-    if (connection) setBrowsing({ connectionId: connection.id, label: connection.label })
+    if (connection) setBrowsing({ postgresql: connection.engine === "postgresql", connectionId: connection.id, label: connection.label })
   }, [browsing, connections.data, deepLink])
 
   if (browsing) {
@@ -127,6 +127,7 @@ export function MysqlConnections() {
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
         <SchemaBrowser
           connectionId={browsing.connectionId}
+          postgresql={browsing.postgresql}
           initialSelection={deepLink?.connectionId === browsing.connectionId ? deepLink.selection : null}
           label={browsing.label}
           onBack={() => {
@@ -157,7 +158,7 @@ export function MysqlConnections() {
       {connections.isSuccess ? (
         <ConnectionsTable
           connections={connections.data.mysql_connections}
-          onBrowse={(connection) => setBrowsing({ connectionId: connection.id, label: connection.label })}
+          onBrowse={(connection) => setBrowsing({ postgresql: connection.engine === "postgresql", connectionId: connection.id, label: connection.label })}
           onEdit={(connection) => setFormTarget(connection)}
           onNotice={setNotice}
         />
@@ -462,7 +463,7 @@ function connectionColumns({
       header: t("col_connection"),
       render: (connection) => (
         <div className="min-w-48 max-w-80">
-          <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}</p>
+          <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}{connection.engine === "postgresql" ? " · PostgreSQL" : ""}</p>
           <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
             {connection.host}:{connection.port}
           </p>
@@ -609,7 +610,7 @@ function MobileConnectionCard({
   return (
     <article className="space-y-3 px-4 py-4">
       <div>
-        <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}</p>
+        <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}{connection.engine === "postgresql" ? " · PostgreSQL" : ""}</p>
         <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
           {connection.host}:{connection.port}
         </p>
@@ -683,39 +684,43 @@ function ConnectionActions({
             <path d="m13 6 6 6-6 6" />
           </ActionIcon>
         </Button>
-        <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
-          <ActionIcon>
-            <path d="M9 3h6" />
-            <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
-          </ActionIcon>
-        </Button>
-        <Button aria-label={t("edit_button")} onClick={onEdit} size="icon" title={t("edit_button")} type="button" variant="secondary">
-          <ActionIcon>
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-          </ActionIcon>
-        </Button>
-        <Button
-          aria-label={deleteLabel}
-          disabled={destroy.isPending}
-          onClick={async () => {
-            if (await confirm({ message: t("confirm_delete", { label: connection.label }), destructive: true })) {
-              onNotice(null)
-              destroy.mutate()
-            }
-          }}
-          size="icon"
-          title={deleteLabel}
-          type="button"
-          variant="danger"
-        >
-          <ActionIcon>
-            <path d="M3 6h18" />
-            <path d="M8 6V4h8v2" />
-            <path d="M19 6l-1 14H6L5 6" />
-            <path d="M10 11v5M14 11v5" />
-          </ActionIcon>
-        </Button>
+        {connection.engine !== "postgresql" && (
+          <>
+            <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
+              <ActionIcon>
+                <path d="M9 3h6" />
+                <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
+              </ActionIcon>
+            </Button>
+            <Button aria-label={t("edit_button")} onClick={onEdit} size="icon" title={t("edit_button")} type="button" variant="secondary">
+              <ActionIcon>
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </ActionIcon>
+            </Button>
+            <Button
+              aria-label={deleteLabel}
+              disabled={destroy.isPending}
+              onClick={async () => {
+                if (await confirm({ message: t("confirm_delete", { label: connection.label }), destructive: true })) {
+                  onNotice(null)
+                  destroy.mutate()
+                }
+              }}
+              size="icon"
+              title={deleteLabel}
+              type="button"
+              variant="danger"
+            >
+              <ActionIcon>
+                <path d="M3 6h18" />
+                <path d="M8 6V4h8v2" />
+                <path d="M19 6l-1 14H6L5 6" />
+                <path d="M10 11v5M14 11v5" />
+              </ActionIcon>
+            </Button>
+          </>
+        )}
       </div>
       <TestResult align={align} test={test} />
       {destroy.isError ? (
@@ -921,6 +926,7 @@ function TestButton({ onTest }: { onTest: () => Promise<MysqlConnectionTestResul
 }
 
 function SchemaBrowser({
+  postgresql,
   connectionId,
   initialSelection,
   label,
@@ -928,6 +934,7 @@ function SchemaBrowser({
 }: {
   connectionId: number
   initialSelection: BrowseSelection | null
+  postgresql: boolean
   label: string
   onBack: () => void
 }) {
@@ -963,7 +970,7 @@ function SchemaBrowser({
       <Page.Header className="shrink-0 items-center">
         <Page.HeadingGroup>
           <Page.Title>{t("browse_heading", { label })}</Page.Title>
-          <Page.Description>{t("browse_description")}</Page.Description>
+          <Page.Description>{postgresql ? t("postgresql_browse") : t("browse_description")}</Page.Description>
         </Page.HeadingGroup>
         <Page.Actions>
           <button
@@ -983,9 +990,9 @@ function SchemaBrowser({
         <TabButton active={browserTab === "query"} onClick={() => setBrowserTab("query")}>
           {t("tab_query")}
         </TabButton>
-        <TabButton active={browserTab === "live"} onClick={() => setBrowserTab("live")}>
+        {!postgresql && <TabButton active={browserTab === "live"} onClick={() => setBrowserTab("live")}>
           {t("tab_live")}
-        </TabButton>
+        </TabButton>}
       </Page.Nav>
 
       {browserTab === "browse" ? (
@@ -1030,11 +1037,11 @@ function SchemaBrowser({
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto">
                       {tableTab === "content" ? (
-                        <MysqlContentTab connectionId={connectionId} database={selected.database} table={selected.table} />
+                        <MysqlContentTab key={selected.database} connectionId={connectionId} database={selected.database} table={selected.table} />
                       ) : tableTab === "structure" ? (
                         <TableDetail connectionId={connectionId} database={selected.database} table={selected.table} />
                       ) : (
-                        <MysqlQueryBuilderTab connectionId={connectionId} database={selected.database} table={selected.table} />
+                        <MysqlQueryBuilderTab key={JSON.stringify(selected)} connectionId={connectionId} database={selected.database} table={selected.table} />
                       )}
                     </div>
                   </div>
@@ -1049,7 +1056,7 @@ function SchemaBrowser({
 
       {browserTab === "query" ? (
         <div className="flex h-full min-h-0 flex-col overflow-y-auto rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-4">
-          <MysqlQueryTab connectionId={connectionId} />
+          <MysqlQueryTab postgresql={postgresql} connectionId={connectionId} />
         </div>
       ) : null}
 

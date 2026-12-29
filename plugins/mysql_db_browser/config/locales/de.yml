@@ -1,0 +1,3 @@
+de:
+  mysql_db_browser:
+    postgresql_read_only: "PostgreSQL erlaubt ein lesendes SELECT oder EXPLAIN mit skalaren Parametern. Schreibzugriffe, Sperren und EXPLAIN ANALYZE sind nicht verfügbar."

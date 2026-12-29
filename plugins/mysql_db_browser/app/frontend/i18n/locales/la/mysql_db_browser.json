@@ -1,7 +1,9 @@
 {
   "nav_db_browser": "Speculator DB",
   "heading": "Speculator DB",
-  "description": "Nexus ad MySQL databases externas registra et administra.",
+  "description": "Conexiones MySQL administra et bases datorum PostgreSQL servatas explora.",
+  "postgresql_browse": "PostgreSQL · Schemata basis datorum servatae explora. Scriptura et diagnostica viva non praesto sunt.",
+  "postgresql_hint": "PostgreSQL · Schemata basis datorum servatae explora. Tantum SELECT et EXPLAIN sine exsecutione licent. Scriptura, clausurae, EXPLAIN ANALYZE et diagnostica viva non praesto sunt.",
   "aria_page": "Speculator DB MySQL",
   "loading": "Nexus onerantur…",
   "error_loading": "Nexus onerari non possunt.",

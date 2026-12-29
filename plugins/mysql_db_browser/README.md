@@ -33,3 +33,17 @@ Existing credential-backed connections retain instance scope until narrowed;
 legacy encrypted connection payloads are admin-only until an admin re-enters
 the password in Edit to migrate and scope them.
 Use narrowly scoped MySQL users for each connection whenever possible.
+
+## PostgreSQL and server tests
+
+Open saved PostgreSQL profiles in DB Browser for read-only schema browsing
+and queries. See [PostgreSQL access](docs/syrus_docs/mysql_db_browser.md#postgresql)
+for credential grants and supported operations.
+
+To exercise real servers, use disposable loopback instances with permission to
+create and drop test schemas. Set `BROWSER_PG_PORT` for PostgreSQL with the
+`postgres` account and database, `PGSSLROOTCERT` for its trusted certificate
+covering 127.0.0.1, and `BROWSER_MYSQL_PORT` for MySQL 8 with the local
+`root` test account. The fixtures expect passwordless local test access.
+Run `bundle exec rspec plugins/mysql_db_browser/spec/services/mysql_db_browser/{postgresql,mysql_server}_spec.rb`
+from the repository root.

@@ -9,6 +9,7 @@ module Api
             connections = Syrus::Host::MysqlConnection.order(:label).to_a
             credentials_by_id = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(connections)
             render json: {
+              postgresql_connections: postgresql_connections,
               mysql_connections: connections.map do |connection|
                 connection_json(connection, credential: credentials_by_id[connection.credential_store_credential_id])
               end
@@ -84,6 +85,19 @@ module Api
           end
 
           private
+
+          def postgresql_connections
+            service = Syrus::Host::DatabaseProfiles.connections(context: admin_credential_context, consumer: "postgresql.admin")
+            allowed = Array(service&.list).map(&:id).to_set
+            profiles = Syrus::Host::DatabaseProfiles.list(context: admin_credential_context).select { |profile| allowed.include?(profile.id) }
+            credentials = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(profiles)
+            profiles.map do |profile|
+              credential = credentials[profile.credential_store_credential_id]
+
+              profile.to_h.except(:credential_store_credential_id).merge(allow_writes: false, has_password: true,
+                credential_scope_type: credential&.scope_type, credential_scope_id: credential&.scope_id, legacy_credentials: false)
+            end
+          end
 
           def test_existing_connection
             connection = find_connection

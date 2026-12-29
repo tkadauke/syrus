@@ -91,6 +91,39 @@ module MysqlDbBrowser
       register_resource_scope(kind, **connection_scope(kind))
     end
 
+    register_resource_scope(:postgresql_profile,
+      options: { hierarchy: %w[profile_id], fields: [ { name: "profile_id", label: "PostgreSQL profile", type: "integer" } ] },
+      lookup: ->(id, context:) { PostgresqlReadTool.service(context[:mcp_context])&.find(id) },
+      normalize: ->(scope, context:) { scope.to_h.stringify_keys.transform_values { |id| Integer(id.to_s) } },
+      validate: ->(scope, context:) { [ "Invalid profile" ] unless scope.empty? || (scope.keys == [ "profile_id" ] && scope["profile_id"].positive?) },
+      compare: lambda { |left, right, context:|
+        next :equal if left == right
+        next :broader if left.empty?
+        next :narrower if right.empty?
+
+        :disjoint
+      })
+
+    register_capability(
+      capability: "postgresql.read@v1", operation: "postgresql.query/read@v1",
+      presentation: Syrus::Host::CapabilityPresentation.for(capability: "postgresql.read@v1", operation: "postgresql.query/read@v1"),
+      effects: %i[network_read confidential_read credential_use], risk: :medium,
+      requestable_roles: READ_ROLES, defaults: COWORKER_READ_DEFAULTS,
+      maximum_autonomy: :permanent, authority_durations: READ_DURATIONS, resource_scope: :postgresql_profile,
+      resource_scope_resolver: lambda { |args|
+        input = args.to_h.stringify_keys
+        input["action"] == "connections" ? {} : input.slice("profile_id")
+      },
+      classifier: lambda { |args|
+        input = args.to_h.with_indifferent_access
+        safe = %w[connections schemas tables describe].include?(input[:action]) ||
+          (input[:action] == "query" && PostgresqlExecutor::Statement.allowed?(input[:sql].to_s.strip))
+        { confidence: safe ? :certain : :ambiguous }
+      },
+      fingerprint_normalizer: ->(args) { args.to_h.stringify_keys },
+      redactor: ->(args) { args.to_h.stringify_keys.except("sql", "binds") }
+    )
+
     READ_OPERATIONS = {
       "mysql.connection/list@v1" => :connection,
       "mysql.database/list@v1" => :database,

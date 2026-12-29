@@ -33,6 +33,8 @@ module CredentialStore
         raise DatabaseConnections::Unavailable unless client.exec("SELECT pg_catalog.current_schema()").getvalue(0, 0) == names.first
       end
       yield client, self
+    rescue BrowserSession::QueryError
+      raise
     rescue PG::Error, DatabaseConnections::Unavailable
       raise DatabaseConnections::Unavailable, "PostgreSQL connection unavailable", cause: nil
     ensure

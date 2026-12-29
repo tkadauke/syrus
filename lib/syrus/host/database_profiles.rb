@@ -9,6 +9,8 @@ module Syrus
         :default_schema, :search_path, :tls_mode, :credential_store_credential_id,
         :agentic_access_enabled, :allow_writes, :created_at, :updated_at)
 
+      def self.configured?(engine:) = ::DatabaseProfile.where(engine:).exists?
+
       # The provider receives a fresh metadata reader, never a password or a
       # cached authorization decision. Disabled providers cannot open sessions.
       def self.connections(context:, consumer:)
