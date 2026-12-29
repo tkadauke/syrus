@@ -25,32 +25,62 @@ module Steps
     include GradeLoopMember
     include DiffScopedAutofix
 
+    PENDING_GENERATION = "pending_landing_generation".freeze
+
+    def self.pending_generation(workflow)
+      workflow.artifact(PENDING_GENERATION) if workflow.landing_workflow?
+    end
+
+    # Grade-loop recovery can jump straight to fanout. An interrupted or
+    # rejected generation must be resolved before grading or publication.
+    def self.require_verified_landing!(workflow)
+      return unless pending_generation(workflow)
+
+      raise StepFailed, "Landing generation is unverified. Retry generation from its original revision."
+    end
+
     def call
       workspace.setup
+      return generate unless workflow.landing_workflow?
 
+      # Save the input outside the checkout before any generator can move
+      # HEAD. Check it even on retries that would otherwise skip generation.
+      git = streaming_git
+      head = git.run("rev-parse", "HEAD", chdir: workspace.path.to_s).strip
+      pending = self.class.pending_generation(workflow)
+      if pending && pending.fetch("head") != head
+        raise StepFailed, "Checkout differs from the saved landing generation baseline. Restore the original revision before retrying."
+      end
+      raise StepFailed, "Landing generation requires a clean checkout" if landing_changes(git).any?
+
+      workflow.set_artifact!(PENDING_GENERATION, { "head" => head, "step_id" => step.id })
+      generate(landing_head: head)
+      workflow.delete_artifacts!(PENDING_GENERATION)
+    end
+
+    private
+
+    def generate(landing_head: nil)
       files = changed_files
       if files.empty?
         log("[generate] no changed files this iteration — skipping")
         return
       end
 
-      landing = workflow.landing_workflow?
-      entries = entries_for(landing ? landing_config : load_syrus_yml, files)
+      entries = entries_for(landing_head ? landing_config : load_syrus_yml, files)
       if entries.empty?
         log("[generate] no applicable generators — skipping")
         return
       end
 
       message = "Generate: apply deterministic code generation"
-      if landing
-        generate_for_landing(entries, message)
+      if landing_head
+        generate_for_landing(entries, message, landing_head)
       else
         run_commands(entries.map(&:command))
         commit_agent_changes(message)
       end
     end
-
-    private
 
     def landing_config
       result = RepoDefaultBranchSyrusYml.for_job(job)
@@ -59,12 +89,9 @@ module Steps
       result.config
     end
 
-    def generate_for_landing(entries, message)
+    def generate_for_landing(entries, message, head)
       git = streaming_git
       chdir = workspace.path.to_s
-      head = git.run("rev-parse", "HEAD", chdir: chdir).strip
-      raise StepFailed, "Landing generation requires a clean checkout" if landing_changes(git).any?
-
       run_commands(entries.map(&:command))
       raise StepFailed, "Landing generator changed HEAD" unless git.run("rev-parse", "HEAD", chdir: chdir).strip == head
 

@@ -10,6 +10,7 @@ module Steps
     end
 
     def call
+      Generate.require_verified_landing!(workflow)
       workspace.setup
       if workflow.trigger_kind == "manual_agentic_run" && workflow.artifact("manual_agentic_run_push") == false
         log("push: skipped because manual_agentic_run requested push=false")
