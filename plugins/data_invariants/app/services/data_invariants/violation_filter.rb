@@ -2,6 +2,8 @@ module DataInvariants
   # Keep rule and check drill-downs in bookmarkable URLs alongside the filter.
   class ViolationFilter
     Filters = Syrus::Host::Filters
+    MAX_NODES = 32
+    MAX_NEGATIONS = 4
 
     class Search < Filters::Chips::Base
       filter_name "search"
@@ -36,19 +38,41 @@ module DataInvariants
       end
     end
 
+    attr_reader :tree
+
     def initialize(encoded, user)
       @user = user
       @ast = Filters::Ast.parse(Filters::QueryParam.decode(encoded))
+      @tree = Filters::Ast.serialize(@ast)
+      validate_complexity!
     rescue ArgumentError
       raise ActiveRecord::RecordNotFound
     end
-
-    def tree = Filters::Ast.serialize(@ast)
 
     def apply(scope)
       Filters::Compiler.call(@ast, scope: scope, user: @user, subject: :invariant_violation)
     rescue ArgumentError, KeyError
       raise ActiveRecord::RecordNotFound
+    end
+
+    private
+
+    # Each NOT can duplicate the accumulated scope in a subquery. Count
+    # negations across the whole tree, including siblings in a flat AND.
+    def validate_complexity!
+      pending = [ tree ]
+      nodes = negations = 0
+      until pending.empty?
+        node = pending.pop
+        nodes += 1
+        if node.key?("not")
+          negations += 1
+          pending << node.fetch("not")
+        else
+          pending.concat(node["and"] || node["or"] || [])
+        end
+        raise ActiveRecord::RecordNotFound if nodes > MAX_NODES || negations > MAX_NEGATIONS
+      end
     end
   end
 end
