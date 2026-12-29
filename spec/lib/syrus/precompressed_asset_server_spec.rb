@@ -45,4 +45,35 @@ RSpec.describe Syrus::PrecompressedAssetServer do
     expect(second_headers[Rack::CONTENT_LENGTH]).to eq(second_body.bytesize.to_s)
     expect(second_headers[Rack::ETAG]).not_to eq(first_headers[Rack::ETAG])
   end
+
+  # Regression: during a rolling deploy a page from the new release asks an
+  # old pod for a chunk it does not have. That 404 left the cache lifetime to
+  # the browser, and Safari replayed it after the rollout until its cache was
+  # emptied, leaving the page broken.
+  it "forbids caching an asset it cannot serve" do
+    app = described_class.new(->(_env) { [ 404, { "content-type" => "text/html" }, [ "missing" ] ] }, root: @root, prefix: "/assets")
+
+    status, headers, = request(app, "/assets/spa-Next-ZZZZ.digested.js")
+
+    expect(status).to eq(404)
+    expect(headers["cache-control"]).to eq("no-store")
+  end
+
+  it "replaces a cacheable header on a failed asset answer" do
+    downstream = ->(_env) { [ 404, { "Cache-Control" => "public, max-age=31556952" }.freeze, [] ] }
+    app = described_class.new(downstream, root: @root, prefix: "/assets")
+
+    _status, headers, = request(app, "/assets/spa-Next-ZZZZ.digested.js")
+
+    expect(headers).not_to have_key("Cache-Control")
+    expect(headers["cache-control"]).to eq("no-store")
+  end
+
+  it "leaves requests outside the asset prefix alone" do
+    app = described_class.new(->(_env) { [ 404, {}, [] ] }, root: @root, prefix: "/assets")
+
+    _status, headers, = request(app, "/missing-page")
+
+    expect(headers).not_to have_key("cache-control")
+  end
 end
