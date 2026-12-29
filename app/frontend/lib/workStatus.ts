@@ -122,9 +122,9 @@ function jobKey(job: JobStatusInput): JobStage {
   if (job.active_landing_work || current?.active_work === "landing" || candidates.includes("landing")) return "landing"
   if (state === "coding" || state === "triaging") return state
   if (job.workflow?.state === "running" || current?.active_work === "running" || candidates.includes("running")) return "running"
-  const key = summary === "queued" && state && state !== "queued" ? state : summary ?? state
+  const key = summary === "queued" && state && state !== "queued" ? state : (summary ?? state)
   if (key === "awaiting_review") return "implemented"
-  return key && Object.hasOwn(jobStages, key) ? key as JobStage : "unknown"
+  return key && Object.hasOwn(jobStages, key) ? (key as JobStage) : "unknown"
 }
 
 export function resolveJobStatus(job: JobStatusInput): WorkStatus {
@@ -136,8 +136,8 @@ export function resolveEpicStatus(epic: EpicStatusInput): WorkStatus {
   const state = epic.state ?? epic.work_status?.state ?? epic.work_status?.effective_state
   if (epic.restricted || [state, epic.work_status?.state, epic.work_status?.effective_state].includes("restricted"))
     return treatment("restricted", epicStages.restricted)
-  const landing = epic.landing ?? (epic.work_status?.effective_state === "landing")
-  const key = state === "done" || state === "archived" ? state : landing ? "landing" :
-    state && Object.hasOwn(epicStages, state) ? state as EpicStage : "unknown"
+  const landing = epic.landing ?? epic.work_status?.effective_state === "landing"
+  const key =
+    state === "done" || state === "archived" ? state : landing ? "landing" : state && Object.hasOwn(epicStages, state) ? (state as EpicStage) : "unknown"
   return treatment(key, epicStages[key], epic.stuck)
 }

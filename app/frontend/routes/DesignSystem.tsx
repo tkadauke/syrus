@@ -404,7 +404,9 @@ function WorkStatusSection() {
       <div className="mt-3 max-w-xl overflow-hidden rounded-[var(--radius-panel)] border border-border bg-surface">
         <div className="flex items-center gap-4 px-4 py-3">
           <WorkStatusPill status={resolveEpicStatus({ state: "in_progress" })} />
-          <div className="min-w-0 flex-1"><WorkStatusProgress counts={counts} total={4} /></div>
+          <div className="min-w-0 flex-1">
+            <WorkStatusProgress counts={counts} total={4} />
+          </div>
         </div>
         {Object.keys(counts).map((state) => {
           const status = resolveJobStatus({ state })

@@ -9,7 +9,7 @@ describe("Job presentation", () => {
     danger: ["failed", "landing_failed", "dependency_failed", "gave_up"],
     success: ["approved", "no_change_needed", "merged", "completed"]
   })) {
-    it.each(keys)("resolves %s", state => {
+    it.each(keys)("resolves %s", (state) => {
       const result = resolveJobStatus({ state })
       expect(result).toMatchObject({ key: state, tone, labelKey: `work_status.${state}` })
       if (tone !== "info" || state === "queued") expect(result.motion).toBe("still")
@@ -17,13 +17,27 @@ describe("Job presentation", () => {
   }
 
   it.each([
-    ["external_pr_merged", "merged"], ["external_pr_closed", "closed"], ["preempted", "preempted"],
-    ["pr_merged", "merged"], ["promotion_landed", "merged"], ["not_needed", "no_change_needed"],
-    ["no_changes", "no_change_needed"], ["investigation_reported", "completed"], ["already_implemented", "completed"],
-    ["implemented_elsewhere", "completed"], ["hotfix_sync_landed", "completed"], ["emergency_landed", "completed"],
-    ["repair_exhausted", "gave_up"], ["too_many_failures", "gave_up"], ["too_many_workflows", "gave_up"],
-    ["replaced", "closed"], ["operator_cancelled", "closed"], ["deploy", "closed"], ["obsolete", "closed"],
-    ["future", "closed"], [null, "closed"]
+    ["external_pr_merged", "merged"],
+    ["external_pr_closed", "closed"],
+    ["preempted", "preempted"],
+    ["pr_merged", "merged"],
+    ["promotion_landed", "merged"],
+    ["not_needed", "no_change_needed"],
+    ["no_changes", "no_change_needed"],
+    ["investigation_reported", "completed"],
+    ["already_implemented", "completed"],
+    ["implemented_elsewhere", "completed"],
+    ["hotfix_sync_landed", "completed"],
+    ["emergency_landed", "completed"],
+    ["repair_exhausted", "gave_up"],
+    ["too_many_failures", "gave_up"],
+    ["too_many_workflows", "gave_up"],
+    ["replaced", "closed"],
+    ["operator_cancelled", "closed"],
+    ["deploy", "closed"],
+    ["obsolete", "closed"],
+    ["future", "closed"],
+    [null, "closed"]
   ])("resolves legacy closure %s before stale activity", (closure_reason, key) => {
     expect(resolveJobStatus({ state: "closed", closure_reason, active_repair_work: {}, summary_state: "preempted" }).key).toBe(key)
   })
@@ -55,8 +69,12 @@ describe("Job presentation", () => {
 
 describe("Epic presentation", () => {
   it.each([
-    ["backlog", "neutral"], ["archived", "neutral"], ["ready", "info"], ["in_progress", "info"],
-    ["landing", "info"], ["done", "success"]
+    ["backlog", "neutral"],
+    ["archived", "neutral"],
+    ["ready", "info"],
+    ["in_progress", "info"],
+    ["landing", "info"],
+    ["done", "success"]
   ])("resolves %s with separate attention", (state, tone) => {
     expect(resolveEpicStatus({ state, stuck: true })).toMatchObject({ key: state, tone, attention: true })
     expect(resolveEpicStatus({ state, landing: true }).key).toBe(["done", "archived"].includes(state) ? state : "landing")
