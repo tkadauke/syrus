@@ -1013,6 +1013,9 @@ without the broker capability.
 The repair reserves the Job and the locks held by its waiting work. A running
 unit must finish before the repair can start. While the repair is queued,
 blocked, or running, automatic reconciliation skips the Job and retries wait.
+If a repair with GitHub access fails, start a new repair and confirm its
+permissions again. Retry and Resume cannot reuse the original grant.
+
 Syrus records who confirmed manual and break-glass runs. For break-glass
 writes, it also records how to undo each change. The GitHub broker supports
 issue and PR edits, labels, new comments, branch updates, and Git pushes.
