@@ -65,6 +65,8 @@ module DataInvariants
       snapshot["author_chat_id"] = @context.chat_session.id if @context.chat?
       snapshot["pack"] = pack if pack
       -> { persist!(database, source, number, snapshot) }
+    rescue Database::SourceChanged
+      raise Stale
     end
 
     private

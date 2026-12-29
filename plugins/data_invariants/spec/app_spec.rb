@@ -69,7 +69,11 @@ RSpec.describe "Data Invariants application", type: :request do
   end
 
   def scheduled_rule(adapter, credential)
-    remote = DataInvariants::Target.create!(name: "External", adapter: adapter, credential_id: credential.id)
+    credential.update!(target_constraints: { allowed_hosts: [ "db.example.org" ] })
+    profile = DatabaseProfile.create!(label: "Reports", engine: adapter, host: "db.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: ("public" if adapter == "postgresql"), tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+    remote = DataInvariants::Target.create!(name: "External", adapter: adapter, credential_id: credential.id, connection_id: profile.id)
     scheduled = remote.rules.create!(name: "Orders", interval_seconds: 3600)
     version = scheduled.versions.build(number: 1, sql: "SELECT id FROM orders", evaluation: { author_id: admin.id })
     version.save!(validate: false) # Stand in for an already published version without connecting to a database.
@@ -81,7 +85,7 @@ RSpec.describe "Data Invariants application", type: :request do
 
   it "checks the schedule editor's credential scope and surface independently of the publisher" do
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
-      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ])
+      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ], allowed_tools: %w[data_invariants database.scheduled_read])
     scheduled = scheduled_rule("postgresql", credential)
     url = "#{api}/rules/#{scheduled.id}/schedule"
 
@@ -111,7 +115,7 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(response).to have_http_status(:not_found)
     expect(scheduled.reload.interval_seconds).to eq(3600)
 
-    credential.update!(allowed_tools: [ "data_invariants" ])
+    credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
     post url, params: { interval_seconds: 60 }, as: :json
     expect(response).to have_http_status(:ok)
     expect(scheduled.reload.interval_seconds).to eq(60)
@@ -122,7 +126,7 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(scheduled.reload.interval_seconds).to eq(60)
   end
 
-  it "requires the schedule editor's MySQL query tool without leasing a password" do
+  it "requires the schedule editor's scheduled MySQL grant without leasing a password" do
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "mysql_db_browser.connection",
       scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: %w[admin api],
       allowed_tools: [ "mysql_db_browser_admin" ])
@@ -134,7 +138,7 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(response).to have_http_status(:not_found)
     expect(scheduled.reload.interval_seconds).to eq(3600)
 
-    credential.update!(allowed_tools: %w[mysql_db_browser_admin mysql_db_browser_execute_query])
+    credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
     post url, params: { interval_seconds: 60 }, as: :json
     expect(response).to have_http_status(:ok)
     expect(scheduled.reload.interval_seconds).to eq(60)

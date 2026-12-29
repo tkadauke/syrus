@@ -1,16 +1,14 @@
 require "rails_helper"
+require_relative "support/external_reader"
 
 RSpec.describe DataInvariants::Violation do
   let(:user) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) }
-  let(:credential) do
-    CredentialStore::Credential.create!(name: "Reports", credential_type: "database",
-      scope_type: "instance", created_by: user, payload: "private connection")
-  end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
+  include_context "authorized external invariant reader"
+  let(:admin) { user }
+  let(:engine) { "mysql" }
   let(:rule) { target.rules.create!(name: "Owners", evidence_columns: [ "note" ]) }
   let(:database) { target.database(context: context) }
-  let(:source) { DataInvariants::Database::Source.new("reports", 1) }
   let(:rows) { [ { "id" => "private key", "part" => 1, "note" => "private evidence" } ] }
   let(:options) do
     { rule: rule, context: context, adapter: "mysql", sql: "SELECT id, part, note FROM accounts",
@@ -358,6 +356,16 @@ RSpec.describe DataInvariants::Violation do
       expect(rule.reload.pending_filing_check_id).to be_nil
       expect(rule.violations.unresolved.first.job_links).to be_empty
       expect(rule.violations.unresolved.last.job_links.sole.job_id).to eq(other.jobs.sole.id)
+    end
+
+    it "rechecks the reader grant when retrying deferred filing" do
+      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
+      expect(scan.state).to eq("completed")
+      expect(rule.reload.pending_filing_check_id).to be_present
+      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      credential.update!(revoked_at: Time.current)
+      expect { DataInvariants::JobFiling.process(rule) }.not_to change(Job, :count)
+      expect(rule.violations.sole.job_links).to be_empty
     end
 
     it "keeps completed evidence and rolls back a Job if the link fails, then retries once" do

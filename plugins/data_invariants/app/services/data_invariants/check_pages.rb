@@ -34,6 +34,10 @@ module DataInvariants
       @lower = definition.cursor_binds.map { |bind| serialize(bind.value) } if @cursor
     end
 
+    def guard_source(&guard)
+      @source_current = guard
+    end
+
     def observe!(row, &capture)
       time = Time.at(BigDecimal(row.fetch("epoch").to_s)).utc
       observations = { available: true }
@@ -142,6 +146,8 @@ module DataInvariants
         rule = Rule.lock.find(@check.rule_id)
         @check.lock!
         raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && @check.rule_version.pack_available? && rule.enabled?
+
+        raise Database::Unavailable if @source_current && !@source_current.call
 
         @violations&.persist!
         budget.guard!(poll: false)
