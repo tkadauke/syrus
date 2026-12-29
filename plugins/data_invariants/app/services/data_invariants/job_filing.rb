@@ -64,16 +64,18 @@ module DataInvariants
     def automatic
       return unless ActionPolicy.new(@context).allowed?(:file_job, target: @rule.target) && repository
 
-      Filing.refresh!(filings)
+      open_count = Filing.refresh!(filings)
+      capacity = 0
       scope = unlinked.where(disposition: nil)
       if @rule.filing_policy.automatic?
         scope = scope.where(first_detected_at: ..settings.fetch("minimum_age_seconds").seconds.ago)
-        return file_identity_groups(scope) if by_identity?
+        capacity = settings.fetch("max_active_jobs") - open_count
+        return file_identity_groups(scope, capacity) if by_identity?
       else
         return unless filings.active.exists?(requested_outcome: outcome)
       end
       scope.find_in_batches(batch_size: 100) do |batch|
-        file(batch, manual: false)
+        file(batch, manual: false, capacity: capacity)
       end
     end
 
@@ -97,7 +99,7 @@ module DataInvariants
 
     # At most one open episode per fingerprint. Always attach recurrences
     # to active Jobs, then consider only as many new groups as can start.
-    def file_identity_groups(scope)
+    def file_identity_groups(scope, capacity)
       groups = filings.where(requested_outcome: outcome)
       active = groups.active.select(:group_key)
       recurrences = scope.where(fingerprint: active).to_a
@@ -109,7 +111,6 @@ module DataInvariants
           attach([ episode ], id, snapshots.fetch(id)) if snapshots.key?(id)
         end
       end
-      capacity = settings.fetch("max_active_jobs") - filings.active.count
       return unless capacity.positive?
 
       cooling = groups.where("completed_at > ?", settings.fetch("cooldown_seconds").seconds.ago)
@@ -125,10 +126,10 @@ module DataInvariants
         identity_generation: @rule.active_version.evaluation.fetch("identity_generation"))
     end
 
-    def file(episodes, manual:)
+    def file(episodes, manual:, capacity: 0)
       group = history(group_key(episodes.first))
       id = group.active.pick(:job_id)
-      return create_job(episodes) if !id && (manual || can_create?(group))
+      return create_job(episodes) if !id && (manual || (capacity.positive? && !cooling_down?(group)))
       return unless id
 
       # A Job may reopen after the destination changed. Never write to the
@@ -164,10 +165,8 @@ module DataInvariants
       id
     end
 
-    def can_create?(group)
-      @rule.filing_policy.automatic? &&
-        !group.where("completed_at > ?", settings.fetch("cooldown_seconds").seconds.ago).exists? &&
-        filings.active.count < settings.fetch("max_active_jobs")
+    def cooling_down?(group)
+      group.where("completed_at > ?", settings.fetch("cooldown_seconds").seconds.ago).exists?
     end
   end
 end
