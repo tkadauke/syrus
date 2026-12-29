@@ -21,7 +21,7 @@ module Repairs
       Job.transaction do
         Lineage.lock_active_work!(job)
         job.reload(lock: true)
-        refuse!(:not_applicable) unless JobPolicy.new(user, job).manage_execution?
+        refuse!(operation == "hold" ? :execution_forbidden : :not_applicable) unless JobPolicy.new(user, job).manage_execution?
         availability = Availability.new(job)
         entry = availability.public_send(operation)
         refuse!(entry.reason_code) unless entry.available?

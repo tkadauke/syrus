@@ -424,6 +424,10 @@ models:
     owner: Availability
     method: retry_point
     sha: 4a3a65c6e900e389
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.requires_fresh_confirmation?
+    sha: aeed55fa0bf110f5
   - path: app/models/job.rb
     owner: Job
     method: has_pull_request?
