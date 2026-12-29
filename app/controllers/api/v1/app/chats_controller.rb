@@ -1257,11 +1257,13 @@ module Api
 
           proposal.reload
           card = proposal.parent_proposal || proposal
-          broadcast_proposal_updated(chat_session, card)
+          card_payload = broadcast_proposal_updated(chat_session, card)
           payload = chat_mutation_payload(chat_session, message: "Proposal updated.")
-          payload[:proposal] = ::App::ChatMessagePayload.proposal(proposal, chat_session: chat_session, repository: chat_session.repository)
           if proposal.parent_proposal_id
-            payload[:parent_proposal] = ::App::ChatMessagePayload.proposal(card, chat_session: chat_session, repository: chat_session.repository)
+            payload[:parent_proposal] = card_payload
+            payload[:proposal] = ::App::ChatMessagePayload.proposal(proposal, chat_session: chat_session, repository: chat_session.repository)
+          else
+            payload[:proposal] = card_payload
           end
           render json: payload
         rescue ActiveRecord::RecordInvalid => e
@@ -2107,6 +2109,7 @@ module Api
           chat_session.app_event_readers.find_each do |p|
             AppEvents.broadcast(user: p, **event_args)
           end
+          payload.fetch(:proposal)
         end
 
         def publish_goal_proposal_confirmed_event(proposal, result)

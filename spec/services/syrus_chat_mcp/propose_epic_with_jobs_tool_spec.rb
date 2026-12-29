@@ -52,6 +52,17 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     JSON.parse(response.fetch(:result).fetch(:content).first.fetch(:text), symbolize_names: true)
   end
 
+  it "rejects a reserved numeric Epic token as an Epic proposal slug" do
+    response = call_tool(
+      epic: { slug: "epic:42", title: "Release", description: "Release." },
+      jobs: [ { slug: "publish", title: "Publish", description: "Publish." } ]
+    )
+
+    expect(response.dig(:result, :isError)).to be_truthy
+    expect(response.dig(:result, :content, 0, :text)).to include("epic:42", "reserved")
+    expect(chat_session.proposals.reload).to be_empty
+  end
+
   describe "whole-Epic Job requirements" do
     let(:upstream_repo) { Factories.repository(user: user, owner: "acme", name: "api") }
     let(:upstream) do

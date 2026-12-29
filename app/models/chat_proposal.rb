@@ -4,6 +4,8 @@ class ChatProposal < ApplicationRecord
   include HasProposer
   include NormalizesPlannedExecutionRequirements
 
+  EPIC_ID_TOKEN = /\Aepic:(\d+)\z/
+
   STATE_ALIASES = {
     "pending" => "proposed",
     "filed" => "confirmed",
@@ -88,6 +90,7 @@ class ChatProposal < ApplicationRecord
 
   validates :slug, :title, :body, presence: true
   validates :slug, uniqueness: { scope: :chat_session_id }
+  validate :unambiguous_epic_slug, if: :epic?
   validates :provider_setting, presence: true, inclusion: { in: ->(_) { Job.provider_settings } }
   validates :priority, presence: true, inclusion: { in: Job::PRIORITIES }
   validates :question_eagerness, inclusion: { in: QuestionEagerness::Base::LEVELS }, allow_nil: true
@@ -193,11 +196,11 @@ class ChatProposal < ApplicationRecord
   end
 
   def epic_dependency_slugs
-    epic_dependency_tokens.reject { |token| token.match?(/\Aepic:\d+\z/) }
+    epic_dependency_tokens.reject { |token| EPIC_ID_TOKEN.match?(token) }
   end
 
   def epic_prerequisite_ids
-    Array(depends_on_epic_ids) | epic_dependency_tokens.filter_map { |token| token[/\Aepic:(\d+)\z/, 1]&.to_i }
+    Array(depends_on_epic_ids) | epic_dependency_tokens.filter_map { |token| token[EPIC_ID_TOKEN, 1]&.to_i }
   end
 
   # A filed Epic can still have its original proposal edge. Only offer
@@ -296,6 +299,13 @@ class ChatProposal < ApplicationRecord
   private_class_method :transitive_closure
 
   private
+
+  def unambiguous_epic_slug
+    return unless will_save_change_to_slug? || will_save_change_to_kind?
+    return unless EPIC_ID_TOKEN.match?(slug)
+
+    errors.add(:slug, I18n.t("services.proposal_dependencies.reserved_epic_slug", slug: slug))
+  end
 
   def insertion_downstream_job(anchor)
     return nil unless anchor && target_epic_id
