@@ -30,7 +30,10 @@ const pluginProjects = existsSync(pluginsDir)
       .filter((entry) => existsSync(path.join(pluginsDir, entry.name, "e2e")))
       .map((entry) => ({
         name: entry.name,
-        testDir: path.join(pluginsDir, entry.name, "e2e")
+        testDir: path.join(pluginsDir, entry.name, "e2e"),
+        // Sign-in and plugin activation can trigger several full page loads
+        // before a plugin's own 60-second readiness check on a busy worker.
+        timeout: 90_000
       }))
   : []
 
