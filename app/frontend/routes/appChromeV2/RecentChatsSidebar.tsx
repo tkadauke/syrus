@@ -53,7 +53,8 @@ import {
   updateRecentChatCache
 } from "../../lib/chatCache"
 import { useChatBookmarks } from "../chat/bookmarks"
-import { EpicProgressSegments } from "../dashboard/components"
+import { WorkStatusIcon, WorkStatusProgress } from "../../components/WorkStatus"
+import { resolveJobStatus } from "../../lib/workStatus"
 
 const SIDEBAR_SETTINGS_KEY = "syrus.recent_chats_sidebar.settings"
 const EXPANDED_COWORKER_THREADS_KEY = "syrus.recent_chats_sidebar.expanded_coworker_threads"
@@ -1286,29 +1287,24 @@ function RecentChatActivityMarker({ active }: { active: boolean }) {
 
 function JobStateMarkers({ summary }: { summary?: ChatJobSummary }) {
   if (!summary) return null
+  const activity = summary.jobs.filter((job) => job.group === "running").map(resolveJobStatus)
+  const results = summary.jobs.filter((job) => job.group === summary.outcome).map(resolveJobStatus)
+  const active = activity.find((status) => status.key === "running") ?? activity[0]
+  const outcome = results.find((status) => status.tone === "danger") ?? results[0]
   return (
     <>
       {summary.active_count > 0 ? (
         <span className={RECENT_CHAT_MARKER_CELL_CLASS} data-testid="job-running-marker">
-          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
+          <WorkStatusIcon status={active ?? resolveJobStatus({ state: "running" })} />
         </span>
       ) : null}
       {summary.outcome ? (
-        <svg
-          aria-hidden="true"
-          className={`h-3.5 w-3.5 shrink-0 rounded-full ${summary.outcome === "failed" ? "bg-red-600" : "bg-emerald-600"}`}
-          data-testid={`job-${summary.outcome}-marker`}
-          viewBox="0 0 14 14"
-        >
-          {summary.outcome === "failed" ? (
-            <path d="m4.25 4.25 5.5 5.5m0-5.5-5.5 5.5" fill="none" stroke="white" strokeLinecap="round" strokeWidth="1.6" />
-          ) : (
-            <path d="m3.6 7.2 2.1 2.1 4.7-4.8" fill="none" stroke="white" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" />
-          )}
-        </svg>
+        <span className={RECENT_CHAT_MARKER_CELL_CLASS} data-testid={`job-${summary.outcome}-marker`}>
+          <WorkStatusIcon status={outcome ?? resolveJobStatus({ state: summary.outcome })} />
+        </span>
       ) : null}
       {summary.active_count > 1 ? (
-        <span className="rounded-full bg-brand/15 px-1.5 text-[10px] font-semibold leading-4 text-brand" data-testid="job-running-count">
+        <span className="rounded-full bg-info-surface px-1.5 text-[10px] font-semibold leading-4 text-info-text" data-testid="job-running-count">
           {summary.active_count}
         </span>
       ) : null}
@@ -1526,6 +1522,7 @@ function JobActivityRows({
   t: TFunction<"nav">
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const { t: common } = useTranslation("common")
   const epicRows = new Map<number, { epic: ChatJobSummary["epics"][string]; jobs: ChatJobSummary["jobs"] }>()
   const standalone: ChatJobSummary["jobs"] = []
 
@@ -1545,9 +1542,12 @@ function JobActivityRows({
       {Array.from(epicRows.values()).map(({ epic, jobs }) => {
         const key = `${group}-${epic.id}`
         const isExpanded = expanded[key] ?? epic.needs_attention
-        const progressed = ["merged", "approved", "implemented"].reduce((sum, state) => sum + (epic.state_counts[state] ?? 0), 0)
+        const progressed = ["merged", "approved", "implemented", "landing", "no_change_needed", "completed"].reduce(
+          (sum, state) => sum + (epic.state_counts[state] ?? 0),
+          0
+        )
         const stepCounts = jobs.reduce<Record<string, number>>((counts, job) => {
-          const label = job.step || job.state
+          const label = job.step || common(resolveJobStatus(job).labelKey)
           counts[label] = (counts[label] ?? 0) + 1
           return counts
         }, {})
@@ -1576,13 +1576,7 @@ function JobActivityRows({
                   <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} />
                 </button>
               </div>
-              <div
-                aria-label={t("popover_epic_progress_label")}
-                className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-                role="progressbar"
-              >
-                <EpicProgressSegments counts={epic.state_counts} total={epic.total} />
-              </div>
+              <WorkStatusProgress counts={epic.state_counts} total={epic.total} />
               <div className="mt-1 text-[11px] text-text-secondary">{stepSummary}</div>
             </div>
             {isExpanded ? (
@@ -1613,6 +1607,10 @@ function JobActivityRow({
   prefix: string
   t: TFunction<"nav">
 }) {
+  const { t: common } = useTranslation("common")
+  const status = resolveJobStatus(job)
+  const label = common(status.labelKey)
+  const timestamp = job.started_at || job.finished_at
   return (
     <div className="flex min-w-0 items-center gap-1 py-0.5">
       <SlugHoverCard href={withRoutePrefix(job.app_path, prefix)} id={job.id} kind="job" onOpenChange={onNestedOpenChange}>
@@ -1620,8 +1618,11 @@ function JobActivityRow({
           {job.slug}
         </Link>
       </SlugHoverCard>
-      <span className="truncate text-text-secondary">· {job.step || job.state}</span>
-      {job.group === "running" && job.started_at ? <span className="ml-auto shrink-0 text-text-secondary">· {elapsedLabel(job.started_at, t)}</span> : null}
+      <span className="shrink-0" role="img" aria-label={label} title={label}>
+        <WorkStatusIcon status={status} />
+      </span>
+      <span className="truncate text-text-secondary">{job.step?.replaceAll("_", " ") || label}</span>
+      {timestamp ? <span className="ml-auto shrink-0 text-text-secondary">· {elapsedLabel(timestamp, t)}</span> : null}
     </div>
   )
 }

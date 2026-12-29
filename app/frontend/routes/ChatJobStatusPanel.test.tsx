@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { ChatJobStatusPanel } from "./ChatJobStatusPanel"
 import i18n from "../i18n"
-import type { ChatJobStatusItem, ChatJobStatusPendingProposal } from "../api/chats"
+import type { ChatJobStatusJobItem, ChatJobStatusItem, ChatJobStatusPendingProposal } from "../api/chats"
 import { applyAppEvent } from "../lib/appEvents"
 
 function renderPanel(chatId: number | string = 8, onSelectMessage?: (messageId: number) => void) {
@@ -44,7 +44,7 @@ function LocationProbe() {
   )
 }
 
-function jobItem(overrides: Partial<ChatJobStatusItem & { kind: "job" }> = {}): ChatJobStatusItem {
+function jobItem(overrides: Partial<ChatJobStatusItem & { kind: "job" }> = {}): ChatJobStatusJobItem {
   return {
     kind: "job",
     job_id: 42,
@@ -212,7 +212,7 @@ describe("ChatJobStatusPanel job cards", () => {
     expect(await screen.findByText("Step: implement")).toBeInTheDocument()
   })
 
-  it("renders an active queued feedback workflow instead of plain implemented review state", async () => {
+  it("keeps queued feedback steps distinct from the Job state", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse([
         jobItem({
@@ -233,9 +233,9 @@ describe("ChatJobStatusPanel job cards", () => {
     renderPanel()
 
     expect(await screen.findByText("Step: chat feedback")).toBeInTheDocument()
-    expect(screen.getByText("queued")).toBeInTheDocument()
+    expect(screen.queryByText("Queued")).not.toBeInTheDocument()
     expect(screen.queryByText("Implemented")).not.toBeInTheDocument()
-    expect(screen.queryByText("Awaiting review")).not.toBeInTheDocument()
+    expect(screen.getByText("Awaiting review")).toBeInTheDocument()
   })
 
   it("shows a PR link when pr_number and pr_url are set", async () => {
@@ -300,66 +300,21 @@ describe("ChatJobStatusPanel job cards", () => {
 })
 
 describe("ChatJobStatusPanel blocker banner", () => {
-  it("shows an amber (not red, not the warning token) blocker banner for awaiting_review, since it is an expected step, not a failure", async () => {
+  it.each([
+    ["implemented", "awaiting_review", "implemented", "warning", "Waiting for pull request review and approval"],
+    ["landing", "landing_failed", "landing_failed", "danger", "Auto-merge failed. Check the landing queue."],
+    ["queued", "dependency_failed", "dependency_failed", "danger", "A dependency failed to complete successfully."]
+  ] as const)("matches the stripe, pill and description for %s with %s", async (state, reason, effective_state, tone, description) => {
     vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse([
-        jobItem({
-          blocker: { reason: "awaiting_review", description: "Waiting for PR review and approval" }
-        })
-      ])
+      jsonResponse([jobItem({ state, blocker: { reason, description }, work_status: { state, effective_state, outcome: null } })])
     )
-
     renderPanel()
-
-    const banner = await screen.findByText("Awaiting review")
-    expect(banner.className).toContain("bg-amber-50")
-    expect(banner.className).not.toMatch(/bg-red/)
-    // The "warning" semantic token collapses onto the brand accent color
-    // (a muted red-orange) in the built-in Terracotta theme, so this must
-    // not fall back to it either -- see ChatJobStatusPanel.tsx for details.
-    expect(banner.className).not.toMatch(/warning/)
-
-    const card = await screen.findByRole("button", { name: /Inspect the aqueduct/i })
-    expect(card.className).toContain("border-l-amber-400")
-    expect(card.className).not.toContain("border-l-red-500")
-  })
-
-  it("shows a red landing failed banner for landing_failed blockers", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse([
-        jobItem({
-          state: "landing",
-          blocker: { reason: "landing_failed", description: "Auto-merge failed" }
-        })
-      ])
-    )
-
-    renderPanel()
-
-    const banner = await screen.findByText("Landing failed")
-    expect(banner.className).toContain("bg-red-50")
-
-    const card = await screen.findByRole("button", { name: /Inspect the aqueduct/i })
-    expect(card.className).toContain("border-l-red-500")
-  })
-
-  it("shows a red dependency failed banner for dependency_failed blockers", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse([
-        jobItem({
-          state: "queued",
-          blocker: { reason: "dependency_failed", description: "A dependency failed" }
-        })
-      ])
-    )
-
-    renderPanel()
-
-    const banner = await screen.findByText("Dependency failed")
-    expect(banner.className).toContain("bg-red-50")
-
-    const card = await screen.findByRole("button", { name: /Inspect the aqueduct/i })
-    expect(card.className).toContain("border-l-red-500")
+    const banner = await screen.findByText(description)
+    expect(banner).toHaveClass(`bg-${tone}-surface`)
+    expect(banner.querySelector("svg")).toHaveStyle({ color: `var(--color-${tone}-text)` })
+    const card = banner.closest('[role="button"]')!
+    expect(card.firstElementChild).toHaveStyle({ backgroundColor: `var(--color-${tone})` })
+    expect(card.querySelector("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
   })
 })
 
@@ -900,6 +855,79 @@ describe("ChatJobStatusPanel pending proposals", () => {
 })
 
 describe("ChatJobStatusPanel live updates", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("renders merged, active and approved Epics with consistent indicators", async () => {
+    const groups = [
+      ["merged", "merged", "merged", "merged"],
+      ["queued", "queued", "queued", "running"],
+      ["approved", "approved"]
+    ] as const
+    const items = groups.map((stages, index) =>
+      epicItem({
+        epic_id: index + 1,
+        slug: `EPIC-${index + 1}`,
+        title: "Database browser upgrades with an exceptionally long title",
+        state: index === 0 ? "done" : "in_progress",
+        progress: { done: index === 0 ? 4 : 0, total: stages.length },
+        children: stages.map((stage, i) => {
+          const state = stage === "merged" ? "closed" : stage
+          const id = index * 10 + i
+          return jobItem({
+            job_id: id,
+            slug: `JOB-${id}`,
+            title: "Verify shared connections across all configured databases",
+            state,
+            work_status: { state, effective_state: stage, outcome: stage === "merged" ? "merged" : null }
+          })
+        })
+      })
+    )
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse([...items, jobItem({ state: "landing" })]))
+    renderPanel()
+    expect(await screen.findAllByText("Merged")).toHaveLength(4)
+    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument()
+    expect(screen.getAllByText("Approved")).toHaveLength(2)
+    for (const label of [...screen.getAllByText("Merged"), ...screen.getAllByText("Approved")]) {
+      expect(label.closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "success")
+      expect(label.closest('[role="button"]')?.firstElementChild).toHaveStyle({ backgroundColor: "var(--color-success)" })
+    }
+    expect(screen.getAllByText("Queued")).toHaveLength(3)
+    expect(document.querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
+    expect(document.querySelector('[data-work-motion="dock"]')).toBeNull()
+  })
+
+  it("replaces landing Epic progress and stale activity with the live merge outcome", async () => {
+    const client = new QueryClient()
+    const item = epicItem({
+      work_status: { state: "in_progress", effective_state: "landing", outcome: null },
+      children: [jobItem({ state: "landing" })],
+      progress: { done: 0, total: 1 }
+    })
+    client.setQueryData(["chats", "8", "job_status"], { pending_proposals: [], items: [item] })
+    renderPanelWithClient(client)
+    expect(screen.getByRole("img", { name: "Landing" })).toBeInTheDocument()
+    const merged = jobItem({
+      state: "closed",
+      work_status: { state: "closed", effective_state: "merged", outcome: "merged" },
+      active_workflow: { id: 1, slug: "WF-1", state: "running", step: "implement", trigger_kind: "initial" }
+    })
+    act(() => {
+      applyAppEvent(client, {
+        type: "chat.updated",
+        resource: "chat",
+        id: 8,
+        changed: ["job"],
+        payload: { action: "job_status_changed", job_id: 42, item: epicItem({ state: "done", children: [merged], progress: { done: 1, total: 1 } }) }
+      })
+    })
+    expect(await screen.findByText("Merged")).toBeInTheDocument()
+    expect(screen.getByText("1/1")).toBeInTheDocument()
+    expect(screen.queryByText("Step: implement")).toBeNull()
+    expect(document.querySelector("[data-work-motion]")).toBeNull()
+  })
+
   it("reuses fresh cached status when reopening the Jobs tab", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "8", "job_status"], {

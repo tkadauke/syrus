@@ -1210,6 +1210,39 @@ describe("RecentChatsSidebar action and marker slot", () => {
     expect(within(popover).getByRole("link", { name: "JOB-25" })).toBeInTheDocument()
   })
 
+  it("shows standalone landing activity with its step, elapsed time and a single moving arrow per indicator", () => {
+    renderSidebar([
+      chatNav({
+        job_summary: {
+          active_count: 0,
+          outcome: "ready",
+          epics: {},
+          jobs: [
+            {
+              id: 9,
+              slug: "JOB-9",
+              state: "approved",
+              group: "ready",
+              app_path: "/jobs/9",
+              work_status: { state: "approved", effective_state: "landing", outcome: null },
+              started_at: new Date(Date.now() - 120_000).toISOString(),
+              step: "auto_merge"
+            }
+          ]
+        }
+      })
+    ])
+    const marker = screen.getByTestId("job-ready-marker")
+    expect(marker.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
+    fireEvent.mouseEnter(marker.parentElement!)
+    const popover = screen.getByTestId("recent-chat-indicator-popover")
+    expect(within(popover).getByRole("img", { name: "Landing" })).toBeInTheDocument()
+    expect(within(popover).getByText("auto merge")).toBeInTheDocument()
+    expect(within(popover).getByText(/2 minutes/)).toBeInTheDocument()
+    expect(popover.querySelectorAll('[data-work-motion="dock"]')).toHaveLength(1)
+    expect(popover.querySelector('[data-work-motion="fade"]')).toBeNull()
+  })
+
   it("groups Epics within mixed status sections and expands only attention-needed work by default", () => {
     const epic = (id: number, slug: string, title: string, stateCounts: Record<string, number>, needsAttention = false) => ({
       id,
@@ -1221,7 +1254,7 @@ describe("RecentChatsSidebar action and marker slot", () => {
     })
     const healthy = epic(10, "EPIC-10", "Quiet work", { running: 2, implemented: 1 })
     const attention = epic(11, "EPIC-11", "Needs attention", { running: 1, approved: 1 }, true)
-    const ready = epic(12, "EPIC-12", "Ready work", { merged: 1, approved: 1, implemented: 1, running: 1 })
+    const ready = epic(12, "EPIC-12", "Ready work", { merged: 1, landing: 1, no_change_needed: 1, running: 1 })
     const actionableRunning = epic(13, "EPIC-13", "Actionable running work", { running: 1 }, true)
     renderSidebar([
       chatNav({
@@ -1256,11 +1289,13 @@ describe("RecentChatsSidebar action and marker slot", () => {
     expect(within(popover).getByRole("link", { name: "JOB-4" })).toBeInTheDocument()
     expect(within(popover).queryByRole("link", { name: "JOB-5" })).not.toBeInTheDocument()
     expect(within(popover).getByRole("link", { name: "JOB-6" })).toBeInTheDocument()
-    expect(within(screen.getByTestId("epic-job-group-10")).getByLabelText("Epic Job progress").querySelectorAll("[style]")).toHaveLength(1)
-    const readyProgress = within(screen.getByTestId("epic-job-group-12")).getByLabelText("Epic Job progress")
-    expect(readyProgress.querySelector(".bg-emerald-700")).toHaveStyle({ width: "25%" })
-    expect(readyProgress.querySelector(".bg-green-500")).toHaveStyle({ width: "25%" })
-    expect(readyProgress.querySelector(".bg-cyan-500")).toHaveStyle({ width: "25%" })
+    expect(within(popover).getByRole("img", { name: "Awaiting review" })).toBeInTheDocument()
+    expect(within(popover).getByRole("img", { name: "Failed" })).toBeInTheDocument()
+    const readyProgress = within(screen.getByTestId("epic-job-group-12")).getByLabelText(/Merged · 1 of 4, Landing · 1 of 4, No change needed · 1 of 4/)
+    const segments = readyProgress.querySelectorAll("span[style*='width']")
+    expect(segments).toHaveLength(4)
+    expect(segments[0]).toHaveStyle({ width: "25%", backgroundColor: "var(--color-success)" })
+    expect(segments[1]).toHaveStyle({ width: "25%", backgroundColor: "var(--color-info)" })
     expect(within(screen.getByTestId("epic-job-group-12")).getByText("3/4 progressed")).toBeInTheDocument()
   })
 
