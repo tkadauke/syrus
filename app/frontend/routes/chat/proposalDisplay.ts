@@ -36,7 +36,9 @@ export function initialJobDependencyPills(proposal: EditableProposal): Dependenc
 }
 
 export function initialProposalDependencyPills(proposal: EditableProposal): DependencyPill[] {
-  const details = new Map((proposal.dependencies || []).map((dependency) => [dependency.slug, dependency.title]))
+  const details = new Map(
+    (proposal.dependencies || []).filter((dependency) => dependency.epic_id == null).map((dependency) => [dependency.slug, dependency.title])
+  )
   return (proposal.dependency_slugs || []).map((slug) => ({
     key: slug,
     label: slug,
