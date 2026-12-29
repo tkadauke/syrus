@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_180316) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2220,6 +2220,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "created_at", null: false
     t.index ["handle"], name: "index_handles_on_handle", unique: true
     t.index ["owner_type", "owner_id"], name: "index_handles_on_owner_type_and_owner_id", unique: true
+  end
+
+  create_table "incident_repositories", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.integer "repository_id", null: false
+    t.index ["incident_id", "repository_id"], name: "index_incident_repositories_on_incident_id_and_repository_id", unique: true
+    t.index ["repository_id"], name: "index_incident_repositories_on_repository_id"
+  end
+
+  create_table "incident_slugs", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.string "slug", limit: 120, null: false
+    t.index ["incident_id"], name: "index_incident_slugs_on_incident_id"
+    t.index ["slug"], name: "index_incident_slugs_on_slug", unique: true
+  end
+
+  create_table "incidents", force: :cascade do |t|
+    t.string "title", null: false
+    t.string "slug", limit: 120, null: false
+    t.string "level", null: false
+    t.text "impact"
+    t.text "objective"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
   end
 
   create_table "input_sources", force: :cascade do |t|

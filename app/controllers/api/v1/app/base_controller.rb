@@ -155,12 +155,8 @@ module Api
         end
 
         def invocation_scoped_repository_scope(scope)
-          context = current_invocation_context
-          return scope unless context
-
-          repository_ids = context.allowed_repository_ids
-          repository_ids = [ context.repository.id ].compact if repository_ids.blank? && context.repository
-          repository_ids.present? ? scope.where(id: repository_ids) : scope.none
+          ids = Current.delegated_repository_ids
+          ids ? scope.where(id: ids) : scope
         end
 
         def enforce_invocation_context_scope

@@ -1,0 +1,128 @@
+import { useQuery } from "@tanstack/react-query"
+import { Link, useSearchParams } from "react-router-dom"
+import { getJson } from "@app/api/client"
+import { Card, Skeleton } from "@app/components/Card"
+import { CopyableSlug } from "@app/components/CopyableSlug"
+import { useT } from "@app/hooks/useT"
+
+type Summary = {
+  display_id: string
+  level: "L1" | "L2" | "L3" | "L4"
+  title: string
+  web_path: string
+}
+
+type Detail = Summary & {
+  planned: boolean
+  objective: string | null
+  impact: string | null
+  repositories: { id: number; slug: string }[]
+}
+
+type Page = { incidents: Summary[]; next_before: number | null }
+
+function useIncidentData<T>(path: string) {
+  return useQuery({
+    queryKey: ["incidents", path],
+    queryFn: ({ signal }) => getJson<T>(`/api/v1/app/${path}`, { signal }),
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always"
+  })
+}
+
+function Heading({ record }: { record: Summary }) {
+  const { t } = useT("incidents")
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <CopyableSlug slug={record.display_id} />
+      <span>
+        {record.level} · {t(record.level)}
+      </span>
+    </div>
+  )
+}
+
+function Entry({ record }: { record: Summary }) {
+  return (
+    <>
+      <Heading record={record} />
+      <Link className="mt-1 block break-words font-medium text-brand hover:underline" to={record.web_path}>
+        {record.title}
+      </Link>
+    </>
+  )
+}
+
+export function IncidentList({ repositoryId }: { repositoryId?: string }) {
+  const { t } = useT("incidents")
+  const [params] = useSearchParams()
+  const before = params.get("before")
+  const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
+  const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
+  if (isFetching) return <Skeleton className="h-16" />
+  if (isError || !data) return <p>{t("unavailable")}</p>
+  return (
+    <section className="mx-auto max-w-3xl space-y-4 p-4">
+      <h1 className="text-xl font-semibold">{t("title")}</h1>
+      {data.incidents.length === 0 ? (
+        <p>{t("empty")}</p>
+      ) : (
+        <Card>
+          <ul className="divide-y divide-border">
+            {data.incidents.map((record) => (
+              <li className="py-3 first:pt-0 last:pb-0" key={record.display_id}>
+                <Entry record={record} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <div className="flex gap-4 text-brand">
+        {before && <Link to="?">{t("latest")}</Link>}
+        {data.next_before && <Link to={`?before=${data.next_before}`}>{t("older")}</Link>}
+      </div>
+    </section>
+  )
+}
+
+export function IncidentDetail({ reference }: { reference: string }) {
+  const { t } = useT("incidents")
+  const { data, isFetching, isError } = useIncidentData<{ incident: Detail }>(`incidents/${encodeURIComponent(reference)}`)
+  if (isFetching) return <Skeleton className="h-16" />
+  if (isError || !data) return <p>{t("unavailable")}</p>
+  const record = data.incident
+  return (
+    <article className="mx-auto max-w-3xl space-y-4 break-words p-4">
+      <Link className="text-sm text-brand hover:underline" to="/incidents">
+        {t("title")}
+      </Link>
+      <Heading record={record} />
+      <h1 className="text-2xl font-semibold">{record.title}</h1>
+      <Card>
+        <h2 className="font-semibold">{record.planned ? t("objective") : t("impact")}</h2>
+        <p className="mt-2 whitespace-pre-wrap">{record.planned ? record.objective : record.impact}</p>
+      </Card>
+      <h2 className="font-semibold">{t("repositories")}</h2>
+      <ul>
+        {record.repositories.map((repo) => (
+          <li key={repo.id}>
+            <Link className="text-brand hover:underline" to={`/repositories/${repo.id}/plugin/incidents`}>
+              {repo.slug}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </article>
+  )
+}
+
+export function IncidentPreviewCard({ id, compact }: { id: number; compact?: boolean }) {
+  const { t } = useT("incidents")
+  const { data, isFetching, isError } = useIncidentData<{ incident: Summary }>(`incidents/${id}/preview`)
+  return (
+    <Card variant="preview" compact={compact}>
+      {isFetching ? <Skeleton className="h-10" /> : isError || !data ? t("unavailable") : <Entry record={data.incident} />}
+    </Card>
+  )
+}

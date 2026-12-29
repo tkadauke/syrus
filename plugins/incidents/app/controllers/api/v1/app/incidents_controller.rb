@@ -1,0 +1,60 @@
+module Api
+  module V1
+    module App
+      class IncidentsController < Syrus::Host::AppController
+        PER_PAGE = 50
+
+        before_action :require_incidents
+
+        def index
+          render_index(policy.scope)
+        end
+
+        def repository_index
+          render_index(policy.for_repository(params[:repository_id]))
+        end
+
+        def show
+          incident = policy.find!(params[:id])
+          repositories = policy.repositories_for(incident).order(:id).map { |repo| { id: repo.id, slug: repo.slug } }
+          render json: { incident: summary(incident).merge(
+            impact: incident.impact, objective: incident.objective, repositories: repositories
+          ) }
+        end
+
+        def preview
+          render json: { incident: summary(policy.find!(params[:id])) }
+        end
+
+        private
+
+        def require_incidents
+          response.headers["Cache-Control"] = "private, no-store"
+          return if ::Incidents.enabled?
+
+          render_error("plugin_disabled", I18n.t("api.plugins.disabled", plugin: "incidents"), status: :not_found)
+        end
+
+        def policy
+          @policy ||= ::Incidents::Policy.new(Syrus::Host::Current.user)
+        end
+
+        def render_index(scope)
+          page = scope.order(id: :desc)
+          cursor = params[:before].to_s
+          page = page.where("id < ?", cursor.to_i) if cursor.match?(/\A[0-9]{1,18}\z/)
+          rows = page.limit(PER_PAGE + 1).to_a
+          next_before = rows[-2].id if rows.size > PER_PAGE
+          render json: { incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before }
+        end
+
+        def summary(record)
+          {
+            id: record.id, display_id: record.display_id, slug: record.slug, web_path: record.web_path,
+            title: record.title, level: record.level, planned: record.planned?
+          }
+        end
+      end
+    end
+  end
+end

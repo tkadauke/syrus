@@ -1,0 +1,14 @@
+{
+  "title": "Vorfälle",
+  "L1": "Kritisch",
+  "L2": "Schwerwiegend",
+  "L3": "Begrenzt",
+  "L4": "Geplant",
+  "impact": "Auswirkungen",
+  "objective": "Ziel",
+  "repositories": "Betroffene Repositorys mit Lesezugriff",
+  "empty": "Keine Vorfälle vorhanden.",
+  "unavailable": "Vorfälle nicht verfügbar.",
+  "latest": "Neueste",
+  "older": "Ältere Vorfälle"
+}
