@@ -37,7 +37,11 @@ export function QuestionContext({ question, prefix, onNavigate, navigateTo }: Pr
     const link = (event.target as Element).closest("a")
     const href = link?.getAttribute("href")
     if (!href?.startsWith("/") || href.startsWith("//") || link?.target || link?.hasAttribute("download")) return
+    // Touch slug triggers own their first tap. Only route the SPA destinations
+    // shown here and in preview cards, leaving server redirects to the browser.
+    if (link?.closest("[data-slug-tap-preview]")) return
     const to = withRoutePrefix(href, prefix)
+    if (!/^\/(repositories|jobs|epics)\//.test(to.slice(prefix.length))) return
     onNavigate?.()
     if (navigateTo || to !== href) {
       event.preventDefault()
