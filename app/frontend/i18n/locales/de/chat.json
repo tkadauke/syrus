@@ -2598,6 +2598,7 @@
   "tool_card_workflow_summary_label": "Workflow-Zusammenfassung",
   "tool_card_protocol_workflow_id": "WORKFLOW-{{id}}",
   "tool_card_chunks_shown_truncated": "{{shown}} von {{total}} Chunks angezeigt · gekürzt",
+  "tool_card_state_blocked": "blockiert",
   "tool_card_state_closed": "geschlossen",
   "tool_card_state_open": "offen",
   "tool_card_state_succeeded": "erfolgreich",

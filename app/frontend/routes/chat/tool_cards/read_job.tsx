@@ -104,7 +104,7 @@ function dependencies(value: unknown): Dependency[] {
         id,
         kind: pending ? null : epic ? "epic" : "job",
         label,
-        status: !pending && item.state ? toolStatus(epic ? "epic" : "job", item) : null,
+        status: !pending && recordedState(item) ? toolStatus(epic ? "epic" : "job", item) : null,
         pendingState: pending ? displayValue(item.unresolved_ref_state) : null,
         pending,
         detail: mode === "deployment_stage" ? `stage ${required || "unspecified"}${latest ? ` · latest ${latest}` : ""}` : mode

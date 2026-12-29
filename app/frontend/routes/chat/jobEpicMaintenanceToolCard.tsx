@@ -1,4 +1,4 @@
-import { snapshotJob, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
+import { recordedState, snapshotJob, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import { isValidElement, type ReactNode } from "react"
 import type { ToolCardContext, ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "../../toolCardParsing"
@@ -348,7 +348,7 @@ function dependency(context: ToolCardContext, value: unknown, kind: SubjectKind)
     id,
     kind,
     title: firstValue(record?.title, record?.issue_title),
-    status: record?.state ? toolStatus(kind, record) : null,
+    status: record && recordedState(record) ? toolStatus(kind, record) : null,
     added: context.toolName.startsWith("add_") && context.toolName.endsWith("_dependency") && id === addedId,
     satisfactionMode: firstValue(record?.satisfaction_mode),
     requiredStage: firstValue(record?.required_deployment_stage_name)

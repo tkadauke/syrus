@@ -71,10 +71,10 @@ module McpToolPayloads
       }
     end
 
-    def job_state_payload(job)
-      workflow = job.latest_workflow
-      cannot_proceed = workflow&.artifact("cannot_proceed")
-      unless job.needs_attention_reason == "agent_cannot_proceed" && workflow&.blocked? && cannot_proceed.is_a?(Hash)
+    def job_state_payload(job, workflow: job.latest_workflow, cannot_proceed: nil)
+      blocked = job.needs_attention_reason == "agent_cannot_proceed" && (workflow&.state || job[:latest_workflow_state]) == "blocked"
+      cannot_proceed ||= workflow&.artifact("cannot_proceed") if blocked
+      unless blocked && cannot_proceed.is_a?(Hash)
         return { state: job.state, work_status: App::WorkStatus.job(job, workflow: workflow) }
       end
 
@@ -89,14 +89,13 @@ module McpToolPayloads
     end
 
     # Minimal payload for search_jobs results — title-focused.
-    def job_search_payload(job)
+    def job_search_payload(job, cannot_proceed:)
       {
         id: job.id,
         repository_slug: job.repository&.slug,
         kind: job.kind,
         issue_title: job.issue_title,
-        state: job.state,
-        work_status: App::WorkStatus.job(job),
+        **job_state_payload(job, workflow: nil, cannot_proceed:).slice(:state, :work_status, :needs_attention),
         goal_provenance: App::GoalProvenancePayload.for(job),
         pr_number: job.pr_number || job.external_pr_number,
         priority: job.priority,
