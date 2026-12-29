@@ -10,8 +10,8 @@ RSpec.describe "Formal registry layout" do
 
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
-    expect(mirror_files.map { |path| File.basename(path) }).to include("RepairLadder.yml", "ProbeWait.yml", "RepairScope.yml", "RepairSelection.yml", "DeployFix.yml", "BreakGlass.yml", "BreakGlassFence.yml")
-    expect(item_files.map { |path| File.basename(path) }).to include("deploy-fix.json", "chat-busy-flag-owned.json", "break-glass-checkpoints.json", "break-glass-exclusive.json")
+    expect(mirror_files.map { |path| File.basename(path) }).to include("RepairLadder.yml", "ProbeWait.yml", "RepairScope.yml", "RepairSelection.yml", "DeployFix.yml", "BreakGlass.yml", "BreakGlassFence.yml", "BreakGlassEffects.yml")
+    expect(item_files.map { |path| File.basename(path) }).to include("deploy-fix.json", "chat-busy-flag-owned.json", "break-glass-checkpoints.json", "break-glass-exclusive.json", "break-glass-effects.json")
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end

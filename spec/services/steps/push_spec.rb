@@ -93,7 +93,10 @@ RSpec.describe Steps::Push do
       allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, branch_name: job.branch_name))
       expect(handler).not_to receive(:authenticated_git)
       expect(GithubClient).not_to receive(:for)
-      expect { handler.call }.to raise_error(described_class::PublicationTargetChanged)
+      expect { handler.call }.to raise_error(described_class::PublicationTargetChanged) do |error|
+        expect(error.problem).to have_attributes(code: "publication_target_changed", provenance: "structured")
+        expect(error.problem).not_to be_retryable
+      end
       expect(step.reload.details.fetch("failure_code")).to eq("publication_target_changed")
     end
   end
