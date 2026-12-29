@@ -60,11 +60,21 @@ class ProposalJobDependencyRequirements
       raise ArgumentError, "duplicate dependency requirement for #{target.slug}" unless seen.add?(target)
 
       validate_train_target!(target_epic_id, target, mode)
-      ProposalDependencyValidator.validate!(
-        target, satisfaction_mode: mode, required_deployment_stage_name: entry["required_deployment_stage_name"]
-      )
+      validate_gate!(target, mode, entry["required_deployment_stage_name"])
     end
     true
+  end
+
+  def self.validate_gate!(target, mode, stage)
+    ProposalDependencyValidator.validate!(target, satisfaction_mode: mode, required_deployment_stage_name: stage)
+  rescue ArgumentError => e
+    raise unless stage
+
+    repository = target.is_a?(Job) ? target.repository : target.effective_repository
+    raise ArgumentError, I18n.t(
+      "services.proposal_dependencies.invalid", mode: mode, stage: stage,
+      target: "#{target.slug} (#{repository.slug})", reason: e.message
+    )
   end
 
   def self.validate_train_target!(epic_id, target, mode)
@@ -118,17 +128,18 @@ class ProposalJobDependencyRequirements
       raise ArgumentError, "each dependency requirement must include exactly one of job_id or proposal_slug"
     end
 
+    target = proposal_slug || "JOB-#{job_id}"
     satisfaction_mode = source["satisfaction_mode"].to_s.strip.presence || "success"
     unless JobDependency::SATISFACTION_MODES.include?(satisfaction_mode)
-      raise ArgumentError, "satisfaction_mode must be one of: #{JobDependency::SATISFACTION_MODES.join(', ')}"
+      raise ArgumentError, I18n.t("services.proposal_dependencies.mode_invalid", target: target, modes: JobDependency::SATISFACTION_MODES.join(", "))
     end
 
     required_stage = source["required_deployment_stage_name"].to_s.strip.presence
     if satisfaction_mode == "deployment_stage" && required_stage.blank?
-      raise ArgumentError, "required_deployment_stage_name is required for deployment-stage dependencies"
+      raise ArgumentError, I18n.t("services.proposal_dependencies.stage_required", target: target)
     end
     if satisfaction_mode != "deployment_stage" && required_stage.present?
-      raise ArgumentError, "required_deployment_stage_name is only allowed for deployment-stage dependencies"
+      raise ArgumentError, I18n.t("services.proposal_dependencies.stage_unexpected", target: target)
     end
 
     {

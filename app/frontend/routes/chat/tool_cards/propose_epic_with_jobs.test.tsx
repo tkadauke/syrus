@@ -51,6 +51,7 @@ describe("propose_epic_with_jobs tool card", () => {
     }
     render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
 
+    expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("publish-dashboard-api — deployment stage · stage: production")
     expect(screen.queryByText("None")).not.toBeInTheDocument()
     const gate = screen.getByText("publish-dashboard-api — deployment stage · stage: production").parentElement
     expect(gate).toHaveClass("max-w-full", "[overflow-wrap:anywhere]")
