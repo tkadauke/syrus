@@ -9,10 +9,40 @@ models:
       explicit broker membership and environment failures for the repair,
       retry, prepare and distributed grader. Separately sample process polls,
       provider timeouts and budget classification at both boundaries.
+      The break_glass_fence fixture also varies running and repair owners,
+      subject membership and a surrendered repository key.
       Additional hashes track callers carrying the repair kind through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
   mirrors:
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.repairs
+    sha: a390efb29d98ff35
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.unfenced
+    sha: ce55309af9ee3ab7
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.synchronize
+    sha: d681956313950402
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: accepted_refs
+    sha: 796aa75377defb1a
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: packets
+    sha: 20c2bdd0d7d61569
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: with_pending_attempt
+    sha: fa56bf990f2cec27
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: perform_unfenced
+    sha: 5031e726eaece736
   - path: app/services/work_definitions/built_ins.rb
     owner: Rebase
     method: lock_keys_for
@@ -68,19 +98,19 @@ models:
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.active_job_ids
-    sha: 7de21f81ab1e96d4
+    sha: 95e747f83d9f39a5
   - path: app/services/break_glass/fence.rb
     owner: Fence
-    method: self.covers?
-    sha: 1c3775f227158df8
+    method: self.job_sets
+    sha: c1da08bc6e41e964
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.take_keys!
     sha: bbc919c55afd2305
   - path: app/services/break_glass/fence.rb
     owner: Fence
-    method: self.covers_plan?
-    sha: e2d32208ba012e04
+    method: self.plan_jobs
+    sha: 904183a1e041da22
   - path: app/services/work_definitions/built_ins.rb
     owner: BreakGlassRepair
     method: lock_keys_for
@@ -88,15 +118,15 @@ models:
   - path: app/services/work_engine/repair_planner.rb
     owner: RepairPlanner
     method: call
-    sha: f0f9cbec5f5481ae
+    sha: 044c87e705fda701
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: execute
-    sha: b48ad66b4ce99495
+    sha: 2d03f7fec7b00d67
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: perform
-    sha: 3e28c9a18cfbb8b9
+    sha: 61860ebfc8375e98
   - path: app/services/job_state_repair.rb
     owner: ForceTransition
     method: initialize
@@ -136,7 +166,7 @@ models:
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: call
-    sha: 5e797266aed3ee9d
+    sha: 5a8f83f9eefc3a25
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: prepare
@@ -148,7 +178,7 @@ models:
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: ref_updates
-    sha: 7cf196fd1c2f28a4
+    sha: cc138289f042b2ad
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: collect_audit!
