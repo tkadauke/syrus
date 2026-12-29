@@ -2283,11 +2283,47 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_173837) do
     t.index ["owner_type", "owner_id"], name: "index_handles_on_owner_type_and_owner_id", unique: true
   end
 
+  create_table "incident_decision_events", force: :cascade do |t|
+    t.integer "decision_request_id", null: false
+    t.boolean "terminal", null: false
+    t.string "outcome", null: false
+    t.string "actor_kind", null: false
+    t.bigint "user_id", null: false
+    t.bigint "run_id"
+    t.text "reason"
+    t.bigint "result_incident_id"
+    t.datetime "created_at", null: false
+    t.index ["decision_request_id", "terminal"], name: "idx_on_decision_request_id_terminal_248aad8a7f", unique: true
+    t.index ["result_incident_id"], name: "index_incident_decision_events_on_result_incident_id"
+  end
+
+  create_table "incident_decision_requests", force: :cascade do |t|
+    t.integer "incident_id"
+    t.string "action", null: false
+    t.string "idempotency_key", null: false
+    t.string "revision", null: false
+    t.json "proposal", null: false
+    t.json "audience_preview"
+    t.text "rationale", null: false
+    t.text "evidence", null: false
+    t.datetime "created_at", null: false
+    t.index ["idempotency_key"], name: "index_incident_decision_requests_on_idempotency_key", unique: true
+    t.index ["incident_id"], name: "index_incident_decision_requests_on_incident_id"
+  end
+
   create_table "incident_repositories", force: :cascade do |t|
     t.integer "incident_id", null: false
     t.integer "repository_id", null: false
     t.index ["incident_id", "repository_id"], name: "index_incident_repositories_on_incident_id_and_repository_id", unique: true
     t.index ["repository_id"], name: "index_incident_repositories_on_repository_id"
+  end
+
+  create_table "incident_responders", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id", "user_id"], name: "index_incident_responders_on_incident_id_and_user_id", unique: true
   end
 
   create_table "incident_slugs", force: :cascade do |t|

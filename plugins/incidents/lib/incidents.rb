@@ -5,7 +5,7 @@ module Incidents
     experimental false
     requires_syrus nil
     display_name "Incidents"
-    description "Read shared incidents and planned exercises across affected repositories."
+    description "Review shared incidents, filing requests and human decisions across affected repositories."
     long_description "Incidents gives each record a stable INC reference and a readable address. Readers of any affected repository can open the shared record. Disabling the plugin preserves records and their links."
     homepage "https://github.com/tkadauke/syrus"
     author "Thomas Kadauke"
@@ -16,6 +16,9 @@ module Incidents
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
     toolkit permissions: "Incidents::PermissionProvider"
+    route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
+    route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
+    route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
     route :get, "/api/v1/app/incidents", to: "api/v1/app/incidents#index"
     route :get, "/api/v1/app/incidents/:id", to: "api/v1/app/incidents#show"
     route :get, "/api/v1/app/incidents/:id/preview", to: "api/v1/app/incidents#preview"

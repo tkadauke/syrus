@@ -23,3 +23,26 @@ also removes access to previews.
 Archiving a repository retains its links and existing access rules.
 Deleting a repository removes its links. If it is the only repository on an
 incident, deletion is blocked until the incident has another repository.
+
+## Human decisions
+
+Open **Incidents → Filing requests** to review a proposed incident before
+it has an INC reference. Check the proposed contents, audience, requester,
+rationale and evidence. Filing requires read and write access to every
+listed repository. Accepting creates one incident and makes the filing
+operator a responder. Denying requires a reason and creates no incident.
+
+Open **Decisions** on an incident to see requests and previous outcomes.
+Any current human responder with access can confirm resolution, sign the
+displayed review or reopen the incident. Sharing history with another
+repository also requires write access there. Check the reader counts before
+accepting. Only readers with access to the proposed repository can inspect
+that request.
+
+Use a signed-in browser session. Agents can propose work, but neither
+delegated calls nor API tokens can sign. Requests survive the originating
+session and never expire into approval. Human requesters can withdraw
+pending requests. A changed incident or audience invalidates the old
+confirmation. Review the replacement evidence before deciding again.
+The history retains prior decisions, reasons, actors and times. A decision
+authorizes only the change displayed on its card.
