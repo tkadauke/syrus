@@ -179,6 +179,7 @@ de:
     proposal_dependencies:
       tracking_disabled: "erfordert deployment_stages im vorgelagerten Repository"
       unknown_stage: "ist im vorgelagerten Repository nicht konfiguriert"
+      reserved_epic_slug: "%{slug} ist für ein bereits erstelltes Epic reserviert. Wähle einen anderen Slug für den Epic-Vorschlag."
       own_child: "Ein Epic kann nicht von seinen eigenen untergeordneten Jobs abhängen."
       mode_invalid: "Für %{target} muss satisfaction_mode einen dieser Werte haben: %{modes}"
       stage_required: "Gib für %{target} die Deployment-Stufe (required_deployment_stage_name) an."

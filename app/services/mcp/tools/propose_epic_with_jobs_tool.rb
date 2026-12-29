@@ -137,7 +137,7 @@ module Mcp::Tools
         epic: {
           type: "object",
           properties: {
-            slug: { type: "string", description: "Stable epic proposal slug unique within this chat session." },
+            slug: { type: "string", description: "Stable Epic proposal slug unique within this chat session. The form epic:<number> is reserved for filed Epics." },
             epic_id: { type: "integer", description: "Optional existing Epic id to receive the proposed child Jobs." },
             insert_after_job_id: { type: "integer", description: "Optional, requires epic_id. Existing Job id in that Epic to splice the child chain in after, instead of appending at the tail. The anchor's current downstream Job is re-pointed at the last child on confirmation. The first child must not declare its own upstream dependencies." },
             title: { type: "string", description: "Epic title." },
@@ -565,7 +565,7 @@ module Mcp::Tools
 
       def validate_epic_dependencies(chat_session, user, depends_on)
         depends_on.each do |token|
-          if token.match?(/\Aepic:\d+\z/)
+          if ChatProposal::EPIC_ID_TOKEN.match?(token)
             epic_id = token.split(":", 2).last
             epic = epic_scope_for(user).find_by(id: epic_id)
             return "unknown depends_on Epic id: #{epic_id}" unless epic
@@ -692,7 +692,7 @@ module Mcp::Tools
       end
 
       def replace_epic_dependency_edges(proposal, chat_session, epic)
-        epic_slugs = epic[:depends_on].reject { |token| token.match?(/\Aepic:\d+\z/) }
+        epic_slugs = epic[:depends_on].reject { |token| ChatProposal::EPIC_ID_TOKEN.match?(token) }
         job_slugs = epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
         proposal.dependency_edges.destroy_all
         slugs = epic_slugs | job_slugs

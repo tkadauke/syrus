@@ -41,6 +41,9 @@ class ChatEpicProposalDependencyWirer
     resolve_pending_dependencies_on!(confirmed_proposal)
 
     slug = confirmed_proposal.slug
+    # A legacy slug must never rewrite another Epic's numeric prerequisite.
+    return if ChatProposal::EPIC_ID_TOKEN.match?(slug)
+
     epic_token = epic_token_for(confirmed_proposal.epic)
 
     confirmed_proposal.chat_session.proposals.where.not(id: confirmed_proposal.id).find_each do |proposal|
@@ -98,7 +101,7 @@ class ChatEpicProposalDependencyWirer
   # like before: #resolve_confirmed_proposal! still wires the dependency
   # retroactively once/if a matching proposal does confirm later.
   def create_pending_dependency!(proposal, token)
-    return if token.to_s.match?(/\Aepic:\d+\z/)
+    return if ChatProposal::EPIC_ID_TOKEN.match?(token.to_s)
 
     target_proposal = proposal.chat_session.proposals.find_by(slug: token)
     return unless target_proposal&.epic?
@@ -121,7 +124,7 @@ class ChatEpicProposalDependencyWirer
 
   def rewrite_resolved_tokens!(proposal)
     rewritten = proposal.epic_dependency_tokens.map do |token|
-      next token if token.match?(/\Aepic:\d+\z/)
+      next token if ChatProposal::EPIC_ID_TOKEN.match?(token)
 
       resolved = proposal.chat_session.proposals.confirmed.find_by(slug: token)&.epic
       resolved ? epic_token_for(resolved) : token
@@ -132,7 +135,7 @@ class ChatEpicProposalDependencyWirer
   end
 
   def resolve_token(proposal, token)
-    if token.to_s.match?(/\Aepic:\d+\z/)
+    if ChatProposal::EPIC_ID_TOKEN.match?(token.to_s)
       Epic.accessible_to(user).find_by(id: token.split(":", 2).last)
     else
       proposal.chat_session.proposals.confirmed.find_by(slug: token)&.epic
