@@ -17,10 +17,10 @@ const PAYLOAD = {
   closed_limit: 50
 }
 
-function renderPage() {
+function renderPage(path = "/monitors/incidents") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={["/monitors/incidents"]}>
+      <MemoryRouter initialEntries={[path]}>
         <MonitorsPage />
       </MemoryRouter>
     </QueryClientProvider>
@@ -30,9 +30,9 @@ function renderPage() {
 afterEach(() => vi.restoreAllMocks())
 
 describe("MonitorIncidentsPage", () => {
-  it("lists open, acknowledged and closed incidents of every monitor, each linked to its runs", async () => {
+  it.each(["/monitors/failures", "/monitors/incidents"])("lists failures and their runs at %s", async (path) => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(PAYLOAD)))
-    renderPage()
+    renderPage(path)
 
     const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
     expect(within(open).getByRole("link", { name: "Staging health" })).toHaveAttribute("href", "/monitors/3")

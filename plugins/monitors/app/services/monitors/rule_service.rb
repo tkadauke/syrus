@@ -279,11 +279,12 @@ module Monitors
 
     def check_run_now(monitor) = @run_launcher.check(monitor, trigger: "manual")
 
-    def check_acknowledge_incident(incident, ...)
-      rehearse { acknowledge_incident(incident, ...) }
+    def check_acknowledge_failure(failure, ...)
+      rehearse { acknowledge_failure(failure, ...) }
     ensure
-      incident.reload
+      failure.reload
     end
+    alias_method :check_acknowledge_incident, :check_acknowledge_failure
 
     # --- shared modules ----------------------------------------------------
 
@@ -348,23 +349,24 @@ module Monitors
       end
     end
 
-    # --- incidents ---------------------------------------------------------
+    # --- failures ---------------------------------------------------------
 
-    # Acknowledges an open incident: someone has seen it and says why. The
-    # reason is required, and an incident can be acknowledged once. It stays
+    # Acknowledges an open failure: someone has seen it and says why. The
+    # reason is required, and a failure can be acknowledged once. It stays
     # open until its monitor passes twice in a row.
-    def acknowledge_incident(incident, reason:, actor: nil)
-      incident.with_lock do
-        next Result.refused(Refusal.new(:incident_not_open, state: incident.state)) unless incident.open?
-        next Result.refused(Refusal.new(:incident_already_acknowledged)) if incident.acknowledged?
+    def acknowledge_failure(failure, reason:, actor: nil)
+      failure.with_lock do
+        next Result.refused(Refusal.new(:incident_not_open, state: failure.state)) unless failure.open?
+        next Result.refused(Refusal.new(:incident_already_acknowledged)) if failure.acknowledged?
 
         text = reason.to_s.strip
         next Result.refused(Refusal.new(:acknowledgement_reason_required, path: [ "reason" ])) if text.empty?
 
-        incident.update!(acknowledged_at: Time.current, acknowledged_by_id: actor_id(actor), acknowledgement_reason: text)
-        Result.ok(incident)
+        failure.update!(acknowledged_at: Time.current, acknowledged_by_id: actor_id(actor), acknowledgement_reason: text)
+        Result.ok(failure)
       end
     end
+    alias_method :acknowledge_incident, :acknowledge_failure
 
     private
 

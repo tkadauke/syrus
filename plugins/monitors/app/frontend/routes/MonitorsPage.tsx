@@ -22,7 +22,7 @@ export default function MonitorsPage() {
   if (run) return <MonitorRunInspector runId={Number(run[1])} />
 
   if (/^\/monitors\/new\/?$/.test(path)) return <MonitorEditorPage />
-  if (/^\/monitors\/incidents\/?$/.test(path)) return <MonitorIncidentsPage />
+  if (/^\/monitors\/(?:failures|incidents)\/?$/.test(path)) return <MonitorIncidentsPage />
   if (/^\/monitors\/targets\/?$/.test(path)) return <MonitorTargetsPage />
   if (/^\/monitors\/modules\/?$/.test(path)) return <MonitorModulesPage />
   if (/^\/monitors\/templates\/?$/.test(path)) return <MonitorTemplatesPage />

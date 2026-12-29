@@ -9,7 +9,7 @@ module Monitors
 
       description <<~DESC
         Read what the monitor recorded about the failure you are investigating. Without arguments it returns the
-        incident and the list of sections. Pass a section (version, failing_run, confirmation_repeats,
+        confirmed failure and the list of sections. Pass a section (version, failing_run, confirmation_repeats,
         last_passing_run, flake_history, revisions) to read it in full: every step result with expected and actual
         values, timings, request and response, browser console and network logs, script logs and stacks, the
         variables with secrets redacted, the repeats, the last passing run, the flake history, the revisions and

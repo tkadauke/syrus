@@ -1043,15 +1043,14 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
- A failed run is repeated before it counts. A repeat that passes records a
- **flake**; repeats that fail confirm the failure and open or update an incident
- for the failing step and outcome. Incidents close after consecutive passing
- runs and can be acknowledged with a reason.
+Monitors repeats a failed run up to twice. A passing repeat records a **flake**
+without sending an alert. Two failed repeats open a **monitor failure** for
+the failing step and outcome or update the matching open failure. Operators
+can acknowledge a failure once with a reason. Two consecutive passing runs
+close it. A confirmed failure never automatically files an Incident.
 
-Each incident that opens sends one alert, as does each failed teardown; a flake
-sends none. Alerts appear in-app and use the monitor's notification channels.
-While an open incident is unacknowledged, an alarm banner links to the incidents
-page.
+Each new failure and each failed teardown sends one alert through the monitor's
+notification channels. An alarm banner links to unacknowledged failures.
 
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or
@@ -1065,9 +1064,9 @@ response, script log lines, teardown results and any screenshots or browser
 logs, with a **Run again** button.
 Opening a monitor shows its **monitor page**: the steps and assertions,
 schedule, alert policy and enabled state, run history, per-step durations,
-incidents, and saved versions with structured diffs that flag loosened checks.
+failures, and saved versions with structured diffs that flag loosened checks.
 
-The **Incidents** page lists the open, acknowledged and recently closed incidents
+The monitor failures page (`/monitors/failures`) lists open, acknowledged and recently closed failures
 of every monitor, each linked to its runs.
 
 Signed-in users also create and change monitors there. The **editor** covers
@@ -1113,7 +1112,7 @@ already in flight.
 
 A **dry run** executes a definition that has not been saved against its target
 without creating a version. It is kept as its own record and stays out of run
-history, pass rates and incidents. Saving a monitor or a changed definition
+history, pass rates and failures. Saving a monitor or a changed definition
 requires a passing dry run of exactly that definition against the same target
 within the last hour, otherwise it is refused as `dry_run_required`.
 
@@ -1144,7 +1143,7 @@ pipeline can announce a deploy instead with
 `POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
 `{"revision": "<revision>"}`, authenticated with an administrator's API token;
 it records the same deploy, and announcing the revision the target is already at
-records nothing. A failed run, an incident and the monitor page show the deploys
+records nothing. A failed run, a confirmed failure and the monitor page show the deploys
 between the last passing run and the failure.
 
 A **script** covers whatever the built-in steps and assertions do not. A
@@ -1175,8 +1174,11 @@ teardown failure is recorded but never changes the outcome of the run.
 
 Administrators can also work with monitors from chat. Twelve typed tools read
 monitors, runs and targets, dry-run a definition, create and update monitors,
-pause and resume a monitor or one step, run one now, acknowledge an incident
-and ask for an investigation (which is refused until investigations exist).
+pause and resume a monitor or one step, run one now, acknowledge a failure
+and request its one investigation. Use `failure_id` from `monitor_show` or
+`GET /api/v1/app/monitors/failures` with `monitor_acknowledge` or
+`monitor_investigate`. Existing `incidents` paths, `incident_id` arguments and
+pending confirmations still work. Conflicting IDs are refused.
 The tools use the same rules as the editor: a change is checked first, a
 change that cannot be saved or run is refused with a typed reason before any
 confirmation is offered, and one that loosens a check is held as a pending
