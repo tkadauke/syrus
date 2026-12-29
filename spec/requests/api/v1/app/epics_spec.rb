@@ -661,6 +661,26 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     )
   end
 
+  it "keeps a generic blocker for private proposal and Job targets on a shared Epic" do
+    owner = Factories.user
+    shared = Factories.repository(user: owner)
+    shared.repository_memberships.create!(user: user, role: "read")
+    epic = Factories.epic(user: owner, repository: shared)
+    chat = ChatSession.create!(user: owner, repository: shared)
+    card = chat.proposals.create!(slug: "sensitive", title: "API", body: "Build.", kind: "job")
+    gate = EpicDependency.create!(epic: epic, unresolved_chat_proposal: card)
+    sign_in_as(user)
+    generic = { "key" => "stack_dependencies_not_ready" }
+
+    get "/api/v1/app/epics/#{epic.id}"
+    expect(parse_body["summary"]).to include("blocked" => true, "blocked_reason" => generic)
+
+    upstream = Factories.job_record(user: owner, repository: Factories.repository(user: owner))
+    gate.resolve!(depends_on_job: upstream)
+    get "/api/v1/app/epics/#{epic.id}"
+    expect(parse_body["summary"]).to include("blocked" => true, "blocked_reason" => generic)
+  end
+
   it "reports the stage still blocking an Epic after merge" do
     sign_in_as(user)
     epic = Factories.epic(user: user, repository: repository, state: "in_progress")
