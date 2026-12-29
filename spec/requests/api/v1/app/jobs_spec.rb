@@ -32,6 +32,27 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
   def parse_body = JSON.parse(response.body)
 
+  it "omits inaccessible Jobs from both directions of dependency status and unsatisfied links" do
+    private_repo = Factories.repository(user: Factories.user, owner: "other", name: "private")
+    hidden_target = Factories.job_record(repository: private_repo, issue_number: 1, state: "queued", manual_paused: true)
+    hidden_dependent = Factories.job_record(repository: private_repo, issue_number: 2, state: "closed", closure_reason: "external_pr_merged")
+    visible_target = Factories.job_record(repository: repo, issue_number: 3, state: "queued")
+    visible_dependent = Factories.job_record(repository: repo, issue_number: 4, state: "closed", closure_reason: "external_pr_merged")
+    [ hidden_target, visible_target ].each { |target| JobDependency.create!(job: job, depends_on_job: target, source: "manual") }
+    [ hidden_dependent, visible_dependent ].each { |child| JobDependency.create!(job: child, depends_on_job: job, source: "manual") }
+
+    get "/api/v1/app/jobs/#{job.id}"
+
+    expect(response).to have_http_status(:ok)
+    body = parse_body
+    %w[dependencies unsatisfied_dependencies].each do |key|
+      expect(body.fetch(key).map { |edge| edge.dig("depends_on_job", "id") }).to eq([ visible_target.id ])
+    end
+    expect(body.fetch("dependents").map { |edge| edge.fetch("job") }).to contain_exactly(
+      include("id" => visible_dependent.id, "work_status" => include("outcome" => "merged"))
+    )
+  end
+
   it "shares external merge outcomes between compact and detail records" do
     merged = Factories.job_record(repository: repo, state: "closed", closure_reason: "external_pr_merged")
     get "/api/v1/app/jobs/#{merged.id}"
