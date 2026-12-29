@@ -252,6 +252,7 @@ per-user/private:
   - plugins/connected_accounts/app/controllers/api/v1/app/connected_accounts/oauth_controller.rb
   - plugins/coworkers/app/controllers/api/v1/app/coworkers_controller.rb
   - plugins/credential_store/app/controllers/api/v1/app/credential_store/credentials_controller.rb
+  - plugins/data_invariants/app/controllers/api/v1/app/data_invariants_controller.rb
   - plugins/design_docs/app/controllers/api/v1/app/design_docs_controller.rb
   - plugins/git_history/app/controllers/api/v1/app/git_history_controller.rb
   - plugins/github_source/app/controllers/api/v1/app/repository_issues_controller.rb
@@ -452,6 +453,7 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/jobs_controller.rb` | per-user/private and admin gate | Job detail/source and chat feedback submission are scoped through `JobPolicy` (`policy_scope(Job)`, exactly `Current.user.jobs` — see [Policy layer](#policy-layer-repositoryjobepic)); timeline is separately admin-only because it exposes run history. |
 | `app/controllers/api/v1/app/local_daemon_sessions_controller.rb` | per-user/private | Creates and manages local daemon sessions through `Current.user.chat_sessions`; daemon session creation sets `user: Current.user`. |
 | `plugins/agent_memory/app/controllers/api/v1/app/memories_controller.rb` | per-user/private and admin gate | Memory listing includes the current user's own memories plus repository-published memories for that user's repositories; writes are owner-only unless the viewer is an admin. |
+| `plugins/data_invariants/app/controllers/api/v1/app/data_invariants_controller.rb` | per-user/private | The signed-in user’s rule and target grants govern reads and actions. Filing requires destination write access, and linked Jobs require both link access and Job visibility. |
 | `plugins/monitors/app/controllers/api/v1/app/monitors/monitor_incidents_controller.rb` | per-user/private | Incident acknowledgements record the signed-in user as the actor through the public host API. |
 | `plugins/calendar/app/controllers/api/v1/app/calendar/events_controller.rb` | per-user/private | Calendar events are built by `Calendar::EventQuery.call(user: Current.user, ...)`, so each event source only returns data the signed-in user is authorized to see. |
 | `app/controllers/api/v1/app/approval_delegations_controller.rb` | per-user/private | Lists, creates, and revokes only `Current.user.approval_provider_delegations`. |
