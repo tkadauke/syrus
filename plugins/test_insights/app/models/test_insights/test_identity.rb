@@ -107,7 +107,7 @@ module TestInsights
       now = Time.current
 
       updates = {}
-      where(id: ids).find_each do |identity|
+      where(id: ids).select(:id, :file_path).find_each do |identity|
         latest = latest_by_identity_id[identity.id]
         next unless latest
 
@@ -129,6 +129,9 @@ module TestInsights
       bulk_update_summary_columns!(updates)
     end
 
+    # Summary refresh needs only these fields. The detail query reloads the
+    # selected ids with associations, so avoid transferring output and
+    # failure backtraces in every branch of the union.
     def self.latest_cases_for(ids)
       ids = Array(ids).filter_map { |id| Integer(id, exception: false) }.uniq
       return [] if ids.empty?
@@ -151,7 +154,8 @@ module TestInsights
       <<~SQL.squish
         SELECT *
         FROM (
-          SELECT #{table}.*
+          SELECT #{table}.#{id_column}, #{table}.#{identity_column}, #{table}.#{created_column},
+                 #{table}.status, #{table}.duration_ms, #{table}.file_path
           FROM #{table}#{test_cases_latest_index_hint}
           WHERE #{table}.#{identity_column} = #{identity_id.to_i}
           ORDER BY #{table}.#{created_column} DESC, #{table}.#{id_column} DESC

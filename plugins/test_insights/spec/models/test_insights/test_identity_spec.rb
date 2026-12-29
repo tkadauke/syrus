@@ -135,6 +135,7 @@ RSpec.describe TestInsights::TestIdentity do
         ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
       end
 
+      expect(latest_cases.first.attribute_names).to match_array(%w[id test_identity_id status created_at duration_ms file_path])
       expect(latest_cases.index_by(&:test_identity_id)).to eq({
         first_identity.id => latest_first,
         second_identity.id => latest_second
