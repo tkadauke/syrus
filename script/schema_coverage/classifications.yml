@@ -225,14 +225,16 @@ runs:
   classification: semantic
   owner: Syrus
   reason: >-
-    syrus_core/v1/run_owner — A run must execute for the job owning its step through the workflow. syrus_core/v1/queue_reachability
+    syrus_core/v1/run_owner — A run shares its workflow's job and execution user.
+    syrus_core/v1/run_account — An assigned account must match the run's user and provider, even for a run without a step.
+    syrus_core/v1/queue_reachability
     — A queued run needs a runnable lineage even when failed workflows retain queued steps for retry.
 runtime_control_leases:
   classification: semantic
   owner: Syrus
   reason: >-
-    syrus_core/v1/control_slot — Only active input, build and lifecycle leases reserve a serialization
-    slot.
+    syrus_core/v1/control_slot — Active input leases reserve the session's input key. Build and lifecycle
+    share its build_lifecycle key. Other leases must release the key to avoid blocking control.
 runtime_image_build_evidences:
   classification: semantic
   owner: Syrus
@@ -302,7 +304,8 @@ workflow_source_snapshots:
   classification: semantic
   owner: Syrus
   reason: >-
-    syrus_core/v1/snapshot_creator — A published grader source must come from a step of the same workflow.
+    syrus_core/v1/snapshot_creator — A grader snapshot needs a creator in its workflow, a source SHA
+    and either a tree SHA or a fingerprint to identify the graded content.
 workflow_step_resource_profiles:
   classification: semantic
   owner: Syrus
@@ -321,3 +324,5 @@ workflows:
   reason: >-
     syrus_core/v1/workflow_completion — Terminal workflow transitions stamp completion while blocked workflows
     can resume.
+    syrus_core/v1/workflow_account — An assigned account must belong to the workflow user and match
+    the selected provider.

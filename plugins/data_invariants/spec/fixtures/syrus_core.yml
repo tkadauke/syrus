@@ -226,18 +226,39 @@ step_successor:
       workflow_id: 8
 run_owner:
   valid:
-  - step_id: 8
-    job_id: 5
+  - {step_id: 8, job_id: 5, user_id: 2}
   invalid:
-  - step_id: 8
-    job_id: 4
+  - {step_id: 8, job_id: 4, user_id: 2}
+  - {step_id: 8, job_id: 5, user_id: 3}
   related:
     steps:
-    - id: 8
-      workflow_id: 9
+    - {id: 8, workflow_id: 9}
     workflows:
-    - id: 9
-      job_id: 5
+    - {id: 9, job_id: 5, user_id: 2}
+run_account:
+  valid:
+  - {user_id: 2, agent_provider: codex}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 7}
+  invalid:
+  - {user_id: 3, agent_provider: codex, provider_account_id: 7}
+  - {user_id: 2, agent_provider: claude, provider_account_id: 7}
+  - {user_id: 2, agent_provider: CODEX, provider_account_id: 7}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 8}
+  related:
+    provider_accounts:
+    - {id: 7, user_id: 2, provider_key: codex}
+workflow_account:
+  valid:
+  - {user_id: 2, agent_provider: codex}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 7}
+  invalid:
+  - {user_id: 3, agent_provider: codex, provider_account_id: 7}
+  - {user_id: 2, agent_provider: claude, provider_account_id: 7}
+  - {user_id: 2, agent_provider: CODEX, provider_account_id: 7}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 8}
+  related:
+    provider_accounts:
+    - {id: 7, user_id: 2, provider_key: codex}
 queue_reachability:
   valid:
   - step_id: 8
@@ -445,17 +466,16 @@ override_binding:
       workflow_id: 7
 snapshot_creator:
   valid:
-  - workflow_id: 7
-    creator_step_id: 8
-    source_sha: abc
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, tree_sha: def}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, fingerprint: xyz}
   invalid:
-  - workflow_id: 6
-    creator_step_id: 8
-    source_sha: abc
+  - {workflow_id: 6, creator_step_id: 8, source_sha: abc, tree_sha: def}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, tree_sha: ' ', fingerprint: ''}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: ' ', tree_sha: def}
   related:
     steps:
-    - id: 8
-      workflow_id: 7
+    - {id: 8, workflow_id: 7}
 grader_origin:
   valid:
   - run_id: 7
@@ -626,17 +646,18 @@ approval_provider_delegations_revocation:
   - revoked_by_user_id: 7
 control_slot:
   valid:
-  - state: active
-    mode: input
-    active_group_key: 1:input
-  - state: expired
-    mode: build
+  - {runtime_session_id: 1, state: active, mode: input, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: build, active_group_key: '1:build_lifecycle'}
+  - {runtime_session_id: 2, state: active, mode: lifecycle, active_group_key: '2:build_lifecycle'}
+  - {runtime_session_id: 1, state: active, mode: observe_only}
+  - {runtime_session_id: 1, state: expired, mode: build}
   invalid:
-  - state: active
-    mode: build
-  - state: released
-    mode: input
-    active_group_key: 1:input
+  - {runtime_session_id: 1, state: active, mode: build}
+  - {runtime_session_id: 1, state: active, mode: build, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: lifecycle, active_group_key: '2:build_lifecycle'}
+  - {runtime_session_id: 1, state: active, mode: input, active_group_key: '1:INPUT'}
+  - {runtime_session_id: 1, state: released, mode: input, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: observe_only, active_group_key: '1:input'}
 invocation_result:
   valid:
   - state: issued
