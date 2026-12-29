@@ -56,7 +56,7 @@ module Incidents
       [ ids, (direct | Syrus::Host::TeamMembershipRecord.where(team_id: teams).pluck(:user_id)).sort ]
     end
 
-    def replacement_key = nil
+    def replacements(scope) = scope
     def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
     def requires_incident? = true
@@ -100,11 +100,20 @@ module Incidents
       def valid_states = %w[resolved]
       def fields = %w[review_revision review follow_up]
       def resulting_state = "reviewed"
+
+      # A new report of impact invalidates an open review even before a
+      # responder accepts it. Withdrawal cannot revive the old signature.
+      def snapshot
+        [ super, DecisionRequest.where(incident_id: incident.id, action: "reopen").maximum(:id) ]
+      end
     end
 
     class Expansion < DecisionPolicy
       def target_id = proposal["repository_id"]
-      def replacement_key = target_id
+
+      def replacements(scope)
+        scope.where("json_extract(incident_decision_requests.proposal, '$.repository_id') = ?", target_id)
+      end
 
       def visible?(user)
         super && target_id.is_a?(Integer) && Policy.new(user).repositories.exists?(id: target_id)
@@ -170,12 +179,16 @@ module Incidents
         raise Decisions::Forbidden unless eligible?(user)
       end
 
-      def validate!
+      def validate_shape!
         ids = proposal["repository_ids"]
         raise Decisions::Invalid if incident || !ids.is_a?(Array) || ids.empty? || ids.uniq != ids ||
           !ids.all? { |id| id.is_a?(Integer) && id.positive? }
         raise Decisions::Invalid unless (proposal.keys - %w[title impact objective level repository_ids]).empty? &&
           proposal.except("repository_ids").values.all? { |value| value.is_a?(String) }
+      end
+
+      def validate!
+        validate_shape!
         raise Decisions::Invalid unless build.valid?
       end
 
