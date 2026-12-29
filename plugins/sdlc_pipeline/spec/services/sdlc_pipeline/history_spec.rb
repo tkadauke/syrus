@@ -14,6 +14,7 @@ RSpec.describe SdlcPipeline::History do
   it "replays status within a stage without splitting dwell time or borrowing the current closure" do
     job = Factories.job_record(repository: repository, user: user, state: "closed", created_at: now - 4.days)
     job.update_columns(closure_reason: "cancelled", landed_sha: "abc", finished_at: now - 1.day)
+    expect(Syrus::Host::Jobs).not_to receive(:work_statuses_by_id)
     StateTransition.create!(subject: job, from_state: "approved", to_state: "landing", source: "aasm", created_at: now - 2.days)
     StateTransition.create!(subject: job, from_state: "landing", to_state: "closed", source: "aasm", created_at: now - 1.day,
       metadata: { closure_reason: "pr_merged" })
