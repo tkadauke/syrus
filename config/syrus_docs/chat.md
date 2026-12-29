@@ -5,6 +5,17 @@ speech-to-text availability and the Coding/Local Mode feature gates. Individual
 chat polling responses contain only session-specific state, so these static
 capabilities are not recomputed and retransmitted on every poll.
 
+## Job and Epic tool results
+
+Chat cards show the status recorded when a tool ran. A successful action can
+leave a Job failed. A closed Job without an outcome stays neutral. Both
+`list_jobs` and `search_jobs` mark Jobs blocked when the agent cannot proceed.
+Use `read_job` for the diagnostic reason.
+
+`list_epics` counts only child Jobs visible to you. Its closed count includes
+all closures, including cancellations and failures. The `read_epic` card counts
+only visible children with a recorded successful outcome toward completion.
+
 ## Repository files and Coding Mode workspaces
 
 With a repository attached, the workspace panel exposes a read-only **Files**

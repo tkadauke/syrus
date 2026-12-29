@@ -91,7 +91,7 @@ function epicDependencyBadges(value: unknown): DependencyBadge[] {
         key: id,
         id,
         label: displayValue(item.display_number) || `EPIC-${id}`,
-        status: item.state ? toolStatus("epic", item) : null,
+        status: recordedState(item) ? toolStatus("epic", item) : null,
         title: displayValue(item.title)
       }
     ]
@@ -112,7 +112,7 @@ function jobDependencies(value: unknown): JobDependency[] {
       ? displayValue(item.latest_deployment_stage.label) || displayValue(item.latest_deployment_stage.name)
       : null
     const detail = mode === "deployment_stage" ? `stage ${stage || "unspecified"}${latest ? ` · latest ${latest}` : ""}` : mode
-    return [{ key: `${id || unresolved}-${index}`, id, label, status: id && item.state ? toolStatus("job", item) : null, detail }]
+    return [{ key: `${id || unresolved}-${index}`, id, label, status: id && recordedState(item) ? toolStatus("job", item) : null, detail }]
   })
 }
 
