@@ -47,9 +47,7 @@ describe("propose_epic_with_jobs tool card", () => {
     const parsedResult = {
       slug: "dashboard",
       state: "proposed",
-      dependency_requirements: [
-        { proposal_slug: "publish-dashboard-api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
-      ]
+      dependency_requirements: [{ proposal_slug: "publish-dashboard-api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }]
     }
     render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
 
