@@ -92,5 +92,6 @@
   "selectEvidence": "Testimonia ad {{id}} eligere",
   "excerpt": "Retine tantum testimonia quae communicare vis",
   "previewEvidence": "Testimonia inspicere",
-  "shareEvidence": "Omnes lectores huius casus ({{readers}}) hunc textum legere poterunt."
+  "shareEvidence_one": "Solus lector huius casus hunc textum legere poterit.",
+  "shareEvidence_other": "Omnes lectores huius casus ({{count}}) hunc textum legere poterunt."
 }
