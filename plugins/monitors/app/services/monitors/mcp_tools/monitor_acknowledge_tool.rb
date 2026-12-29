@@ -8,20 +8,23 @@ module Monitors
 
       tool_name "monitor_acknowledge"
 
-      description "Mark an open incident as known, with a reason. An incident can be acknowledged once; it stays open until its monitor passes twice in a row."
+      description "Mark an open confirmed failure as known, with a reason. A failure can be acknowledged once; it stays open until its monitor passes twice in a row."
 
       input_schema(
         properties: {
-          incident_id: { type: "integer", description: "Open incident to acknowledge." },
+          failure_id: { type: "integer", description: "Open confirmed monitor failure to acknowledge." },
+          incident_id: { type: "integer", description: "Legacy alias for failure_id. Supply the same ID if using both." },
           reason: { type: "string", description: "Why it is known." }
         },
-        required: %w[incident_id reason]
+        required: %w[reason],
+        anyOf: [ { required: %w[failure_id] }, { required: %w[incident_id] } ]
       )
 
       class << self
-        def call(incident_id:, reason:, server_context:)
-          request_change(server_context, tool: "monitor_acknowledge", summary: "Acknowledge incident #{incident_id}?",
-                         arguments: { "incident_id" => incident_id, "reason" => reason })
+        def call(reason:, server_context:, failure_id: nil, incident_id: nil)
+          ids = { "failure_id" => failure_id, "incident_id" => incident_id }.compact
+          summary = I18n.t("monitors.confirm.acknowledge", id: failure_id || incident_id)
+          request_change(server_context, tool: "monitor_acknowledge", summary: summary, arguments: ids.merge("reason" => reason))
         end
       end
     end

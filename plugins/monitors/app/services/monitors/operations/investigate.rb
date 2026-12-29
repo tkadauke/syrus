@@ -1,44 +1,40 @@
 module Monitors
   module Operations
-    # Starts the one investigation of an open incident, by hand: from the
-    # incident's button or from monitor_investigate. The alert policy starts the
+    # Starts the one investigation of an open failure, by hand: from the
+    # failure's button or from monitor_investigate. The alert policy starts the
     # same investigation through the same Starter, so there is one way to start
-    # one. An incident that already has an investigation, or whose target links
+    # one. A failure that already has an investigation, or whose target links
     # no repository to file Jobs on, is refused with a typed reason.
-    class Investigate < Base
+    class Investigate < FailureAction
       def check
-        resolved = resolve(:incident_lookup)
+        resolved = failure_lookup
         return resolved unless resolved.ok?
 
-        incident = resolved.value.first
-        refusal = refusal_for(incident)
+        failure = resolved.value
+        refusal = refusal_for(failure)
         return Result.refused(refusal) if refusal
 
-        Result.ok(
-          operation: "investigate",
-          incident: { id: incident.id, monitor_id: incident.monitor_id, step_id: incident.step_id, outcome_code: incident.outcome_code },
-          repository: incident.monitor.target.repository.slug
-        )
+        preview(failure, operation: "investigate", repository: failure.monitor.target.repository.slug)
       end
 
       def execute
-        resolved = resolve(:incident_lookup)
+        resolved = failure_lookup
         return resolved unless resolved.ok?
 
-        started = Investigations::Starter.new.start(resolved.value.first, started_by: "operator")
+        started = Investigations::Starter.new.start(resolved.value, started_by: "operator")
         return started unless started.ok?
 
-        Result.ok(Executed.new(record: started.value, facts: { investigation_id: started.value.id, job_id: started.value.job_id }))
+        Result.ok(Executed.new(record: started.value, facts: { failure_id: started.value.failure_id, investigation_id: started.value.id, job_id: started.value.job_id }))
       end
 
       private
 
-      def refusal_for(incident)
-        return Refusal.new(:incident_not_open, state: incident.state) unless incident.open?
+      def refusal_for(failure)
+        return Refusal.new(:incident_not_open, state: failure.state) unless failure.open?
 
-        existing = Investigation.find_by(incident_id: incident.id)
+        existing = Investigation.find_by(incident_id: failure.id)
         return Refusal.new(:investigation_already_started, investigation_id: existing.id) if existing
-        return Refusal.new(:target_repository_unlinked, target_id: incident.monitor.target_id) if incident.monitor.target.repository.nil?
+        return Refusal.new(:target_repository_unlinked, target_id: failure.monitor.target_id) if failure.monitor.target.repository.nil?
 
         nil
       end

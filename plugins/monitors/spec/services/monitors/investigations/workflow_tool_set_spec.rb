@@ -46,6 +46,8 @@ RSpec.describe Monitors::WorkflowToolSet, :monitors do
       response, body = call("read_monitor_investigation_input")
 
       expect(response.error?).to be(false)
+      expect(body.fetch("failure")).to eq(body.fetch("incident"))
+      expect(body.fetch("failure_id")).to eq(incident.id)
       expect(body["incident"]).to include("id" => incident.id, "step_id" => "health")
       expect(body["sections"].map { |section| section["name"] }).to eq(Monitors::Investigations::Input::SECTIONS)
     end
@@ -88,6 +90,7 @@ RSpec.describe Monitors::WorkflowToolSet, :monitors do
       })
 
       expect(response.error?).to be(false)
+      expect(body.fetch("failure_id")).to eq(incident.id)
       expect(body).to include("verdict" => "product_regression", "proposal_kind" => "fix_job", "decision" => "pending", "escalated" => false)
       expect(investigation.reload).to have_attributes(state: "reported", verdict: "product_regression")
     end

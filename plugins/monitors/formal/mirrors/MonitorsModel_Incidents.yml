@@ -56,24 +56,24 @@ models:
     owner: Confirmation
     method: record_flake
     sha: dc27457a719937f7
-  - path: app/models/monitors/incident.rb
-    owner: Incident
+  - path: app/models/monitors/failure.rb
+    owner: Failure
     method: record_pass!
     sha: 07f33c4b48547816
-  - path: app/models/monitors/incident.rb
-    owner: Incident
+  - path: app/models/monitors/failure.rb
+    owner: Failure
     method: record_failure!
     sha: e7f248a103f29dab
-  - path: app/models/monitors/incident.rb
-    owner: Incident
+  - path: app/models/monitors/failure.rb
+    owner: Failure
     method: extend_with!
     sha: 4d2c4cbbba266b36
-  - path: app/models/monitors/incident.rb
-    owner: Incident
+  - path: app/models/monitors/failure.rb
+    owner: Failure
     method: track_open_fingerprint
     sha: e808437e308d1714
-  - path: app/models/monitors/incident.rb
-    owner: Incident
+  - path: app/models/monitors/failure.rb
+    owner: Failure
     method: self.open_with
     sha: 150f291df164f6cf
   - path: app/models/monitors/run.rb

@@ -29,8 +29,11 @@ module Monitors
 
       # The incident and the sections, as the first thing the agent reads.
       def overview
+        facts = incident_facts
         {
-          incident: incident_facts,
+          failure_id: @incident.id,
+          failure: facts,
+          incident: facts,
           sections: SECTIONS.map { |name| { name: name, available: available?(name) } },
           failing_run_id: root_run.id,
           last_passing_run_id: last_passing&.id
@@ -110,6 +113,7 @@ module Monitors
         monitor = @incident.monitor
         {
           id: @incident.id,
+          failure_id: @incident.id,
           monitor: { id: monitor.id, name: monitor.name },
           target: { id: monitor.target_id, name: monitor.target.name },
           step_id: @incident.step_id,

@@ -9,6 +9,8 @@ module Monitors
 
       {
         id: investigation.id,
+        failure_id: investigation.failure_id,
+        incident_id: investigation.incident_id,
         state: investigation.state,
         started_by: investigation.started_by,
         job_id: investigation.job_id,

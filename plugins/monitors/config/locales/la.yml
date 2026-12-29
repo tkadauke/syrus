@@ -1,5 +1,9 @@
 la:
   monitors:
+    confirm:
+      acknowledge: "Defectum monitoris %{id} agnoscere?"
+      investigate: "Defectum monitoris %{id} investigare?"
+      acknowledging: "Defectus monitoris agnoscitur…"
     alert:
       title:
         one: "Monitor eventum apertum habet."
@@ -109,14 +113,15 @@ la:
       run_again_unavailable: "Cursus probationis ad nullum monitorem pertinet, itaque iterari non potest."
       run_state_invalid: "Cursus est %{state}, sed hic %{expected} requiritur."
       run_not_cancellable: "Cursus in statu %{state} cancellari non potest."
-      incident_unknown: "Incidens non exstat."
-      incident_not_open: "Incidens in statu %{state} mutari non potest."
-      incident_already_acknowledged: "Incidens iam agnitum est."
+      failure_id_conflict: "Numeri defectus monitoris dati inter se discrepant."
+      incident_unknown: "Defectus monitoris non exstat."
+      incident_not_open: "Defectus monitoris in statu %{state} mutari non potest."
+      incident_already_acknowledged: "Defectus monitoris iam agnitus est."
       monitor_unknown: "Monitor %{id} non exstat."
       monitor_not_disabled: "Monitor non est inhabilitatus."
       settings_not_object: "Optiones obiectum esse debent."
       administrator_required: "Monitores solus administrator mutare potest."
-      investigation_already_started: "Incidens iam investigationem habet (%{investigation_id}); incidens semel tantum investigatur."
+      investigation_already_started: "Defectus monitoris iam investigationem habet (%{investigation_id}); defectus semel tantum investigatur."
       target_repository_unlinked: "Scopus %{target_id} cum nullo repositorio coniunctus est; itaque neque investigatio neque opus emendationis condi potest. Repositorium in pagina Scoporum coniunge."
       investigation_job_not_created: "Opus investigationis creari non potuit."
       investigation_unknown: "Investigatio non exstat."
@@ -137,7 +142,7 @@ la:
       proposal_missing: "Investigatio nullam emendationem proposuit."
       proposal_already_decided: "De proposito iam decretum est (%{decision})."
       fix_job_not_filed: "Opus emendationis condi non potuit."
-      acknowledgement_reason_required: "%{path}: Incidens agnoscere causam requirit."
+      acknowledgement_reason_required: "%{path}: Defectum monitoris agnoscere causam requirit."
       revision_source_missing: "Scopus fontem recensionis non habet."
       revision_unreadable: "Recensio legi non potuit (%{reason})."
       revision_invalid: "Recensio non valet (%{reason})."

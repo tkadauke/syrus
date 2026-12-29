@@ -1,5 +1,9 @@
 en:
   monitors:
+    confirm:
+      acknowledge: "Acknowledge monitor failure %{id}?"
+      investigate: "Investigate monitor failure %{id}?"
+      acknowledging: "Acknowledging monitor failure…"
     alert:
       title:
         one: "A monitor has an open incident."
@@ -109,14 +113,15 @@ en:
       run_again_unavailable: "A dry run belongs to no monitor, so it cannot be run again."
       run_state_invalid: "The run is %{state}, but this needs a %{expected} run."
       run_not_cancellable: "A run that is %{state} cannot be cancelled."
-      incident_unknown: "The incident does not exist."
-      incident_not_open: "An incident that is %{state} cannot be changed."
-      incident_already_acknowledged: "The incident is already acknowledged."
+      failure_id_conflict: "The supplied monitor failure IDs disagree."
+      incident_unknown: "The monitor failure does not exist."
+      incident_not_open: "A monitor failure that is %{state} cannot be changed."
+      incident_already_acknowledged: "The monitor failure is already acknowledged."
       monitor_unknown: "Monitor %{id} does not exist."
       monitor_not_disabled: "The monitor is not disabled."
       settings_not_object: "The settings must be an object."
       administrator_required: "Monitors can only be changed by an administrator."
-      investigation_already_started: "Incident already has an investigation (%{investigation_id}); an incident is investigated once."
+      investigation_already_started: "This monitor failure already has an investigation (%{investigation_id}); a monitor failure is investigated once."
       target_repository_unlinked: "Target %{target_id} is not linked to a repository, so no investigation or fix Job can be filed. Link a repository on the Targets page."
       investigation_job_not_created: "The investigation Job could not be created."
       investigation_unknown: "The investigation does not exist."
@@ -137,7 +142,7 @@ en:
       proposal_missing: "The investigation proposed no fix."
       proposal_already_decided: "The proposal was already decided (%{decision})."
       fix_job_not_filed: "The fix Job could not be filed."
-      acknowledgement_reason_required: "%{path}: acknowledging an incident needs a reason."
+      acknowledgement_reason_required: "%{path}: acknowledging a monitor failure needs a reason."
       revision_source_missing: "The target has no revision source."
       revision_unreadable: "The revision could not be read (%{reason})."
       revision_invalid: "The revision is not valid (%{reason})."

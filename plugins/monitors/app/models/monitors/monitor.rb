@@ -26,11 +26,14 @@ module Monitors
       inverse_of: :monitor,
       dependent: :restrict_with_error
 
-    has_many :incidents,
-      class_name: "Monitors::Incident",
+    has_many :failures,
+      class_name: "Monitors::Failure",
       foreign_key: :monitor_id,
       inverse_of: :monitor,
       dependent: :restrict_with_error
+
+    alias_method :incidents, :failures
+    alias_method :incidents=, :failures=
 
     attribute :notification_channels, :json, default: -> { [] }
     attribute :template_variables, :json

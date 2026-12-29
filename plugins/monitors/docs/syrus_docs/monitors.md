@@ -324,8 +324,8 @@ A **run** is one execution of one monitor version. It is `queued`, then
 | `cancelled` | The run was cancelled. |
 | `interrupted` | The worker or the runner was lost, or no worker could take the run. |
 
-Only `failed` counts as a failure. An `interrupted` run is never a failure and
-never counts towards an incident. A run records why it started: `schedule`,
+Only `failed` counts as a failure. An `interrupted` run never counts toward
+confirmation. A run records why it started: `schedule`,
 `deploy`, `manual`, `dry_run` or `confirmation_repeat`, and the target's
 revision at its start.
 
@@ -367,46 +367,35 @@ reporting for five minutes, its in-flight runs become `interrupted`. A run that
 no worker takes within ten minutes is also `interrupted`, with the reason
 `no_capable_worker` when no live worker has what it needs.
 
-## Confirmation, flakes and incidents
+## Confirmation, flakes and monitor failures
 
-A single failed run is not trusted. When a run of a monitor fails, it is
-repeated after 30 seconds and, if that repeat fails too, again after 2 minutes.
-Each repeat runs the same version as the run it repeats and has the trigger
+After a failed run, Monitors repeats the same version after 30 seconds and,
+if the first repeat fails, again after 2 minutes. These runs have the trigger
 `confirmation_repeat`.
 
-- **A repeat that passes records a flake** and nothing else: the monitor's flake
-  count goes up by one, no incident is opened and nobody is alerted. A monitor
-  with a flake in the last 24 hours reads as `flaky` in the list.
-- **Repeats that fail confirm the failure.** A confirmed failure opens one
-  **incident** per **fingerprint**: the monitor, the failing step and the
-  outcome code of its first failing step. A later confirmed failure with the
-  same fingerprint is added to that incident (its failure count goes up) instead
-  of opening another; a different step or outcome code opens a second incident.
-  The fingerprint is built from the typed step result, never from a message.
-- **An incident closes itself after two passing runs in a row.** Every passing
-  run that is not a repeat counts as one pass for each open incident of the
-  monitor; a failed run starts the count again. A repeat that passes is a flake
-  and counts as no pass.
-- **Acknowledging an incident** records who saw it and why. A reason is
-  required, an incident is acknowledged once, and only an open incident can be
-  acknowledged. An acknowledged incident stays open until it closes by passing.
+- A passing repeat records a **flake**. It increments the monitor's flake
+  count without opening a failure, sending an alert or counting toward closure.
+  A monitor with a flake in the last 24 hours reads as `flaky`.
+- When both repeats fail, Monitors opens a **confirmed failure**. Its
+  fingerprint combines the monitor, the first failing step and its outcome
+  code. A matching confirmation increments the open failure's count and
+  updates its latest run. A different step or outcome opens a separate failure.
+  Monitors never files an Incident automatically.
+- Two consecutive passing runs close every open failure for that monitor.
+  A failed run resets the streak. Repeats, dry runs, interrupted runs and
+  cancelled runs cannot advance the streak.
+- An operator can acknowledge an open failure once. Acknowledgement records
+  who saw it and why. The failure stays open until the monitor passes twice.
 
-Only a run that passed or failed takes part. An `interrupted` or `cancelled`
-run, and a dry run, never count towards confirmation or incidents, never break
-a streak of passes and never close an incident. If a repeat is interrupted or
-cancelled the confirmation stops there, with no flake and no incident; the next
-failed run starts a new confirmation. A repeat that finds another run of the
-monitor in flight is offered again a few times and then dropped.
+An interrupted or cancelled repeat uses its slot without counting as a pass.
+A repeat that finds another run in flight is offered again a few times and
+then dropped.
 
 ## Alerts and the operator surface
 
-A confirmed failure is told to the operators once, and a flake never is.
-
-- **An incident that opens sends exactly one alert**, when it is created. A
-  further confirmed failure that extends the open incident sends none, and a
-  failed run whose repeat passed (a flake) opens no incident and sends none.
-  Once the incident has closed, a new confirmed failure opens a new incident
-  and alerts again.
+- **Each newly opened failure sends one alert.** Flakes and further matches
+  against the same open failure send none. After closure, a new confirmation
+  opens a new record and alerts again.
 - **A failed teardown sends one alert for its run**, whatever the steps
   decided: the run keeps its result, and the alert links to the run inspector.
 - **The channels are the monitor's notification channels.** Every alert is
@@ -419,22 +408,22 @@ A confirmed failure is told to the operators once, and a flake never is.
   address. A channel that is not installed, or that an administrator has not
   linked, is skipped, and one failing never keeps the others from being tried.
   The text is in the administrator's language.
-- **Open incidents show on the operator surface.** While an open incident has
+- **Open failures show on the operator surface.** While an open failure has
   not been acknowledged, an alarm banner on the admin pages names the affected
-  monitors and links to the incidents page, beside other alerts such as
-  invariant violations. Acknowledging the incident (or its closing) takes it
+  monitors and links to the failures page, beside other alerts such as
+  invariant violations. Acknowledging the failure (or its closing) takes it
   off the banner.
 
 ## Investigations
 
-When an incident opens and its monitor's alert policy is `investigate`, Syrus
+When a failure opens and its monitor's alert policy is `investigate`, Syrus
 starts one investigation-only Job on the target's repository and records it as
-the incident's investigation. With any other policy an operator starts it from
-the incident (**Investigate**) or with `monitor_investigate`, which asks for
-confirmation. An incident has at most one investigation, ever: asking again
+the failure's investigation. With any other policy an operator starts it from
+the failure (**Investigate**) or with `monitor_investigate`, which asks for
+confirmation. A failure has at most one investigation, ever: asking again
 refuses with `investigation_already_started`. An operator's start is refused
 with `target_repository_unlinked` while the target links no repository, and with
-`incident_not_open` once the incident has closed.
+`incident_not_open` once the failure has closed.
 
 The agent gets a short overview in its prompt and reads the rest with
 `read_monitor_investigation_input`: the version with steps, assertions and
@@ -451,7 +440,7 @@ and deploys in between. It ends with `submit_monitor_investigation`:
   drafted description), a `monitor_change` (a new `definition` and/or
   `settings`), or a `rollback` of a named `deploy_event_id` of the target.
 
-The investigation never applies its proposal. The incident shows the verdict and
+The investigation never applies its proposal. The failure shows the verdict and
 the proposal with Accept and Reject. Accepting a fix Job files an ordinary Job
 on the target's repository; accepting a monitor change saves it through the
 rule service, so a loosening change is still held for approval and a change that
@@ -515,7 +504,7 @@ recorded.
   records nothing and answers `200` with `recorded: false`. A blank or
   non-string revision is refused with the code `revision_invalid`; without a
   valid token the request is `401`, and for a non-administrator `403`.
-- **Where deploys show.** A failed run in the run inspector, an incident and
+- **Where deploys show.** A failed run in the run inspector, a failure and
   the monitor page list the deploys of the target between the monitor's last
   passing run and the failure (the most recent 20). The monitor page also lists
   the target's recent deploys.
@@ -537,7 +526,7 @@ creating no monitor and no version. The definition is validated first and
 refused with the usual typed reasons when it is invalid. The result is kept as a
 dry-run record (a run with the trigger `dry_run`, its step results and
 artifacts); it belongs to no monitor, so it is left out of run history, pass
-rates and incidents, and it does not count as a run in flight.
+rates and failures, and it does not count as a run in flight.
 
 **Saving a version needs a passing dry run.** Creating a monitor, or saving a
 changed definition of one, is refused with `dry_run_required` unless a dry run
@@ -606,7 +595,7 @@ The **run inspector** (`/monitors/runs/<id>`) shows one run:
 
 The **monitor page** (`/monitors/<id>`, opened from a monitor's name in the
 list) shows its configuration and current steps, run history and per-step
-duration charts, incidents, and saved versions. The run history distinguishes
+duration charts, failures, and saved versions. The run history distinguishes
 passes, flakes, failures, cancellations, and interruptions; dry runs are
 excluded. Versions include approval state and a structured diff that identifies
 changes which loosen a check.
@@ -618,40 +607,30 @@ return a typed error `code` and a translated `message`:
 | --- | --- |
 | `GET /api/v1/app/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
 | `GET /api/v1/app/monitors/in_flight` | The runs queued or running, with progress. |
-| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the incidents panel. `404` for an unknown monitor. |
+| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the failures panel. `404` for an unknown monitor. |
 | `GET /api/v1/app/monitors/:id/history` | The timeline (`runs`, each with `kind` of `passed`, `flaked`, `failed`, `cancelled`, `interrupted`, `queued` or `running`) and `step_durations` per step. Accepts `limit` (up to 200) and `before_id`; `next_before_id` is the cursor for older runs. |
-| `POST /api/v1/app/monitors/:id/incidents/:incident_id/acknowledge` | Acknowledges an open incident of the monitor with a `reason`. |
+| `POST /api/v1/app/monitors/:id/failures/:failure_id/acknowledge` | Acknowledges an open failure with a required `reason`. |
+| `POST /api/v1/app/monitors/:id/failures/:failure_id/investigate` | Starts the one investigation of an open failure. |
+| `POST /api/v1/app/monitors/:id/failures/:failure_id/investigation/accept` or `/reject` | Decides the investigation's proposed fix once. |
 | `GET /api/v1/app/monitors/:id/versions` | The versions, newest first, with approval state and change counts. |
 | `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | The structured diff between two version numbers, each change marked `loosening` or not. `404 version_not_found` when either version does not exist. |
 | `GET /api/v1/app/monitors/runs/:id` | One run with every step and teardown result. |
 | `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
 | `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
 
-The **incidents page** (`/monitors/incidents`, linked from the Monitors
-page) lists the incidents of every monitor in three groups: **open** (not yet
-acknowledged), **acknowledged** (still open, with the reason) and the 50 most
-recently **closed**. Each row names its monitor, its failing step and outcome
-code, how many confirmed failures it has and when it opened or closed, links to
-its first and latest run, and offers **Acknowledge** while it is open and
-unacknowledged. The same links and Acknowledge action are in the monitor
-page's incidents panel.
+Open `/monitors/failures` to see open, acknowledged and the 50 most recently
+closed failures. Each entry links to the first and latest failing runs.
+`GET /api/v1/app/monitors/failures` returns the groups as `open`,
+`acknowledged` and `closed`, plus `closed_limit`. Each entry's `failure_id`
+is its existing `id`. Monitor detail and `monitor_show` expose a `failures`
+panel with `open` and `past` entries.
 
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/v1/app/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
-
-The **incidents page** (`/admin/monitors/incidents`, linked from the Monitors
-page) lists the incidents of every monitor in three groups: **open** (not yet
-acknowledged), **acknowledged** (still open, with the reason) and the 50 most
-recently **closed**. Each row names its monitor, its failing step and outcome
-code, how many confirmed failures it has and when it opened or closed, links to
-its first and latest run, and offers **Acknowledge** while it is open and
-unacknowledged. The same links and Acknowledge action are in the monitor
-page's incidents panel.
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/v1/app/admin/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
+Existing `/monitors/incidents` links and API paths with `incidents` still work.
+Responses retain `incident` and `incidents` alongside `failure` and `failures`.
+Use `failure_id` for `monitor_acknowledge` and `monitor_investigate`.
+The legacy `incident_id` argument and pending confirmations remain valid.
+All supplied IDs must agree with each other and the URL. A mismatch returns
+`failure_id_conflict` without changing a record or offering a confirmation.
 
 Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
 signed-in users can subscribe to.
@@ -730,15 +709,15 @@ on the code, never on the message.
 
 | Tool | Does |
 | --- | --- |
-| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, failures and the number of versions waiting for approval. |
 | `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
 | `monitor_targets` | Read targets; credentials appear by name only. |
 | `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
 | `monitor_create`, `monitor_update` | Save a monitor or a new version. |
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
-| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Refuses with `investigation_unavailable` until investigations exist. |
+| `monitor_acknowledge` | Acknowledge an open failure with `failure_id` and a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open failure (`failure_id`) after confirmation. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and
@@ -825,15 +804,15 @@ on the code, never on the message.
 
 | Tool | Does |
 | --- | --- |
-| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, failures and the number of versions waiting for approval. |
 | `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
 | `monitor_targets` | Read targets; credentials appear by name only. |
 | `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
 | `monitor_create`, `monitor_update` | Save a monitor or a new version. |
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
-| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
+| `monitor_acknowledge` | Acknowledge an open failure with `failure_id` and a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open failure (`failure_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and
@@ -925,15 +904,15 @@ on the code, never on the message.
 
 | Tool | Does |
 | --- | --- |
-| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, failures and the number of versions waiting for approval. |
 | `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
 | `monitor_targets` | Read targets; credentials appear by name only. |
 | `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
 | `monitor_create`, `monitor_update` | Save a monitor or a new version. |
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
-| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
+| `monitor_acknowledge` | Acknowledge an open failure with `failure_id` and a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open failure (`failure_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and
@@ -1087,15 +1066,15 @@ on the code, never on the message.
 
 | Tool | Does |
 | --- | --- |
-| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, failures and the number of versions waiting for approval. |
 | `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
 | `monitor_targets` | Read targets; credentials appear by name only. |
 | `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
 | `monitor_create`, `monitor_update` | Save a monitor or a new version. |
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
-| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
+| `monitor_acknowledge` | Acknowledge an open failure with `failure_id` and a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open failure (`failure_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and

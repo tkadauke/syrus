@@ -1,23 +1,23 @@
 module Monitors
   module Operations
-    class Acknowledge < Base
+    class Acknowledge < FailureAction
       def check
-        resolved = resolve(:incident_lookup)
+        resolved = failure_lookup
         return resolved unless resolved.ok?
 
-        incident = resolved.value.first
-        result = rules.check_acknowledge_incident(incident, reason: params["reason"], actor: actor)
+        failure = resolved.value
+        result = rules.check_acknowledge_failure(failure, reason: params["reason"], actor: actor)
         return result unless result.ok?
 
-        Result.ok({ operation: "acknowledge", incident: { id: incident.id, monitor_id: incident.monitor_id, step_id: incident.step_id, outcome_code: incident.outcome_code }, reason: params["reason"].to_s.strip })
+        preview(failure, operation: "acknowledge", reason: params["reason"].to_s.strip)
       end
 
       def execute
-        resolved = resolve(:incident_lookup)
+        resolved = failure_lookup
         return resolved unless resolved.ok?
 
-        result = rules.acknowledge_incident(resolved.value.first, reason: params["reason"], actor: actor)
-        result.ok? ? Result.ok(Executed.new(record: result.value, facts: {})) : result
+        result = rules.acknowledge_failure(resolved.value, reason: params["reason"], actor: actor)
+        result.ok? ? Result.ok(Executed.new(record: result.value, facts: { failure_id: result.value.id })) : result
       end
     end
   end

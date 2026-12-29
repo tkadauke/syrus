@@ -92,6 +92,7 @@ module Monitors
       run_state_invalid: %i[state expected],
       run_not_cancellable: %i[state],
       incident_unknown: [],
+      failure_id_conflict: [],
       monitor_unknown: %i[id],
       monitor_not_disabled: [],
       settings_not_object: [],

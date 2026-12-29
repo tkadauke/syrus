@@ -6,6 +6,6 @@ module PendingActions
 
     def self.operation_class = Monitors::Operations::Acknowledge
 
-    def execution_label = "Acknowledge incident..."
+    def execution_label = I18n.t("monitors.confirm.acknowledging")
   end
 end

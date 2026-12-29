@@ -45,11 +45,6 @@ module Monitors
         found ? Result.ok(found) : Result.refused(Refusal.new(:target_unknown, path: [ "target_id" ], id: params["target_id"].to_s))
       end
 
-      def incident_lookup
-        found = Incident.find_by(id: params["incident_id"])
-        found ? Result.ok(found) : Result.refused(Refusal.new(:incident_unknown, path: [ "incident_id" ]))
-      end
-
       # The settings object, {} when omitted; anything else but an object is
       # refused.
       def settings_lookup

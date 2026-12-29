@@ -60,7 +60,7 @@ module Monitors
 
           investigation = result.value
           Syrus::Host::McpTools.success(
-            investigation_id: investigation.id, verdict: investigation.verdict, proposal_kind: investigation.proposal_kind,
+            failure_id: investigation.failure_id, investigation_id: investigation.id, verdict: investigation.verdict, proposal_kind: investigation.proposal_kind,
             decision: investigation.decision, escalated: investigation.escalated?
           )
         end
