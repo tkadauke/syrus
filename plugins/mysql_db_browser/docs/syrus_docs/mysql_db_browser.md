@@ -27,7 +27,9 @@ Every PostgreSQL read runs in a database-enforced read-only transaction.
 Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,
 locking reads, EXPLAIN ANALYZE, switching databases and Live diagnostics
 are unavailable. Use a least-privileged role with trusted functions only.
-Reads default to 100 rows and stop at 500 rows or 1,000,000 retained bytes.
+Reads default to 100 rows and stop at 500 rows, 250,000 cells or 1,000,000
+bytes of column names and values before display truncation. The browser
+rejects a first row that exceeds this byte limit.
 A preview page may be shorter than requested. For the next page, pass the
 returned `next_offset` as `offset` with the same filters and sort. If a single
 row exceeds the limit, select fewer columns in the builder.

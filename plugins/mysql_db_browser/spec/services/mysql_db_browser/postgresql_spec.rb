@@ -88,13 +88,49 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(response.parsed_body.fetch("postgresql_connections")).to be_empty
   end
 
+  # Exercise the real reader with driver doubles in this process. The TLS
+  # fixture below also covers the subprocess and its bounded JSON transport.
+  def use_driver_double
+    allow_any_instance_of(CredentialStore::DatabaseConnections::Postgresql::BrowserSession)
+      .to receive(:read_isolated) { |_, request, _budget| CredentialStore::PostgresqlReader.read(**request) }
+  end
+
+  it "filters the complete SQL payload from Rails request logs, even on rejection" do
+    sign_in_as(admin)
+    log = StringIO.new
+    logger = ActiveSupport::Logger.new(log)
+    allow_any_instance_of(ActionController::LogSubscriber).to receive(:logger).and_return(logger)
+    post "#{path}/query", params: { mysql_query: { sql: "DELETE FROM sensitive_table", binds: [ "sentinel-bind" ] } }, as: :json
+    expect(response).to have_http_status(:forbidden)
+    expect(log.string).to include("mysql_query", "[FILTERED]")
+    expect(log.string).not_to include("sentinel-bind")
+    expect(log.string).not_to include("sensitive_table")
+  end
+
+  it "refuses a single oversized wire field before copying its value" do
+    use_driver_double
+    client = instance_double(PG::Connection, finish: nil, exec: nil, send_query_params: nil, set_single_row_mode: nil, cancel: nil)
+    allow(PG).to receive(:connect).and_return(client)
+    row = instance_double(PG::Result, check: nil, fields: [ "data" ], ntuples: 1, clear: nil)
+    expect(row).to receive(:getlength).with(0, 0).and_return(1_000_001)
+    expect(row).not_to receive(:values)
+    allow(client).to receive(:get_result).and_return(row)
+    result = tool.call(server_context: { chat_session: chat }, action: "query", profile_id: profile.id,
+      sql: "SELECT repeat('x', 1000001)", limit: 1)
+    expect(result).to be_error
+    expect(client).to have_received(:cancel)
+    expect(client).to have_received(:finish)
+    expect(MysqlQueryAudit.last).to have_attributes(success: false, error_message: /row exceeds/)
+  end
+
   it "keeps JSON nulls in their original admin bind positions" do
+    use_driver_double
     sign_in_as(admin)
     client = instance_double(PG::Connection, finish: nil, exec: nil, set_single_row_mode: nil)
     expect(PG).to receive(:connect).and_return(client)
     sql = "SELECT $1::text, $2::int, $3::boolean, $4::text"
     expect(client).to receive(:send_query_params).with(sql, [ nil, 42, false, nil ])
-    row = instance_double(PG::Result, check: nil, fields: %w[a b c d], values: [ [ nil, "42", "f", nil ] ], clear: nil)
+    row = instance_double(PG::Result, check: nil, ntuples: 1, getlength: 2, fields: %w[a b c d], values: [ [ nil, "42", "f", nil ] ], clear: nil)
     allow(client).to receive(:get_result).and_return(row, nil)
     post "#{path}/query", params: { mysql_query: { sql:, binds: [ nil, 42, false, nil ] } }, as: :json
     expect(response.parsed_body.fetch("rows")).to eq([ [ nil, "42", "f", nil ] ])
@@ -119,15 +155,16 @@ RSpec.describe "PostgreSQL browser", type: :request do
   end
 
   it "continues a byte-limited preview from the first row that did not fit" do
+    use_driver_double
     sign_in_as(admin)
     inspector = instance_double(MysqlDbBrowser::SchemaInspector, table: { columns: { available: true, rows: [ { name: "id", data_type: "integer" } ] } })
     allow(MysqlDbBrowser::SchemaInspector).to receive(:new).and_return(inspector)
-    stub_const("MysqlDbBrowser::PostgresqlExecutor::MAX_RESULT_BYTES", 4)
+    stub_const("CredentialStore::PostgresqlReader::MAX_BYTES", 4)
     client = instance_double(PG::Connection, finish: nil, exec: nil, cancel: nil, set_single_row_mode: nil)
     allow(PG).to receive(:connect).and_return(client)
     expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 0/, []).ordered
     expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 2/, []).ordered
-    rows = %w[1 2 3 3].map { |id| instance_double(PG::Result, check: nil, fields: [ "id" ], values: [ [ id ] ], clear: nil) }
+    rows = %w[1 2 3 3].map { |id| instance_double(PG::Result, check: nil, ntuples: 1, getlength: 1, fields: [ "id" ], values: [ [ id ] ], clear: nil) }
     allow(client).to receive(:get_result).and_return(*rows, nil)
     url = "#{path}/schema/public/tables/items/content"
     get url
@@ -139,6 +176,7 @@ RSpec.describe "PostgreSQL browser", type: :request do
   end
 
   it "fails closed when the server refuses the read-only transaction" do
+    use_driver_double
     client = instance_double(PG::Connection, finish: nil)
     expect(PG).to receive(:connect).and_return(client)
     expect(client).to receive(:exec).with("BEGIN READ ONLY").and_raise(PG::Error, "hidden-password")
@@ -151,12 +189,13 @@ RSpec.describe "PostgreSQL browser", type: :request do
   end
 
   it "cancels unfinished streams, closes the lease and keeps duplicate field names" do
+    use_driver_double
     sign_in_as(admin)
     client = instance_double(PG::Connection, finish: nil, cancel: nil, set_single_row_mode: nil)
     expect(PG).to receive(:connect).and_return(client)
     expect(client).to receive(:exec).with("BEGIN READ ONLY").ordered
     expect(client).to receive(:send_query_params).with("SELECT $1, $2", [ true, 42 ]).ordered
-    row = instance_double(PG::Result, check: nil, fields: %w[x x], values: [ %w[t 42] ], clear: nil)
+    row = instance_double(PG::Result, check: nil, ntuples: 1, getlength: 2, fields: %w[x x], values: [ %w[t 42] ], clear: nil)
     allow(client).to receive(:get_result).and_return(row)
     result = tool.call(server_context: { chat_session: chat }, action: "query", profile_id: profile.id,
       sql: "SELECT $1, $2", binds: [ true, 42 ], limit: 1)
@@ -220,6 +259,9 @@ RSpec.describe "PostgreSQL browser", type: :request do
         expect(data.fetch("rows").first).to eq([ "on", "t", "42", nil ])
         expect(MysqlQueryAudit.last).to have_attributes(user: admin, success: true, read_only: true)
       end
+      post "#{path}/query", params: { mysql_query: { sql: "SELECT repeat('x', 1000001)", limit: 1 } }, as: :json
+      expect(response).to have_http_status(:bad_gateway)
+      expect(MysqlQueryAudit.last).to have_attributes(success: false, error_message: /row exceeds/)
       post "#{path}/query", params: { mysql_query: { sql: "EXPLAIN (FORMAT JSON) SELECT 1" } }
       expect(response.parsed_body.fetch("columns")).to eq([ "QUERY PLAN" ])
       post "#{path}/query", params: { mysql_query: { sql: "SELECT count(*) FROM generate_series(1,2000000000)" } }
