@@ -23,6 +23,8 @@ module DataInvariants
       end
     end
 
+    attr_reader :report
+
     def initialize(rule, context)
       @rule = Rule.find(rule.id)
       @context = context
@@ -42,7 +44,7 @@ module DataInvariants
       # Re-test the immutable candidate without holding a lock over remote I/O.
       database = target.database(context: @context)
       test = RuleTest.new(-> { false })
-      report = test.call(@rule, @context, RuleDefinition.published_options(version))
+      @report = test.call(@rule, @context, RuleDefinition.published_options(version))
       reject!(version, report[:status]) unless report[:status] == :ok
       source = test.source
       reject!(version, :invalid_schema) unless source.fingerprint == config["source_fingerprint"]
@@ -58,6 +60,16 @@ module DataInvariants
         @rule.assign_attributes(config.slice(*Rule::VERSION_SETTINGS))
         @rule.assign_attributes(enabled: true, active_version_id: version.id, invalid_reason: nil, pending_cursor: pending)
         @rule.save!(context: :activation)
+      end
+    end
+
+    def reset_cursor!(version_id:, operation:, from_check_id: nil)
+      @rule.with_lock do
+        version = @rule.active_version
+        raise Invalid unless version && version.id == version_id && version.evaluation.dig("cursor", "strategy")
+        raise Invalid unless %w[full_reset rewind].include?(operation) && !@rule.checks.active.exists?
+
+        @rule.update!(pending_cursor: cursor_decision(version, operation, from_check_id))
       end
     end
 

@@ -15,7 +15,7 @@ module DataInvariants
 
     # Pass zero for a new rule, otherwise the number the editor started from.
     def initialize(rule:, context:, expected_number:, settings: {}, **query)
-      @rule = Rule.find(rule.id)
+      @rule = rule.new_record? ? rule.dup : Rule.find(rule.id)
       @context = context
       @expected = expected_number
       @original = @rule.attributes
@@ -56,11 +56,14 @@ module DataInvariants
       snapshot = evaluation.merge("identity_generation" => generation, "identity_types" => types,
         "source_fingerprint" => source.fingerprint, "identity_confirmed" => !!query_changed && !reset,
         "identity_reset" => reset, "author_id" => @context.user.id)
+      snapshot["author_chat_id"] = @context.chat_session.id if @context.chat?
       Rule.transaction do
-        locked = Rule.lock.find(@rule.id)
-        raise Stale unless locked.attributes == @original && Target.lock.find(locked.target_id).attributes == @target
+        locked = @rule.new_record? ? @rule : Rule.lock.find(@rule.id)
+        raise Stale unless locked.new_record? || locked.attributes == @original
+        raise Stale unless Target.lock.find(locked.target_id).attributes == @target
         check_current!(locked)
         raise Stale unless database.source_current?(source)
+        locked.save! if locked.new_record?
         version = locked.versions.build(number: number, sql: @definition.sql, evaluation: snapshot)
         version.save!(context: :publication)
         locked.update!(@rule.attributes.slice(*Rule::VERSION_SETTINGS)) unless locked.active_version_id
