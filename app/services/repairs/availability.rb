@@ -43,6 +43,30 @@ module Repairs
       gates
     end
 
+    def rerun_graders
+      return hidden(:rerun_graders, :not_applicable) unless workflow&.failed? && !job.closed?
+      return disabled(:rerun_graders, :not_latest_workflow) unless workflow.latest_for_job?
+      return hidden(:rerun_graders, :not_applicable) if job.no_change_needed? || workflow.infrastructure_workflow? ||
+        workflow.artifact("branch_divergence_recovery").present?
+      return hidden(:rerun_graders, :not_applicable) unless grader_rerun
+      return disabled(:rerun_graders, :active_run) if job.runs.active.exists?
+      return disabled(:rerun_graders, :active_work_lock) if retry_blocker || WorkUnits::Ownership.active_for_job?(job)
+      return disabled(:rerun_graders, :merge_train_dispatch_blocked) if merge_train_dispatch_blocked?
+      eligibility = RetryWorkflowEligibility.call(job:, workflow:)
+      return disabled(:rerun_graders, eligibility.code) unless eligibility.eligible?
+      if grader_rerun.shards.any? { |step| RunQueueResolver.resolve_candidate(workflow:, step:).blocked? }
+        return disabled(:rerun_graders, :no_capable_worker)
+      end
+
+      available(:rerun_graders)
+    end
+
+    def grader_rerun
+      return @grader_rerun if defined?(@grader_rerun)
+
+      @grader_rerun = GraderRerun.for(workflow, failed_step)
+    end
+
     def retry_point
       return @retry_point if defined?(@retry_point)
 
