@@ -19,6 +19,15 @@ class Current < ActiveSupport::CurrentAttributes
             :cancellation_parent_event,
             :job_rollup_broadcasts
 
+  # nil means an ordinary user session. Delegated calls without a
+  # repository get an empty scope, including during slug resolution.
+  def delegated_repository_ids
+    context = session.invocation_context if session.respond_to?(:invocation_context)
+    return unless context
+
+    context.allowed_repository_ids.presence || [ context.repository&.id ].compact
+  end
+
   def user
     api_user || session&.user
   end

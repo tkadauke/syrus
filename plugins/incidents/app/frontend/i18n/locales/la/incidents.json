@@ -1,0 +1,14 @@
+{
+  "title": "Casus",
+  "L1": "Criticus",
+  "L2": "Gravis",
+  "L3": "Limitatus",
+  "L4": "Destinatus",
+  "impact": "Effectus",
+  "objective": "Propositum",
+  "repositories": "Repositoria affecta quae legere potes",
+  "empty": "Nulli casus ostendendi sunt.",
+  "unavailable": "Casus non praesto sunt.",
+  "latest": "Recentissimi",
+  "older": "Casus antiquiores"
+}
