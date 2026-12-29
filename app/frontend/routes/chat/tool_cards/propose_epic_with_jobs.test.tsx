@@ -55,6 +55,7 @@ describe("propose_epic_with_jobs tool card", () => {
       target_epic: { id: 292, number: 292, label: "the pending-action tool-card work" },
       depends_on: ["prep-work", "epic:8"],
       depends_on_job_ids: [15],
+      dependency_requirements: [{ proposal_slug: "api", satisfaction_mode: "landed" }],
       child_jobs: [
         {
           id: 11,
@@ -101,6 +102,7 @@ describe("propose_epic_with_jobs tool card", () => {
     expect(screen.getByRole("link", { name: "JOB-15" })).toHaveAttribute("href", "/jobs/15")
     expect(screen.getAllByRole("link", { name: "JOB-12" }).length).toBeGreaterThan(0)
     expect(screen.getByText("Planned execution").parentElement).toHaveTextContent("target: //:test · os:linux")
+    expect(screen.getByText("api — landed")).toBeInTheDocument()
     expect(screen.getByText("JOB-12 — deployment stage · stage: staging")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "layout.png" })).toHaveAttribute("src", "/api/v1/app/chats/5/media/chat_images/42/file")
     expect(screen.getByRole("link", { name: "Core proposal cards" })).toHaveAttribute("href", "/jobs/99")

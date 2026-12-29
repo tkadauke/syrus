@@ -12,6 +12,32 @@ RSpec.describe EpicDependency do
     expect(dependency).to be_valid
   end
 
+  it "releases only the closed gate after an unsuccessful close" do
+    upstream = Factories.job_record(user: user, state: "queued")
+    children = %w[success landed closed].each_with_index.to_h do |mode, index|
+      epic = Factories.epic(user: user, repository: upstream.repository, state: "in_progress")
+      described_class.create!(epic: epic, depends_on_job: upstream, satisfaction_mode: mode)
+      [ mode, Factories.job_record(user: user, repository: epic.repository, epic: epic, issue_number: 50 + index, state: "blocked_by_epic") ]
+    end
+
+    upstream.update!(closure_reason: "cancelled")
+    upstream.close!
+    expect(children["closed"].reload).not_to be_blocked_by_epic
+    expect(children["landed"].reload).to be_blocked_by_epic
+    expect(children["success"].reload).to be_blocked_by_epic
+  end
+
+  it "keeps derived and explicit Epic prerequisites on the completion contract" do
+    epic = Factories.epic(user: user)
+    upstream = Factories.epic(user: user, repository: epic.repository)
+    [ true, false ].each do |derived|
+      gate = described_class.new(epic: epic, depends_on_epic: upstream, derived: derived)
+      expect(gate.satisfaction_mode).to eq("success")
+      gate.satisfaction_mode = "closed"
+      expect(gate).not_to be_valid
+    end
+  end
+
   it "rejects rows with both target FKs set" do
     epic = Factories.epic(user: user)
     upstream_epic = Factories.epic(user: user, repository: epic.repository)

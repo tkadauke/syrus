@@ -52,6 +52,101 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     JSON.parse(response.fetch(:result).fetch(:content).first.fetch(:text), symbolize_names: true)
   end
 
+  describe "whole-Epic Job requirements" do
+    let(:upstream_repo) { Factories.repository(user: user, owner: "acme", name: "api") }
+    let(:upstream) do
+      chat_session.proposals.create!(slug: "api", title: "API", body: "Deploy.", kind: "job", repository: upstream_repo)
+    end
+    let(:rollout) { { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" } }
+    let(:bundle) { { slug: "client", title: "Client", description: "Consume API.", dependency_requirements: [ rollout ] } }
+    let(:children) { [ { slug: "ui", title: "UI", description: "Build." } ] }
+
+    before do
+      stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
+        RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+      )
+    end
+
+    def file_upstream
+      ChatProposalFiler.new(user: user, repository: upstream_repo).file!([ upstream ]).jobs.sole
+    end
+
+    def file_bundle
+      ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "client"))
+    end
+
+    it "keeps Epic tokens separate from Job slugs and mixes cleanup, rollout and legacy gates" do
+      other = chat_session.proposals.create!(slug: "platform", title: "Platform", body: "Build.", kind: "epic")
+      failed = Factories.job_record(repository: repository, user: user, state: "closed", closure_reason: "cancelled")
+      legacy = Factories.job_record(repository: repository, user: user, issue_number: 94)
+      response = call_tool(epic: bundle.merge(
+        depends_on_proposal_slugs: [ other.slug ], depends_on_job_ids: [ legacy.id, failed.id ],
+        dependency_requirements: [ rollout, { job_id: failed.id, satisfaction_mode: "closed" } ]
+      ), jobs: children)
+      expect(response_payload(response)).to include(depends_on_proposal_slugs: [ other.slug ], dependency_requirements: include(rollout))
+      result = file_bundle
+      expect(result.epic.dependencies.reload).to contain_exactly(
+        have_attributes(unresolved_chat_proposal: other, satisfaction_mode: "success"),
+        have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "deployment_stage"),
+        have_attributes(depends_on_job: legacy, satisfaction_mode: "success"),
+        have_attributes(depends_on_job: failed, satisfaction_mode: "closed", dependency_succeeded?: true)
+      )
+      upstream.update!(state: "withdrawn", withdrawn_at: Time.current)
+      expect(result.epic.dependencies.pending.find_by!(unresolved_chat_proposal: upstream)).not_to be_dependency_succeeded
+    end
+
+    [ true, false ].each do |upstream_first|
+      it "releases children only on cross-repository production delivery (upstream first: #{upstream_first})" do
+        target = Factories.epic(user: user, repository: repository, state: "in_progress")
+        response = call_tool(epic: bundle.merge(epic_id: target.id), jobs: children)
+        expect(response[:result][:isError]).to be_falsey
+        job = file_upstream if upstream_first
+        result = file_bundle
+        child = result.jobs.sole
+        expect(child.reload).to be_blocked_by_epic
+        job ||= file_upstream
+        gate = target.dependencies.reload.sole
+        expect(gate).to have_attributes(depends_on_job: job, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+        job.update!(state: "closed", closure_reason: "pr_merged", landed_sha: "a" * 40)
+        job.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.current)
+        expect(target.reload).not_to be_landing_dependencies_satisfied
+        expect(child.reload).to be_blocked_by_epic
+        expect(child.workflows).to be_empty
+        job.deployment_stage_statuses.create!(stage_name: "production", reached_at: Time.current)
+        expect(target.reload).to be_landing_dependencies_satisfied
+        expect(child.reload).not_to be_blocked_by_epic
+        expect(child.workflows).not_to be_empty
+      end
+    end
+
+    it "rejects the wrong kind, unknown stages and duplicate targets after slug resolution" do
+      other = chat_session.proposals.create!(slug: "platform", title: "Platform", body: "Build.", kind: "epic")
+      job = file_upstream
+      [
+        [ [ { proposal_slug: other.slug } ], "must reference a Job" ],
+        [ [ rollout.merge(required_deployment_stage_name: "missing") ], "not configured" ],
+        [ [ rollout, { job_id: job.id } ], "duplicate dependency" ]
+      ].each do |entries, error|
+        response = call_tool(epic: bundle.merge(dependency_requirements: entries), jobs: children)
+        expect(response.dig(:result, :content, 0, :text)).to include(error)
+        expect(chat_session.proposals.find_by(slug: "client")).to be_nil
+      end
+    end
+
+    it "rolls back upstream filing if the stage disappears before resolution" do
+      call_tool(epic: bundle, jobs: children)
+      gate = file_bundle.epic.dependencies.sole
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
+        RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: nil)
+      )
+      expect { file_upstream }.to raise_error(ArgumentError, /deployment_stages/)
+      expect(gate.reload).to be_pending
+      expect(upstream.reload).to be_proposed
+    end
+  end
+
   it "stores mixed child priorities and defaults omitted priorities to medium" do
     response = call_tool(
       epic: {

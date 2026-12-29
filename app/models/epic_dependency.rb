@@ -7,6 +7,8 @@ class EpicDependency < ApplicationRecord
   belongs_to :unresolved_chat_proposal, class_name: "ChatProposal", optional: true
 
   validates :depends_on_epic_id, uniqueness: { scope: [ :epic_id, :derived ] }, if: :depends_on_epic_id?
+  validates :satisfaction_mode, inclusion: { in: JobDependency::SATISFACTION_MODES }
+  validate :validate_requirement
   validate :exactly_one_target
   validate :no_self_reference
   validate :no_cycle
@@ -26,11 +28,7 @@ class EpicDependency < ApplicationRecord
     end.values.map { |duplicates| duplicates.find { |dependency| !dependency.derived? } || duplicates.first }
   end
 
-  # A pending row holds an Epic's admission open while a
-  # `depends_on_proposal_slugs` token still points at a chat proposal that
-  # hasn't confirmed into a real Epic yet -- see
-  # ChatEpicProposalDependencyWirer. It carries no real target, so it can
-  # never be satisfied until #resolve! swaps in the confirmed Epic.
+  # Pending Job and Epic cards both hold admission until confirmation.
   def pending?
     depends_on_epic_id.nil? && depends_on_job_id.nil?
   end
@@ -41,22 +39,33 @@ class EpicDependency < ApplicationRecord
 
   def dependency_succeeded?
     return false if pending?
-    return depends_on_job.dependency_succeeded? if depends_on_job_id.present?
+    return JobDependency::SatisfactionModes.for(self).dependency_succeeded? if depends_on_job_id.present?
 
     depends_on_epic.done?
   end
 
-  # Promotes a pending row once the referenced chat proposal confirms into a
-  # real Epic. Save runs the cycle/self-reference checks against the now-real
-  # dependency, and the after_commit callback re-evaluates the dependent
-  # Epic's admission state.
-  def resolve!(depends_on_epic:)
+  def resolve!(depends_on_epic: nil, depends_on_job: nil)
     raise "already resolved" if resolved?
+    unless (depends_on_job && unresolved_chat_proposal.direct_job_proposal?) ||
+           (depends_on_epic && unresolved_chat_proposal.epic?)
+      raise ArgumentError, "dependency target does not match the proposal kind"
+    end
 
-    update!(depends_on_epic: depends_on_epic, unresolved_chat_proposal: nil)
+    update!(depends_on_epic: depends_on_epic, depends_on_job: depends_on_job, unresolved_chat_proposal: nil)
   end
 
   private
+
+  def validate_requirement
+    return unless JobDependency::SATISFACTION_MODES.include?(satisfaction_mode)
+
+    if depends_on_epic_id || unresolved_chat_proposal&.epic?
+      errors.add(:satisfaction_mode, :invalid) unless satisfaction_mode == "success"
+    elsif epic_id && depends_on_job&.epic_id == epic_id && !depends_on_job.closed?
+      errors.add(:depends_on_job, :invalid)
+    end
+    JobDependency::SatisfactionModes.for(self).validate!
+  end
 
   def exactly_one_target
     target_count = [

@@ -19,6 +19,8 @@ class JobDependency
       end
 
       def same_epic_dependency_approved?
+        # Whole-Epic gates have no downstream Job and require strict success.
+        return false unless dependency.respond_to?(:job)
         return false if dependency.job&.epic_id.blank?
         return false unless dependency.depends_on_job&.epic_id == dependency.job.epic_id
 
