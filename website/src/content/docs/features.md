@@ -216,6 +216,7 @@ The Source tab browses every file at the selected revision. It loads the
 repository root first, then fetches each folder's direct children when the
 operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
+
 In **Dashboard → Jobs → Blocked**, a queued Job can start once its Epic
 releases it and each ordinary prerequisite has a usable implementation
 with a branch, pull request, and head SHA. The folder shows which prerequisite
@@ -227,7 +228,8 @@ cannot find a branch containing all their changes, the Job stays in
 **Blocked** until a combined base is available. If you cannot view a
 blocking Job or Epic, **Blocked** and **Landing Queue** show a generic wait
 and omit the target from the dependency list. This also keeps a restricted
-sibling’s CI status private.
+sibling’s CI status private. On desktop, the **Blocked reason** column
+appears when you open **Blocked** and disappears when you return to **Queued**.
 
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.

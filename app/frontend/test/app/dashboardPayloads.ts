@@ -228,7 +228,7 @@ export function dashboardSectionPayload(payload: ReturnType<typeof dashboardPayl
   if (section === "rows") {
     const { subject, view, page, per_page, total, total_pages, landing_queue, items, lanes, kanban_limit } = payload
 
-    return { subject, view, page, per_page, total, total_pages, landing_queue, items, lanes, kanban_limit }
+    return { subject, view, page, per_page, total, total_pages, landing_queue, items, lanes, kanban_limit, required_columns: payload.controls.columns.required }
   }
 
   return payload
