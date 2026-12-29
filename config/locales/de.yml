@@ -1317,6 +1317,7 @@ de:
     state_requires_access: "Zustandsänderungen erfordern GitHub-Notfallzugriff."
     publish_to: "Branch %{branch} für %{repo}#%{number} veröffentlichen."
     target_changed: "Das bestätigte Veröffentlichungsziel fehlt oder hat sich geändert. Fordere eine neue Bestätigung an."
+    rerun_graders: "Fehlgeschlagene Grader erneut ausführen"
     retry_from_source: "Aus Quelle erneut versuchen"
     source_warning: "Neuer Versuch aus %{source} bei %{sha}. Der neue Checkout enthält keine unveröffentlichten Commits, lokalen Änderungen oder lokalen Sitzungsdaten."
     close_no_change:

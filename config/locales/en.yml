@@ -1377,6 +1377,7 @@ en:
     state_requires_access: "State mutations require break-glass GitHub access."
     publish_to: "Publish branch %{branch} for %{repo}#%{number}."
     target_changed: "The confirmed publication target is missing or has changed. Request a new confirmation."
+    rerun_graders: "Rerun failed graders"
     retry_from_source: "Retry from source"
     source_warning: "Retry from %{source} at %{sha}. The fresh checkout excludes unpublished commits, uncommitted changes and local session state."
     close_no_change:

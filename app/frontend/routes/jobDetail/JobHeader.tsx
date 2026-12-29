@@ -50,6 +50,7 @@ const HEADER_ACTION_ORDER: Record<string, number> = {
   run_visual_diff: 310,
 
   retry_failed_step: 400,
+  rerun_graders: 404,
   retry_from_source: 405,
   retry_with: 410,
   restart: 500,
@@ -594,6 +595,13 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
       input: { method: "post", path: failedStepAction.path, body: failedStepAction.body },
       tone: "primary"
     })
+  if (actions.rerun_graders_action)
+    available.push({
+      key: "rerun_graders",
+      label: actions.rerun_graders_action.label,
+      input: { method: "post", path: actions.rerun_graders_action.path },
+      tone: "secondary"
+    })
   if (actions.retry_from_source_action)
     available.push({
       key: "retry_from_source",
@@ -745,6 +753,8 @@ function primaryHeaderActionKeys(payload: JobDetailPayload, actions: HeaderActio
     add("cancel_local_mode")
   } else if (availableKeys.has("retry_failed_step")) {
     add("retry_failed_step")
+  } else if (availableKeys.has("rerun_graders")) {
+    add("rerun_graders")
   } else if (availableKeys.has("retry_from_source")) {
     add("retry_from_source")
   } else if (availableKeys.has("approve")) {

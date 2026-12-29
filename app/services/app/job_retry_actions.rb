@@ -29,6 +29,7 @@ module App
         recovery_timeline: recovery_timeline,
         recovery: recovery_action,
         failed_step: failed_step_action,
+        rerun_graders: grader_action,
         retry_from_source: source_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action,
@@ -77,6 +78,16 @@ module App
         step_kind: failed_step.kind,
         step_label: Step::Kind.label_for(failed_step.kind),
         path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step"
+      }
+    end
+
+    def grader_action
+      return unless repair_availability.rerun_graders.available?
+
+      {
+        key: "rerun_graders", label: I18n.t("repairs.rerun_graders"),
+        workflow_id: latest_workflow.id,
+        path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=rerun_graders"
       }
     end
 

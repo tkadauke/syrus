@@ -183,6 +183,22 @@ RSpec.describe "Job repair availability conformance", type: :request do
   # executor and one state it refuses. Compare that result with the operation
   # entry serialized by the Job-detail request in the same state.
   {
+    "rerun_graders" => {
+      available: -> {
+        job, workflow, run = failed_attempt(cleaned_up: true)
+        allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+        allow(WorkflowSourceSnapshots::RerunPublisher).to receive(:ensure!)
+        snapshot = WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+          source_sha: "a" * 40, tree_sha: "b" * 40)
+        run.step.update!(kind: "grader", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+          details: { "source_snapshot_id" => snapshot.id, "timed_out" => true })
+        workflow.steps.create!(kind: "grader_collect", position: 2, state: "failed")
+        expect(payload(job).dig("actions", "rerun_graders_action", "label")).to eq("Rerun failed graders")
+        [ job, workflow ]
+      },
+      unavailable: -> { failed_attempt(cleaned_up: true) },
+      request: ->(records) { post "/api/v1/app/jobs/#{records[0].id}/workflows/#{records[1].id}/retry_step?mode=rerun_graders", as: :json }
+    },
     "retry_from_source" => {
       available: -> {
         job, workflow, run = failed_attempt(cleaned_up: true)
@@ -265,7 +281,7 @@ RSpec.describe "Job repair availability conformance", type: :request do
     job = Factories.job_record(user:, repository:)
     entries = payload(job).dig("actions", "repair_availability")
     executable = %w[
-      retry_step retry_from_source resume_session answer_question repair_ci new_attempt rebase
+      retry_step retry_from_source rerun_graders resume_session answer_question repair_ci new_attempt rebase
       hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
     ]
     reserved = Repairs::Availability::OPERATIONS - executable
