@@ -859,7 +859,7 @@ module Syrus
         McpSidecarLog: [ "Resolves the MCP sidecar log path for a run (path_for); log format is not promised.", %w[path_for] ],
         McpToolPolicy: [ "Answers MCP tool policy questions such as syrus_repository?; the policy rules are not promised.", %w[syrus_repository?] ],
         MysqlConnection: [ "Queries and stores MySQL browser connections (find, find_by, where, order, count, new, transaction, ADMIN_SURFACE); credentials and unlisted columns are not promised.", %w[ADMIN_SURFACE find find_by new order transaction where count] ],
-        MysqlQueryAudit: [ "Records an audit entry for a MySQL browser query (create!); audit columns are not promised.", %w[create!] ],
+        MysqlQueryAudit: [ "Records browser queries and authorized profile listings. Audit columns are not promised.", %w[create! record_listing!] ],
         PendingActionItem: [ "Queries pending action items (pending); columns are not promised.", %w[pending] ],
         PerformanceLogEvent: [ "Reads performance-log event retention bounds (retention_floor, retention_window); event storage is not promised.", %w[retention_floor retention_window] ],
         PermissionLease: [ "Queries permission leases (all, none, where); lease storage is not promised.", %w[all none where] ],

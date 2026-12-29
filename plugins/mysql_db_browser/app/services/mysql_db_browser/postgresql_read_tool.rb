@@ -28,9 +28,7 @@ module MysqlDbBrowser
         if action == "connections"
           profiles = Array(access&.list)
           if context.agent_actor
-            profiles.each do |profile|
-              QueryAudit.record_tool_call!(connection: profile, user: context.user, actor: context.agent_actor, tool_name:, success: true)
-            end
+            Syrus::Host::MysqlQueryAudit.record_listing!(profiles:, user: context.user, actor: context.agent_actor, tool_name:)
           end
           payload = { connections: profiles.map(&:to_h) }
         else
