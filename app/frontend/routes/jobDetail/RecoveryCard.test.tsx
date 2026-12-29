@@ -14,9 +14,12 @@ function payload(actions: Partial<JobDetailPayload["actions"]>, job: Record<stri
 }
 
 describe("RecoveryCard", () => {
-  it("submits a bound agent retry when the recovery requires an operator", () => {
+  it.each([
+    "Retry with codex",
+    "Last check failed (invalid_credentials). Verify your credentials. Check codex credentials and retry once"
+  ])("lets the full operator choice wrap and submits its bound retry — %s", (label) => {
     const control = command()
-    const option = { path: "/retry?choice=bound", choice: "bound", label: "Retry with codex" }
+    const option = { path: "/retry?choice=bound", choice: "bound", label }
     const data = payload({
       recovery_decision: {
         kind: "undeclared",
@@ -28,7 +31,9 @@ describe("RecoveryCard", () => {
       agent_retries: [option]
     })
     render(<RecoveryCard command={control} payload={data} />)
-    fireEvent.click(screen.getByRole("button", { name: option.label }))
+    const button = screen.getByRole("button", { name: option.label })
+    expect(button).toHaveClass("h-auto!", "min-h-[var(--control-height-md)]", "wrap-anywhere")
+    fireEvent.click(button)
     expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: option.path })
   })
 
