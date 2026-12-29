@@ -91,6 +91,7 @@
   "loading_tables": "Tabellen werden geladen…",
   "error_loading_tables": "Tabellen konnten nicht geladen werden.",
   "no_tables": "Keine Tabellen.",
+  "schemas_truncated": "Es werden nur die ersten Schemas angezeigt.",
   "tables_truncated": "Es werden nur die ersten Tabellen angezeigt; einige wurden ausgelassen.",
   "select_table_hint": "Wähle eine Tabelle, um Spalten und Indizes zu sehen.",
   "loading_table": "Tabelle wird geladen…",

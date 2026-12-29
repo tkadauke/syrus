@@ -351,11 +351,13 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
           {result.data && !result.data.available ? <MysqlQueryErrorPanel error={result.data.error} /> : null}
           {result.data?.truncated && <p className="text-xs text-text-muted">{t("rows_truncated")}</p>}
           {result.data?.available ? (
-            <MysqlResultsGrid
-              columns={result.data.columns}
-              rows={result.data.rows}
-              storageKey={`syrus.mysql_db_browser.builder.${connectionId}.${database}.${builderTable}.columns`}
-            />
+            <div className="flex min-h-64 flex-1 flex-col">
+              <MysqlResultsGrid
+                columns={result.data.columns}
+                rows={result.data.rows}
+                storageKey={`syrus.mysql_db_browser.builder.${connectionId}.${database}.${builderTable}.columns`}
+              />
+            </div>
           ) : null}
         </>
       ) : null}

@@ -1012,7 +1012,7 @@ function SchemaBrowser({
               >
                 <ul className="divide-y divide-gray-100 dark:divide-gray-900 text-sm">
                   {postgres && <li className="p-2 font-medium">{t("pg_schemas")}</li>}
-                  {databases.data.truncated && <li className="p-2 text-xs text-text-muted">{t("rows_truncated")}</li>}
+                  {databases.data.truncated && <li className="p-2 text-xs text-text-muted">{t("schemas_truncated")}</li>}
                   {databases.data.databases.map((database) => (
                     <DatabaseNode
                       connectionId={connectionId}

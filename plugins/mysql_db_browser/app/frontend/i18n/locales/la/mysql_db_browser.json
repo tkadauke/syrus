@@ -91,6 +91,7 @@
   "loading_tables": "Tabulae onerantur…",
   "error_loading_tables": "Tabulae onerari non possunt.",
   "no_tables": "Nullae tabulae.",
+  "schemas_truncated": "Prima tantum schemata monstrantur.",
   "tables_truncated": "Primae tabulae tantum monstrantur; quaedam omissae sunt.",
   "select_table_hint": "Tabulam elige ut columnas et indices videas.",
   "loading_table": "Tabula oneratur…",

@@ -52,7 +52,7 @@ function stagingConnection(overrides: Record<string, unknown> = {}) {
 
 function setupFetchMock(
   initial = [stagingConnection()],
-  options: { queryDelay?: Promise<void>; createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
+  options: { schemasTruncated?: boolean; queryDelay?: Promise<void>; createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
 ) {
   let connections = initial
   let nextId = Math.max(0, ...initial.map((connection) => connection.id)) + 1
@@ -131,6 +131,7 @@ function setupFetchMock(
         jsonResponse({
           available: true,
           generated_at: "2026-01-01T00:00:00Z",
+          truncated: options.schemasTruncated,
           databases: [
             { name: "app_staging", system_schema: false, default_character_set: "utf8mb4", default_collation: "utf8mb4_0900_ai_ci" },
             { name: "information_schema", system_schema: true, default_character_set: "utf8", default_collation: "utf8_general_ci" }
@@ -477,10 +478,11 @@ describe("MysqlConnections", () => {
   it("opens a saved PostgreSQL profile with schemas and read-only guidance", async () => {
     let resolveQuery!: () => void
     const queryDelay = new Promise<void>((resolve) => { resolveQuery = resolve })
-    const { calls } = setupFetchMock([stagingConnection({ engine: "postgresql", port: 5432 })], { queryDelay })
+    const { calls } = setupFetchMock([stagingConnection({ engine: "postgresql", port: 5432 })], { queryDelay, schemasTruncated: true })
     renderConnections()
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
     expect(await screen.findByText("Schemas")).toBeInTheDocument()
+    expect(screen.getByText("Only the first schemas are shown.")).toBeInTheDocument()
     expect(screen.getByText(/PostgreSQL is read-only/)).toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: "Live" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("tab", { name: "Query" }))
@@ -1162,6 +1164,8 @@ describe("MysqlConnections", () => {
 
       expect(await screen.findByText("Compiled SQL")).toBeInTheDocument()
       expect(screen.getByRole("region", { name: "No-code query builder" })).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
+      const row = await screen.findByRole("cell", { name: "grace@example.com" })
+      expect(row.closest(".min-h-64")).toHaveClass("flex", "flex-col", "flex-1")
       expect(await screen.findByText(/SELECT \.\.\. FROM `users`/)).toBeInTheDocument()
     })
 
