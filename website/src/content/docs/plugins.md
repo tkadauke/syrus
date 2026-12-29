@@ -1126,3 +1126,56 @@ The tools use the same rules as the editor: a change is checked first, a
 change that cannot be saved or run is refused with a typed reason before any
 confirmation is offered, and one that loosens a check is held as a pending
 version until an operator approves it, exactly as in the UI.
+
+## Data Invariants
+
+Data Invariants stores versioned SQL rules for checking Syrus or an external
+MySQL or PostgreSQL database. Each result row represents a violation. The
+plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
+adapters stream results in read-only transactions with statement timeouts.
+Publishing a version checks the declared output columns even on empty results
+and compares violation identities across two reads of one snapshot. Each read
+has time, row and byte limits. Edits preserve the original SQL, typed parameters,
+evidence settings, pagination, cursor and consistency requirements in version
+history. When editing SQL or parameters, confirm that the keys still identify
+the same violations or reset identity. Changing the identity columns, their
+observed types or the resolved database connection requires a reset, even if
+the credential reference stays the same. Local Syrus targets do not yet
+support publication.
+
+Internal draft tests run plain EXPLAIN and compare two bounded reads without
+saving a version, activating a rule, advancing its cursor or opening violations.
+Reports flag full scans and uncertain ordering and include up to five masked
+samples. Each statement is limited to five seconds and each read to 100 rows
+and 65,536 JSON bytes. Smaller rule limits take precedence.
+Draft tests distinguish SQL syntax errors and missing tables or columns from
+connection failures. Cancellation is checked before each statement and while
+processing results.
+
+Use non-null finite numbers, dates or timestamps for ascending cursor keys.
+Text keys are unsupported because their order depends on database collation.
+Enabled rules run at their configured intervals with up to 30 seconds of
+jitter. The scheduler checks for due rules about once a minute. Scheduled
+runs use the publishing administrator’s permissions. Each target defaults to
+one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
+When you disable the plugin, queued checks stop immediately. Running checks
+keep their target slots until they stop or expire, even if you re-enable the plugin.
+An immediate re-enable cannot turn an interrupted check into a pass.
+
+To run a saved rule manually, send an administrator request to
+`POST /api/v1/admin/data_invariants/rules/{rule_id}/checks`. Inspect progress at
+`GET /api/v1/admin/data_invariants/checks/{check_id}` or request cancellation at
+`POST /api/v1/admin/data_invariants/checks/{check_id}/cancel`. Only a completed
+check with no violations passes. Incomplete, skipped, disabled, cancelled,
+failed and unavailable checks have an unknown outcome.
+
+Enable instance beta mode, then enable Credential Store and Data Invariants
+under **Admin → Plugins**. External targets reference a Credential Store ID.
+Use a dedicated login with SELECT access only to the required tables and
+no file or administrative privileges. MySQL reuses a MySQL DB Browser
+connection with a default database. PostgreSQL uses a
+`data_invariants.postgresql` credential and verifies the server certificate.
+Use an administrator bearer token to list targets at
+`GET /api/v1/admin/data_invariants/targets` and rule settings at
+`GET /api/v1/admin/data_invariants/rules`. Neither endpoint exposes SQL or
+credentials. Disabling the plugin blocks access and preserves rule history.

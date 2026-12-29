@@ -1,0 +1,66 @@
+module DataInvariants
+  class Scheduler
+    def self.schedule_due!
+      Rule.where(enabled: true).find_in_batches do |rules|
+        latest_ids = Check.where(rule_id: rules.map(&:id), trigger_kind: "scheduled")
+          .group(:rule_id).select("MAX(id)")
+        latest = Check.where(id: latest_ids).select(:rule_id, :created_at, :finished_at).index_by(&:rule_id)
+        now = Time.current
+        # This batch is only a prefilter. Recheck candidates under the rule
+        # lock in case another tick scheduled them since the batch was read.
+        rules.each { |rule| due!(rule) if due?(rule, latest[rule.id], now) }
+      end
+    end
+
+    def self.due?(rule, last, now)
+      last.nil? || (last.finished_at && last.created_at + rule.interval_seconds <= now)
+    end
+
+    def self.due!(rule)
+      rule.with_lock do
+        next unless rule.enabled? && DataInvariants.enabled?
+
+        last = rule.checks.where(trigger_kind: "scheduled").last
+        now = Time.current
+        next unless due?(rule, last, now)
+
+        version = rule.current_version
+        next unless version
+
+        delay = rand(0..[ 30, rule.interval_seconds / 2 ].min)
+        submit!(rule, version, "scheduled", version.evaluation["author_id"], now + delay)
+      end
+    end
+
+    def self.manual!(rule, user:)
+      rule.with_lock do
+        version = rule.current_version || raise(ActiveRecord::RecordNotFound)
+        submit!(rule, version, "manual", user.id, Time.current)
+      end
+    end
+
+    def self.submit!(rule, version, trigger, user_id, at)
+      target = Target.lock.find(rule.target_id)
+      # Serialize insertion with the disable transaction's sweep of active checks.
+      plugin = Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock!
+      check = rule.checks.create!(target: target, rule_version: version, user_id: user_id,
+        trigger_kind: trigger, scheduled_at: at)
+      return check.stop!("disabled", "disabled") unless plugin&.enabled? && rule.enabled? && DataInvariants.enabled?
+
+      pending = Check.where(target_id: target.id, state: "queued").lock.pluck(:id)
+      return check.stop!("skipped", "target_pressure") if pending.size > target.max_pending_checks
+
+      ActiveRecord.after_all_transactions_commit { enqueue(check) }
+      check
+    end
+
+    def self.enqueue(check)
+      job = CheckJob.set(wait_until: check.scheduled_at).perform_later(check.id)
+      check.stop!("failed", "enqueue_failed") unless job
+    rescue StandardError
+      check.stop!("failed", "enqueue_failed")
+    end
+
+    private_class_method :due?, :submit!, :enqueue
+  end
+end

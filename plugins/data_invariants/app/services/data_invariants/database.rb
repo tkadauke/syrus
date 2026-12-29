@@ -1,0 +1,146 @@
+module DataInvariants
+  # External targets only. Each operation owns one short-lived connection.
+  class Database
+    Source = Data.define(:fingerprint, :revision)
+
+    class Rejected < StandardError; end
+    class Unavailable < StandardError; end
+    class InvalidSql < Unavailable; end
+    class InvalidSchema < Unavailable; end
+    class Interrupted < Unavailable; end
+    class Unsupported < Unavailable; end
+
+    def self.for(target, context:)
+      { "mysql" => Mysql, "postgresql" => Postgresql }.fetch(target.adapter) { raise Rejected }
+        .new(target, context)
+    end
+
+    def initialize(target, context)
+      @target_id = target.id
+      @credential_id = target.credential_id
+      @context = context
+    end
+
+    def each_row(sql, binds: [], timeout_ms: 5_000, &block)
+      run(:select, sql, binds, timeout_ms, &block)
+    end
+
+    # Both passes see the same snapshot. Inspect driver metadata before a
+    # row hash can collapse duplicate aliases, even for an empty result.
+    def verify(sql, binds:, timeout_ms:, on_columns:, &block)
+      run(:verify, sql, binds, timeout_ms, on_columns: on_columns, &block)
+    end
+
+    # Keep planning and both reads on one credential lease and connection.
+    def preview(sql, binds:, timeout_ms:, on_plan:, on_columns:, before_dispatch: nil, &block)
+      run(:preview, sql, binds, timeout_ms, on_plan: on_plan, on_columns: on_columns,
+        before_dispatch: before_dispatch, &block)
+    end
+
+    def scan(pages)
+      definition = pages.definition
+      run(:scan, definition.sql, definition.binds, definition.evaluation.fetch("timeout_ms"),
+        pages: pages, on_columns: pages.method(:columns!)) { |row, _| pages.add!(row) }
+    end
+
+    def explain(sql, binds: [], timeout_ms: 5_000, &block)
+      run(:explain, sql, binds, timeout_ms, &block)
+    end
+
+    def schema(timeout_ms: 5_000, &block)
+      sql = <<~SQL
+        SELECT table_schema, table_name, column_name, data_type, is_nullable, ordinal_position
+        FROM information_schema.columns WHERE table_schema = #{schema_expression}
+        ORDER BY table_name, ordinal_position
+      SQL
+      run(:schema, sql, [], timeout_ms, &block)
+    end
+
+    def server_time(timeout_ms: 5_000)
+      time = nil
+      run(:server_time, clock_sql, [], timeout_ms) { |row| time = Time.at(BigDecimal(row.fetch("epoch").to_s)).utc }
+      time || raise(Unavailable)
+    end
+
+    # Ascending lexicographic order. Strings carry no database collation.
+    def compare_cursor(left, right)
+      a = Array(left)
+      b = Array(right)
+      raise Rejected if a.empty? || a.size != b.size
+      a.zip(b).each do |x, y|
+        raise Rejected unless y.instance_of?(x.class) && cursor_value?(x) && cursor_value?(y)
+      end
+
+      (a <=> b) || raise(Rejected)
+    end
+
+    private
+
+    attr_reader :credential_id, :context
+
+    def each_pass(binds, on_columns, pages, &block)
+      return pages.each(&block) if pages
+
+      (on_columns ? 2 : 1).times { |pass| block.call(binds, pass) }
+    end
+
+    def cursor_value?(value)
+      Time === value || Date === value || (Numeric === value && value.real? && value.finite?)
+    end
+
+    def source_fingerprint(host, port, database, username)
+      Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
+    end
+
+    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil, pages: nil)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      rows = 0
+      outcome = :rejected
+      raise Rejected unless block_given? && Integer === timeout_ms && timeout_ms.between?(1, 60_000)
+      raise Rejected unless DataInvariants.enabled? && CredentialStore.enabled? && credential_id&.positive?
+      raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+
+      statement = Statement.compile(sql, binds) { |index| placeholder(index) }
+      statement = "EXPLAIN #{statement}" if operation == :explain
+      outcome = :interrupted
+      source = nil
+      failure = Unavailable
+      with_client((on_plan || pages) ? timeout_ms : nil) do |client, resolved|
+        source = resolved
+        if pages
+          raise Rejected unless resolved.fingerprint == pages.fingerprint
+
+          pages.observe!(observe(client, timeout_ms))
+        end
+        if on_plan
+          stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|
+            on_plan.call(row)
+          end
+        end
+        stream(client, statement, binds, timeout_ms, on_columns, before_dispatch, pages) do |row, pass|
+          rows += 1
+          on_columns ? yield(row, pass) : yield(row)
+        end
+        nil
+      rescue StandardError => error
+        # The credential broker sanitizes exceptions before returning control.
+        failure = Rejected === error ? error.class : driver_failure(error)
+        raise
+      end
+      outcome = :success
+      on_columns ? source : rows
+    rescue Rejected
+      raise
+    rescue StandardError
+      outcome = :failed
+      # Driver exceptions can contain SQL, parameter values and connection details.
+      raise (failure || Unavailable), cause: nil
+    ensure
+      Rails.logger.info({
+        event: "data_invariants_query", target_id: @target_id, user_id: context.user&.id,
+        operation: operation, outcome: outcome, rows: rows,
+        duration_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+      }.to_json)
+    end
+  end
+end

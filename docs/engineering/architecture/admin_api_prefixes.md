@@ -68,6 +68,11 @@ The Monitors list, in-flight, run-inspector, run-again and artifact routes exist
 only to drive its in-app administrator page; live run progress arrives over the
 plugin's admin-only Action Cable channel.
 
+Data Invariants exposes token-only operator automation under
+`/api/v1/admin/data_invariants`. Administrators can list targets and rules,
+start a manual check, inspect its progress and outcome, and request cancellation.
+Responses omit SQL and credentials.
+
 The Monitors deploy announcement, `POST /api/v1/admin/monitors/targets/:id/deploys`,
 is token-only operator automation: a deploy pipeline calls it with an
 administrator's API token to record a deploy of a target and start its

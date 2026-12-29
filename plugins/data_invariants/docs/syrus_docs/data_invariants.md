@@ -1,0 +1,178 @@
+# Data Invariants
+
+Data Invariants stores rules for finding inconsistent records. Each row returned
+by a rule's read-only SQL represents one violation. The plugin exposes a read-only
+inventory and supports internal read-only queries against external targets.
+Enabled rules run on a schedule. Checks do not create Jobs or accept arbitrary SQL.
+
+## Enable and inspect
+
+Turn on instance beta mode, then enable Credential Store and Data Invariants
+in **Admin → Plugins**. Both plugins are experimental and off by default.
+Use an administrator bearer token with these GET endpoints.
+
+- `/api/v1/admin/data_invariants/targets` lists IDs, names and adapters.
+- `/api/v1/admin/data_invariants/rules` lists rule settings and target IDs.
+
+The responses omit SQL, evaluation settings and credential handles. Agent
+permissions for observation and management ask for each invocation. Enabling
+the plugin does not add chat tools.
+
+## Running checks
+
+The scheduler looks for due rules about once a minute. The first tick after
+activation can schedule a check. Later ticks use the rule interval, skip
+overlapping scheduled runs and add up to 30 seconds of random delay. Scheduled
+checks use the administrator who published that version. Manual requests use
+the requesting administrator and leave the schedule unchanged.
+
+Use an administrator bearer token with the following endpoints. Replace
+`{id}` with a rule ID for creation and a check ID for inspection or cancellation.
+
+- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the current saved version.
+- `GET /api/v1/admin/data_invariants/checks/{id}` returns progress and the outcome.
+- `POST /api/v1/admin/data_invariants/checks/{id}/cancel` requests cancellation.
+  A running statement may take until its timeout to stop.
+
+Each target defaults to one concurrent check and 20 pending checks.
+A check that encounters a full queue or a busy target is recorded as skipped.
+A pending limit of zero suspends new work on that target. Checks without
+progress for 15 minutes expire on a later tick.
+
+Disabling the plugin stops queued checks immediately. In-flight checks stay
+in `disabling` or `cancelling` with an unknown outcome and keep their target
+slots until the worker stops or the check expires. Re-enabling the plugin
+does not resume those checks, even if you switch it back on immediately.
+
+A complete empty result is passing. Each returned row counts as one violation.
+Queued, running, skipped, disabled, cancelled, failed and unavailable checks
+all have an unknown outcome, even with zero violations. Counts cover completed
+pages. Limits apply across the whole check. Checks start at the published
+cursor bound and read pages in one snapshot. PostgreSQL reports replica status
+and the last replay time when available. The API omits cursor values and rows.
+
+## Definitions
+
+Choose the adapter explicitly. Use `syrus` for the local database without a
+credential. For `mysql` or `postgresql`, reference an active Credential Store
+record by numeric ID. Keep connection strings, usernames and passwords in
+Credential Store. Never put secrets in SQL or names.
+
+Rules start disabled. Save a version before enabling a rule. The highest
+version number is current. Each publication records the exact SQL, adapter,
+typed parameters, output columns, consistency, pagination, cursor and limits.
+Edits append a version. A stale edit must be retried from the latest version.
+The inventory endpoints remain read-only.
+
+### Query contract
+
+Publication requires a working read-only adapter. MySQL and PostgreSQL support
+validation. A local target can be inventoried but cannot yet validate a query.
+Use a unique output alias for each declared column. Return exactly the declared
+identity, evidence and cursor columns, including when no rows match.
+
+- Choose one or more ordered identity columns. Use nonblank text or integers
+  that identify the same violation across runs. Keep evidence separate.
+  Reset identity when changing the columns, their order, observed types,
+  adapter, credential reference or resolved source (host, port, database or
+  username). A source change during validation invalidates the sample.
+  Versions retain a fingerprint of the source without storing login details.
+- For SQL or parameter edits, explicitly confirm that the same keys still
+  identify the same violations or reset identity. For example, replacing
+  `account_id AS id` with `owner_id AS id` requires a reset even if both
+  columns are integers. Confirmation cannot override a detected identity or
+  source change. A reset starts a new generation and preserves earlier versions
+  for audit. Versions without a source fingerprint require a reset on edit.
+- Declare parameters in placeholder order with a unique name, type and value.
+  Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
+  timestamps with a time zone. Values may be null. Never include secrets.
+- For pagination, name the integer limit and offset parameters. Start at
+  offset zero and use a positive limit within the row budget. Order pages
+  deterministically. For incremental checks, pair each ascending cursor column
+  with a matching parameter. Start with all nulls or a complete lower bound.
+  Every returned cursor must advance strictly beyond the previous one.
+- Choose statement consistency or require a snapshot across pages. Validation
+  always reads the same snapshot twice. Each pass must fit the statement
+  timeout, row count and combined JSON byte budget. Duplicate, null or
+  changing identities invalidate the sample. An empty result validates the
+  aliases but cannot establish identity types. Validation retains no sample rows.
+
+### Draft tests
+
+Internal draft tests run plain EXPLAIN and read the query twice on one
+snapshot. They leave saved versions, activation, cursors, violations and Jobs
+untouched. The inventory endpoints do not accept queries.
+
+Each statement gets at most five seconds. Each read accepts at most 100 rows
+and 65,536 JSON bytes, with smaller rule limits taking precedence. The plan
+has a separate 100-row, 65,536-byte cap. A truncated test is incomplete.
+Counts describe accepted rows from the first read. Up to five samples use
+temporary identity labels and mask non-null evidence. The report omits SQL,
+binds, raw plans and database diagnostics.
+
+Missing budgets fail validation before planning. The report distinguishes SQL
+syntax errors and missing tables or columns from connection failures. Tests
+check for cancellation before EXPLAIN, before each read and while processing
+results. An in-flight statement may take until its timeout to stop.
+
+For a scan warning, check filter selectivity and indexes on filter and sort
+columns. A full scan alone cannot prove an index is missing. Use an outer
+ORDER BY starting with the ascending cursor or unique identity columns.
+Matching samples only establish the order observed during the test. For an
+unsupported feature, check the target server version and SQL dialect.
+
+### Settings
+
+- Severity is `info`, `warning` (default), or `critical`.
+- The interval defaults to 3,600 seconds. Execution limits default to
+  5,000 milliseconds, 100 rows and 65,536 bytes. Positive limits are capped at 60,000 milliseconds,
+  10,000 rows and 10 MiB per pass.
+- Up to 32 named evidence columns are eligible for disclosure. The default empty
+  list permits none. Wildcards and duplicate names are rejected.
+- Leave Job policy unset for no filing. Use `root_cause` for preventing new
+  violations or `remediation` for correcting existing data.
+
+## External database access
+
+Use a dedicated login with SELECT only on the tables or views needed by
+the rule. Prefer a replica. Withhold administrative, file, temporary table,
+routine execution and write privileges. Check inherited grants, including
+PostgreSQL PUBLIC privileges. Only use trusted schemas, views, types and
+functions. Read-only transactions cannot prevent every external side effect
+of server extensions or stored code.
+
+- For MySQL, enable MySQL DB Browser. Configure a connection with a default
+  database and a Credential Store password. Reference its credential ID,
+  not the browser connection ID. The connection must be unique for that
+  credential. Use a server supporting `max_execution_time`. The browser's
+  write option never enables writes for invariants.
+- For PostgreSQL, use credential type `data_invariants.postgresql`. Set
+  safe metadata `host` and optionally `port` (default 5432). Restrict
+  `allowed_hosts` to that host. Store a JSON object with string fields
+  `database`, `username` and `password` in the encrypted payload.
+  Use a database name containing letters, digits, underscores or hyphens.
+  The credential must permit the admin surface and the `data_invariants`
+  tool. Configure a trusted libpq root certificate for full TLS hostname
+  verification. Schema inspection uses the public schema.
+
+The adapters require an administrator context. They accept one SELECT,
+including SELECT-based CTEs, with positional `?` parameters. Use binds for
+text, integers, decimals, dates, timestamps and booleans. Omit comments,
+quoted identifiers and trailing semicolons. Only a limited set of built-in
+functions is accepted. Each operation uses a fresh read-only transaction
+with a statement timeout of 1–60,000 milliseconds (default 5,000).
+Query audit log entries record target and user IDs, operation, outcome,
+row count and elapsed time. They omit SQL, parameters, rows and driver errors.
+
+For ascending cursors, use non-null finite numbers, dates or timestamps.
+Each component of a composite key must keep the same type across rows.
+Text keys are rejected because comparison depends on the database collation.
+Text remains available in parameters and result columns.
+
+## Disable and remove
+
+Disable Data Invariants to withdraw its permissions and block the endpoints.
+Disabling preserves targets, rules and version history. Inspect ownership with
+`bin/rails 'plugin:data[data_invariants]'`. For permanent removal, follow the
+host's plugin uninstall and purge procedure. Purging the plugin's tables
+does not delete credentials from Credential Store.
