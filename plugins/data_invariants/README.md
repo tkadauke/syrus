@@ -55,3 +55,33 @@ The [test upgrade](spec/fixtures/rule_packs/syrus_smoke/v2.json) demonstrates
 an added rule and a changed predicate. Run
 `bundle exec rspec plugins/data_invariants/spec/rule_pack_spec.rb` from the
 repository root to exercise both releases with a stubbed MySQL driver.
+
+## Syrus relational checks
+
+Load `syrus_relational` version 1 with the walkthrough above on a Syrus MySQL
+database. The [SQL source](config/rule_packs/syrus_relational/v1.rb) emits
+the [release manifest](config/rule_packs/syrus_relational/v1.json). To verify
+the two agree, run the following from this directory.
+
+```sh
+ruby config/rule_packs/syrus_relational/v1.rb | cmp - config/rule_packs/syrus_relational/v1.json
+```
+
+Each rule reports current state. Empty parameters mean immediate detection.
+Other rules use inclusive age thresholds in seconds against the UTC database
+clock. Each incremental check replays the longest grace period plus one hour
+using the subject's update time and ID (the lock row for lock checks).
+Changing a related row can leave that timestamp untouched. The scheduler
+therefore requests a full reconciliation every hour for every rule.
+
+The plugin generates targeted resolution SQL by filtering the unbounded
+base query on all identity columns, independently of the cursor. Integer
+identities use 250-row keyset pages. The two per-lock checks identify an
+episode by WorkUnit and lock key, even if a lock is reacquired. They stream
+within the same 5,000-row and 2 MiB limits because keysets require integers.
+
+Run `bundle exec rspec plugins/data_invariants/spec/syrus_relational_spec.rb`
+from the repository root. The fixtures use the Rails test database and supply
+MySQL clock and scalar functions on SQLite. Review the release's lists of
+landing kinds, validation children, publication steps, blocking reasons and
+successful closures when changing those policies.
