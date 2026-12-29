@@ -3,6 +3,7 @@ class Current < ActiveSupport::CurrentAttributes
             :api_user,
             :beta_mode_enabled_cache,
             :feature_enabled_cache,
+            :filing_deployment_plans,
             :provider_availability_cache,
             :operational_log_indexing_enabled,
             :suppress_operational_log_index_enqueue,
