@@ -92,5 +92,6 @@
   "selectEvidence": "Belege für {{id}} auswählen",
   "excerpt": "Lass nur die Belege stehen, die du teilen möchtest",
   "previewEvidence": "Belege prüfen",
-  "shareEvidence": "Alle {{readers}} Personen mit Zugriff auf diesen Vorfall können den folgenden Text lesen."
+  "shareEvidence_one": "Nur die eine Person mit Zugriff auf diesen Vorfall kann den folgenden Text lesen.",
+  "shareEvidence_other": "Alle {{count}} Personen mit Zugriff auf diesen Vorfall können den folgenden Text lesen."
 }

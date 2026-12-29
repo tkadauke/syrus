@@ -87,7 +87,10 @@ it("resolves each card for the signed-in viewer and shares a single reasoned dis
   expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ revision: "latest", reason: "Test traffic", outcome: "denied" })
 })
 
-it.each(["inbox", "chat"])("confirms only the selected evidence from the %s", async (surface) => {
+it.each([
+  { surface: "inbox", readers: 5, audience: /all 5 readers/ },
+  { surface: "chat", readers: 1, audience: /the only reader of this incident/ }
+])("confirms only the selected evidence from the $surface", async ({ surface, readers, audience }) => {
   const row = {
     id: 12,
     action: "file",
@@ -104,7 +107,7 @@ it.each(["inbox", "chat"])("confirms only the selected evidence from the %s", as
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
     if (String(url).endsWith("/preview")) return jsonResponse({ revision: "filing", audience: { repositories: ["team/app"], readers: 2 }, matches: [match] })
-    if (String(url).endsWith("/preview_attachment")) return jsonResponse({ ...match, revision: "excerpt", readers: 5 })
+    if (String(url).endsWith("/preview_attachment")) return jsonResponse({ ...match, revision: "excerpt", readers })
     if (String(url).endsWith("/attach")) return jsonResponse({ event: { result_incident_id: 7 } })
     return jsonResponse({ decision: row, decisions: [row] })
   })
@@ -124,7 +127,7 @@ it.each(["inbox", "chat"])("confirms only the selected evidence from the %s", as
   fireEvent.click(await screen.findByRole("button", { name: "Select evidence for INC-7" }))
   fireEvent.change(screen.getByLabelText(/Keep only/), { target: { value: "Probe failed" } })
   fireEvent.click(screen.getByRole("button", { name: "Preview evidence" }))
-  expect(await screen.findByText(/all 5 readers/)).toBeInTheDocument()
+  expect(await screen.findByText(audience)).toBeInTheDocument()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/attach"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Attach evidence" }))
   await waitFor(() => {

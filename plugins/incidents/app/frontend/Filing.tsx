@@ -271,7 +271,7 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
                 <p>
                   {attachment.data.display_id} · {attachment.data.title}
                 </p>
-                <p>{t("shareEvidence", { readers: attachment.data.readers })}</p>
+                <p>{t("shareEvidence", { count: attachment.data.readers })}</p>
                 <p className="whitespace-pre-wrap">{attachment.variables.evidence}</p>
                 <Button disabled={file.isPending} onClick={() => file.mutate()}>
                   {t("attach_evidence")}
