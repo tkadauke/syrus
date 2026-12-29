@@ -75,6 +75,41 @@ RSpec.describe Workflows::MergeTrain do
     end
   end
 
+  # Combining the members can leave generated files that were current on each
+  # branch stale together, so the repository's generators run before every
+  # grading pass -- the first one, the agent rung's, and each base-move regrade.
+  context "with generated files configured" do
+    before do
+      config = SyrusYml.new("generated:\n  - command: bin/regen\n    sources: [\"app/**\"]\n    generates: [\"docs/x.md\"]\n").parse
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
+        RepoDefaultBranchSyrusYml::Result.new(config: config, source: ".syrus.yml", note: nil)
+      )
+    end
+
+    it "regenerates before every grading pass" do
+      train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "master")
+      workflow = described_class.instantiate(job: tip, artifacts: { "merge_train_id" => train.id })
+
+      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
+        %w[ merge_train_assemble merge_train_build prepare merge_train_reconcile generate grader_fanout grader_collect merge_train_land ]
+      )
+
+      loops = []
+      walk = lambda do |nodes|
+        Array(nodes).each do |node|
+          next unless node.is_a?(Hash)
+
+          loops << node if node["type"] == "retry_until"
+          (node["on_failure"] || {}).each_value { |branch| walk.call(branch) }
+        end
+      end
+      walk.call(workflow.chain_template)
+
+      expect(loops.size).to be > 2
+      expect(loops.map { |node| Array(node["check"]).first }).to all(eq("generate"))
+    end
+  end
+
   it "sets try_id on the merge_train_land step so StepDispatcher can find the recovery branch" do
     train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "master")
     workflow = described_class.instantiate(job: tip, artifacts: { "merge_train_id" => train.id })

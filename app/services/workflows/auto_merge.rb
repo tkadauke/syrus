@@ -1,7 +1,7 @@
 module Workflows
   # Approved PR is ready to land.
   #
-  #   mergeability_preflight → prepare → retry_until(grader_fanout → grader_collect, repair: landing_fix) → push → auto_merge
+  #   mergeability_preflight → prepare → retry_until([generate →] grader_fanout → grader_collect, repair: landing_fix) → push → auto_merge
   #
   # The final gate starts with graders on the exact PR branch Syrus
   # is about to merge, after any final rebase. landing_fix only runs
@@ -27,25 +27,26 @@ module Workflows
     def self.queue_name = :merges
 
     def self.steps_for(job)
+      generate = landing_generate?(job)
       chain = [
         "mergeability_preflight",
         "prepare",
-        landing_grader_retry_loop,
+        landing_grader_retry_loop(generate: generate),
         "push",
-        auto_merge_with_base_move_regrade
+        auto_merge_with_base_move_regrade(generate: generate)
       ]
       without_skipped_prepare(job, chain)
     end
 
-    def self.auto_merge_with_base_move_regrade(remaining_attempts: BASE_MOVE_REGRADE_ATTEMPTS)
+    def self.auto_merge_with_base_move_regrade(remaining_attempts: BASE_MOVE_REGRADE_ATTEMPTS, generate: false)
       return "auto_merge" if remaining_attempts <= 0
 
       Workflows::Try.new(:auto_merge).on_failure(
         Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE,
         [
-          landing_grader_retry_loop,
+          landing_grader_retry_loop(generate: generate),
           :push,
-          auto_merge_with_base_move_regrade(remaining_attempts: remaining_attempts - 1)
+          auto_merge_with_base_move_regrade(remaining_attempts: remaining_attempts - 1, generate: generate)
         ]
       )
     end

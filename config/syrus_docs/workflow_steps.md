@@ -680,6 +680,13 @@ turn. See the "Autofix, audits, affected tests, and review criteria" section of 
 Ecosystem `autofix` capability contract and the bundled providers `format`
 falls back to.
 
+Landing loops run `generate` too. When `generated:` is configured, `auto_merge`
+and `merge_train` put `generate` first in their landing grade check
+(`repair: [ landing_fix ], check: [ generate, grader_fanout, grader_collect ]`),
+including the agent rung and every regrade after a base move. Combining
+branches is exactly when committed generated output goes stale, so it is
+regenerated before graders check it. `format` does not run in landing loops.
+
 `initial` shapes the same loop `repair_first: false` instead: `repair: [
 implement ], check: [ format, generate, grader_fanout, grader_collect ]`.
 Initial's `implement` is always a top-level step that runs before this loop
