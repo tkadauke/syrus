@@ -86,6 +86,7 @@
   "history_window": "History window",
   "history_options": "Options",
   "event_mark": "{{time}}: {{type}}, {{count}} changes",
+  "event_type_status": "Job status change",
   "event_type_movement": "stage movement",
   "event_type_deployment": "deployment",
   "event_type_attention": "failure or blocked work",
