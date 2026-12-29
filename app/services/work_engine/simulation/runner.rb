@@ -15,6 +15,7 @@ module WorkEngine
       OPERATOR_RECOVERY_HANDLERS = {
         "failed_step" => :operator_recover_failed_step!,
         "implementation" => :operator_recover_implementation!,
+        "closure" => :operator_recover_operator_only!,
         "operator_only" => :operator_recover_operator_only!
       }.freeze
 
