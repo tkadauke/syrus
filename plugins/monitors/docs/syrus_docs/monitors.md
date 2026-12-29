@@ -625,9 +625,10 @@ closed failures. Each entry links to the first and latest failing runs.
 is its existing `id`. Monitor detail and `monitor_show` expose a `failures`
 panel with `open` and `past` entries.
 
-Signed-in members can acknowledge a confirmed failure. Starting an investigation
-or accepting a proposal requires write access to the target’s linked repository.
-If you lose write access, the proposal stays pending for another operator.
+Signed-in members can acknowledge a confirmed failure. Only writers on the
+target’s linked repository can start an investigation, accept a proposal,
+or reject one. If you lose write access or the repository is unlinked,
+the proposal stays pending.
 
 Existing `/monitors/incidents` links and API paths with `incidents` still work.
 Responses retain `incident` and `incidents` alongside `failure` and `failures`.
