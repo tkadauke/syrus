@@ -957,6 +957,14 @@ Epic details show a generic blocker if you cannot view the upstream Job.
 For pending proposals, you need access to both the original chat and the
 target repository to see the proposal details.
 
+Before confirming, choose **Edit** on a Job, an Epic child, or the whole
+Epic. Search **Proposal dependencies** for an unfiled Job or **Job
+dependencies** for a filed one. Choose a mode for each Job. Only
+**deployment stage** asks for a stage name. Enter the upstream repository’s
+configured name, even when the downstream repository uses different names.
+Switching modes clears the stage. Removing a dependency removes its condition.
+Save and check the conditions on the card before confirming.
+
 To wait for production before the upstream Job exists, use
 `{"proposal_slug":"release-api","satisfaction_mode":"deployment_stage","required_deployment_stage_name":"production"}`.
 Filing the dependent first keeps it blocked until the upstream Job exists

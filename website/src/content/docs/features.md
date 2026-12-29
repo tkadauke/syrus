@@ -1646,7 +1646,13 @@ Landed mode accepts Job targets only, because Epic completion is not used as
 proof that one individual repository change landed. A proposal may instead
 declare a cleanup-style wait-until-closed gate or wait for a deployment stage.
 In Chat, you can choose each prerequisite by Job ID or proposal slug before
-confirming either card. For example, a client Job can wait for an API proposal
+confirming either card. Edit the Job, an individual Epic child, or the whole
+Epic to set the mode for each upstream Job. Leave **success** selected for
+ordinary prerequisites. Choose **deployment stage** to enter a stage name
+from the upstream repository. Changing the mode clears the stage. Save to
+review the conditions on the card before confirming.
+
+For example, a client Job can wait for an API proposal
 to reach production even when the two repositories have different stages.
 Syrus checks the upstream repository’s `deployment_stages` again when it
 connects the Jobs. If the stage disappeared, confirmation fails and the
