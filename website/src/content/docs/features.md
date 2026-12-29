@@ -1625,21 +1625,20 @@ already-existing Epic until a developer claims and elaborates that Epic.
 Proposal cards can also declare dependency edges up front, including Jobs
 blocked on existing Epics, Epics blocked on existing Jobs, and proposed Jobs
 blocked on specific Job proposals in other cards from the same chat session.
-Proposal-slug Job dependencies are temporary while a proposal cascade is being
-confirmed: Syrus promotes them to concrete Job dependencies when the referenced
-proposal creates a Job, and removes them if the referenced proposal is rejected,
-withdrawn, deleted, or confirmed without a Job so real Jobs do not stay queued
-behind stale proposal slugs.
+If you file the dependent Job first, it waits for the upstream proposal to
+become a Job. Syrus keeps the chosen dependency mode and stage when it
+connects the Jobs. If the proposal becomes unavailable, the dependency
+continues to block the filed Job.
 
-When a proposal is created, edited, or confirmed, Syrus rejects dependency
-targets that are already terminal and cannot satisfy the normal dependency
-gate, such as a Job closed as `cancelled` or an archived Epic. Successfully
-closed dependencies the closure registry marks successful, such as `pr_merged`,
-`external_pr_merged`, and `not_needed`, remain valid and do not block startup.
+Syrus checks each dependency against its chosen mode when you create, edit,
+or confirm a proposal. For example, a cancelled Job cannot satisfy `success`
+but can satisfy `closed`. A merged Job can satisfy `success` while a
+`deployment_stage` dependency still waits for the requested rollout.
+
 Proposal dependencies can also carry explicit wait modes. The default remains
 `success`, which may release execution from an implemented upstream PR before
 its final successful close. Choose `landed` when execution must wait for a Job
-to close with durable evidence that its change reached the landing branch;
+to close with durable evidence that its change reached the landing branch.
 An explicit successful `not_needed` close also satisfies this gate.
 Landed mode accepts Job targets only, because Epic completion is not used as
 proof that one individual repository change landed. A proposal may instead
@@ -1657,8 +1656,9 @@ Withdrawing or rejecting an upstream proposal leaves every filed Job that
 depends on it blocked, including Jobs waiting for default success. Use
 `add_job_dependency` in Chat to add a replacement Job with the intended mode
 and stage. Then remove the unavailable proposal from the dependent Job’s
-dependency list. Remove these references before permanently deleting the
-proposal or its chat.
+dependency list. The Job stays blocked until you remove all unavailable
+dependencies and the remaining requirements are satisfied. Remove all references
+to the unavailable proposal before permanently deleting it or its chat.
 
 Manual dependency edits can also mark a cleanup or teardown gate as
 wait-until-closed. Those edges start once the target reaches any terminal close;

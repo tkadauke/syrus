@@ -912,24 +912,20 @@ title/body text.
 ## Proposal dependencies
 
 Chat proposal cards can declare dependency edges to existing Jobs/Epics or to
-other Job proposal slugs in the same chat. Proposal-slug Job dependencies are
-temporary placeholders while a proposal cascade is materializing. Once the
-referenced proposal creates a Job, Syrus promotes the placeholder to a concrete
-`JobDependency`; if the proposal is rejected, withdrawn, deleted, or confirmed
-without a Job, Syrus removes the placeholder and rechecks any queued dependent
-Jobs.
+other Job proposal slugs in the same chat.
+If you file the dependent Job first, it waits for the upstream proposal to
+become a Job. Syrus keeps the chosen dependency mode and stage when it
+connects the Jobs. If the proposal becomes unavailable, the dependency
+continues to block the filed Job.
 
 Pending dependency payloads include `unresolved_ref_kind` and
 `unresolved_ref_state`, allowing operators and tools to distinguish actionable
 pending proposal references from stale or orphaned references.
 
-Proposal creation, proposal edits, and confirmation validate dependency targets
-before storing proposal dependency fields or materializing Job/Epic dependency
-rows. Dependencies on terminal targets that cannot satisfy the same runtime
-dependency gate are rejected with an operator-facing message, for example a Job
-closed as `cancelled` or an archived Epic. Successfully closed Job dependencies
-(`pr_merged`, `external_pr_merged`, `not_needed`) are valid and
-do not block the new Job from starting.
+Syrus checks each dependency against its chosen mode when you create, edit,
+or confirm a proposal. For example, a cancelled Job cannot satisfy `success`
+but can satisfy `closed`. A merged Job can satisfy `success` while a
+`deployment_stage` dependency still waits for the requested rollout.
 
 The chat MCP `add_job_dependency` tool accepts `satisfaction_mode`. The default
 `success` mode is for implementation ordering: it can release dependent execution
@@ -962,8 +958,9 @@ Withdrawing or rejecting an upstream proposal leaves every filed Job that
 depends on it blocked, including Jobs waiting for default success. Use
 `add_job_dependency` in Chat to add a replacement Job with the intended mode
 and stage. Then remove the unavailable proposal from the dependent Job’s
-dependency list. Remove these references before permanently deleting the
-proposal or its chat.
+dependency list. The Job stays blocked until you remove all unavailable
+dependencies and the remaining requirements are satisfied. Remove all references
+to the unavailable proposal before permanently deleting it or its chat.
 
 A `propose_job` card with `epic_id` set targets an existing Epic — confirming
 it adds the Job as that Epic's child instead of creating an epicless direct
