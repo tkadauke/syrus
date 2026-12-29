@@ -58,7 +58,7 @@ RSpec.describe "API: /api/v1/admin/workflows/:id/*", type: :request do
     # that stopped for no measurable progress) was refused even with it.
     context "when the failure's recovery requires guidance" do
       before do
-        allow_any_instance_of(RetryJobs::Modes::FailedStep).to receive(:guidance_required?).and_return(true)
+        allow(RetryJobs::Modes::FailedStep).to receive(:guidance_required?).and_return(true)
       end
 
       it "refuses without retry_context" do
