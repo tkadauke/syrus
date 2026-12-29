@@ -1,4 +1,6 @@
 import {
+  DashboardJobStatus,
+  WorkflowTriggerPill,
   EpicStatePill,
   EpicProgressBar,
   EpicExecutionBlockedHint,
@@ -334,8 +336,8 @@ function KanbanCard({
           <OwnerBadge badge={item.owner_badge} />
         </div>
         <EpicExecutionBlockedHint names={item.execution_blocked_on} />
+        <EpicProgressBar epic={item} fullWidth />
       </div>
-      <EpicProgressBar epic={item} fullWidth />
     </article>
   )
 }
@@ -398,7 +400,7 @@ function JobKanbanCard({ item, navigationItems, prefix }: { item: DashboardJobIt
 
   return (
     <article
-      className={`rounded border p-3 shadow-sm ${item.priority === "urgent" ? "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40" : item.needs_attention ? "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30" : "border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"}`}
+      className={`relative rounded border p-3 shadow-sm ${item.priority === "urgent" ? "border-danger-border bg-danger-surface" : item.needs_attention ? "border-warning-border bg-warning-surface" : "border-border bg-surface"}`}
     >
       <div className="flex items-start justify-between gap-1">
         <DashboardJobNavigationLink
@@ -412,14 +414,15 @@ function JobKanbanCard({ item, navigationItems, prefix }: { item: DashboardJobIt
         {item.needs_attention ? (
           <span
             aria-label={t("needs_attention_aria")}
-            className="mt-0.5 shrink-0 rounded bg-amber-200 px-1 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-800 dark:text-amber-200"
+            className="mt-0.5 shrink-0 rounded bg-warning-surface px-1 py-0.5 text-xs font-medium text-warning-text"
           >
             !
           </span>
         ) : null}
       </div>
       <div className="mt-2 flex flex-wrap gap-1 text-xs text-gray-500 dark:text-gray-400">
-        <WorkflowBadges state={item.summary_state} triggerAriaPrefix={t("active_workflow_trigger_aria")} triggerKind={item.active_workflow_trigger_kind} />
+        {item.active_workflow_trigger_kind && <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={item.active_workflow_trigger_kind} />}
+        <DashboardJobStatus job={item} striped />
         {item.state === "queued" && item.start_blocked_reason ? (
           <StartBlockedReasonPill reason={item.start_blocked_reason} startBlockedAt={item.start_blocked_at} />
         ) : null}

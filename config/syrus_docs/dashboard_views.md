@@ -5,6 +5,12 @@ views. List is the compact operational view, kanban groups by lifecycle state,
 and dependencies shows a topological graph of blocking relationships. The
 dependencies view is desktop-only.
 
+Job status reflects active work and blockers across list rows, Kanban cards,
+and landing queue entries. An approved Job waiting for a landing lane stays
+Approved until it holds the lane. A landing failure shows its reason. Filters,
+sorting, and Kanban lanes still use lifecycle state. Workflow status, priority,
+and attention indicators are separate.
+
 In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
 step and how many top-level steps are done. Skipped steps count as resolved.
 A grading loop counts once, even when it runs many graders or needs repairs.
@@ -21,7 +27,9 @@ the pull request can merge.
 
 An active Epic shows **Landing** while a visible member Job is landing. In the
 full Epic preview, hover over, focus, or tap the progress bar to see counts by
-status for all visible Jobs, including those omitted from the short list.
+status for all visible Jobs, including those omitted from the short list. Merged includes
+external PR merges. Other successful closures, cancellations, and failed Jobs
+do not count as merges.
 
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and

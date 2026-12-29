@@ -991,6 +991,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
         include(
           "id" => root_blocker.id,
           "title" => "Survey road",
+          "work_status" => include("effective_state" => "queued"),
           "job_path" => "/jobs/#{root_blocker.id}",
           "state" => "queued",
           "pr_number" => 23,
@@ -1518,7 +1519,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
         "jobs_count" => 4,
         "landed_jobs_count" => 2,
         "all_jobs_closed" => false,
-        "job_state_counts" => { "closed" => 2, "preempted" => 1, "implemented" => 1 }
+        "job_state_counts" => { "merged" => 2, "closed" => 1, "implemented" => 1 }
       )
     end
 

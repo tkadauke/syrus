@@ -692,6 +692,7 @@ module App
 
       def landing_queue_entries_json
         blocker_jobs_by_id = landing_queue_blocker_jobs_by_id
+        blocker_statuses = dashboard_statuses_for(blocker_jobs_by_id.values)
         bundle_job_counts = landing_queue_bundle_job_counts(blocker_jobs_by_id.values)
 
         landing_queue_entries.map do |key, jobs|
@@ -700,7 +701,9 @@ module App
             key: key,
             position: jobs.filter_map(&:landing_queue_entry_position).min,
             job_ids: jobs.map(&:id),
-            blocker_jobs: blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }.map { |job| landing_queue_blocker_job_json(job, key, bundle_job_counts) },
+            blocker_jobs: blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }.map do |job|
+              landing_queue_blocker_job_json(job, key, bundle_job_counts, blocker_statuses.fetch(job.id))
+            end,
             dependency_edges: jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq.select do |edge|
               edge.values_at("from_job_id", "to_job_id").all? { |id| @visible_prerequisite_job_ids.include?(id) }
             end
@@ -732,12 +735,14 @@ module App
         accessible_jobs_scope.where(id: ids).with_latest_workflow_snapshot.includes(:epic, :repository).index_by(&:id)
       end
 
-      def landing_queue_blocker_job_json(job, entry_key, bundle_job_counts = {})
+      def landing_queue_blocker_job_json(job, entry_key, bundle_job_counts, status)
         json = {
           id: job.id,
           title: job.issue_title.presence || job.slug,
           job_path: "/jobs/#{job.id}",
           state: job.state,
+          work_status: status,
+          landing_failure_reason: job.landing_failure_reason,
           pr_number: job.pr_number || job.external_pr_number,
           pr_is_external: App::Presentation.pr_external?(job),
           pr_path: App::Presentation.job_pr_url(job) || App::Presentation.external_pr_url(job),
