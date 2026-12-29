@@ -5,6 +5,13 @@ views. List is the compact operational view, kanban groups by lifecycle state,
 and dependencies shows a topological graph of blocking relationships. The
 dependencies view is desktop-only.
 
+In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
+step and how many top-level steps are done. Skipped steps count as resolved.
+A grading loop counts once, even when it runs many graders or needs repairs.
+The line below the bar shows the current round’s grader count or repair round.
+The bar advances when the loop resolves. An approved Job can still show a
+running Workflow while it lands.
+
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
 routed before confirmation. Backlogged Jobs may be released, reprioritized,

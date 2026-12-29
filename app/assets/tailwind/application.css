@@ -499,3 +499,57 @@ body {
   -webkit-mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent);
 }
 .chat-prose-invert th { background: rgba(255,255,255,0.1); }
+
+/* Dashboard Jobs list. Keep the badge row and meter aligned even when
+   translated trigger names need their own line. */
+.dashboard-latest {
+  width: 155px;
+  max-width: 100%;
+}
+
+.dashboard-latest [data-status-pill] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.dashboard-progress {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #334458;
+}
+.dashboard-progress span { color: #5a697a; }
+.dashboard-progress-track {
+  margin-top: 5px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #e3e9ed;
+}
+.dashboard-progress-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: #318552;
+}
+.dashboard-progress-detail {
+  margin-top: 5px;
+  font-size: 11px;
+  color: #596776;
+}
+.dark .dashboard-progress { color: var(--color-text-primary); }
+.dark .dashboard-progress span,
+.dark .dashboard-progress-detail { color: var(--color-text-muted); }
+.dark .dashboard-progress-track { background: var(--color-border); }
+.dark .dashboard-progress-track > div { background: var(--color-success-text); }
+
+@container (max-width: 535px) {
+  .dashboard-latest { width: 136px; }
+  .dashboard-latest [data-status-pill] {
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+  .dashboard-progress { font-size: 11px; }
+  .dashboard-progress-detail { font-size: 10px; }
+}
