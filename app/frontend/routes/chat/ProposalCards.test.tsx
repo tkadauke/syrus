@@ -938,9 +938,10 @@ describe("ProposalCard layout", () => {
             state_label: "Proposed",
             proposed: true,
             repository_slug: "tkadauke/syrus",
-            dependencies: [],
+            dependencies: ["first-child"],
             depends_on_job_ids: [1],
             dependency_requirements: [
+              { proposal_slug: "first-child", satisfaction_mode: "success" },
               {
                 job_id: 1,
                 satisfaction_mode: "deployment_stage",
@@ -959,6 +960,7 @@ describe("ProposalCard layout", () => {
 
     fireEvent.click(screen.getByText("Child"))
 
+    expect(screen.getByText("mode: success").parentElement).toHaveTextContent("first-child")
     expect(screen.getByText("mode: deployment stage · stage: staging")).toBeInTheDocument()
   })
 
