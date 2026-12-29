@@ -17,7 +17,7 @@ module Api
         def index
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
-          rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row)) }
+          rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
 
@@ -85,16 +85,16 @@ module Api
           @human = ::Incidents::Decisions.human!
         end
 
-        def serialize(row, eligible: row.policy.eligible?(@human))
+        def serialize(row, eligible: row.policy.eligible?(@human), decision: row.decision)
           data = row.slice(:id, :action, :revision, :rationale, :evidence)
           preview = row.audience_preview || {}
           data[:proposal] = row.proposal.except("repository_ids", "repository_id").merge(preview.except("repositories"))
           data[:repository_ids] = row.proposal["repository_ids"] if row.action == "file"
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution
-          data[:decision] = row.decision&.attribution
-          data[:can_decide] = !row.decision && eligible
-          data[:can_withdraw] = !row.decision && row.requester.actor_kind == "human" && row.requester.user_id == @human.id
+          data[:decision] = decision&.attribution
+          data[:can_decide] = !decision && eligible
+          data[:can_withdraw] = !decision && row.requester.actor_kind == "human" && row.requester.user_id == @human.id
           data
         end
       end
