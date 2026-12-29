@@ -107,7 +107,12 @@ it("shows incomplete check metadata without linking to an unauthorized rule", as
 })
 
 it("stages a full definition against the immutable version that was opened", async () => {
-  const draft = { sql: "SELECT id FROM owners", identity_columns: ["id"], settings: { max_rows: 50 } }
+  const draft = {
+    sql: "SELECT id FROM owners WHERE id > ?",
+    parameters: [{ name: "minimum", type: "integer", value: "9007199254740993" }],
+    identity_columns: ["id"],
+    settings: { max_rows: 50 }
+  }
   const version = { id: 5, number: 3, editable: true, draft }
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/versions")) return jsonResponse({ status: "stale_version" })
@@ -123,6 +128,7 @@ it("stages a full definition against the immutable version that was opened", asy
     </QueryClientProvider>
   )
   expect(await screen.findByLabelText("Read-only SQL query")).toHaveValue(draft.sql)
+  expect(screen.getByLabelText(/Parameters, consistency/)).toHaveValue(JSON.stringify({ parameters: draft.parameters, settings: draft.settings }, null, 2))
   const pagination = { columns: ["id"], page_size: 25 }
   const cursor = { strategy: "append_only", columns: ["id"] }
   fireEvent.change(screen.getByLabelText(/Keyset pagination/), { target: { value: JSON.stringify(pagination) } })
@@ -131,4 +137,43 @@ it("stages a full definition against the immutable version that was opened", asy
   expect(await screen.findByText(/stale_version/)).toBeVisible()
   const request = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/app/data_invariants/rules/4/versions")
   expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ expected_number: 3, draft: { ...draft, pagination, cursor } })
+})
+
+it("prevents rounding new integer binds and keeps the saved version's plan warnings on the rule page", async () => {
+  const rule = { id: 4, name: "Large owners", state: "draft", actions: [], versions: [{ id: 8, number: 1 }] }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/targets/3/rules"))
+      return jsonResponse({
+        rule_id: 4,
+        version_id: 8,
+        test: { status: "ok", explain: { full_scans: 1, index_scans: 0 }, warnings: ["review_full_scan_filters", "check_indexes_on_filter_and_order_columns"] }
+      })
+    if (String(url).endsWith("/rules/4")) return jsonResponse({ rule })
+    return jsonResponse(
+      String(url).endsWith("invariants") ? { targets: true } : { target: { id: 3, name: "Reports", adapter: "postgresql", actions: ["test", "edit"] } }
+    )
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets/3"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByLabelText("Read-only SQL query"), { target: { value: "SELECT id FROM owners WHERE id > ?" } })
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: rule.name } })
+  const options = screen.getByLabelText(/Parameters, consistency/)
+  const raw = '{"parameters":[{"name":"minimum","type":"integer","value":9007199254740993}]}'
+  fireEvent.change(options, { target: { value: raw } })
+  fireEvent.click(screen.getByRole("button", { name: "Test query" }))
+  expect(screen.getByText(/double quotes/)).toBeVisible()
+  expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+  fireEvent.change(options, { target: { value: raw.replace("9007199254740993", '"9007199254740993"') } })
+  fireEvent.click(screen.getByRole("button", { name: "Test and save version" }))
+  expect(await screen.findByText(rule.name)).toBeVisible()
+  const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/targets/3/rules"))
+  expect(JSON.parse(String(request?.[1]?.body)).draft.parameters[0].value).toBe("9007199254740993")
+  expect(screen.getByText(/1 full scans/)).toBeVisible()
+  expect(screen.getByText(/Full scan detected/)).toBeVisible()
+  expect(screen.getByText(/Check indexes/)).toBeVisible()
 })
