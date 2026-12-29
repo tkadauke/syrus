@@ -2,7 +2,7 @@ import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "@app/i18n"
 import { workerCapabilitiesText } from "@app/lib/workerCapabilities"
-import { insertionText } from "../proposalDisplay"
+import { dependencyModeLabel, insertionText } from "../proposalDisplay"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { MediaPreviewShell } from "../mediaPreviewShell"
 import { Badge, CardShell, displayValue, EmptyState, EntityReference, SectionLabel, StatePill } from "../toolCardUi"
@@ -103,7 +103,7 @@ function requirements(value: unknown) {
     if (!object(item)) return []
     const jobId = displayValue(item.job_id) || displayValue(item.depends_on_job_id)
     const target = displayValue(item.proposal_slug) || displayValue(item.depends_on) || displayValue(item.slug) || (jobId ? `JOB-${jobId}` : null)
-    const mode = displayValue(item.satisfaction_mode)?.replace(/_/g, " ")
+    const mode = dependencyModeLabel(displayValue(item.satisfaction_mode) || "success")
     const stage = displayValue(item.required_deployment_stage_name)
     const detail = [mode, stage ? i18n.t("chat:tool_card_stage", { stage }) : null].filter(Boolean).join(" · ")
     return target || detail ? [[target, detail].filter(Boolean).join(" — ")] : []
@@ -203,7 +203,9 @@ function collapsedSummary(context: ToolCardContext) {
   if (failure) return failure
   const outcome = parse(context)
   if (!outcome) return null
-  return i18n.t("chat:tool_card_epic_jobs_summary", { title: outcome.title || outcome.slug, state: outcome.state, count: outcome.children.length })
+  const summary = i18n.t("chat:tool_card_epic_jobs_summary", { title: outcome.title || outcome.slug, state: outcome.state, count: outcome.children.length })
+  const gates = outcome.children.flatMap((child) => child.requirements.map((gate) => `${child.slug} → ${gate}`))
+  return [summary, ...outcome.requirements, ...gates].join(" · ")
 }
 
 type DependencyProps = Pick<Outcome, "proposals" | "epics" | "jobs"> & { requirements?: string[] }

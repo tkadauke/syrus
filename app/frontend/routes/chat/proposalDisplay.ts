@@ -5,7 +5,7 @@
 // the initial dependency pills, adapt a child proposal into the editable
 // shape, and pick the confirm-button label. Lifting the types here lets the
 // proposal components move out of the 6k-line Chat.tsx next.
-import type { ChatProposal, ChatProposalChild, ChatProposalDependency } from "../../api/chats"
+import type { ChatProposal, ChatProposalChild, ChatProposalDependency, ChatProposalDependencyRequirement } from "../../api/chats"
 import i18n from "../../i18n"
 
 export type EditableProposal = Pick<ChatProposal, "id" | "kind" | "title" | "slug" | "body" | "proposed" | "epic_bundle" | "app_update_path"> & {
@@ -24,11 +24,27 @@ export type DependencyPill = {
   key: string
   label: string
   detail?: string
+  requirement?: ChatProposalDependencyRequirement
 }
 
-export function initialProposalDependencyPills(proposal: EditableProposal) {
+export function initialJobDependencyPills(proposal: EditableProposal): DependencyPill[] {
+  return (proposal.depends_on_job_ids || []).map((id) => ({
+    key: String(id),
+    label: `JOB-${id}`,
+    requirement: proposal.dependency_requirements?.find((entry) => entry.job_id === id) || { job_id: id, satisfaction_mode: "success" }
+  }))
+}
+
+export function initialProposalDependencyPills(proposal: EditableProposal): DependencyPill[] {
   const details = new Map((proposal.dependencies || []).map((dependency) => [dependency.slug, dependency.title]))
-  return (proposal.dependency_slugs || []).map((slug) => ({ key: slug, label: slug, detail: details.get(slug) }))
+  return (proposal.dependency_slugs || []).map((slug) => ({
+    key: slug,
+    label: slug,
+    detail: details.get(slug),
+    requirement:
+      proposal.dependency_requirements?.find((entry) => entry.proposal_slug === slug) ||
+      (proposal.epic_bundle || proposal.kind === "github_issue" ? undefined : { proposal_slug: slug, satisfaction_mode: "success" })
+  }))
 }
 
 export function editableChildProposal(child: ChatProposalChild): EditableProposal {
@@ -76,4 +92,10 @@ export function insertionText(insertion: NonNullable<ChatProposal["insertion"]>)
   const after = insertion.insert_after_slug || `JOB-${insertion.insert_after_job_id}`
   const before = insertion.insert_before_slug || (insertion.insert_before_job_id ? `JOB-${insertion.insert_before_job_id}` : null)
   return before ? i18n.t("chat:insertion_position", { after, before }) : i18n.t("chat:insertion_position_tail", { after })
+}
+
+export const dependencyModes = ["success", "landed", "closed", "deployment_stage"] as const
+
+export function dependencyModeLabel(mode: string) {
+  return dependencyModes.find((value) => value === mode) ? i18n.t(`chat:proposal_mode_${mode}`) : mode.replace(/_/g, " ")
 }
