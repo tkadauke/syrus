@@ -41,6 +41,18 @@ RSpec.describe StackRebasePlan do
     expect(described_class.base_branch_for(child, {})).to eq(parent.branch_name)
   end
 
+  it "selects the same rebase definitions in bulk and at dispatch across Epic boundaries" do
+    allow(Feature).to receive(:early_epic_dependency_execution_enabled?).and_return(true)
+    upstream, downstream = epic, epic
+    parent = stack_job(epic: upstream, number: 51)
+    child = stack_job(epic: downstream, number: 52, parent:)
+    jobs = [ parent, child ]
+    expect(RebaseWorkflowSelector.group_by_definition(jobs)).to eq("rebase" => [ parent ], "stack_rebase" => [ child ])
+    EpicDependency.create!(epic: downstream, depends_on_epic: upstream)
+    expect(RebaseWorkflowSelector.group_by_definition(jobs)).to eq("stack_rebase" => jobs)
+    expect(jobs.map { |job| RebaseWorkflowSelector.definition_for(job) }).to eq(%w[stack_rebase stack_rebase])
+  end
+
   it "traverses anchored downstream Epics in dependency order when enabled" do
     allow(Feature).to receive(:early_epic_dependency_execution_enabled?).and_return(true)
     epic_a, epic_b, epic_c = 3.times.map { epic }
