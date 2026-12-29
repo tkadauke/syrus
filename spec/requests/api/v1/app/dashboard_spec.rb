@@ -1519,7 +1519,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
         "jobs_count" => 4,
         "landed_jobs_count" => 2,
         "all_jobs_closed" => false,
-        "job_state_counts" => { "merged" => 2, "closed" => 1, "implemented" => 1 }
+        "job_state_counts" => { "merged" => 2, "cancelled" => 1, "implemented" => 1 }
       )
     end
 

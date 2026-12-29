@@ -20,6 +20,7 @@
     "merged": "Gemergt",
     "completed": "Abgeschlossen",
     "gave_up": "Aufgegeben",
+    "cancelled": "Abgebrochen",
     "closed": "Geschlossen",
     "pending": "Ausstehend",
     "preempted": "Verdrängt",
