@@ -16,6 +16,8 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(response).to have_http_status(:forbidden)
 
     [
+      [ "/api/v1/app/admin/plugin_installer/apply", {} ],
+      [ "/api/v1/app/admin/plugin_installer/publish", {} ],
       [ "/api/v1/app/admin/plugin_installer/stage", { archive: "invalid" } ],
       [ "/api/v1/app/admin/plugin_installer/stage_remove", { name: "weather" } ],
       [ "/api/v1/app/admin/plugin_installer/stage_release", { name: "weather", version: "1.0.0" } ],
@@ -23,6 +25,14 @@ RSpec.describe "API: plugin installer", type: :request do
       [ "/api/v1/app/admin/plugin_installer/lockfile", { lockfile: "invalid" } ]
     ].each do |path, params|
       post path, params: params
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  it "protects discards and release deletion from non-admin users" do
+    sign_in_as(Factories.user(admin: false))
+    %w[changes releases].each do |resource|
+      delete "/api/v1/app/admin/plugin_installer/#{resource}/1"
       expect(response).to have_http_status(:forbidden)
     end
   end
@@ -276,5 +286,96 @@ RSpec.describe "API: plugin installer", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(PluginRelease.count).to eq(0)
+  end
+
+  describe "saved releases and publication" do
+    let(:path) { "/api/v1/app/admin/plugin_installer" }
+    let(:upload) do
+      PluginRelease.create!(name: "weather", version: "1.0.0", content_digest: "b" * 64,
+        source: "upload", trust_label: "unsigned_local", size_bytes: 1, uploaded_by: admin).tap do |item|
+        item.archive.attach(io: StringIO.new("x"), filename: "weather.archive")
+      end
+    end
+
+    before { sign_in_as(admin) }
+
+    it "discards only the review, retains its access manifest and deletes only unused releases" do
+      change = PluginChange.create!(plugin_name: "weather", action: "install", plugin_release: upload,
+        capability_manifest: { "routes" => [ "/weather" ] }, status: "pending", staged_by: admin)
+      delete "#{path}/releases/#{upload.id}"
+      expect(response).to have_http_status(:conflict)
+      delete "#{path}/changes/#{change.id}"
+      expect(response).to have_http_status(:no_content)
+      get path
+      expect(response.parsed_body.fetch("pending_changes")).to be_empty
+      expect(response.parsed_body.fetch("available_releases").sole.fetch("id")).to eq(upload.id)
+
+      post "#{path}/stage_release", params: { release_id: upload.id }
+      expect(response.parsed_body.dig("capability_diff", "routes", "added")).to eq([ "/weather" ])
+      delete "#{path}/changes/#{response.parsed_body.fetch('id')}"
+      delete "#{path}/releases/#{upload.id}"
+      expect(response).to have_http_status(:no_content)
+      expect(PluginRelease.exists?(upload.id)).to be(false)
+    end
+
+    it "reports a committed change after publication fails and only applies a current manifest" do
+      change = PluginChange.create!(plugin_name: "weather", action: "install", plugin_release: upload,
+        capability_manifest: {}, status: "pending", staged_by: admin)
+      allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise(IOError, "storage offline")
+      post "#{path}/changes/#{change.id}/confirm"
+      expect(response.parsed_body.fetch("error")).to include("code" => "plugin_change_saved", "message" => "storage offline")
+      expect(change.reload.status).to eq("confirmed")
+      get path
+      expect(response.parsed_body).to include("pending_changes" => [], "publication" => "unpublished", "apply_required" => false)
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("unpublished")
+      post "#{path}/apply"
+      expect(response).to have_http_status(:conflict)
+      allow(PluginDesiredState::Publisher).to receive(:publish!).and_call_original
+      post "#{path}/publish"
+      expect(response).to have_http_status(:no_content)
+      get path
+      expect(response.parsed_body).to include("publication" => "published", "apply_required" => true)
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("pending_restart")
+      delete "#{path}/releases/#{upload.id}"
+      expect(response).to have_http_status(:conflict)
+      allow_any_instance_of(Admin::RestartService).to receive(:request).with(component: "all", force: true, source: "plugin_apply")
+      post "#{path}/apply"
+      expect(response).to have_http_status(:accepted)
+      get path
+      expect(response.parsed_body.fetch("apply_required")).to be(false)
+      PluginDesiredState.current.increment!(:revision)
+      get path
+      expect(response.parsed_body.fetch("publication")).to eq("unpublished")
+    end
+
+    it "detects an unpublished removal even when the revision has not advanced" do
+      installation = PluginInstallation.create!(plugin_name: "weather", plugin_release: upload)
+      revision = PluginDesiredState.current.revision
+      allow(PluginDesiredState::Publisher).to receive(:publish!).and_raise(IOError, "storage offline")
+      post "#{path}/stage_remove", params: { name: installation.plugin_name }
+      post "#{path}/changes/#{response.parsed_body.fetch('id')}/confirm"
+      expect(response.parsed_body.dig("error", "code")).to eq("plugin_change_saved")
+      expect(PluginDesiredState.current.revision).to eq(revision)
+      get path
+      expect(response.parsed_body).to include("publication" => "unpublished", "installations" => [], "pending_changes" => [])
+      delete "#{path}/releases/#{upload.id}"
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "checks the loaded version and errors before reporting health" do
+      allow(PluginDesiredState::Publisher).to receive(:publish!)
+      PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
+      record = PluginRecord.create!(name: "weather", config: {})
+      manifest = Struct.new(:name, :version).new("weather", "0.9.0")
+      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ manifest ])
+      get path
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("pending_restart")
+      manifest.version = release.version
+      get path
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("healthy")
+      record.update!(last_error_at: Time.current)
+      get path
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("degraded")
+    end
   end
 end

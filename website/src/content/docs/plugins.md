@@ -246,16 +246,26 @@ Plugins** or run `syrus plugin install PATH`. Syrus validates the package,
 checks its publisher signature and revocation status, stores the content by
 digest, and shows the declared routes, credential types, CLI commands,
 extension points, process roles, and requested public host APIs. This first
-step is staging only. The desired plugin set changes only after an explicit
+step is staging only. Installed plugins change only after an explicit
 confirmation (`--yes` provides that confirmation in scripts).
 
 The manifest is disclosure, not an in-process sandbox: installing a plugin
 does not grant its tools authority, and normal permission decisions still
 apply. Updates show additions and removals relative to the active release.
 Removal is staged and confirmed through the same flow. Older stored releases
-remain selectable, so installing a prior version provides rollback. After a
-confirmation, use **Apply changes** to synchronize the active set and restart
-the affected processes.
+remain selectable, so installing a prior version provides rollback.
+
+In **Admin → Plugins → External**, review added and removed access before
+confirming. **Discard** cancels a review. **Uninstall** starts a removal
+review. Under **Uploaded releases**, choose **Install** to reuse a saved
+package or **Delete** to permanently remove an unused copy. An **Unsigned
+local** upload has no publisher signature. Only install code you trust.
+
+If a change is saved but publication fails, choose **Retry publishing**.
+Restarting alone cannot load unpublished changes. Once published, **Apply
+changes** restarts all Syrus processes, including workers with active runs.
+Check **Convergence** while waiting for restart. If a plugin shows degraded
+health, check its errors and quarantine settings.
 
 `syrus plugin list` prints each external plugin's version, source, trust label,
 and health. `syrus plugin remove NAME` requires confirmation. The admin API can

@@ -49,6 +49,21 @@ class PluginDesiredState::Publisher
     end
   end
 
+  # A failed upload can roll back the revision increment after the installation
+  # committed. Compare the contents too, including an empty set after removal.
+  def publication_status(revision)
+    expected = manifest_for(revision)
+    return "published" if revision.zero? && expected[:plugins].empty?
+
+    published = JSON.parse(@service.download(MANIFEST_KEY), symbolize_names: true)
+    published == expected ? "published" : "unpublished"
+  rescue ActiveStorage::FileNotFoundError, JSON::ParserError
+    "unpublished"
+  rescue StandardError => error
+    Rails.error.report(error, handled: true)
+    "unknown"
+  end
+
   private
 
   def published?(manifest, key)
