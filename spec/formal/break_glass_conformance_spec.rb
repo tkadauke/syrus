@@ -145,6 +145,57 @@ RSpec.describe "Break-glass reservation conformance" do
 end
 
 RSpec.describe "Break-glass state effect conformance" do
+  include_context "break-glass state tools"
+
+  let(:job_start_states) do
+    {
+      "retry_after_failure" => "failed", "queue_reopened_retry" => "triaging",
+      "mark_implemented" => "running", "mark_failed" => "running",
+      "mark_no_change_needed" => "running", "force_fail" => "queued",
+      "approve" => "implemented", "unapprove" => "approved", "start_landing" => "approved",
+      "defer_landing" => "landing", "fail_landing" => "landing", "close" => "failed",
+      "reopen" => "closed", "reset_from_scratch" => "failed"
+    }
+  end
+
+  FormalConformance.cases("break_glass_effects").each do |row|
+    name = row.fetch("tool")
+    field = row.fetch("field")
+
+    it "matches the committed journal delta for #{row.except('entries')}" do
+      key, defaults, build = BreakGlassStateExamples::TOOLS.fetch(name)
+      owners = row.fetch("owners")
+      owner = owners.first == 1 ? job : other
+      target = instance_exec(owner, &build)
+      if name == "job_transition"
+        state = job_start_states.fetch(field)
+        metadata = %w[approved landing].include?(state) ? { approved_at: Time.current, approved_via: "operator" } : {}
+        target.update_columns(state:, validity: "valid", **metadata)
+      end
+      target.work_unit_members.create!(job: other, role: "member") if owners.size > 1
+      repair.work_unit.work_unit_locks.active.each(&:release!) unless row.fetch("authorized")
+
+      args = defaults.dup
+      args[:event] = field if args.key?(:event)
+      if args.key?(:column)
+        args[:column] = field
+        args[:old_value] = row.fetch("ready") ? target[field] : "stale"
+        args[:new_value] = "repair/branch" if field == "branch_name"
+      end
+      before = target.attributes
+      result = nil
+      expect { result = invoke(name, **args, key => target.id) }
+        .to change(BreakGlassEffect, :count).by(row.fetch("entries"))
+      if row.fetch("entries").zero?
+        expect(result).to have_key("error")
+        expect(target.reload.attributes).to eq(before)
+      else
+        expect(BreakGlassEffect.find(result.fetch("effect_id"))).to have_attributes(tool: name, subject: target)
+        expect(target.reload).to have_attributes(approved_via: "operator", approved_by_user: operator) if field == "approve"
+      end
+    end
+  end
+
   it "matches the model's tool inventory, Job events, AASM samples and closed column set" do
     tools = BreakGlass::StateTools::TOOLS.index_by(&:tool_name)
     rows = FormalConformance.cases("break_glass_effects")
