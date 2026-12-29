@@ -151,6 +151,25 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       expect(job.reload).to be_approved
       expect(unit.work_unit_locks.active.where(lock_key: key)).to be_empty
     end
+
+    # Regression: the step's own cancel cascaded to the Workflow first, with
+    # no cause, so the deferral's attributed cancel found it already cancelled
+    # and every deferred landing was recorded as an unattributed cancellation.
+    it "records the deferral as the cause of the Workflow's cancellation" do
+      other_job = Factories.job(user: user, repository: repository, pr_number: 8, branch_name: "syrus/issue-43-1")
+      other_workflow = Workflows::AutoMerge.instantiate(job: other_job)
+      attach_work_unit(other_workflow, state: "running").work_unit_locks.create!(lock_key: key)
+      allow(client).to receive(:merge_pull_request)
+
+      described_class.new(run).call
+
+      expect(workflow.reload).to be_cancelled
+      expect(run.reload).to be_cancelled
+      expect(step.reload).to be_cancelled
+      expect(workflow.artifact("cancelled_reason")).to eq("landing_deferred")
+      expect(workflow.artifact("cancellation")).to include("reason" => "landing_deferred")
+      expect(workflow.artifact("cancellation")["kind"]).not_to eq(Workflows::CancellationAttribution::UNATTRIBUTED_KIND)
+    end
   end
 
   # The gate passed, then several seconds of settling/mirroring/parity work
