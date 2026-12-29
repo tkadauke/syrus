@@ -104,6 +104,8 @@ retain their existing authentication.
   Rule view grants show settings. SQL and parameter values require edit
   access too. Saving requires edit and test access and gives the creator
   rule view access. Changing the schedule requires edit and activation access.
+  For external targets, the credential must also allow the person changing
+  the schedule to use it through the app, even if an administrator published the rule.
 - **Check history** requires separate check view access per rule. Open a
   check to see its trigger, version, bounds, work, timing, deferrals and
   failure code. Cursor permission reveals bound values. An incomplete check

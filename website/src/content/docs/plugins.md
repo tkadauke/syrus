@@ -1240,7 +1240,9 @@ overlap and reconciliation intervals. For example, enter
 Saving a version requires edit and test access. The rule page shows the test
 plan and warnings after saving. **Rules** shows immutable versions.
 Open the latest to edit it. Changing the schedule requires edit and
-activation access. **Check history** has its own per-rule view permission.
+activation access. For external targets, you also need access to the target’s
+credential through the app, even if an administrator published the rule.
+**Check history** has its own per-rule view permission.
 Each check reports its trigger, version, work, duration, truncation, deferrals
 and any failure code. Cursor values require cursor access.
 
