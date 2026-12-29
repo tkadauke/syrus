@@ -15,11 +15,7 @@ describe("job navigation context", () => {
     const context = createDashboardJobNavigationContext({
       currentJobId: 2,
       label: "Dashboard",
-      items: [
-        dashboardJob(1),
-        dashboardJob(2),
-        dashboardJob(3)
-      ],
+      items: [dashboardJob(1), dashboardJob(2), dashboardJob(3)],
       sourcePath: "/dashboard"
     })
 
@@ -31,11 +27,13 @@ describe("job navigation context", () => {
   })
 
   it("does not create a navigation context for a single listed job", () => {
-    expect(createDashboardJobNavigationContext({
-      currentJobId: 1,
-      label: "Dashboard",
-      items: [dashboardJob(1)]
-    })).toBeNull()
+    expect(
+      createDashboardJobNavigationContext({
+        currentJobId: 1,
+        label: "Dashboard",
+        items: [dashboardJob(1)]
+      })
+    ).toBeNull()
   })
 
   it("caps large dashboard snapshots to a window around the clicked job", () => {
@@ -56,8 +54,16 @@ describe("job navigation context", () => {
       currentJobId: 1,
       label: "Dashboard",
       items: [
-        dashboardJob(1, { repository: { slug: "acme/widgets", multiple_members: true }, owner_badge: { label: "jane@example.com", kind: "other_user" }, updated_at: "2026-09-11T11:00:00Z" }),
-        dashboardJob(2, { repository: { slug: "acme/widgets", multiple_members: false }, owner_badge: { label: "jane@example.com", kind: "other_user" }, updated_at: "2026-09-11T11:00:00Z" })
+        dashboardJob(1, {
+          repository: { slug: "acme/widgets", multiple_members: true },
+          owner_badge: { label: "jane@example.com", kind: "other_user" },
+          updated_at: "2026-09-11T11:00:00Z"
+        }),
+        dashboardJob(2, {
+          repository: { slug: "acme/widgets", multiple_members: false },
+          owner_badge: { label: "jane@example.com", kind: "other_user" },
+          updated_at: "2026-09-11T11:00:00Z"
+        })
       ]
     })
 
@@ -85,11 +91,7 @@ describe("job navigation context", () => {
     const context = createEpicJobNavigationContext({
       currentJobId: 12,
       label: "Epic Jobs",
-      items: [
-        epicJob(11),
-        epicJob(12),
-        epicJob(13)
-      ],
+      items: [epicJob(11), epicJob(12), epicJob(13)],
       epicId: 5
     })
 
@@ -98,11 +100,15 @@ describe("job navigation context", () => {
   })
 
   it("carries Job Detail tab state but drops source-specific diff params", () => {
-    expect(jobNavigationHref("/jobs/3", "/app-shell", "nav-token", "?tab=source&diff_base=aaa&diff_head=bbb")).toBe("/app-shell/jobs/3?tab=source&job_nav=nav-token")
+    expect(jobNavigationHref("/jobs/3", "/app-shell", "nav-token", "?tab=source&diff_base=aaa&diff_head=bbb")).toBe(
+      "/app-shell/jobs/3?tab=source&job_nav=nav-token"
+    )
   })
 
   it("preserves the path-based source tab while dropping source-specific diff params", () => {
-    expect(jobNavigationHref("/jobs/3", "/app-shell", "nav-token", "?diff_base=aaa&diff_head=bbb", "/app-shell/jobs/2/source")).toBe("/app-shell/jobs/3/source?job_nav=nav-token")
+    expect(jobNavigationHref("/jobs/3", "/app-shell", "nav-token", "?diff_base=aaa&diff_head=bbb", "/app-shell/jobs/2/source")).toBe(
+      "/app-shell/jobs/3/source?job_nav=nav-token"
+    )
   })
 
   it("updates a stale snapshot item's state to a job's live state", () => {

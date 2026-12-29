@@ -558,7 +558,12 @@ describe("RepositoryDetailRoute recent jobs configurable columns", () => {
     await screen.findByText("Merged")
     const pills = Array.from(document.querySelectorAll("td [data-work-tone]"))
     expect(pills.map((pill) => [pill.textContent, pill.getAttribute("data-work-tone")])).toEqual([
-      ["Merged", "success"], ["Closed", "neutral"], ["Gave up", "danger"], ["Paused", "warning"], ["Repairing", "info"], ["Landing", "info"]
+      ["Merged", "success"],
+      ["Closed", "neutral"],
+      ["Gave up", "danger"],
+      ["Paused", "warning"],
+      ["Repairing", "info"],
+      ["Landing", "info"]
     ])
     expect(pills[5].querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
     expect(screen.getAllByText("high")).toHaveLength(6)
