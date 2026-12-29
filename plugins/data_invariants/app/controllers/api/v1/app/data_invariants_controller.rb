@@ -12,7 +12,8 @@ module Api
 
         def index
           render json: { rules: views.allowed?("rules"), checks: views.allowed?("checks"),
-            violations: views.allowed?("violations"), targets: access.targets?, create_target: user.admin? }
+            violations: views.allowed?("violations"), targets: access.targets?, create_target: user.admin?,
+            local_target: user.admin? && DI::Database::LocalMysql.available?(access.context) }
         end
 
         def targets
@@ -28,6 +29,9 @@ module Api
         def create_target
           deny! unless user.admin?
           record = DI::Target.new(name: params.require(:name), adapter: params.require(:adapter))
+          unless DI::Target::EXTERNAL_ADAPTERS.include?(record.adapter)
+            deny! unless record.adapter == "syrus" && DI::Database::LocalMysql.available?(access.context)
+          end
           save_target(record)
         end
 
@@ -262,7 +266,7 @@ module Api
 
         def save_target(record)
           if params[:credential_id].present?
-            deny! if record.replica_credential_id || (record.persisted? && record.rules.exists?)
+            deny! if record.adapter == "syrus" || record.replica_credential_id || (record.persisted? && record.rules.exists?)
             record.credential_id = id(:credential_id)
             credential = access.actions.authorize_credential!(record)
             types = { "postgresql" => "data_invariants.postgresql", "mysql" => "mysql_db_browser.connection" }
