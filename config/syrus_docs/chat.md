@@ -941,11 +941,20 @@ proof that one individual Job landed, so Epic targets are rejected for this mode
 Use `closed` only for cleanup or teardown gates where the dependent Job should
 start once the target Job is terminal even if it was cancelled.
 For a rollout gate, use a stage declared in the upstream repository’s
-`deployment_stages`. Both `propose_job` and each child in
-`propose_epic_with_jobs` accept `dependency_requirements`. Each entry names
+`deployment_stages`. Use `dependency_requirements` on `propose_job` or on
+each child in `propose_epic_with_jobs`. Each entry names
 one existing `job_id` or a `proposal_slug` from this chat, including a sibling
 in the submitted bundle. Bare `depends_on_job_ids` and `depends_on` entries
 default to `success`.
+
+For a Job prerequisite shared by every child, set
+`epic.dependency_requirements` with the same modes and an external Job
+`proposal_slug` or existing `job_id`. Bare `epic.depends_on_job_ids` wait for
+successful closure. Reserve `epic.depends_on` and
+`epic.depends_on_proposal_slugs` for Epics. Either card can be confirmed
+first. A withdrawn Job card keeps the filed Epic blocked. A
+`deployment_stage` gate requires delivery to the named upstream stage,
+even after merge.
 
 To wait for production before the upstream Job exists, use
 `{"proposal_slug":"release-api","satisfaction_mode":"deployment_stage","required_deployment_stage_name":"production"}`.

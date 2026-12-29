@@ -529,6 +529,8 @@
     "waiting_for_epic_release": "Warte, bis {{slug}} seine Jobs freigibt",
     "waiting_on_dependency": "Warte auf eine Voraussetzung",
     "waiting_on_epic": "Warte auf Abschluss von {{slug}}",
+    "waiting_for_proposal": "Warte auf Bestätigung von {{slug}}",
+    "unavailable_proposal": "Vorschlag {{slug}} ist nicht mehr verfügbar",
     "waiting_to_merge": "Warte auf Merge von {{slug}}",
     "waiting_for_landing": "Warte darauf, dass {{slug}} landet",
     "waiting_for_deployment_stage": "Warte darauf, dass {{slug}} {{stage}} erreicht",

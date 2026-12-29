@@ -65,6 +65,7 @@ module Mcp::Tools
           github_issue_url: epic.github_issue_url,
           auto_approve_mode: epic.auto_approve_mode,
           goal_provenance: App::GoalProvenancePayload.for(epic),
+          depends_on_jobs: epic_job_requirements(epic),
           depends_on_epics: epic.depends_on_epics.order(:number).map { |dependency| epic_reference(dependency) },
           dependent_epics: epic.dependent_epics.order(:number).map { |dependent| epic_reference(dependent) },
           max_commits_behind_base: furthest_job&.commits_behind_base,
@@ -72,6 +73,25 @@ module Mcp::Tools
           created_at: epic.created_at&.iso8601,
           updated_at: epic.updated_at&.iso8601
         }
+      end
+
+      def epic_job_requirements(epic)
+        gates = epic.dependencies.where(depends_on_epic_id: nil)
+          .includes(:unresolved_chat_proposal, depends_on_job: [ :repository, :deployment_stage_statuses ]).order(:id)
+        visible_ids = Job.visible_to(current_user).where(id: gates.filter_map(&:depends_on_job_id)).pluck(:id).to_set
+        gates.filter_map do |gate|
+          if gate.pending?
+            card = gate.unresolved_chat_proposal
+            next unless card.direct_job_proposal?
+
+            target = { pending: true, unresolved_ref: card.slug, unresolved_ref_state: card.state }
+          else
+            next unless visible_ids.include?(gate.depends_on_job_id)
+
+            target = job_reference(gate.depends_on_job)
+          end
+          target.merge(App::DependencyGatePayload.for(gate), satisfied: gate.dependency_succeeded?)
+        end
       end
 
       def epic_reference(epic)

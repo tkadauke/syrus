@@ -1,10 +1,20 @@
 class ChatEpicProposalDependencyWirer
+  include ChatProposalDependencyHelpers
+
   def initialize(user:)
     @user = user
   end
 
   def wire_for!(proposal)
     return unless proposal&.epic
+
+    each_job_prerequisite(proposal) do |target, attributes|
+      validate_dependency_target!(target, **attributes)
+      reference = target.is_a?(Job) ? { depends_on_job: target } : { unresolved_chat_proposal: target }
+      gate = EpicDependency.find_or_initialize_by(epic: proposal.epic, **reference)
+      verify_requirement!(gate, attributes) if gate.persisted?
+      gate.update!(attributes) if gate.new_record?
+    end
 
     rewrite_resolved_tokens!(proposal)
     proposal.epic_dependency_tokens.each do |token|
@@ -18,6 +28,7 @@ class ChatEpicProposalDependencyWirer
   end
 
   def resolve_confirmed_proposal!(confirmed_proposal)
+    return resolve_job!(confirmed_proposal) if confirmed_proposal&.job_id
     return unless confirmed_proposal&.epic
 
     resolve_pending_dependencies_on!(confirmed_proposal)
@@ -38,6 +49,31 @@ class ChatEpicProposalDependencyWirer
 
   private
 
+  def resolve_job!(proposal)
+    job = proposal.job
+    EpicDependency.pending.where(unresolved_chat_proposal: proposal).lock.preload(epic: :user).find_each do |gate|
+      unless Job.visible_to(gate.epic.user).exists?(id: job.id)
+        raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: proposal.slug)
+      end
+
+      attributes = { satisfaction_mode: gate.satisfaction_mode, required_deployment_stage_name: gate.required_deployment_stage_name }
+      validate_dependency_target!(job, **attributes)
+      existing = EpicDependency.find_by(epic: gate.epic, depends_on_job: job)
+      if existing
+        verify_requirement!(existing, attributes)
+        gate.destroy!
+      else
+        gate.resolve!(depends_on_job: job)
+      end
+    end
+  end
+
+  def verify_requirement!(gate, attributes)
+    return if attributes.all? { |key, value| gate[key] == value }
+
+    raise ArgumentError, "duplicate dependency requirement for #{gate.depends_on_job&.slug || gate.unresolved_chat_proposal.slug}"
+  end
+
   # Holds the dependent Epic's admission open (via a pending EpicDependency
   # row -- see EpicDependency#pending?) while `token` names a sibling
   # proposal that exists but hasn't confirmed yet. Without this, a
@@ -53,7 +89,7 @@ class ChatEpicProposalDependencyWirer
     return if token.to_s.match?(/\Aepic:\d+\z/)
 
     target_proposal = proposal.chat_session.proposals.find_by(slug: token)
-    return unless target_proposal
+    return unless target_proposal&.epic?
     return if target_proposal.id == proposal.id
     return unless target_proposal.proposed?
 
