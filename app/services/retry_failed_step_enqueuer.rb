@@ -77,6 +77,15 @@ class RetryFailedStepEnqueuer
     :remediation_requires_new_attempt unless eligibility.eligible?
   end
 
+  def self.operator_resumable?(workflow, step)
+    eligibility = resume_eligibility(workflow:, failed_step: step)
+    return false unless eligibility.source_step == step && eligibility.step == step && step.failed?
+    return false if grade_loop_failure?(step) || eligibility.remediation.rebuild_unit?
+    return false if !eligibility.eligible? && !eligibility.remediation.source.in?(%i[step_declaration problem_default work_definition])
+
+    WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy.allows_recovery?(:resume_step, step)
+  end
+
   def self.fresh_workflow_required_for?(step)
     classification = failure_evidence_run(step)&.run_failure_classification&.classification
     return false if classification.blank?
@@ -293,7 +302,8 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil, verified_batch: nil)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil, verified_batch: nil,
+                 choice: nil, probe: nil, skip_override: nil, operator: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -306,6 +316,10 @@ class RetryFailedStepEnqueuer
     # failed Step, and the failed-step lookup may find none (only superseded
     # loop iterations failed).
     @rebuild_unit = rebuild_unit
+    @operator = operator
+    @choice = choice
+    @probe = probe
+    @skip_override = skip_override
     @verified_batch = verified_batch
     @availability_operation = availability_operation
   end
@@ -336,7 +350,23 @@ class RetryFailedStepEnqueuer
     :restart_grade_loop, :failed_step
 
   def call_with_locked_job
-    if @availability_operation
+    if @choice || @skip_override
+      checks = Repairs::Availability.new(workflow.job, workflow:)
+      if @choice
+        unless @operator && JobPolicy.new(@operator, workflow.job).manage_execution?
+          return failure(I18n.t("repairs.choice_stale"))
+        end
+        @selected = checks.offered_choices.find { |option| option.identity == @choice }
+        unless @selected && (@selected.operation != "recheck_external" || passed_probe?)
+          return failure(I18n.t("repairs.choice_stale"))
+        end
+      else
+        entry = checks.operator_retry(:override_gate)
+        return failure(entry.message) unless entry.available?
+      end
+      @failed_step = self.class.failed_step_for(workflow)
+      @disable_session_resume = true
+    elsif @availability_operation
       checks = Repairs::Availability.new(workflow.job, workflow:)
       availability = checks.public_send(@availability_operation)
       return failure(availability.message, reason_code: availability.reason_code) unless availability.available?
@@ -364,7 +394,7 @@ class RetryFailedStepEnqueuer
 
     remediation = eligibility.remediation
     return rebuild_merge_train if remediation.rebuild_unit?
-    return failure(eligibility.message) unless eligibility.eligible?
+    return failure(eligibility.message) unless eligibility.eligible? || @selected || @skip_override
     if (blocker = active_work_blocker)
       return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}", reason_code: blocker.reason_code)
     end
@@ -385,6 +415,7 @@ class RetryFailedStepEnqueuer
       WorkflowWorkspaceLifecycle.clear_routing_affinity!(workflow, actor: "retry_step", reason: "workspace holder unavailable")
       @disable_session_resume = true
     end
+    WorkflowOutcomeOverrides::ReviewGate.new(workflow, failed_step).consume!(@skip_override) if @skip_override
     consume_step_remediation_override!(recovery_source_step)
     reopen_workflow_for_retry!
     if grade_loop_restart_retry?(failed_step)
@@ -419,6 +450,14 @@ class RetryFailedStepEnqueuer
     if workflow.landing_workflow?
       job = workflow.job
       job.update_columns(landing_failure_reason: nil, landing_failure_code: nil) if job.landing_failure_reason.present? || job.landing_failure_code.present?
+    end
+
+    if @skip_override
+      unless failed_step.skip_with_reason!("operator_review_skip")
+        raise WorkflowOutcomeOverrides::Resumer::ResumeFailed, I18n.t("repairs.choice_stale")
+      end
+      StepDispatcher.advance_from(failed_step.reload)
+      return Result.new(run: @skip_override.step.latest_run, workflow:, step: failed_step, error: nil)
     end
 
     run = create_run_for!(failed_step)
@@ -610,7 +649,17 @@ class RetryFailedStepEnqueuer
     end
   end
 
+  def passed_probe?
+    @selected.source.artifacts.to_h["retry_probe_id"] == @probe&.id && @probe&.completed? && @probe.result_code == "passed" && @probe.user_id == @selected.source.user_id &&
+      @probe.provider == @selected.provider && @probe.details.to_h["retry_choice"] == @choice
+  end
+
   def build_run_for!(step)
+    if @selected
+      return step.runs.create!(job: workflow.job, trigger_kind: workflow.trigger_kind,
+        iteration: step.iteration, parent_session_id: retry_parent_session_id, **@selected.attributes)
+    end
+
     selected_provider = agent_provider || workflow.agent_provider
     same_provider = selected_provider == workflow.agent_provider
     step.runs.create!(

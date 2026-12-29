@@ -14,6 +14,24 @@ function payload(actions: Partial<JobDetailPayload["actions"]>, job: Record<stri
 }
 
 describe("RecoveryCard", () => {
+  it("submits a bound agent retry when the recovery requires an operator", () => {
+    const control = command()
+    const option = { path: "/retry?choice=bound", choice: "bound", label: "Retry with codex" }
+    const data = payload({
+      recovery_decision: {
+        kind: "undeclared",
+        recommended_action: "operator_only",
+        mode: "operator_only",
+        explanation: "Turn limit reached",
+        evidence: { source_workflow_id: 2 }
+      },
+      agent_retries: [option]
+    })
+    render(<RecoveryCard command={control} payload={data} />)
+    fireEvent.click(screen.getByRole("button", { name: option.label }))
+    expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: option.path })
+  })
+
   it("confirms closure separately from retry and binds release to the offered holder", () => {
     const control = command()
     const operations = ["close_no_change", "abandon", "hold", "release_lock"]

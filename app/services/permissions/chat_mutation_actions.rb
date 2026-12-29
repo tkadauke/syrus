@@ -44,6 +44,7 @@ module Permissions
       "reset_workspace" => operation("coding_workspace", "reset", DESTRUCTIVE, :high),
       "cancel_coding_checkout" => operation("coding_workspace", "cancel_checkout", DESTRUCTIVE, :high),
       "complete_implement_step" => operation("coding_workspace", "complete_implement", WORK_CONTROL, :high),
+      "refresh_push_credentials" => operation("coding_workspace", "refresh_push_credentials", WORK_CONTROL, :high),
       "open_in_coding_mode" => operation("coding_workspace", "open", WORK_CONTROL, :high),
       "submit_coding_changes" => operation("coding_workspace", "submit", WORK_CONTROL, :high),
       "runtime_start" => operation("runtime", "start", RUNTIME_CONTROL, :high),

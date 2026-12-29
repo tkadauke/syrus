@@ -15,6 +15,18 @@ models:
       spec/services/retry_jobs/rerun_graders_spec.rb checks the preceding
       replacement boundary separately from collector adjudication.
   mirrors:
+  - path: app/services/workflow_outcome_overrides/resumers/panel.rb
+    owner: Panel
+    method: apply_evidence
+    sha: 4dfdd574e29a33d6
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: consume!
+    sha: 74b4878f2686f5bf
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: reconcile_active_loop!
+    sha: e42b48335c735f37
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: rerun_graders!

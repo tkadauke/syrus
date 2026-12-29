@@ -21,6 +21,11 @@ class Installation < ApplicationRecord
     removed_at.blank?
   end
 
+  def renew_push_token!
+    refresh_token!
+    true
+  end
+
   def fresh_token
     return cached_token if cached_token.present? && cached_token_expires_at.present? && cached_token_expires_at > TOKEN_REFRESH_WINDOW.from_now
 
