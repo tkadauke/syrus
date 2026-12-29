@@ -50,6 +50,76 @@ RSpec.describe BreakGlass::Workspace do
     expect(source.join("tracked").read).to eq("unstaged")
   end
 
+  it "does not commit inherited files or push a diagnostics-only snapshot" do
+    seed(source)
+    source.join("tracked").write("staged")
+    git.run("add", "tracked", chdir: source.to_s)
+    source.join("tracked").write("unstaged")
+    source.join("untracked").write("private")
+    original = git.run("rev-parse", "HEAD", chdir: source.to_s)
+    workflow.set_artifact!("manual_agentic_run_push", true)
+    workflow.set_artifact!("manual_agentic_run_github_access", true)
+    step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
+    run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    handler = Steps::ManualAgenticRun.new(run)
+    expect(handler).to receive(:run_agent).with(prompt: include("Commit only intended repairs explicitly"))
+    handler.call
+
+    expect(git.run("rev-parse", "HEAD", chdir: workspace.path.to_s)).to eq(original)
+    expect(git.run("show", ":tracked", chdir: workspace.path.to_s)).to eq("staged")
+    expect(workspace.path.join("tracked").read).to eq("unstaged")
+    expect(git.run("status", "--porcelain", chdir: workspace.path.to_s)).to include("?? untracked")
+    expect(workflow.reload.artifact("manual_agentic_run_no_changes")).to be(true)
+
+    push_step = workflow.steps.create!(kind: "push", position: 1)
+    push = Steps::Push.new(Run.create!(job:, step: push_step, trigger_kind: workflow.trigger_kind, agent_provider: "claude"))
+    expect(push).not_to receive(:push_branch)
+    expect(push).to receive(:verify_manual_break_glass_outcomes!)
+    push.call
+  end
+
+  it "keeps inherited changes out of an explicit repair commit" do
+    seed(source)
+    source.join("tracked").write("unrelated")
+    git.run("add", "tracked", chdir: source.to_s)
+    git.run("update-ref", "refs/remotes/origin/#{repository.default_branch}", "HEAD", chdir: source.to_s)
+    workflow.set_artifact!("manual_agentic_run_push", true)
+    step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
+    run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    handler = Steps::ManualAgenticRun.new(run)
+    allow(handler).to receive(:persist_diff_review_version!)
+    expect(handler).to receive(:run_agent) do
+      workspace.path.join("fix").write("intended")
+      git.run("add", "fix", chdir: workspace.path.to_s)
+      git.run("commit", "--only", "-m", "fix", "--", "fix", chdir: workspace.path.to_s)
+    end
+    handler.call
+
+    expect(git.run("show", "HEAD:tracked", chdir: workspace.path.to_s)).to eq("original")
+    expect(git.run("show", ":tracked", chdir: workspace.path.to_s)).to eq("unrelated")
+    expect(run.reload.step_agent_diff).to include("intended")
+    expect(Workflows::BreakGlassRepair.skip_push?(workflow.reload)).to be_falsey
+  end
+
+  it "refuses a busy source even when recovery could be attempted" do
+    seed(source)
+    lock = WorkflowWorkspace.lock_path_for(failed)
+    FileUtils.mkdir_p(lock.dirname)
+    expect(WorkflowWorkspaceRecovery).not_to receive(:new)
+    File.open(lock, "w") do |file|
+      file.flock(File::LOCK_SH)
+      expect { workspace.setup }.to raise_error(described_class::Unavailable)
+    end
+    expect(workspace.path).not_to exist
+  end
+
+  it "refuses a source without Git metadata instead of switching to recovery" do
+    FileUtils.mkdir_p(source)
+    expect(WorkflowWorkspaceRecovery).not_to receive(:new)
+    expect { workspace.setup }.to raise_error(described_class::Unavailable)
+    expect(workspace.path).not_to exist
+  end
+
   it "never exposes a partially copied tree or retries from source on a copy failure" do
     seed(source)
     allow(FileUtils).to receive(:cp_r).and_raise(Errno::ENOSPC)
