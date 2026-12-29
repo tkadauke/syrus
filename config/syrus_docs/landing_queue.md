@@ -75,6 +75,13 @@ Landing failures are either deferrals or rejections. Deferrals keep approval and
 
 A failed Job keeps its approval so a landing that could not start can be restored to `approved`. That restoration requires a prior successful publication for the PR's current HEAD, including satisfied required-review gates for that exact commit; a passing check result or an older publication of the same branch is not enough. Retrying a failed Job starts a new attempt and withdraws that approval: the Job returns to `implemented` and needs approving again before it lands. Syrus never re-approves a Job from an approval it no longer holds.
 
+Automatic relaunches are bounded per Job, kind of work and failure code.
+A preserved train spends the same allowance as a queue relaunch. When the
+queue reports `landing_repair_exhausted`, inspect the failed Workflow and
+its recovery options. A provider change or different diagnostic wording
+does not grant a new allowance. A successful Workflow of that kind clears
+the relaunch circuit.
+
 A landing that cannot place a step on any live worker, including a worker that fails an environment check the step needs, keeps its approval and waits in `approved` (`waiting_for_capable_worker`) until a capable worker is live. It is not relaunched in the meantime.
 
 A landing that cannot start yet is parked rather than failed: a failed dependency, a stack or Job that is not ready, no live capable worker before its first Run, or a landing slot given up so a main-branch repair can land. It stays queued with the reason, returns the repository's landing slot, and is rechecked automatically, so a start refusal never fails the Workflow or spends a retry budget.

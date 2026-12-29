@@ -8,6 +8,7 @@ class RebaseAttemptGuard
   MEMORY_WRITE_RETRY_STORM_THRESHOLD = 2
 
   def self.cap_reached?(job, pr: nil)
+    return true if WorkEngine::RelaunchCircuit.open?(job, kinds: ATTEMPT_TRIGGER_KINDS)
     return true if permanently_blocked_by_provider_configuration?(job)
 
     workflows = consecutive_failed_agent_rebase_workflows(job, pr: pr)
@@ -32,12 +33,14 @@ class RebaseAttemptGuard
   # a sweep that ignores every guard turns one broken branch into an agent run
   # every few minutes for days.
   def self.permanently_blocked?(job, pr: nil)
+    return true if WorkEngine::RelaunchCircuit.open?(job, kinds: ATTEMPT_TRIGGER_KINDS)
     return true if permanently_blocked_by_provider_configuration?(job)
 
     permanently_blocked_by?(consecutive_failed_agent_rebase_workflows(job, pr: pr))
   end
 
   def self.cooling_down?(job, pr: nil)
+    return true if WorkEngine::RelaunchCircuit.open?(job, kinds: ATTEMPT_TRIGGER_KINDS)
     return true if permanently_blocked_by_provider_configuration?(job)
 
     return true if permanently_blocked_by?(consecutive_failed_agent_rebase_workflows(job, pr: pr))

@@ -512,6 +512,7 @@
     "landing_start_blocked_retrying": "Landing-Wiederholung geplant",
     "waiting_for_capable_worker": "Warte auf einen Worker, der dieses Landing ausführen kann",
     "urgent_job_active": "Dringender Job aktiv",
+    "landing_repair_exhausted": "Automatische Landing-Reparaturen ausgeschöpft. Prüfe den fehlgeschlagenen Workflow.",
     "rebase_cap_reached": "Rebase-Wiederholung nach wiederholten Fehlschlägen blockiert; manueller Rebase oder PR-Update erforderlich (Ablauf des Cooldowns allein hilft nicht, wenn der Fehler nicht vorübergehend war)",
     "ci_failure_in_progress": "CI-Fehler-Workflow läuft auf {{slug}}",
     "ci_repair_no_effective_change": "CI-Reparatur hat keine wirksame Änderung vorgenommen und Prüfungen schlagen weiterhin fehl auf {{slug}}",
