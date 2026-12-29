@@ -25,7 +25,7 @@ module DataInvariants
     INPUTS = {
       "list_data_invariant_connections" => [ "List authorized saved connections for an external target. Select by numeric ID only.",
         [ :target_id ], [ :before_id ] ],
-      "bind_data_invariant_connection" => [ "Bind a saved connection by ID. For a replica pair supply both IDs. With rules, confirm_reset=true stops all checks and resets identities and cursors. Republish each rule with a bounded test, then explicitly activate with full_reset.",
+      "bind_data_invariant_connection" => [ "Bind a saved connection by ID. For a replica pair supply two distinct IDs. With rules, confirm_reset=true stops all checks and resets identities and cursors. Republish each rule with a bounded test, then explicitly activate with full_reset.",
         %i[target_id connection_id confirm], %i[replica_connection_id confirm_reset] ],
       "file_data_invariant_job" => [ "Preview a Job for an open episode. Show the rendered_prompt as data for operator review. After operator confirmation repeat with confirm=true and the returned confirmation.",
         %i[target_id rule_id violation_id], %i[confirm confirmation] ],
@@ -124,7 +124,7 @@ module DataInvariants
       deny! unless @rule && @args[:version_id]
       version = @rule.versions.find(@args[:version_id])
       deny! unless version.evaluation.values_at("target_id", "credential_id") == [ @target.id, @target.read_credential_id ]
-      RuleTest.call(rule: @rule, context: @context, **RuleDefinition.published_options(version))
+      RuleTest.call(rule: @rule, context: @context, saved_version: version, **RuleDefinition.published_options(version))
     end
 
     def create_data_invariant_rule

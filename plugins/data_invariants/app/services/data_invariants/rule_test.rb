@@ -7,8 +7,8 @@ module DataInvariants
     TIMEOUT_MS = 5_000
     SAMPLE_SIZE = 5
 
-    def self.call(rule:, context:, cancelled: -> { false }, **draft)
-      new(cancelled).call(rule, context, draft)
+    def self.call(rule:, context:, cancelled: -> { false }, saved_version: nil, **draft)
+      new(cancelled).call(rule, context, draft, saved_version:)
     end
 
     # Keep source identity internal. The operator report remains redacted.
@@ -24,12 +24,18 @@ module DataInvariants
       }
     end
 
-    def call(rule, context, draft)
+    def call(rule, context, draft, saved_version: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       @report[:status] = catch(@stop) do
         check_cancelled!
         copy = rule.new_record? ? rule.dup : Rule.find(rule.id)
         stop!(:invalid_definition) unless copy.target
+        # Validate the same target snapshot the adapter will use, after reloading the rule.
+        if saved_version && Target::EXTERNAL_ADAPTERS.include?(copy.target.adapter)
+          binding = saved_version.evaluation.values_at("target_id", "credential_id", "connection_id")
+          raise ActiveRecord::RecordNotFound if copy.connection_changed? || !copy.target.read_connection_id ||
+            binding != [ copy.target_id, copy.target.read_credential_id, copy.target.read_connection_id ]
+        end
         @definition = RuleDefinition.draft(copy, **draft)
         @config = @definition.evaluation
         @report[:classification] = :read_only_select
