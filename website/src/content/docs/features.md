@@ -216,6 +216,14 @@ The Source tab browses every file at the selected revision. It loads the
 repository root first, then fetches each folder's direct children when the
 operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
+
+In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
+step and how many top-level steps are done. Skipped steps count as resolved.
+A grading loop counts once, even when it runs many graders or needs repairs.
+The line below the bar shows the current round’s grader count or repair round.
+The bar advances when the loop resolves. An approved Job can still show a
+running Workflow while it lands.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one

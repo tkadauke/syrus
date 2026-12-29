@@ -376,6 +376,38 @@ RSpec.describe App::DashboardPayload, :ci_only do
     end
   end
 
+  describe "latest workflow progress" do
+    it "reads one narrow batch for the page and refreshes on step-only changes" do
+      workflows = 3.times.map do |i|
+        job = Factories.job_record(user:, repository: repo, issue_number: i + 1, state: "running")
+        workflow = Workflow.create!(job:, trigger_kind: "initial", state: "running")
+        workflow.steps.create!(kind: "prepare", state: "running", position: 1)
+        workflow.steps.create!(kind: "implement", state: "queued", position: 2)
+        workflow
+      end
+      queries = []
+      capture = lambda do |*args|
+        sql = args.last[:sql]
+        queries << sql if sql.match?(/SELECT .*FROM ["`]?steps["`]? .*ORDER BY .*position/i)
+      end
+      rows = ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        call(subject: "job", section: "rows")[:items]
+      end
+      expect(queries.size).to eq(1)
+      expect(rows.pluck(:latest_workflow_progress)).to eq([ { step: "prepare", completed: 0, total: 2 } ] * 3)
+
+      workflow = workflows.first
+      workflow.steps.find_by!(kind: "prepare").update_columns(state: "skipped")
+      workflow.steps.find_by!(kind: "implement").update_columns(state: "running")
+      item = -> { call(subject: "job", section: "rows")[:items].find { |row| row[:id] == workflow.job_id } }
+      expect(item.call[:latest_workflow_progress]).to eq(step: "implement", completed: 1, total: 2)
+      workflow.update_columns(state: "succeeded", finished_at: Time.current)
+      expect(item.call[:latest_workflow_progress]).to be_nil
+      replacement = Workflow.create!(job: workflow.job, trigger_kind: "initial", state: "running")
+      expect(item.call).to include(latest_workflow_id: replacement.id, latest_workflow_progress: nil)
+    end
+  end
+
   describe "latest_workflow_started_at on job items" do
     it "exposes the started_at of the job's latest workflow, not the job's own started_at" do
       job = Factories.job_record(user: user, repository: repo, started_at: Time.zone.parse("2026-07-31T10:00:00Z"))
@@ -2011,6 +2043,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
         started_at: 5.minutes.ago
       )
       unit = attach_work_unit(workflow, state: "running", kind: "job_bundle", member_jobs: [ owner, member ])
+      workflow.steps.create!(kind: "prepare", state: "running")
 
       expect(unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%")).to exist
 
@@ -2032,6 +2065,9 @@ RSpec.describe App::DashboardPayload, :ci_only do
         latest_workflow_state: "running"
       )
       expect(items.fetch(member.id)[:latest_workflow_id]).not_to eq(stale_member_workflow.id)
+      [ owner, member ].each do |job|
+        expect(items.fetch(job.id)[:latest_workflow_progress]).to eq(step: "prepare", completed: 0, total: 1)
+      end
     end
 
     it "keeps approved pre-lane landing work approved while retaining workflow and queue metadata" do

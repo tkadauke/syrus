@@ -469,6 +469,15 @@ describe("applyAppEvent", () => {
     expect(dashboardInvalidationCount(invalidate)).toBe(2)
   })
 
+  it("refreshes dashboard rows when only a step changes on a running Job", () => {
+    vi.useFakeTimers()
+    const client = new QueryClient()
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    applyAppEvent(client, { ...event("job", 42), changed: ["step.updated", "state"], payload: { fields: { state: "running" } } })
+    vi.runOnlyPendingTimers()
+    expect(invalidationPredicate(invalidate, ["dashboard"])?.({ queryKey: ["dashboard", "rows", "?subject=job"] })).toBe(true)
+  })
+
   it("targets mounted dashboard list queries instead of an unused exact root key", () => {
     vi.useFakeTimers()
     const queryClient = new QueryClient()
