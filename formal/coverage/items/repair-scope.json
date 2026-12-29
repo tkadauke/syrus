@@ -1,0 +1,17 @@
+{
+  "area": "retries",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkEngine::RelaunchCircuit.open_job_ids",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "id": "repair-scope",
+  "title": "Unrelated terminal workflows cannot change the selected relaunch circuit",
+  "done_by": "RepairScope.unrelated_invisible, RepairScope.unrelated_preserves_exhaustion",
+  "notes": "Projection preserves the selected history for an arbitrary insertion from another definition. The exhaustion corollary models ordinary queue launches for a fixed Problem. Assumes one Job, increasing workflow ids, a consistent snapshot and the correct definition supplied by the caller and resolved from each WorkUnit or legacy trigger. Stack membership, registry lookup and SQL execution are checked separately in Ruby. Recorded charges are covered by RepairSelection."
+}
