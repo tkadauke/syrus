@@ -22,10 +22,7 @@ models:
       wait clamp (`wait_time_bound`) is RepairLadder::WAIT_CAP, applied to each
       probe wait by ProbeWait.decide (formal/SyrusModel/ProbeWait.lean). The planner and the executor read the same cursor under the
       Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
-      spec/services/work_engine/relaunch_circuit_spec.rb exercises selectRung
-      and surface_only_at_decision across failed Workflows, preserved attempts
-      and provider changes for the same Job, definition and Problem.
-
+      Terminal history and selection are checked separately by RepairSelection.
       '
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
@@ -82,28 +79,8 @@ models:
     sha: ecb38fc9049af6ce
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
-    method: self.open?
-    sha: 0531a8cf62168c32
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    method: self.problem
-    sha: 60ec462f157f56fb
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
     method: self.alternate_provider
     sha: aac80475d951bb93
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    method: used
-    sha: 0c71cc99c18b708b
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    method: open?
-    sha: 02fd25dfa25be94b
-  - path: app/services/work_engine/repair_planner.rb
-    owner: Base
-    method: ladder_plan
-    sha: 6d4860ffebc47767
   - path: app/services/work_engine/repair_planner.rb
     owner: Base
     method: plan_retry_step
@@ -324,14 +301,6 @@ models:
     owner: RepositoryConfigIssue
     method: open_from_problem!
     sha: 2e7824ffe71e06ae
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    method: initialize
-    sha: cccba13404333cb9
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    constant: OPERATION_BY_KIND
-    sha: aa2531c04d762a4e
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_default_provider_changed
@@ -343,8 +312,24 @@ models:
   - path: app/models/auto_retry_attempt.rb
     owner: AutoRetryAttempt
     method: same_attempt_retry?
-    sha: ea79336d7ac21c4e
+    sha: 1ab7893ee99d4f36
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: rebuild_train
     sha: 64ab94a32660f0ab
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    constant: SAME_ATTEMPT_RETRY_KINDS
+    sha: de73111f8bb2abe6
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: self.same_attempt?
+    sha: 17de5d8b958c7c1d
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: same_attempt_retry?
+    sha: 8cd3f00127c53d89
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: reschedule_if_active_work_owns_failed_step_retry
+    sha: 90c8a832995f5578

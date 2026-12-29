@@ -166,7 +166,8 @@ class MergeTrainDispatcher
   # member (MergeTrains::RunawayHold). Not skipped by `bypass_cooldown`: the
   # reconciler's rebuild repair passes it too, and was the fastest relaunch.
   def runaway_hold_reason(members)
-    MergeTrains::RunawayHold.reason_for(members)
+    MergeTrains::RunawayHold.reason_for(members) ||
+      WorkEngine::RelaunchCircuit.train_hold_reason(members, definition: TRAIN_KIND, rebuild: @bypass_cooldown)
   end
 
   def blocked_member_entry(members)
