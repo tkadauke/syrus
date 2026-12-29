@@ -435,7 +435,7 @@ module MysqlDbBrowser
     end
 
     # Guards against a slow/unreachable external host hanging a request,
-    # same posture as SchemaInspector#mysql_timeout_hint. Only literal
+    # same approach as the schema queries. Only literal
     # SELECT statements get the hint - MySQL's optimizer hint syntax must
     # immediately follow the SELECT keyword, so a `WITH ... SELECT` CTE is
     # left unhinted rather than mangled.
@@ -476,11 +476,15 @@ module MysqlDbBrowser
     end
 
     def audit!(statement:, read_only:, user:, success:, row_count: nil, error_message: nil, duration_ms: nil)
-      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement: statement, read_only: read_only)
+      # Rejections precede credential resolution. Only the synthetic blank
+      # statement marker is safe to retain without materializing a password.
+      blank_marker = "/* #{QueryAudit::TOOL_CALL_PREFIX}: #{tool_name} (blank statement) */"
+      statement = "/* SQL rejected before execution */" unless success || statement == blank_marker
+      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement:, read_only:)
       if success
-        QueryAudit.succeed!(audit, row_count: row_count, duration_ms: duration_ms)
+        QueryAudit.succeed!(audit, row_count:, duration_ms:)
       else
-        QueryAudit.fail!(audit, error_message: error_message, duration_ms: duration_ms)
+        QueryAudit.fail!(audit, error_message:, duration_ms:)
       end
     end
 
