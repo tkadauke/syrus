@@ -1031,6 +1031,15 @@ module Syrus
           register_contracts(STATIC_CONTRACTS)
         end
 
+        # Drops every alias before a code reload unloads the classes they
+        # point at. Plugin engines' to_prepare hooks run before the host's own
+        # (which reinstalls the aliases), so an alias left in place would hand
+        # them the unloaded class, whose lexical lookups no longer autoload.
+        # With the aliases gone, Host.const_missing resolves the fresh class.
+        def remove_aliases!
+          ALIASES.each_key { |name| Host.send(:remove_const, name) if Host.const_defined?(name, false) }
+        end
+
         private
 
         def install_aliases!
