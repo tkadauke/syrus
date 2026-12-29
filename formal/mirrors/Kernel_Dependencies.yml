@@ -82,8 +82,11 @@ models:
     constant: LEGACY_ALIASES
     sha: 25243abb46533077
   conformance:
-    mode: pending
-    note: A pure decision over (mode, upstream Job view); a fixture building upstream
-      Jobs over the closure classes, open states and flags would compare execution_dependency_satisfied?
-      and dependency_terminal_unsuccessful_for_execution? with satisfiedAfter and
-      terminal.
+    mode: fixture
+    oracle: dependency_execution
+    spec: spec/formal/dependency_execution_conformance_spec.rb
+    domain: >-
+      Open success dependencies outside a shared Epic. Cross every open state
+      (queued represents elsewhere) with repository equality, withdrawal and
+      PR readiness. A missing Run head SHA represents incomplete PR metadata.
+      Closed outcomes, same-Epic exceptions and other modes are outside this fixture.

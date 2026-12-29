@@ -1,3 +1,4 @@
+import SyrusModel.Kernel.Dependencies
 import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ClosedIntent
 import SyrusModel.WakeupChain
@@ -246,11 +247,45 @@ def runtimeRelayCallLiveness : Model :=
       ⟨"connected worker disappears while caller waits", "live", 1000, none, some 110⟩,
       ⟨"connected worker answers", "live", 1000, some 110, none⟩ ]
 
+/-! ## Ordinary success dependencies on open Jobs outside a shared Epic -/
+
+open Kernel.Deps in
+def dependencyStates : List (Open × String) :=
+  [(.implemented, "implemented"), (.approved, "approved"), (.landing, "landing"), (.elsewhere, "queued")]
+
+instance : ToJson Kernel.Deps.Open := ⟨enumToJson dependencyStates⟩
+instance : FromJson Kernel.Deps.Open := ⟨enumFromJson "parent state" dependencyStates⟩
+
+structure DependencyInput where
+  state : Kernel.Deps.Open
+  same_repository : Bool
+  pr_ready : Bool
+  withdrawn : Bool
+  deriving ToJson, FromJson
+
+structure DependencyOutput where
+  executable : Bool
+  strict : Bool
+  deriving ToJson
+
+open Kernel.Deps in
+def dependencyExecution : Model :=
+  Model.ofFn "dependency_execution" .fixture
+    (fun (i : DependencyInput) =>
+      let parent : JobView := {
+        closed := none, openState := i.state, sameRepository := i.same_repository,
+        prReady := i.pr_ready, approvalWithdrawn := i.withdrawn, sameEpic := false,
+        landedSha := false, stageReached := false }
+      ({ executable := satisfiedAfter .success parent, strict := succeeded .success parent } : DependencyOutput))
+    (dependencyStates.flatMap fun (state, _) =>
+      bools.flatMap fun same => bools.flatMap fun ready => bools.map fun revoked =>
+        ⟨state, same, ready, revoked⟩)
+
 def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair, invocationBinding,
-  invocationLiveness, runtimeRelayCallLiveness]
+  invocationLiveness, runtimeRelayCallLiveness, dependencyExecution]
 
 #guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32, 70, 5]
+#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32, 70, 5, 32]
 -- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
 #guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
   some (toJson ({ depth := some 1 } : WakeupChainOutput))
