@@ -88,7 +88,13 @@ def State.passes (s : State) : Gate → Bool
 /-- The stored mode selects the workspace gate after MCP resolves a recommendation.
     A stored auto action launches a new workflow. -/
 inductive RetryMode where
-  | auto | failedStep | retryFromSource | rerunGraders | implementation | refreshBase
+  | auto | failedStep | implementation | refreshBase | fromSource | rerunGraders
+
+def retryOperation : RetryMode → Operation
+  | .failedStep => .retryStep
+  | .fromSource => .retryFromSource
+  | .rerunGraders => .rerunGraders
+  | _ => .newAttempt
 
 def gates : Operation → List Gate
   | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
@@ -116,16 +122,9 @@ def gates : Operation → List Gate
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
 
-def retryGates : RetryMode → List Gate
-  | .failedStep => gates .retryStep
-  | .retryFromSource => gates .retryFromSource
-  | .rerunGraders => gates .rerunGraders
-  | _ => []
-
 theorem only_failed_step_reuses_workspace (mode : RetryMode) :
-    Gate.workspacePresent ∈ retryGates mode ↔ mode = .failedStep := by
-  cases mode <;> simp [retryGates, gates]
-
+    Gate.workspacePresent ∈ gates (retryOperation mode) ↔ mode = .failedStep := by
+  cases mode <;> simp [retryOperation, gates]
 theorem train_repairs_independent_of_workspace :
     Gate.workspacePresent ∉ gates .rebuildTrain ∧ Gate.workspacePresent ∉ gates .ejectMember ∧
     Gate.namedConflict ∈ gates .ejectMember := by decide
