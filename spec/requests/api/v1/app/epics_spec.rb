@@ -737,6 +737,21 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(epic.reload.dependencies.pluck(:depends_on_epic_id)).to eq([ blocker.id ])
   end
 
+  it "reports derived landing in both directions of an Epic dependency" do
+    sign_in_as(user)
+    upstream, downstream = %w[Upstream Downstream].each_with_index.map do |title, index|
+      epic = Factories.epic(user: user, repository: repository, title: title, state: "in_progress")
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: "landing")
+      epic
+    end
+    downstream.dependencies.create!(depends_on_epic: upstream)
+
+    get "/api/v1/app/epics/#{downstream.id}/dependencies"
+    expect(parse_body.dig("dependencies", 0, "work_status", "effective_state")).to eq("landing")
+    get "/api/v1/app/epics/#{upstream.id}/dependencies"
+    expect(parse_body.dig("dependents", 0, "work_status", "effective_state")).to eq("landing")
+  end
+
   it "rejects Epic dependencies that would create a cycle" do
     sign_in_as(user)
     epic = Factories.epic(user: user, repository: repository, title: "Chat search UI")

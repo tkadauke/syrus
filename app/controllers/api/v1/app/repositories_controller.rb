@@ -380,7 +380,10 @@ module Api
               preload_repository_detail_job_state(jobs)
             end
 
-            serialized_jobs = PerformanceLogging.phase("repository_detail.jobs_json", repository_id: repository.id, job_count: jobs.size) { jobs.map { |job| job_json(job) } }
+            serialized_jobs = PerformanceLogging.phase("repository_detail.jobs_json", repository_id: repository.id, job_count: jobs.size) do
+              statuses = ::App::WorkStatus.jobs_by_id(jobs, workflows: @repository_detail_latest_workflows_by_job_id)
+              jobs.map { |job| job_json(job, statuses.fetch(job.id)) }
+            end
             {
               jobs: serialized_jobs,
               provider_availability: @repository_detail_provider_availability_by_provider || {},
@@ -724,13 +727,13 @@ module Api
         end
 
 
-        def job_json(job)
+        def job_json(job, work_status)
           PerformanceLogging.phase("repository_detail.job.serialize", repository_id: job.repository_id, job_id: job.id) do
-            repository_detail_job_json(job)
+            repository_detail_job_json(job, work_status)
           end
         end
 
-        def repository_detail_job_json(job)
+        def repository_detail_job_json(job, work_status)
           workflow_agent_provider = PerformanceLogging.phase("repository_detail.job.workflow_agent_provider", repository_id: job.repository_id, job_id: job.id) do
             job.workflow_agent_provider
           end
@@ -748,6 +751,7 @@ module Api
             id: job.id,
             repository_slug: job.repository.slug,
             state: ::App::Presentation.job_summary_state(job),
+            work_status: work_status,
             priority: job.priority,
             issue_number: job.issue_number,
             issue_title: job.issue_title.to_s,

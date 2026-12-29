@@ -67,6 +67,20 @@ describe("job navigation context", () => {
     expect(context?.items[1].updatedAt).toBe("2026-09-11T11:00:00Z")
   })
 
+  it("keeps resolved stages for other Jobs in the stored jump list", () => {
+    const context = createEpicJobNavigationContext({
+      currentJobId: 11,
+      label: "Epic Jobs",
+      items: [
+        epicJob(11),
+        { ...epicJob(12), state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } },
+        { ...epicJob(13), state: "failed", work_status: { state: "failed", effective_state: "repairing", outcome: null } }
+      ]
+    })
+    const saved = readJobNavigationContext(storeJobNavigationContext(context))
+    expect(saved?.items.map((item) => item.state)).toEqual(["implemented", "merged", "repairing"])
+  })
+
   it("captures Epic jobs in their supplied linear order", () => {
     const context = createEpicJobNavigationContext({
       currentJobId: 12,
