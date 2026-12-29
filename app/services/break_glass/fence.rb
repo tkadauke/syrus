@@ -15,20 +15,31 @@ module BreakGlass
       rows = subjects.map { |ids| ids.symbolize_keys.transform_values { |values| Array(values).compact.map(&:to_i) } }
       all = ->(key) { rows.flat_map { |row| row.fetch(key, []) }.uniq }
       owners = Hash.new { |hash, key| hash[key] = Set.new }
-      Workflow.where(id: all.call(:workflow_ids)).pluck(:id, :job_id).each { |id, job| owners[[:workflow_ids, id]] << job }
-      Step.joins(:workflow).where(id: all.call(:step_ids)).pluck(:id, "workflows.job_id").each { |id, job| owners[[:step_ids, id]] << job }
-      Run.where(id: all.call(:run_ids)).pluck(:id, :job_id).each { |id, job| owners[[:run_ids, id]] << job }
+      # Run and Step issues may omit both the Workflow and the WorkUnit.
+      # Walk up to the owning Workflow without expanding unrelated work
+      # that happens to share its representative Job.
+      runs = Run.where(id: all.call(:run_ids)).pluck(:id, :job_id, :step_id)
+      steps = Step.where(id: all.call(:step_ids) | runs.map(&:last).compact).pluck(:id, :workflow_id)
+      workflows = all.call(:workflow_ids) | steps.map(&:last).compact
+      Workflow.where(id: workflows).pluck(:id, :job_id).each { |id, job| owners[[:workflow_ids, id]] << job }
       intents = all.call(:work_intent_ids)
       WorkIntent.where(id: intents, scope_type: "job").pluck(:id, :scope_id).each { |id, job| owners[[:work_intent_ids, id]] << job }
       units = WorkUnit.where(id: all.call(:work_unit_ids)).or(WorkUnit.where(work_intent_id: intents))
-        .pluck(:id, :work_intent_id, :scope_type, :scope_id)
+        .or(WorkUnit.where(workflow_id: workflows))
+        .pluck(:id, :work_intent_id, :scope_type, :scope_id, :workflow_id)
       WorkUnitMember.where(work_unit_id: units.map(&:first)).pluck(:work_unit_id, :job_id).each do |id, job|
         owners[[:work_unit_ids, id]] << job
       end
-      units.each do |id, intent, scope, job|
+      units.each do |id, intent, scope, job, workflow|
         members = owners[[:work_unit_ids, id]]
         members << job if scope == "job"
         owners[[:work_intent_ids, intent]].merge(members)
+        owners[[:workflow_ids, workflow]].merge(members) if workflow
+      end
+      steps.each { |id, workflow| owners[[:step_ids, id]].merge(owners[[:workflow_ids, workflow]]) }
+      runs.each do |id, job, step|
+        owners[[:run_ids, id]] << job
+        owners[[:run_ids, id]].merge(owners[[:step_ids, step]]) if step
       end
       rows.map do |row|
         jobs = row.fetch(:job_ids, []).to_set
@@ -56,6 +67,7 @@ module BreakGlass
     # The Job lock serializes reservation and mutation. Under REPEATABLE
     # READ, discovery before the lock may have pinned an older snapshot.
     def self.synchronize(job_ids, workflow: nil)
+      job_ids = job_sets([ { job_ids:, workflow_ids: [ workflow.id ] } ]).sole if workflow
       return yield(false) if job_ids.empty?
 
       ApplicationRecord.transaction do

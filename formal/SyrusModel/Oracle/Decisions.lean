@@ -597,7 +597,7 @@ def breakGlassFence : Model :=
   Model.ofFn "break_glass_fence" .sampled
     (fun (i : FenceInput) =>
       let active := if i.repair then [0] else []
-      let subjects := if i.affected then [1, 0] else [1]
+      let subjects := BreakGlass.subjectJobs [1] [if i.affected then [1, 0] else [1]]
       let held : List (Fin 3) := if i.extra then [0, 2] else [0]
       ({ allowMutation := BreakGlass.mayAct active subjects,
          allowTransfer := BreakGlass.canTake i.running i.repair,

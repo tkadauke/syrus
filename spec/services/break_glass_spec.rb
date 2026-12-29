@@ -29,6 +29,22 @@ RSpec.describe BreakGlass::Fence do
     expect(WorkEngine::RepairPlanner.call(result:).size).to eq(3)
   end
 
+  it "fences indirect stack subjects and stale plans when only a secondary member is under repair" do
+    primary = Factories.job_record(repository: job.repository, user: job.user, issue_number: 702)
+    stack = Workflow.create!(job: primary, trigger_kind: "stack_rebase", agent_provider: "claude")
+    attach_work_unit(stack, member_jobs: [ primary, job ], state: "blocked", blocked_reason: "auto_retry_backoff")
+    step = Step.create!(workflow: stack, kind: "prepare", position: 0)
+    source = Run.create!(job: primary, step:, trigger_kind: stack.trigger_kind, agent_provider: "claude")
+    subjects = [ issue(workflow_ids: [ stack.id ]), issue(step_ids: [ step.id ]), issue(run_ids: [ source.id ]) ]
+    result = double(issues: subjects + [ issue(job_ids: [ primary.id ]) ])
+    plans = WorkEngine::RepairPlanner.call(result:).first(3).map { |plan| plan.with(auto_executable: true) }
+
+    unit
+    expect(WorkEngine::RepairPlanner.call(result:).map(&:target_id)).to eq([ primary.id ])
+    executions = WorkEngine::RepairExecutor.call(result: double(repair_plans: plans))
+    expect(executions.map(&:message)).to eq([ "break-glass repair active" ] * 3)
+  end
+
   it "rechecks a reservation made after resolving the plan and before locking" do
     plan = WorkEngine::RepairPlanner.call(result: double(issues: [ issue(workflow_ids: [ workflow.id ]) ])).sole
     allow(described_class).to receive(:plan_jobs).and_wrap_original do |original, candidate|
