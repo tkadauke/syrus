@@ -284,9 +284,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
             {Object.entries(counts).map(([state, count]) => (
               <WorkStatusPill key={state} status={resolveJobStatus({ state })} count={count} />
             ))}
-            {payload.summary.dependency_edge_count > 0 ? (
-              <Pill tone="neutral">{t("dep", { count: payload.summary.dependency_edge_count })}</Pill>
-            ) : null}
+            {payload.summary.dependency_edge_count > 0 ? <Pill tone="neutral">{t("dep", { count: payload.summary.dependency_edge_count })}</Pill> : null}
             {payload.summary.blocked ? (
               <Pill tone="warning" wrap>
                 {payload.summary.blocked_reason ? translateBlockedReason(payload.summary.blocked_reason, t) : t("blocked")}
