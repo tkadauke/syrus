@@ -206,8 +206,12 @@ function collapsedSummary(context: ToolCardContext) {
   return i18n.t("chat:tool_card_epic_jobs_summary", { title: outcome.title || outcome.slug, state: outcome.state, count: outcome.children.length })
 }
 
-function Dependencies({ proposals, epics, jobs }: { proposals: string[]; epics: string[]; jobs: string[] }) {
-  if (proposals.length + epics.length + jobs.length === 0) return <span className="text-text-subtle">{i18n.t("chat:tool_card_none")}</span>
+type DependencyProps = Pick<Outcome, "proposals" | "epics" | "jobs"> & { requirements?: string[] }
+
+function Dependencies({ proposals, epics, jobs, requirements = [] }: DependencyProps) {
+  if (proposals.length + epics.length + jobs.length + requirements.length === 0) {
+    return <span className="text-text-subtle">{i18n.t("chat:tool_card_none")}</span>
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {proposals.map((slug) => (
@@ -218,6 +222,9 @@ function Dependencies({ proposals, epics, jobs }: { proposals: string[]; epics: 
       ))}
       {jobs.map((id) => (
         <EntityReference id={id} kind="job" key={`j-${id}`} />
+      ))}
+      {requirements.map((label) => (
+        <Badge key={label} wrap>{label}</Badge>
       ))}
     </div>
   )
@@ -285,7 +292,7 @@ function ChildCard({ child, index }: { child: Child; index: number }) {
                 <SectionLabel>{i18n.t("chat:tool_card_dependency_requirements")}</SectionLabel>
                 <div className="flex flex-wrap gap-1">
                   {child.requirements.map((label) => (
-                    <Badge key={label}>{label}</Badge>
+                    <Badge key={label} wrap>{label}</Badge>
                   ))}
                 </div>
               </div>
@@ -376,8 +383,7 @@ function renderExpanded(context: ToolCardContext) {
         ) : null}
         <div className="min-w-0 sm:col-span-2">
           <SectionLabel>{i18n.t("chat:tool_card_epic_dependencies")}</SectionLabel>
-          <Dependencies epics={outcome.epics} jobs={outcome.jobs} proposals={outcome.proposals} />
-          {outcome.requirements.map((label) => <Badge key={label}>{label}</Badge>)}
+          <Dependencies epics={outcome.epics} jobs={outcome.jobs} proposals={outcome.proposals} requirements={outcome.requirements} />
         </div>
       </dl>
       <div>
