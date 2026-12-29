@@ -186,9 +186,18 @@ func confirmPluginChange(command *cobra.Command, id int) error {
 	if err != nil {
 		return err
 	}
-	var result map[string]any
+	var result struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
 	if err := pluginInstallerJSON(command, http.MethodPost, creds, fmt.Sprintf("/api/v1/app/admin/plugin_installer/changes/%d/confirm", id), strings.NewReader("{}"), "application/json", &result); err != nil {
 		return err
+	}
+	if result.Error != nil && result.Error.Code == "plugin_change_saved" {
+		fmt.Fprintf(command.OutOrStdout(), "Desired plugin state saved. Publication failed (%s). Check Admin > Plugins before restarting.\n", result.Error.Message)
+		return nil
 	}
 	fmt.Fprintln(command.OutOrStdout(), "Desired plugin state updated. Apply changes to restart the fleet.")
 	return nil

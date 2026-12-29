@@ -59,6 +59,24 @@ func TestPluginRemoveRequiresConfirmationAndConfirmsWithYes(t *testing.T) {
 	}
 }
 
+func TestPluginConfirmationReportsSavedButUnpublishedChange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"restart_required":false,"error":{"code":"plugin_change_saved","message":"storage offline"}}`)
+	}))
+	defer server.Close()
+	writePluginTestCredentials(t, server.URL)
+	command := NewRootCommand()
+	command.SetContext(t.Context())
+	var output strings.Builder
+	command.SetOut(&output)
+	if err := confirmPluginChange(command, 7); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "state saved. Publication failed (storage offline)") || strings.Contains(output.String(), "Apply changes") {
+		t.Fatalf("output = %q", output.String())
+	}
+}
+
 func TestPluginInstallUploadsArchiveAndConfirms(t *testing.T) {
 	confirmed := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
