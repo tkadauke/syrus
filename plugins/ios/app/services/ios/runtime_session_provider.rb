@@ -83,7 +83,10 @@ module Ios
       params = config.slice(:device_name, :os_version, :udid, :scheme, :workspace, :project, :destination).compact_blank
         .merge(workspace_path: delivery.local_path)
       sweep_orphaned_sources(worker_key)
-      result = relay(worker_key).call(HANDLER_KEY, "start_session", params, session: runtime_session.id, deadline: START_DEADLINE)
+      # A distinct RPC makes older relays fail closed instead of silently
+      # ignoring an isolation option and returning a shared device.
+      method = runtime_session.run_id && !runtime_session.chat_session_id ? "start_review_session" : "start_session"
+      result = relay(worker_key).call(HANDLER_KEY, method, params, session: runtime_session.id, deadline: START_DEADLINE)
       device = result.to_h
       facts = {
         "simulator_udid" => device["simulator_udid"], "simulator_name" => device["device_name"],
@@ -258,6 +261,7 @@ module Ios
       return true if runtime_session.relay_worker_key.blank?
 
       params = { simulator_udid: runtime_session.metadata["simulator_udid"] }.compact
+      params[:review] = true if runtime_session.run_id && !runtime_session.chat_session_id
       begin
         call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
       ensure
