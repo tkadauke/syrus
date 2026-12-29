@@ -354,6 +354,20 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:each).and_yield({ "id" => 1 })
     end
 
+    it "honors the MySQL agent access switch and the chat credential allowlist for bounded tests" do
+      chat = ChatSession.create!(user: user)
+      args = options.except(:expected_number).merge(context: McpToolContext.from_chat_session(chat))
+      connection.update!(agentic_access_enabled: false)
+      expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
+      connection.update!(agentic_access_enabled: true)
+      credential.update!(allowed_tools: [ "mysql_db_browser_admin" ])
+      expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
+      expect(Mysql2::Client).not_to have_received(:new)
+      credential.update!(allowed_tools: [ "mysql_db_browser_execute_query" ])
+      expect(DataInvariants::RuleTest.call(**args)[:status]).to eq(:ok)
+      expect(Mysql2::Client).to have_received(:new).once
+    end
+
     it "checks the published version with its brokered login, clock and read-only snapshot" do
       version = DataInvariants::RuleVersions.publish!(**options)
       DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
