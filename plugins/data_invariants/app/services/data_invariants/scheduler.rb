@@ -106,7 +106,7 @@ module DataInvariants
 
         usage = check.runtime_usage.to_h
         count = usage.fetch("deferrals", 0)
-        next check.stop!("skipped", code) if count >= 3
+        next check.stop!("skipped", code) if count >= RuntimeBudget::MAX_DEFERRALS
 
         check.update!(state: "queued", scheduled_at: Time.current + rand(30..60), started_at: nil,
           runtime_usage: usage.merge("deferrals" => count + 1), failure: { code: code })
