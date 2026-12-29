@@ -328,7 +328,9 @@ on the prepared workspace worker or establish its relay always fails the review
 step, so missing terminal coverage cannot be reported as a successful skip.
 
 For an iOS app, enable the iOS plugin and connect a Mac relay with Xcode,
-an iOS simulator, `idb`, and `idb_companion`. Set the project path relative to
+an iOS simulator, `idb`, and `idb_companion`. The host running the review
+tools needs libvips and the `images` bundle group for PNG validation.
+Set the project path relative to
 the repository root. Replace the scheme, launch arguments, and checkpoint
 with values for your app.
 

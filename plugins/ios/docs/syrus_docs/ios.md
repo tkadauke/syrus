@@ -183,7 +183,9 @@ failed setup stops the review before the reviewer starts.
 The reviewer uses `runtime_inspect` for the accessibility tree and
 `runtime_snapshot` for an intermediate image. At Home, call
 `runtime_capture_artifact` with `checkpoint_label: "Home"` to save the PNG
-in the Job’s Visual review evidence. A failed capture returns an error.
+in the Job’s Visual review evidence. The host running the review tools needs
+libvips and the `images` bundle group to decode screenshots. The Mac relay
+doesn't need them. An unreadable PNG returns an error and saves no evidence.
 Check the result before reporting the checkpoint as captured.
 
 ## iOS Simulator runtime sessions
