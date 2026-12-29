@@ -52,7 +52,7 @@ function stagingConnection(overrides: Record<string, unknown> = {}) {
 
 function setupFetchMock(
   initial = [stagingConnection()],
-  options: { createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
+  options: { widePreview?: boolean; createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
 ) {
   let connections = initial
   let nextId = Math.max(0, ...initial.map((connection) => connection.id)) + 1
@@ -332,18 +332,19 @@ function setupFetchMock(
     }
     if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/schema\/app_staging\/tables\/users\/content/.test(url) && method === "GET") {
       const params = new URLSearchParams(url.split("?")[1] || "")
+      const oversized = options.widePreview && params.get("offset") === "2"
       return Promise.resolve(
         jsonResponse({
           available: true,
           statement: "SELECT * FROM `app_staging`.`users` LIMIT 51 OFFSET 0",
           read_only: true,
           columns: ["id", "email"],
-          rows: [
+          rows: oversized ? [] : [
             [1, "grace@example.com"],
             [2, "ada@example.com"]
           ],
-          row_count: 2,
-          truncated: false,
+          row_count: oversized ? 0 : 2,
+          truncated: Boolean(options.widePreview),
           duration_ms: 3,
           generated_at: "2026-01-01T00:00:00Z",
           filter_schema: [
@@ -369,7 +370,8 @@ function setupFetchMock(
           filter: params.get("q") ? { and: [] } : null,
           page: Number(params.get("page")) || 1,
           per_page: 50,
-          has_more: false
+          has_more: Boolean(options.widePreview && !oversized),
+          next_offset: options.widePreview && !oversized ? 2 : undefined
         })
       )
     }
@@ -926,6 +928,22 @@ describe("MysqlConnections", () => {
       expect(screen.getByRole("region", { name: "Table content" })).toHaveClass("flex", "h-full", "min-h-0", "flex-col", "overflow-y-auto")
     })
 
+    it("continues a short preview at its actual offset and can go back from an oversized row", async () => {
+      const { calls } = setupFetchMock([stagingConnection({ engine: "postgresql" })], { widePreview: true })
+      renderConnections("/db_browser")
+      fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
+      fireEvent.click(await screen.findByText("app_staging"))
+      fireEvent.click(await screen.findByText("users"))
+      await screen.findByText("grace@example.com")
+      fireEvent.click(screen.getByRole("button", { name: "Next" }))
+      expect(await screen.findByText(/first row exceeds the preview limit/)).toBeInTheDocument()
+      expect(calls.some(({ url }) => url.includes("/tables/users/content") && url.includes("offset=2"))).toBe(true)
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled()
+      fireEvent.click(screen.getByRole("button", { name: "Previous" }))
+      expect(await screen.findByText("grace@example.com")).toBeInTheDocument()
+      expect(screen.getByText("Page 1")).toBeInTheDocument()
+    })
+
     it("keeps table filtering and sorting server-backed while showing dashboard-style sort indicators", async () => {
       const { calls } = setupFetchMock()
       renderConnections("/db_browser?q=eyJhbmQiOltdfQ")
@@ -995,9 +1013,10 @@ describe("MysqlConnections", () => {
 
       fireEvent.click(await screen.findByText("accounts"))
 
-      expect(await within(contentRegion).findByText("Acme")).toBeInTheDocument()
-      expect(within(contentRegion).getByRole("columnheader", { name: /id/ })).toBeInTheDocument()
-      expect(within(contentRegion).getByRole("columnheader", { name: /name/ })).toBeInTheDocument()
+      const accountsRegion = screen.getByRole("region", { name: "Table content" })
+      expect(await within(accountsRegion).findByText("Acme")).toBeInTheDocument()
+      expect(within(accountsRegion).getByRole("columnheader", { name: /id/ })).toBeInTheDocument()
+      expect(within(accountsRegion).getByRole("columnheader", { name: /name/ })).toBeInTheDocument()
     })
 
     it("reorders result columns by dragging headers", async () => {
