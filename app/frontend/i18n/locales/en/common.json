@@ -478,6 +478,7 @@
     "landing_start_blocked_retrying": "Landing retry scheduled",
     "waiting_for_capable_worker": "Waiting for a worker that can run this landing",
     "urgent_job_active": "Urgent job active",
+    "landing_repair_exhausted": "Automatic landing repairs exhausted. Review the failed workflow.",
     "rebase_cap_reached": "Rebase retry blocked after repeated failures; manual rebase or a PR update is required (cooldown expiry alone won't help if the failure wasn't transient)",
     "ci_failure_in_progress": "CI failure workflow in progress on {{slug}}",
     "ci_repair_no_effective_change": "CI repair made no effective change and checks are still failing on {{slug}}",

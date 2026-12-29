@@ -381,6 +381,17 @@ class MergeTrainFailureHandler
     attempt = nil
     scheduled_at = Time.current + PRESERVED_RELAUNCH_DELAY
     ActiveRecord::Base.transaction do
+      Workflow.lock.where(id: @workflow.id).pick(:id)
+      return true if @workflow.auto_retry_attempts.pending.lock.exists?
+      code = failure_policy_retry_classification
+      if Problem::REQUIRED_REVISIONS.key?(code)
+        return refuse_preservation("the required revision must be restored before retrying")
+      end
+      cursor = RepairLadderCursor.lock_for(job: @workflow.job, agent_provider: relaunch_agent_provider, problem_code: code)
+      circuit = WorkEngine::RelaunchCircuit.new(@workflow, code)
+      if !cursor.automatic_attempt_available? || circuit.open?
+        return refuse_preservation("automatic relaunch budget exhausted")
+      end
       # Tier 1 of the remediation resolution rule (see Remediation::Resolver):
       # a runtime patch on this one step instance. Without it the merge-train
       # retry policy answers `rebuild_unit` for every step kind preservation
@@ -398,7 +409,7 @@ class MergeTrainFailureHandler
         agent_provider: relaunch_agent_provider,
         failure_classification: failure_policy_retry_classification,
         retry_kind: AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND,
-        attempt_number: failure_policy_attempt_number,
+        attempt_number: cursor.next_attempt_number,
         scheduled_at: scheduled_at
       )
 
@@ -704,7 +715,7 @@ class MergeTrainFailureHandler
   end
 
   def failure_policy_retry_classification
-    failed_run&.run_failure_classification&.classification || failed_run&.agent_outcome.to_s.presence || "unknown"
+    WorkEngine::RelaunchCircuit.problem(failed_run) || @workflow.problem_code.presence || "unknown"
   end
 
   def merge_train

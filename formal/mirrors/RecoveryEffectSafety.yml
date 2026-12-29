@@ -49,7 +49,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: self.dispatch_action
-    sha: acb2ee5864169661
+    sha: 6de22f5a422485a4
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: scheduled_in_place_step_retry?

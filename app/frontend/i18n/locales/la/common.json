@@ -478,6 +478,7 @@
     "landing_start_blocked_retrying": "Iteratio landing statuta",
     "waiting_for_capable_worker": "Exspectatur operarius qui hoc landing exsequi potest",
     "urgent_job_active": "Opus urgens activum",
+    "landing_repair_exhausted": "Reparationes automaticae exhaustae sunt. Inspice cursum operis qui defecit.",
     "rebase_cap_reached": "Iteratio rebase post defectus iteratos prohibita; rebase manuale aut renovatio PR necessaria (finis morae solus non auxiliabitur si defectus non transiens fuit)",
     "ci_failure_in_progress": "Cursus defectus CI in {{slug}} procedit",
     "ci_repair_no_effective_change": "Reparatio CI nihil efficax mutavit et examina adhuc deficiunt in {{slug}}",
