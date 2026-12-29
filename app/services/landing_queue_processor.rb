@@ -219,7 +219,7 @@ class LandingQueueProcessor
   def entries(scope = Job.all)
     reset_blockage_caches!
     position = 0
-    landing_units(scope).flat_map do |unit|
+    landing_units(scope.preload(:job_approvals)).flat_map do |unit|
       unit.jobs.map do |job|
         position += 1
         Entry.new(
@@ -228,7 +228,7 @@ class LandingQueueProcessor
           landing_unit_key: unit.key,
           blocker_jobs: unit.blocker_jobs,
           dependency_edges: unit.dependency_edges,
-          **blockage_for(job)
+          **blockage_for(job, approvals: job.job_approvals.to_a)
         )
       end
     end
@@ -731,8 +731,8 @@ class LandingQueueProcessor
     @delivery_policies_by_repository_id[job.repository_id] ||= DeliveryPolicy.for(repository: job.repository)
   end
 
-  def landing_approval_satisfied?(job)
-    LandingApprovalGate.satisfied?(job, policy: delivery_policy_for(job))
+  def landing_approval_satisfied?(job, approvals: nil)
+    LandingApprovalGate.satisfied?(job, policy: delivery_policy_for(job), approvals:)
   end
 
   def release_main_health_blocked_landing_slots_for_repair_jobs!(queue_entries)
@@ -862,7 +862,7 @@ class LandingQueueProcessor
     LandingBundleAssembler.ready_for_job?(job)
   end
 
-  def blockage_for(job, consume_override: false)
+  def blockage_for(job, consume_override: false, approvals: nil)
     if job.landing?
       return blocked({ key: "landing_paused" }) if job.user.landing_paused? || job.owner_user&.landing_paused?
 
@@ -891,7 +891,7 @@ class LandingQueueProcessor
       check_blocker.call({ key: "urgent_job_active" })
     end
     check_blocker.call({ key: "waiting_epic_release" }) if job.blocked_by_epic_before_execution?
-    return blocked({ key: "approval_not_satisfied" }) unless landing_approval_satisfied?(job)
+    return blocked({ key: "approval_not_satisfied" }) unless landing_approval_satisfied?(job, approvals:)
     # Same idea, epicless: once a same-tier bundle is forming, keep the
     # Job in :approved with a clear reason instead of letting it try to
     # land solo — JobBundleDispatcher picks the group up atomically.

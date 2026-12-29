@@ -51,7 +51,7 @@ RSpec.describe GithubClient do
 
   it "raises when the user has no github_token" do
     bare = Factories.user
-    expect { GithubClient.new(bare) }.to raise_error(ArgumentError)
+    expect { GithubClient.new(bare) }.to raise_error(GithubCredentialsUnavailable)
   end
 
   describe "#repository_default_branch" do
@@ -286,7 +286,7 @@ RSpec.describe GithubClient do
       bare = Factories.user
       repo = Factories.repository(user: bare)
 
-      expect { GithubClient.for(repository: repo) }.to raise_error(ArgumentError, /github_token/)
+      expect { GithubClient.for(repository: repo) }.to raise_error(GithubCredentialsUnavailable, /github_token/)
     end
 
     context "with membership-level installation" do

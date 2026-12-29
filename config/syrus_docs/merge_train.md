@@ -126,6 +126,11 @@ active trains, approvals and open, mergeable pull requests at their recorded
 commits before confirmation and again before dispatch. A missing recorded
 head prevents this repair. A rebuild grants no new approvals.
 
+If Syrus cannot authenticate with GitHub, it stops before confirmation.
+Ask the affected Job creators to check their GitHub tokens in **Settings →
+Credentials**, or ask an administrator to restore GitHub App access to the
+repository. Then retry the repair.
+
 If the build identifies a conflicting Job, **Eject and rebuild** or
 `eject_train_member(job_id, reason)` defers that Job and withdraws its approval.
 The remaining Jobs must be able to land without it in their original order.
