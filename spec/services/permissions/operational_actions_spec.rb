@@ -51,6 +51,7 @@ RSpec.describe Permissions::OperationalActions do
     expect(ordinary[:effects]).not_to include(:credential_use, :external_write)
     expect(break_glass).to include(risk: :high)
     expect(break_glass[:effects]).to include(:credential_use, :external_write)
+    expect(descriptor.classify(job_id: 7, github_access: true, state_mutations: true)).to include(risk: :critical)
     expect(destructive).to include(risk: :critical)
     expect(destructive[:effects]).to include(:destructive)
   end
