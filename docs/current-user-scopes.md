@@ -284,6 +284,7 @@ admin-only:
   - plugins/agent_activity/app/controllers/api/v1/app/admin/agent_activity_controller.rb
   - plugins/agent_insights/app/controllers/api/v1/app/admin/insights_controller.rb
   - plugins/build_cache/app/controllers/api/v1/app/admin/build_cache_controller.rb
+  - plugins/data_invariants/app/controllers/api/v1/app/admin/data_invariants_controller.rb
   - app/controllers/api/v1/app/admin/console_controller.rb
   - app/controllers/api/v1/app/admin/environment_policy_controller.rb
   - app/controllers/api/v1/app/admin/github_app_controller.rb
@@ -549,6 +550,7 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `app/controllers/api/v1/app/auth_controller.rb` | admin-only | Public auth status uses `Current.user` only to report whether the current session is authenticated. |
 | `app/controllers/api/v1/app/base_controller.rb` | admin-only guard | Defines the JSON `require_admin` guard used by SPA admin controllers and local admin-only actions. |
 | `plugins/build_cache/app/controllers/api/v1/app/admin/build_cache_controller.rb` | admin-only | Stamps the current admin as requester/confirmer on `AdminBuildCacheClearRequest` create/confirm, for audit. |
+| `plugins/data_invariants/app/controllers/api/v1/app/admin/data_invariants_controller.rb` | admin-only | Rule activation runs the required database test with `Current.user` as the administrator requesting credential access. |
 | `app/controllers/api/v1/app/admin/console_controller.rb` | admin-only | Builds console payloads with the current admin as actor. |
 | `app/controllers/api/v1/app/admin/environment_policy_controller.rb` | admin-only | Updates the app-wide coworker environment policy and records the current admin as actor for `AdminAction` audit logging. |
 | `app/controllers/api/v1/app/admin/github_app_controller.rb` | admin-only | Builds GitHub App manifests using the current admin's identity/contact context. |
