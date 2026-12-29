@@ -20,7 +20,13 @@
     "invalid": {
       "min_jobs_since_last_run": 2,
       "max_jobs_since_last_run": 1
-    }
+    },
+    "additional_invalid": [
+      {
+        "min_jobs_since_last_run": 2,
+        "max_jobs_since_last_run": 2
+      }
+    ]
   },
   "agent_insight_suggestions": {
     "valid": {
