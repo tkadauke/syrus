@@ -359,7 +359,11 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       git = stub_git(handler)
       allow(handler).to receive(:run_agent)
 
-      handler.call
+      loads = 0
+      count_memberships = ->(event) { loads += 1 if event.payload[:name] == "MergeTrainMember Load" }
+      ActiveSupport::Notifications.subscribed(count_memberships, "sql.active_record") { handler.call }
+      expect(loads).to eq(1)
+      expect(train.members.pluck(:head_sha)).to eq(%w[basesha123 basesha123])
 
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/master", chdir: "/tmp/ws")
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/syrus/issue-1", chdir: "/tmp/ws")
