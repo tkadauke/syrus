@@ -344,6 +344,10 @@ rebases holding approved or landing Jobs for an hour. It also reports
 reconciler events from the last 24 hours that formal proofs say should
 never occur. Each successful complete scan can resolve missing identities.
 
+Provider outages count failures and successes from the agentic steps
+currently available on the target. Enabling or disabling a plugin can
+change which runs count across the full 30-day window.
+
 Use a database with the current Syrus schema. Refresh the landing queue
 snapshot before checking branch capacity. Retry checks need three hours
 of failure history written by upgraded workers to cover the full lookback.
