@@ -580,6 +580,33 @@ structure BreakGlassOutput where
   remaining : Bool
   deriving ToJson, FromJson
 
+structure FenceInput where
+  running : Bool
+  repair : Bool
+  affected : Bool
+  extra : Bool
+  deriving ToJson, FromJson
+
+structure FenceOutput where
+  allowMutation : Bool
+  allowTransfer : Bool
+  reservedKeys : List Nat
+  deriving ToJson, FromJson
+
+def breakGlassFence : Model :=
+  Model.ofFn "break_glass_fence" .sampled
+    (fun (i : FenceInput) =>
+      let active := if i.repair then [0] else []
+      let subjects := if i.affected then [1, 0] else [1]
+      let held : List (Fin 3) := if i.extra then [0, 2] else [0]
+      ({ allowMutation := BreakGlass.mayAct active subjects,
+         allowTransfer := BreakGlass.canTake i.running i.repair,
+         reservedKeys := (BreakGlass.keys 0 1 held).map Fin.val |>.eraseDups } : FenceOutput))
+    ([false, true].flatMap fun running =>
+      [false, true].flatMap fun repair =>
+        [false, true].flatMap fun affected =>
+          [false, true].map fun extra => ⟨running, repair, affected, extra⟩)
+
 def breakGlass : Model :=
   Model.ofFn "break_glass" .sampled
     (fun (i : BreakGlassInput) =>
@@ -2053,13 +2080,13 @@ def operatorRepairs : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 16, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

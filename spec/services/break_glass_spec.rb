@@ -24,9 +24,33 @@ RSpec.describe BreakGlass::Fence do
     execution = WorkEngine::RepairExecutor.call(result: double(repair_plans: [ old ])).sole
     expect(execution).to have_attributes(status: "skipped", message: "break-glass repair active")
     indirect = old.with(affected_ids: {}, target_type: "Workflow", target_id: workflow.id)
-    expect(described_class.covers_plan?(indirect)).to be(true)
+    expect(described_class.plan_jobs(indirect)).to include(job.id)
     unit.mark_terminal!("cancelled")
     expect(WorkEngine::RepairPlanner.call(result:).size).to eq(3)
+  end
+
+  it "rechecks a reservation made after resolving the plan and before locking" do
+    plan = WorkEngine::RepairPlanner.call(result: double(issues: [ issue(workflow_ids: [ workflow.id ]) ])).sole
+    allow(described_class).to receive(:plan_jobs).and_wrap_original do |original, candidate|
+      original.call(candidate).tap { unit }
+    end
+    execution = WorkEngine::RepairExecutor.call(result: double(repair_plans: [ plan.with(auto_executable: true) ])).sole
+    expect(execution.message).to eq("break-glass repair active")
+  end
+
+  it "batches indirect owners across the planning pass" do
+    unit
+    other = Factories.job_record
+    issues = Array.new(8) do
+      candidate = Workflow.create!(job: other, trigger_kind: "initial", agent_provider: "claude")
+      issue(workflow_ids: [ candidate.id ])
+    end
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/SELECT .*FROM ["`]workflows["`]/i) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      expect(described_class.unfenced(issues)).to eq(issues)
+    end
+    expect(queries.size).to eq(1)
   end
 
   it "never displaces a running owner" do
@@ -70,10 +94,19 @@ RSpec.describe BreakGlass::Fence do
     old = "a" * 40
     tip = "b" * 40
     command = "#{old} #{tip} refs/heads/main\0report-status\n"
-    body = format("%04x", command.bytesize + 4) + command + "0000PACK"
-    journal.call(method: "POST", path: "/#{job.repository.slug}.git/git-receive-pack", body:) do
-      double(success?: true, status: 200)
-    end
+    packet = ->(line) { format("%04x", line.bytesize + 4) + line }
+    body = packet.call(command) + packet.call("#{old} #{tip} refs/heads/other\n") + "0000PACK"
+    path = "/#{job.repository.slug}.git/git-receive-pack"
+    rejected = packet.call("unpack ok\n") + packet.call("ng refs/heads/main denied\n") + packet.call("ng refs/heads/other denied\n") + "0000"
+    expect do
+      journal.call(method: "POST", path:, body:) { double(success?: true, status: 200, body: rejected) }
+    end.not_to change(BreakGlassEffect, :count)
+    status = packet.call("unpack ok\n") + packet.call("ok refs/heads/main\n") + packet.call("ng refs/heads/other denied\n") + "0000"
+    wire = packet.call("\x02progress") + packet.call("\x01" + status[0...7]) + packet.call("\x01" + status[7..]) + "0000"
+    journal.call(method: "POST", path:, body:) { double(success?: true, status: 200, body: wire) }
+    effect = BreakGlassEffect.where(run:).order(:id).last
+    expect(effect.before_value).to eq("refs/heads/main" => old)
+    expect(effect.after_value.fetch("refs")).to eq("refs/heads/main" => tip)
     expect(BreakGlassEffect.where(run:).order(:id).last.inverse).to eq(
       "restore_refs" => { "refs/heads/main" => { "sha" => old, "expected" => tip } }
     )
