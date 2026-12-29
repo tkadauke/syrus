@@ -5,6 +5,10 @@ delivered, replaced, declined, gave up, external, bookkeeping, or cancelled.
 The registry also declares whether a reason counts as success and whether it
 requires a Job, PR, or Epic reference or an explanatory note.
 
+Job details, the Job jump list, Epic progress, and recent repository Jobs
+distinguish **Merged**, **No change needed**, and **Gave up**. A cancelled
+Job shows **Closed**. That label alone does not indicate success.
+
 Agents close Jobs with `close_job`; they must choose a registered reason and
 provide every required reference and note. Declined outcomes require operator
 confirmation. Human UI and CLI closes may omit a reason; Syrus records those
