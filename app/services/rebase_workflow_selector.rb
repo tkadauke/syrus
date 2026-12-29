@@ -4,25 +4,13 @@ class RebaseWorkflowSelector
   def self.instantiate(job:, artifacts: nil, agent_provider: nil, pr: nil, base_branch: nil, requested_by: "system")
     RebaseRequestOrigin.for(requested_by)
     artifacts = (artifacts || {}).merge("requested_by" => requested_by.to_s)
-    if stack_rebase?(job)
-      WorkUnits::Launcher.instantiate(
-        kind: "stack_rebase",
-        job: job,
-        artifacts: artifacts,
-        agent_provider: agent_provider,
-        pr: pr,
-        base_branch: base_branch
-      )
-    else
-      WorkUnits::Launcher.instantiate(
-        kind: "rebase",
-        job: job,
-        artifacts: artifacts,
-        agent_provider: agent_provider,
-        pr: pr,
-        base_branch: base_branch
-      )
-    end
+    WorkUnits::Launcher.instantiate(
+      kind: definition_for(job), job:, artifacts:, agent_provider:, pr:, base_branch:
+    )
+  end
+
+  def self.definition_for(job)
+    stack_rebase?(job) ? "stack_rebase" : "rebase"
   end
 
   def self.stack_rebase?(job)
