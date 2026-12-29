@@ -1403,6 +1403,7 @@ en:
     retry_from_source: "Retry from source"
     source_warning: "Retry from %{source} at %{sha}. The fresh checkout excludes unpublished commits, uncommitted changes and local session state."
     state_authority: "Allow the agent to approve this Job, change execution states, cancel or requeue work, release locks, retire work units and change the branch or PR number."
+    failed_tree: "a writable snapshot of %{workflow}, or verified source without local edits if the workspace is unavailable"
     state_requires_access: "State mutations require break-glass GitHub access."
     publish_to: "Publish branch %{branch} for %{repo}#%{number}."
     target_changed: "The confirmed publication target is missing or has changed. Request a new confirmation."
