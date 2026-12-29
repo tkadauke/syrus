@@ -2978,7 +2978,7 @@ RSpec.describe ChatTurnJob, :ci_only do
   end
 
   it "moves pending action cards from the initiating user message to the producing tool call" do
-    job = Factories.job(repository: repository)
+    job = Factories.job(repository: repository, pr_number: 17)
     pending_action = chat.pending_actions.create!(
       action: "rebase_job",
       payload: { "job_id" => job.id },
@@ -3014,7 +3014,7 @@ RSpec.describe ChatTurnJob, :ci_only do
   end
 
   it "anchors multiple pending actions in one turn to their own producing tool calls" do
-    rebase_job = Factories.job(repository: repository)
+    rebase_job = Factories.job(repository: repository, pr_number: 17)
     retry_job = Factories.job(repository: repository, issue_number: 43)
     rebase_action = chat.pending_actions.create!(
       action: "rebase_job",

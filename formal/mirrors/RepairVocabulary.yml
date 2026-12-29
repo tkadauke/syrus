@@ -9,6 +9,18 @@ models:
       accepted and refused state for the executable repair operations, compares the
       serialized offer with the real executor, and pins later-child operations hidden.
   mirrors:
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: repair_availability_entry
+    sha: a90757ef16c72556
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: resumable_run
+    sha: c66c6bbb221f997d
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: active_retry_run?
+    sha: f1391b55cf4bfc71
   - path: app/models/job.rb
     owner: Job
     method: has_pull_request?

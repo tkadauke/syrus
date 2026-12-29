@@ -5,6 +5,15 @@ RSpec.describe BulkRefreshRetrySequenceJob do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
+  before do
+    # The enqueuer is stubbed with pre-created refresh workflows. Isolate
+    # sequencing from the checkpoint and duplicate-launch checks as well.
+    allow(BaseRefreshRetryEligibility).to receive(:call) do |job:, source_workflow_id:|
+      BaseRefreshRetryEligibility::Result.new(eligible: true, workflow: job.workflows.find(source_workflow_id),
+        checkpoint: instance_double(RunCheckpoint, id: 1, commit_sha: "a" * 40), message: nil)
+    end
+  end
+
   def failed_source(job)
     Workflow.create!(job: job, trigger_kind: "initial", state: "failed",
       started_at: 10.minutes.ago, finished_at: 1.minute.ago)
