@@ -33,7 +33,7 @@ module Mcp::Tools
 
         with_provider_call(
           session, kind: "capture_artifact",
-          commit: ->(result) { persist_workflow_capture(owner, result, artifact_type: artifact_type, checkpoint_label: checkpoint_label) }
+          commit: ->(result) { persist_workflow_capture(owner, session, result, artifact_type: artifact_type, checkpoint_label: checkpoint_label) }
         ) do |provider|
           provider.snapshot(session.id, { artifact_type: artifact_type, checkpoint_label: checkpoint_label }.compact)
         end
@@ -41,24 +41,35 @@ module Mcp::Tools
 
       private
 
-      def persist_workflow_capture(owner, result, artifact_type:, checkpoint_label:)
+      def persist_workflow_capture(owner, session, result, artifact_type:, checkpoint_label:)
         return unless owner.is_a?(Run)
 
-        content = result.to_h[:content] || result.to_h["content"]
-        image = Array(content).find do |block|
-          block.to_h[:type].to_s == "image" || block.to_h["type"].to_s == "image"
+        snapshot = result.to_h.symbolize_keys
+        image = Array(snapshot[:content]).find do |block|
+          block.to_h.symbolize_keys[:type].to_s == "image"
         end
-        return unless image
+        # Some providers already store the workflow attachment themselves.
+        return if !image && snapshot[:document_id].present?
+        raise "runtime capture returned no screenshot" unless image
 
-        image = image.to_h
+        image = image.to_h.symbolize_keys
+        data = image[:data]
+        raise "runtime capture returned an empty screenshot" if data.blank?
+
+        metadata = {
+          "runtime_session_id" => session.id,
+          "provider_key" => session.provider_key,
+          "target_name" => session.metadata.dig("visual_review_target", "name"),
+          "checkpoint_label" => checkpoint_label.presence
+        }.compact
         response = SyrusMcp::SubmitVisualArtifactTool.call(
           type: artifact_type.presence || "visual_review_runtime_screenshot",
           title: checkpoint_label.presence || "Runtime screenshot",
-          image_base64: image[:data] || image["data"],
-          content_type: image[:mimeType] || image["mimeType"] || image[:mime_type] || image["mime_type"],
-          server_context: { run: owner }
+          image_base64: data,
+          content_type: image[:mimeType] || image[:mime_type],
+          server_context: { run: owner, runtime_capture: metadata }
         )
-        raise "runtime screenshot could not be persisted" if response.error?
+        raise "runtime screenshot could not be persisted: #{response.content.first[:text]}" if response.error?
       end
     end
   end
