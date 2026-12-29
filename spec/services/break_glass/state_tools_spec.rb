@@ -1,48 +1,7 @@
 require "rails_helper"
 
 RSpec.describe BreakGlass::StateTools do
-  let(:operator) { Factories.user(admin: true) }
-  let(:job) { Factories.job_record(state: "failed") }
-  let(:other) { Factories.job_record(state: "failed") }
-  let(:repair) { workflow_for(job, "break_glass_repair", "running") }
-  let(:caller_run) { run_for(repair, "break_glass_repair", "running") }
-  let(:entries) { McpToolRegistry.entries(surface: :workflow).index_by(&:tool_name) }
-
-  def workflow_for(owner, kind = "initial", state = "queued")
-    Workflow.create!(job: owner, trigger_kind: kind, agent_provider: "claude", state:)
-  end
-
-  def run_for(workflow, kind = "implement", state = "queued")
-    step = Step.create!(workflow:, kind:, state:, position: 0)
-    Run.create!(job: workflow.job, step:, state:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
-  end
-
-  def stale_unit(owner)
-    scope = { kind: "initial", scope_type: "job", scope_id: owner.id, repository: owner.repository }
-    intent = WorkIntent.create!(**scope, state: "requested")
-    unit = WorkUnit.create!(**scope, work_intent: intent, workflow: workflow_for(owner, "initial", "failed"), state: "failed")
-    unit.work_unit_members.create!(job: owner, role: "primary")
-    unit.work_unit_locks.create!(lock_key: "repo:test:#{owner.id}")
-    unit
-  end
-
-  def invoke(name, **args)
-    response = entries.fetch(name).tool.call(server_context: { run_id: caller_run.id }, **args)
-    JSON.parse(response.content.first.fetch(:text))
-  end
-
-  before do
-    # The single-database test environment has no live Solid Queue broker.
-    allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ {
-      hostname: "broker", capability_diagnostics: {}, queues: %w[runs runs_gh_broker],
-      capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
-    } ])
-    attach_work_unit(repair, state: "running")
-    RecoveryIntervention.create!(job:, resulting_workflow: repair, actor_id: operator.id, actor_type: "operator",
-      action: "break_glass", origin: "chat", recovery_mode: "current_pr_branch", recovery_kind: repair.trigger_kind,
-      performed_at: Time.current)
-    caller_run
-  end
+  include_context "break-glass state tools"
 
   it "only advertises these mutations to the dedicated repair role and Step" do
     tools = described_class::TOOLS
@@ -51,17 +10,40 @@ RSpec.describe BreakGlass::StateTools do
     expect(McpToolRegistry.tools(surface: :chat) & tools).to be_empty
   end
 
-  {
-    "job_transition" => [ :job_id, { event: "retry_after_failure" }, ->(owner) { owner }, { "state" => "queued" } ],
-    "workflow_transition" => [ :workflow_id, { event: "cancel" }, ->(owner) { workflow_for(owner) }, { "state" => "cancelled" } ],
-    "step_transition" => [ :step_id, { event: "cancel" }, ->(owner) { run_for(workflow_for(owner)).step }, { "state" => "cancelled" } ],
-    "run_transition" => [ :run_id, { event: "cancel" }, ->(owner) { run_for(workflow_for(owner)) }, { "state" => "cancelled" } ],
-    "release_lock" => [ :lock_id, {}, ->(owner) { stale_unit(owner).work_unit_locks.last }, { "active_lock_key" => nil } ],
-    "retire_work_unit" => [ :work_unit_id, {}, ->(owner) { stale_unit(owner) }, { "state" => "failed" } ],
-    "cancel_stale_work" => [ :workflow_id, {}, ->(owner) { workflow_for(owner) }, { "state" => "cancelled" } ],
-    "reenqueue_work" => [ :run_id, {}, ->(owner) { run_for(workflow_for(owner)) }, { "state" => "queued" } ],
-    "set_column" => [ :job_id, { column: "pr_number", old_value: nil, new_value: 73 }, ->(owner) { owner }, { "pr_number" => 73 } ]
-  }.each do |name, (key, args, build, expected)|
+  it "discards the RunJob when the effect insert fails" do
+    target = run_for(workflow_for(job))
+    allow(BreakGlassEffect).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new)
+    expect {
+      expect(invoke("reenqueue_work", run_id: target.id).dig("error", "code")).to eq("invalid_record")
+    }.not_to have_enqueued_job(RunJob).with(target.id)
+    expect(BreakGlassEffect.count).to eq(0)
+  end
+
+  it "discards the RunJob if the enclosing transaction rolls back" do
+    target = run_for(workflow_for(job))
+    expect {
+      ApplicationRecord.transaction(requires_new: true) do
+        expect(invoke("reenqueue_work", run_id: target.id)).to have_key("effect_id")
+        raise ActiveRecord::Rollback
+      end
+    }.not_to have_enqueued_job(RunJob).with(target.id)
+    expect(BreakGlassEffect.count).to eq(0)
+  end
+
+  it "dispatches the journaled job ID once after the enclosing commit" do
+    target = run_for(workflow_for(job))
+    queue = RunJob.queue_adapter.enqueued_jobs
+    start = queue.length
+    ApplicationRecord.transaction(requires_new: true) do
+      invoke("reenqueue_work", run_id: target.id)
+      expect(queue.drop(start).pluck(:job)).not_to include(RunJob)
+    end
+    dispatched = queue.drop(start).select { |entry| entry[:job] == RunJob }.sole
+    expect(dispatched.fetch("job_id")).to eq(BreakGlassEffect.sole.after_value.fetch("queue_job_id"))
+    expect(dispatched.fetch(:args)).to eq([ target.id ])
+  end
+
+  BreakGlassStateExamples::TOOLS.each do |name, (key, args, build, expected)|
     describe name do
       it "rejects another Job's subject without a write" do
         target = instance_exec(other, &build)
