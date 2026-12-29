@@ -50,6 +50,46 @@ RSpec.describe DataInvariants::ChatToolSet do
     JSON.parse(text)
   end
 
+  def approved_read(name, **args)
+    tool = Mcp::Sidecar.chat_tools(chat, tier: :deferred).find { |candidate| candidate.tool_name == name }
+    response = tool.call(server_context: { chat_session: chat }, **args)
+    pending = JSON.parse(response.content.first.fetch(:text))
+    expect(pending.fetch("authorization_status")).to eq("waiting")
+    request = ChatPendingAction.find(pending.fetch("pending_action_id"))
+    item = request.authorization_items.sole
+    Permissions::AuthorizationDecision.new(request:, item:, user:).call(decision: "approved")
+    request.reload.execute_confirmation!(raise_on_error: true)
+    expect(request.reload).to be_confirmed
+    JSON.parse(request.payload.fetch("tool_result"))
+  end
+
+  it "rechecks partial revocation on an identical sidecar request after approval" do
+    grant("rules")
+    revoked = grant("rules", other)
+    name = "list_data_invariant_rules"
+    expect(approved_read(name).fetch("rules").pluck("id")).to contain_exactly(rule.id, other.id)
+    revoked.destroy!
+    expect(approved_read(name).fetch("rules").pluck("id")).to eq([ rule.id ])
+  end
+
+  it "delivers complete masked JSON and a resumable cursor for wide approved pages" do
+    grant("violations")
+    evidence = 32.times.to_h { |i| [ "column_#{i}".ljust(64, "x"), "private_row" ] }
+    ids = 50.times.map do |i|
+      episode.dup.tap { |copy| copy.update!(fingerprint: "digest_#{i}", current_evidence: evidence) }.id
+    end
+    name = "list_data_invariant_violations"
+    page = approved_read(name, limit: 50)
+    rows = page.fetch("violations")
+    expect(rows.size).to be_between(1, 49)
+    expect(rows.first.fetch("evidence").values.uniq).to eq([ "[redacted]" ])
+    expect(rows.pluck("id")).to eq(ids.reverse.first(rows.size))
+    cursor = page.fetch("next_before_id")
+    expect(cursor).to eq(rows.last.fetch("id"))
+    following = read(name, limit: 50, before_id: cursor)
+    expect(following.fetch("violations").first.fetch("id")).to eq(ids.reverse[rows.size])
+  end
+
   it "registers seven confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
     expect(definitions.size).to eq(7)
@@ -57,6 +97,7 @@ RSpec.describe DataInvariants::ChatToolSet do
       descriptor = definition.fetch(:capability_descriptor)
       expect(descriptor.effects).to eq([ :confidential_read ])
       expect(descriptor.tool_set_bundle).to eq("knowledge@v1")
+      expect(Permissions::CapabilityDescriptorAdapter.for_coworker_parity(descriptor).reuse_completed_result).to be(false)
       expect(descriptor.maximum_autonomy).to eq(:invocation)
       expect(descriptor.defaults.values.uniq).to eq([ :ask ])
       expect(descriptor.requestable_roles & AgentRole::WORKFLOW_ROLES).to be_empty
@@ -104,6 +145,8 @@ RSpec.describe DataInvariants::ChatToolSet do
     expect(data).to include("failure_code" => "execution_failed", "rule_version_id" => version.id)
     expect(data.fetch("cursor")).to include("operation" => "resume", "upper_set" => true)
     expect(read("list_data_invariant_checks", rule_id: rule.id).fetch("checks")).to eq([ data ])
+    check.update!(state: "disabled", failure: { code: "version_activated" })
+    expect(read("read_data_invariant_check", check_id: check.id).dig("check", "failure_code")).to eq("version_activated")
   end
 
   it "masks current and historical evidence and paginates the occurrence timeline" do

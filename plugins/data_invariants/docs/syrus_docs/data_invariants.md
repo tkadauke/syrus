@@ -18,6 +18,7 @@ The responses omit SQL, evaluation settings and credential handles. Agent
 permissions for observation and management ask for each invocation. Chat agents can
 read saved results when the plugin is enabled. Administrators can view all
 rules. Other users need an explicit grant per rule for each resource below.
+Each read checks current grants, even when repeating an approved request.
 Approving an agent request cannot extend those grants. Coworkers also need
 their own matching capability enabled. Workflow agents have no access.
 
@@ -31,7 +32,8 @@ their own matching capability enabled. Workflow agents have no access.
 Pass `rule_id`, `check_id` or `violation_id` to the corresponding read tool.
 Lists, version history and occurrence timelines return up to 20 entries by
 default, newest IDs first. Set `limit` up to 50 and pass `next_before_id`
-as `before_id` for another page. Filter checks by `rule_id` or
+as `before_id` for another page. Wide results may return fewer entries to fit
+the 64 KiB response limit. Continue until `next_before_id` is null. Filter checks by `rule_id` or
 `rule_version_id`, violations by `rule_id`, and links by `violation_id`.
 Links include only Jobs visible to the user. Reads show failure codes,
 cursor progress and masked evidence. They omit SQL, connection details,
