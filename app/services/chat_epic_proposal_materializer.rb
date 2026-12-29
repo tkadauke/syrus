@@ -56,7 +56,7 @@ class ChatEpicProposalMaterializer
 
       job_proposals.each { |proposal| wire_job_prerequisites!(proposal, job_by_proposal_id.fetch(proposal.id)) }
       apply_insertion!(epic_proposal, job_proposals, job_by_proposal_id)
-      wire_epic_dependencies(epic_proposal, epic)
+      ChatEpicProposalDependencyWirer.new(user: user).wire_for!(epic_proposal)
       wire_job_epic_dependencies(job_proposals, job_by_proposal_id)
       ChatEpicProposalDependencyWirer.new(user: user).resolve_confirmed_proposal!(epic_proposal)
       epic.dependencies.reload # class-level create! bypasses the in-memory association target
@@ -220,22 +220,6 @@ class ChatEpicProposalMaterializer
       source: "manual",
       created_by_user: user
     )
-  end
-
-  def wire_epic_dependencies(proposal, epic)
-    Array(proposal.depends_on_job_ids).each do |job_id|
-      dep_job = Job.visible_to(user).find_by(id: job_id)
-      next unless dep_job
-
-      validate_dependency_target!(dep_job)
-      EpicDependency.create!(
-        epic: epic,
-        depends_on_job: dep_job,
-        derived: false
-      )
-    end
-
-    ChatEpicProposalDependencyWirer.new(user: user).wire_for!(proposal)
   end
 
   def wire_job_epic_dependencies(job_proposals, job_by_proposal_id)
