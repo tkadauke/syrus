@@ -176,7 +176,7 @@ def waitsForReq (nowait : Bool) (t : Tx) (origin : RowOrigin) (heldByOther : Boo
 
 /-- A NOWAIT request never waits, so it adds no edge to the wait-for graph and
 cannot close a cycle, whatever the transaction holds or locks next. This is
-why the provider reservation's User lock is outside the order. -/
+why the provider reservation's lock is outside the order. -/
 theorem nowait_never_waits (t : Tx) (origin : RowOrigin) (held : Bool) :
     waitsForReq true t origin held = false := by
   simp [waitsForReq]
