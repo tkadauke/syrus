@@ -5566,6 +5566,29 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body.dig("proposal", "dependency_requirements")).to eq([])
   end
 
+  it "reuses linked Epic prerequisites when refreshing a parent after a child edit" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    slugs = %w[storage api client]
+    parent = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate(slugs))
+    child = chat.proposals.create!(parent_proposal: parent, kind: "job", slug: "build", title: "Build", body: "Build.")
+    anchors = slugs.map do |slug|
+      upstream = chat.proposals.create!(kind: "epic", slug: slug, title: slug, body: "Prepare.")
+      parent.dependency_edges.create!(depends_on: upstream)
+      chat.messages.create!(role: "assistant", proposal: upstream, content: { "text" => slug }).id
+    end
+
+    queries = capture_sql do
+      patch "/api/v1/app/chats/#{chat.id}/proposals/#{child.id}", params: { proposal: { title: "Build client" } }, as: :json
+    end
+
+    expect(response).to have_http_status(:ok)
+    dependencies = parse_body.dig("parent_proposal", "dependencies")
+    expect(dependencies.pluck("slug", "anchor_message_id")).to eq(slugs.zip(anchors))
+    expect(queries.grep(/FROM ["`]?chat_proposals["`]?.*WHERE .*["`]?slug["`]? (?:=|IN)/i)).to be_empty
+  end
+
   it "returns the refreshed Epic after a child edit and rejects a same-train landing gate" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository)
