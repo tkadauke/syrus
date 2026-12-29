@@ -20,7 +20,7 @@ function ExternalLinkIcon({ className = "" }: { className?: string }) {
 
 export function PrPreviewCard({ jobId, prNumber, prUrl }: { jobId: number; prNumber: number; prUrl: string }) {
   const { t } = useT("jobs")
-  const { job, isPending } = useJobPreview(jobId)
+  const { job, isPending } = useJobPreview(jobId, { requireMergeability: true })
 
   if (!prUrl) return null
   if (isPending) return <PrPreviewSkeleton />
@@ -52,7 +52,7 @@ export function PrPreviewCard({ jobId, prNumber, prUrl }: { jobId: number; prNum
         </Link>
       )}
       <div className="flex items-center gap-2 text-xs text-text-secondary">
-        <MergeablePill value={job.pr_mergeable} />
+        <MergeablePill value={job.pr_mergeable ?? null} />
         {job.pr_mergeable_checked_at && <RelativeTimestamp value={job.pr_mergeable_checked_at} />}
       </div>
     </Card>
