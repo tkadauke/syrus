@@ -134,8 +134,8 @@ def gates : Operation → List Gate
   | .newAttempt => [.newAttemptEligible]
   | .approve => [.implemented, .ordinaryJob, .autoMergeEnabled, .revisionFresh]
   | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
-  | .closeNoChange => [.openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
-  | .abandon => [.openJob, .transitionAllowed, .noDeliveryEvidence]
+  | .closeNoChange => [.managesExecution, .openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
+  | .abandon => [.managesExecution, .openJob, .transitionAllowed, .noDeliveryEvidence]
   | .hold => [.managesExecution, .openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
@@ -257,6 +257,16 @@ theorem reassignment_blocks_hold (read current : State) (h : current.passes .man
     executorAccepts .hold (lockedObservation read current true) = false := by
   simp [executorAccepts, gates, lockedObservation, h]
 
+/-- Ordinary chat closure and both recovery closures share the locked ownership check. -/
+def ordinaryCloseAllowed (current : State) : Bool :=
+  current.passes .managesExecution && current.passes .transitionAllowed
+
+theorem reassignment_blocks_closure (read current : State) (h : current.passes .managesExecution = false) :
+    let locked := lockedObservation read current true
+    ordinaryCloseAllowed locked = false ∧ executorAccepts .abandon locked = false ∧
+      executorAccepts .closeNoChange locked = false := by
+  simp [ordinaryCloseAllowed, executorAccepts, gates, lockedObservation, h]
+
 theorem existing_pull_request_prevents_successful_closure (s : State)
     (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by
   rw [offered_iff_accepted]
@@ -282,7 +292,7 @@ theorem recommended_closure_available (s : State) (runaway : Bool) (op : Operati
     cases runaway <;> simp at h <;> subst op
     · exact eligible
     · simp [executorAccepts, gates] at eligible ⊢
-      exact ⟨eligible.1, eligible.2.1, eligible.2.2.1⟩
+      exact ⟨eligible.1, eligible.2.1, eligible.2.2.1, eligible.2.2.2.1⟩
   · contradiction
 
 inductive HoldReason where
