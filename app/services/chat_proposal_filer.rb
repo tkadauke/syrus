@@ -22,7 +22,7 @@ class ChatProposalFiler
     github_issue_proposals = []
     warnings = []
 
-    ApplicationRecord.transaction do
+    filing_transaction do
       ordered = lock_ordered_proposals(ordered)
       ensure_repository_scope!(ordered)
       warnings = self.class.warnings_for(ordered)
@@ -78,9 +78,9 @@ class ChatProposalFiler
   def self.ordered_closure(selected_proposals)
     # A separate repository or an atomic bundle requires its own confirmation.
     # Stop traversal at the boundary, including any ancestors behind it.
-    scopes = selected_proposals.map { |proposal| [ proposal.chat_session_id, proposal.effective_repository&.id ] }.to_set
+    scopes = selected_proposals.map { |proposal| [ proposal.chat_session_id, proposal.effective_repository_id ] }.to_set
     closure = ChatProposal.transitive_upstream_closure(selected_proposals) do |upstream|
-      upstream.parent_proposal_id.nil? && scopes.include?([ upstream.chat_session_id, upstream.effective_repository&.id ])
+      upstream.parent_proposal_id.nil? && scopes.include?([ upstream.chat_session_id, upstream.effective_repository_id ])
     end
     ChatProposal.topological_sort(closure.to_a)
   end
@@ -116,7 +116,7 @@ class ChatProposalFiler
   def ensure_repository_scope!(proposals)
     raise ArgumentError, "repository #{repository.slug} is archived" if repository.archived?
 
-    foreign = proposals.find { |proposal| proposal.effective_repository&.id != repository.id }
+    foreign = proposals.find { |proposal| proposal.effective_repository_id != repository.id }
     raise ActiveRecord::RecordNotFound, "proposal #{foreign.id} is outside this repository" if foreign
   end
 
