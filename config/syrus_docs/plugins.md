@@ -182,11 +182,13 @@ review. Under **Uploaded releases**, choose **Install** to reuse a saved
 package or **Delete** to permanently remove an unused copy. An **Unsigned
 local** upload has no publisher signature. Only install code you trust.
 
-If a change is saved but publication fails, choose **Retry publishing**.
-Restarting alone cannot load unpublished changes. Once published, **Apply
-changes** restarts all Syrus processes, including workers with active runs.
-Check **Convergence** while waiting for restart. If a plugin shows degraded
-health, check its errors and quarantine settings.
+If publication fails or the published list has a missing or invalid signature,
+choose **Retry publishing**. Restarting alone cannot load unpublished changes.
+Once published, **Apply changes** restarts all Syrus processes, including
+workers with active runs. If the restart request fails, correct the reported
+problem and choose **Apply changes** again. Check **Convergence** while waiting
+for restart. For degraded plugins, check load errors, dependencies and
+quarantine settings.
 
 Syrus retries failed manifest writes in the background. If the revision stays at zero or
 the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`
