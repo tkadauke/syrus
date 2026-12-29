@@ -45,7 +45,10 @@ module Steps
         base_sha: base_sha,
         base_tree_sha: base_tree_sha,
         grader_fingerprint: validation["grader_fingerprint"],
-        changed_files_fingerprint: validation["changed_files_fingerprint"]
+        changed_files_fingerprint: validation["changed_files_fingerprint"],
+        # Only reached when the repository trusts clean rebases: the rebase
+        # was clean, so the grade carries onto the moved base.
+        allow_base_move: true
       )
       return source unless source.reusable?
 

@@ -75,25 +75,24 @@ module Steps
     # git reads that produce its inputs so the work-engine simulator drives the
     # same code with simulated SHAs and fingerprints.
     #
-    # A merge train exists to land one tree it graded. This step only runs
-    # because the base moved, and the rebased integration head is a tree no
-    # grader has seen: the other train that landed first can break it without
-    # a single conflict. So a train never carries a grade onto a moved base;
-    # the grade loop after this step runs on the exact tree that will land.
+    # This step only runs because the base moved, so the rebased integration
+    # head is a tree no grader has seen: whatever landed first can break it
+    # without a single conflict. A repository that trusts clean rebases
+    # (Repository#trust_clean_rebase_grade) accepts that risk, so a clean
+    # rebase carries the train's grade onto the moved base as long as the
+    # grader configuration and the train's changed files are unchanged.
+    # Without the setting this step never runs the carry-forward, and the
+    # grade loop after it grades the exact tree that will land.
     def apply_landing_validation_carry_forward!(train, head_sha:, tree_sha:, base_sha:, old_base_sha:, grader_fingerprint:, changed_files_fingerprint:)
       return unless repository.trust_clean_rebase_grade?
-
-      if old_base_sha.present? && old_base_sha != base_sha
-        log("merge_train_rebase: did not carry green grade across clean rebase - base moved from #{old_base_sha.first(9)} to #{base_sha.to_s.first(9)}; a merge train grades the exact tree it lands", kind: "system")
-        return
-      end
 
       source = LandingValidationCache.carry_forward_source_for(
         job: job,
         base_ref: train.base_branch,
         base_sha: base_sha,
         grader_fingerprint: grader_fingerprint,
-        changed_files_fingerprint: changed_files_fingerprint
+        changed_files_fingerprint: changed_files_fingerprint,
+        allow_base_move: true
       )
       unless source.reusable?
         log("merge_train_rebase: did not carry green grade across clean rebase - #{source.reason}", kind: "system")

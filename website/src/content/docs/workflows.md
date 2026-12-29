@@ -183,9 +183,10 @@ not thrown away just because GitHub had not finished recomputing yet.
 
 A landing always grades the tree it merges. If another landing moved the base
 after the graders ran, `auto_merge` never merges on the old grade: it defers,
-or, with **Trust clean rebases**, rebases onto the new base and, unless the new
-base is the graded commit or has the same tree, runs the landing grade loop on
-the rebased head before a fresh `auto_merge` merges it. A base that keeps
+or, with **Trust clean rebases**, rebases onto the new base. A clean rebase
+keeps the grade and the merge goes ahead; a rebase that changes the grader
+configuration or the changed files runs the landing grade loop on the rebased
+head before a fresh `auto_merge` merges it. A base that keeps
 moving repeats this a bounded number of times before the landing defers.
 
 Landing attempts reuse a prior green grading result when the exact same
@@ -193,7 +194,8 @@ head SHA has already passed required graders, or when a different commit
 has the same Git tree SHA, base ref, base SHA, and required-grader
 fingerprint. Repositories can also opt into **Trust clean rebases**
 (`trust_clean_rebase_grade`) to carry a green result across a
-conflict-free rebase onto the same base it was graded on. A base that moved
+conflict-free rebase, including onto a base that moved since the grade, for
+solo landings and merge trains alike. Without the setting, a base that moved
 since the grade always re-grades, and a merge train always grades the exact
 tree it lands. Landing logs name the reuse path (`exact_head`,
 `same_tree`, or `clean_rebase_carry_forward`) or explain why graders ran

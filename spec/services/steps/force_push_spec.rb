@@ -649,9 +649,9 @@ RSpec.describe Steps::ForcePush do
       expect(run.job_logs.pluck(:chunk).join("\n")).to include("changed-file selection changed")
     end
 
-    # Regression: a grade for the old base carried onto a rebase over a moved
-    # base, so the merged tree that landed had never been graded.
-    it "does not re-stamp when the base moved since the grade" do
+    # Regression: with trust_clean_rebase_grade on, a clean rebase onto a
+    # moved base still dropped the grade, so the next landing regraded.
+    it "re-stamps the grade when the base moved since the grade" do
       job.repository.update!(trust_clean_rebase_grade: true)
       LandingValidationCache.record!(
         workflow: job.workflows.where(trigger_kind: "auto_merge").order(:id).last,
@@ -667,8 +667,8 @@ RSpec.describe Steps::ForcePush do
 
       handler.call
 
-      expect(workflow.reload.artifact("landing_validation")).to be_nil
-      expect(run.job_logs.pluck(:chunk).join("\n")).to include("base moved from oldbase to basesha under master")
+      expect(workflow.reload.artifact("landing_validation")).to include("base_sha" => "basesha", "validation_source" => "clean_rebase")
+      expect(run.job_logs.pluck(:chunk).join("\n")).to include("carried green grade across clean rebase")
     end
 
     it "does not re-stamp when the PR has no prior green grade to carry forward" do
