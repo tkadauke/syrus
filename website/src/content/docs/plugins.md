@@ -1279,6 +1279,32 @@ shows recovery instructions. Check cursor types and comparison operators
 when a column type changes. Restore missing credentials, repair the schema
 or publish corrected SQL, then test and activate again.
 
+**Job policy**
+
+Open a rule at `/data_invariants` and use **Job policy**. Policies start
+disabled, including rules with older intent settings. Administrators and
+operators with rule visibility and the target’s `manage_job_policy` grant
+can configure them. You need write access to the current and proposed
+repositories. Viewing, editing or running a check alone grants no authority
+to set a policy.
+
+**Manual** requires an active repository, an operator prompt (up to 4,096
+bytes), a requested outcome, a violation limit (1–50) and an evidence budget
+(128–16,384 JSON bytes). Choose `investigate`, `prevent_future_instances`,
+`repair_existing_instances` or `prevent_and_repair`. Templates can use
+`{{rule}}`, `{{version}}` and `{{requested_outcome}}`.
+
+**Automatic** also requires a detection count (1–10,000), minimum age
+(0–31,536,000 seconds), grouping by rule or violation, cooldown
+(1–31,536,000 seconds) and maximum active Jobs (1–100). Eligibility
+requires an enabled, valid rule and continuing authority for the operator
+who saved the policy. Checks themselves do not file Jobs. Disabling the
+policy clears its settings.
+
+Each new link preserves the operator’s request, rendered prompt, rule
+version, violation IDs and masked evidence. Linked Jobs show the requested
+outcome. Only later observations can establish what changed.
+
 Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
 and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
 `version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
