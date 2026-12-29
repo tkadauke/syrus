@@ -172,8 +172,9 @@ RSpec.describe DataInvariants::ChatToolSet do
   it "intersects link grants with canonical Job visibility" do
     grant("job_links")
     job = Factories.job(repository: Factories.repository(user: user))
-    episode.job_links.create!(job_id: job.id)
-    episode.job_links.create!(job_id: Factories.job.id)
+    # Historical links predate instruction snapshots.
+    episode.job_links.insert_all!([ { job_id: job.id } ])
+    episode.job_links.insert_all!([ { job_id: Factories.job.id } ])
     expect(read("list_data_invariant_job_links", violation_id: episode.id).fetch("job_links").sole)
       .to include("job_ref" => job.slug, "job_id" => job.id)
   end
