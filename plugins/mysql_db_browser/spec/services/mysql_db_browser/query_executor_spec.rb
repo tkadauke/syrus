@@ -2,7 +2,8 @@ require "rails_helper"
 
 RSpec.describe MysqlDbBrowser::QueryExecutor do
   let(:connection) { Factories.mysql_connection(host: "db.internal", port: 3307, username: "app", password: "s3cret", default_database: "app_prod") }
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
+  before { Current.api_user = user }
 
   def fake_client(rows: [], columns: nil, affected_rows: 0, escape: ->(value) { value.to_s.gsub("'", "\\\\'") })
     result = instance_double(Mysql2::Result, fields: columns || rows.first&.keys || [])
@@ -600,14 +601,13 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
       rows = [ { "id" => 1 } ]
       client = fake_client(rows: rows)
       stub_client_factory(client)
-      received_client = nil
 
       payload = described_class.new(connection).execute_select(user: user) do |yielded_client|
-        received_client = yielded_client
+        expect(yielded_client.escape("value")).to eq("value")
         "SELECT * FROM users"
       end
 
-      expect(received_client).to eq(client)
+      expect(client).to have_received(:escape).with("value")
       expect(payload[:available]).to be(true)
       expect(payload[:read_only]).to be(true)
     end

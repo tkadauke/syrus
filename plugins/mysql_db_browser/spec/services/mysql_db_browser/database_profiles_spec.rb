@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Saved database profile compatibility", type: :request do
+  before { Current.api_user = admin }
   let(:admin) { Factories.user(admin: true) }
   let(:context) { McpToolContext.new(surface: :admin, role: nil, user: admin) }
 
@@ -41,6 +42,19 @@ RSpec.describe "Saved database profile compatibility", type: :request do
     expect(Mysql2::Client).not_to receive(:new)
     expect { MysqlDbBrowser::ConnectionTester.test(profile) }.to raise_error(ArgumentError, /MySQL/)
     expect(profile.reload.engine).to eq("postgresql")
+  end
+
+  it "scrubs the leased password from SQL and driver failures before the query audit is saved" do
+    connection = Factories.mysql_connection
+    MysqlDbBrowser::CredentialMaterial.store!(connection, "sensitive-value", user: admin)
+    client = instance_double(Mysql2::Client, close: nil)
+    allow(Mysql2::Client).to receive(:new).and_return(client)
+    allow(client).to receive(:query).and_raise(Mysql2::Error, "failure: sensitive-value")
+    result = MysqlDbBrowser::QueryExecutor.new(connection, context:, tool_name: "mysql_db_browser_admin")
+      .execute("SELECT 'sensitive-value'", user: admin)
+    expect(result.to_json).not_to include("sensitive-value")
+    expect(MysqlQueryAudit.last.attributes.to_json).not_to include("sensitive-value")
+    expect(client).to have_received(:close)
   end
 
   it "requests hostname verification only for profiles configured for verified TLS" do
