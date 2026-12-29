@@ -38,6 +38,18 @@ RSpec.describe "Parallel landing lanes", :ci_only do
       )
     end
 
+    it "keeps an exact-fit first lane but never offers an oversized higher lane" do
+      repository.update!(landing_concurrency: 2)
+      prefix = "landing:repository:#{repository.id}:branch:"
+      policy = instance_double(DeliveryPolicy, job_landing_branch: "x" * (255 - prefix.length))
+      key = described_class.landing_lock_key_for(job, policy:)
+      expect(key.length).to eq(255)
+      expect(described_class.landing_lane_keys_for(job, policy:)).to eq([ key ])
+      allow(WorkUnits::Ownership).to receive(:active_for_lock_key?).and_return(false)
+      allow(WorkUnits::Ownership).to receive(:active_for_lock_key?).with(key, kinds: anything).and_return(true)
+      expect(described_class.free_landing_lane_for(job, policy:)).to be_nil
+    end
+
     it "maps a key back to its lane" do
       expect(described_class.landing_lane_for_key("landing:repository:4")).to eq(1)
       expect(described_class.landing_lane_for_key("landing:repository:4:lane:2:branch:hotfix")).to eq(2)
@@ -58,6 +70,26 @@ RSpec.describe "Parallel landing lanes", :ci_only do
   end
 
   describe LandingQueueProcessor do
+    it "isolates an oversized delivery branch even when the affected job is blocked" do
+      blocked = queue_job(1)
+      blocked.update!(manual_paused: true)
+      other = Factories.repository(user:, auto_merge_enabled: true)
+      ready = queue_job(2, repo: other)
+      policy = DeliveryPolicy.new(repository:)
+      allow(policy).to receive(:config).and_return(SyrusYml.new("delivery:\n  tracks:\n    default:\n      branch: #{"x" * 240}").parse)
+      allow(DeliveryPolicy).to receive(:for).and_call_original
+      allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(policy)
+
+      expect(described_class.call.job).to eq(ready)
+      expect(blocked.reload.landing_queue_cached_at).to be_present
+      expect(blocked.landing_queue_lock_key).to be_nil
+      expect(ready.reload.landing_queue_lock_key).to eq("landing:repository:#{other.id}")
+
+      blocked.update!(manual_paused: false)
+      expect(described_class.call).to be_nil
+      expect(blocked.reload).to be_approved
+    end
+
     it "lands one unit at a time with the default of one lane" do
       jobs = (1..2).map { |n| queue_job(n) }
 

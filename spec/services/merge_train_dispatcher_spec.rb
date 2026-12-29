@@ -19,6 +19,15 @@ RSpec.describe MergeTrainDispatcher do
     allow(StepDispatcher).to receive(:start_workflow)
   end
 
+  it "defers before creating a train when no landing lane can be allocated" do
+    members = [ approved_child(1), approved_child(2) ]
+    allow(WorkDefinitions).to receive(:free_landing_lane_for).and_return(nil)
+
+    expect { described_class.try_dispatch!(epic) }.not_to change(MergeTrain, :count)
+    expect(members.map { |job| job.reload.state }).to eq(%w[approved approved])
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   it "creates a train, locks members into :landing, and starts the workflow" do
     a = approved_child(1)
     b = approved_child(2)

@@ -172,6 +172,12 @@ while it is repairing a failed grade skips regrading its stale tree and rebases
 first, so its next grade is of the tree it can actually land. With the default
 of 1, landing works exactly as it always has.
 
+For a non-default delivery branch, the branch name and the repository and
+lane prefixes must fit in a 255-character lock key. Syrus skips lanes whose
+keys exceed that limit. If even the first lane is unavailable because of
+the name length, shorten the delivery branch name in the repository and
+update its track in `.syrus.yml`. Other repositories can continue landing.
+
 With the instance-wide `landing_lanes` Labs feature enabled, Syrus exposes these lanes to authenticated clients through
 `GET /api/v1/app/landing_lanes`. The response includes configured and busy
 lane counts, the ordered approved backlog, empty slots, and each visible
