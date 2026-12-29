@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "WorkspaceCheckoutSource.repair_writable_iff",
-  "notes": "Exhausts the 32 Boolean input combinations for selection before rename. A refused precondition blocks both alternatives. Only an absent tree permits durable recovery. The fixture exercises an unexpected destination, with separate Ruby regressions for contention and invalid checkouts. Assumes truthful storage, lock, copy, lineage and fetched SHA observations under the preparation lock. Excludes concurrency, transport exceptions, persistence, subsequent setup, agent edits and publication."
+  "notes": "Exhausts the 32 Boolean input combinations for selection before rename. Refused preconditions include unsafe Git metadata and failure to install trusted configuration on the staged checkout. They block both alternatives. Only an absent tree permits durable recovery. The fixture exercises an unexpected destination, with separate Ruby regressions for contention and invalid checkouts. Assumes truthful storage, lock, copy, lineage and fetched SHA observations under the preparation lock. Excludes concurrency, transport exceptions, persistence, subsequent setup, agent edits and publication."
 }

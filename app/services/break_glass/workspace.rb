@@ -19,7 +19,7 @@ module BreakGlass
     # fetch may be reused by a later setup after a crash.
     def prepare!
       if @workflow.artifact("break_glass_workspace")
-        refuse!(:repair_workspace_lost) unless @destination.join(".git").directory?
+        secure_checkout!(@destination)
         return
       end
       refuse!(:unexpected_destination) if @destination.exist? || @destination.symlink?
@@ -29,6 +29,7 @@ module BreakGlass
       Dir.mktmpdir("repair-", @destination.dirname.to_s) do |dir|
         staged = Pathname(dir).join("checkout")
         evidence = snapshot(source, staged) || retry_from_source(source) { |ref| yield staged, ref }
+        secure_checkout!(staged)
         staged.rename(@destination)
         @workflow.set_artifact!("break_glass_workspace", evidence)
         WorkflowWorkspaceLifecycle.created!(@workflow)
@@ -36,6 +37,33 @@ module BreakGlass
     end
 
     private
+
+    # An earlier agent can leave hooks, URL rewrites, includes or a different
+    # common Git directory behind. Rebuild local configuration before the
+    # first Git command of every step, including publication retries.
+    def secure_checkout!(root)
+      git = root.join(".git")
+      info = git.join("info")
+      exclude = info.join("exclude")
+      refuse!(:invalid_checkout) unless [ root, git, info ].all? { |dir| dir.lstat.directory? }
+      refuse!(:invalid_checkout) if git.join("commondir").symlink? || git.join("commondir").exist?
+      refuse!(:invalid_checkout) if exclude.symlink? || (exclude.exist? && (!exclude.file? || exclude.lstat.nlink != 1))
+
+      Tempfile.create("repair-config", git) do |config|
+        config.write(<<~CONFIG)
+          [core]
+            hooksPath = /dev/null
+            bare = false
+          [remote "origin"]
+            url = #{@workflow.job.repository.remote_url.to_json}
+            fetch = +refs/heads/*:refs/remotes/origin/*
+        CONFIG
+        config.close
+        File.rename(config.path, git.join("config"))
+      end
+    rescue SystemCallError => error
+      refuse!(error.class.name)
+    end
 
     def snapshot(source, staged)
       return if source.cleaned_up_at
