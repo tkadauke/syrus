@@ -87,6 +87,7 @@ inductive BlockReason where
       `provider_availability`) or any block of a landing before its first Run
       (`prestart_landing_block?`): `block!` surrenders the unit's `landing:*` locks. -/
   | surrendersLanding
+  /-- Includes every block of a break-glass reservation, which retains its keys. -/
   | ordinary
   deriving DecidableEq, Repr
 

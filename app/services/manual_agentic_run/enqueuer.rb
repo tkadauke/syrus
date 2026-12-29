@@ -2,10 +2,10 @@ module ManualAgenticRun
   class Enqueuer
     Result = Data.define(:job, :workflow, :run, :base_result)
 
-    def self.call(job:, base:, instructions:, reason:, push: true, failed_workflow_id: nil, agent_provider: nil,
+    def self.call(user:, job:, base:, instructions:, reason:, push: true, failed_workflow_id: nil, agent_provider: nil,
                   github_access: false, destructive_github_operations: false, expected_outcomes: nil)
       new(
-        job: job,
+        user: user, job: job,
         base: base,
         instructions: instructions,
         reason: reason,
@@ -16,8 +16,9 @@ module ManualAgenticRun
       ).call
     end
 
-    def initialize(job:, base:, instructions:, reason:, push:, failed_workflow_id:, agent_provider:,
+    def initialize(user:, job:, base:, instructions:, reason:, push:, failed_workflow_id:, agent_provider:,
                    github_access: false, destructive_github_operations: false, expected_outcomes: nil)
+      @user = user
       @job = job
       @base = base.to_s
       @instructions = instructions.to_s.strip
@@ -35,20 +36,32 @@ module ManualAgenticRun
       base_result = BaseSelection.for(@base).new(job: @job, payload: base_payload).resolve
       raise ArgumentError, base_result.message unless base_result.success?
 
-      workflow = WorkUnits::Launcher.instantiate(
-        kind: repair_kind,
-        job: @job,
-        artifacts: artifacts(base_result),
-        agent_provider: @agent_provider
-      )
-      run = WorkUnits::Launcher.start!(workflow).run
-      raise ArgumentError, "manual agentic run workflow start was deferred." unless run
+      StateTransition.with_source("operator", user: @user) do
+        intervention = reserve!(base_result)
+        workflow = intervention.resulting_workflow
+        run = WorkUnits::Launcher.start!(workflow).run
+        raise ArgumentError, "manual agentic run workflow start was deferred." unless run
 
-      audit!(run, workflow, base_result)
-      Result.new(job: @job.reload, workflow: workflow, run: run, base_result: base_result)
+        intervention.update!(resulting_run: run, resulting_step: run.step)
+        audit!(run, workflow, base_result)
+        Result.new(job: @job.reload, workflow: workflow, run: run, base_result: base_result)
+      end
     end
 
     private
+
+    def reserve!(base_result)
+      ApplicationRecord.transaction(requires_new: true) do
+        Lineage.lock!(@job)
+        validate!
+        payload = artifacts(base_result)
+        payload["break_glass_lock_keys"] = BreakGlass::Fence.take_keys!(@job) if @github_access
+        workflow = WorkUnits::Launcher.instantiate(
+          kind: repair_kind, job: @job, artifacts: payload, agent_provider: @agent_provider
+        )
+        record_intervention!(workflow)
+      end
+    end
 
     def repair_kind
       @github_access ? Workflows::BreakGlassRepair.trigger_kind : Workflows::ManualAgenticRun.trigger_kind
@@ -83,6 +96,17 @@ module ManualAgenticRun
         "manual_agentic_run_github_access" => @github_access,
         "manual_agentic_run_github_destructive" => @destructive_github_operations,
         "manual_agentic_run_expected_outcomes" => @expected_outcomes
+      )
+    end
+
+    def record_intervention!(workflow)
+      RecoveryIntervention.create!(
+        job: @job, resulting_workflow: workflow,
+        source_workflow: @job.workflows.find_by(id: workflow.artifact("failed_workflow_id")),
+        actor_type: "operator", actor_id: @user.id, actor_display: @user.display_name,
+        origin: "mcp_manual_agentic_run", action: @github_access ? "break_glass" : repair_kind,
+        recovery_kind: repair_kind, recovery_mode: @base, reason: @reason,
+        guidance: @instructions, performed_at: Time.current
       )
     end
 

@@ -341,6 +341,8 @@ class WorkUnit < ApplicationRecord
   # it by then, this unit waits its turn, which is contention rather than
   # starvation.
   def release_landing_locks!
+    return if definition.reserves_landing_locks?
+
     work_unit_locks
       .active
       .where("lock_key LIKE ?", "#{LANDING_LOCK_KEY_PREFIX}%")

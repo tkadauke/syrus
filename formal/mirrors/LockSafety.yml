@@ -1,6 +1,14 @@
 models:
 - model: LockSafety.lean
   mirrors:
+  - path: app/services/break_glass/fence.rb
+    owner: Fence
+    method: self.take_keys!
+    sha: bbc919c55afd2305
+  - path: app/services/work_definitions/built_ins.rb
+    owner: BreakGlassRepair
+    method: lock_keys_for
+    sha: 50ef888296106e64
   - path: app/services/repair_preflight.rb
     owner: RepairPreflight
     method: terminal_lock_blockers

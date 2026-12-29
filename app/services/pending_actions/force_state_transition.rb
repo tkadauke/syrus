@@ -5,7 +5,7 @@ module PendingActions
     def perform
       job = repair_action_job
       progress!("Forcing #{payload.fetch("event")} on #{job.slug}...")
-      JobStateRepair.force_transition!(job: job, event: payload.fetch("event"), reason: reason).job
+      JobStateRepair.force_transition!(user: user, job: job, event: payload.fetch("event"), reason: reason).job
     end
 
     def execution_label

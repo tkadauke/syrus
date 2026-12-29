@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ManualAgenticRun::Enqueuer do
+  let(:operator) { Factories.user }
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:job) do
@@ -17,6 +18,7 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     allow(WorkUnits::Launcher).to receive(:start!).and_call_original
 
     result = described_class.call(
+      user: operator,
       job: job,
       base: "current_pr_branch",
       instructions: "Inspect the failing rspec check and update only tests.",
@@ -25,7 +27,9 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     )
 
     expect(result.workflow).to have_attributes(job: job, trigger_kind: "manual_agentic_run")
-    expect(result.run).to be_present
+    expect(RecoveryIntervention.find_by!(resulting_run: result.run)).to have_attributes(
+      action: "manual_agentic_run", actor_type: "operator", actor_id: operator.id, job: job, resulting_workflow: result.workflow
+    )
     expect(result.workflow.artifact("manual_agentic_run_base")).to eq("current_pr_branch")
     expect(result.workflow.artifact("manual_agentic_run_push")).to be(true)
     expect(result.workflow.artifact("manual_agentic_run_instructions")).to eq("Inspect the failing rspec check and update only tests.")
@@ -39,10 +43,21 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ {
       hostname: "broker", capability_diagnostics: {}, queues: [ "runs_gh_broker" ], capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
     } ])
-    result = described_class.call(job: job, base: "current_pr_branch", instructions: "Inspect the branch.",
+    waiting = attach_work_unit(Workflow.create!(job:, trigger_kind: "initial", agent_provider: "claude"))
+    extra = [ "repository:#{repository.id}", "landing:#{repository.id}:1" ]
+    extra.each { |key| waiting.work_unit_locks.create!(lock_key: key) }
+
+    result = described_class.call(user: operator, job: job, base: "current_pr_branch", instructions: "Inspect the branch.",
       reason: "Check remote state.", github_access: true, expected_outcomes: { remote_branch: { name: job.branch_name, sha: "local_head" } })
     workflow = result.workflow
     expect(workflow.trigger_kind).to eq("break_glass_repair")
+    expect(RecoveryIntervention.find_by!(resulting_run: result.run)).to have_attributes(
+      action: "break_glass", actor_type: "operator", actor_id: operator.id, job: job, resulting_workflow: workflow
+    )
+    expect(waiting.work_unit_locks.active).to be_empty
+    workflow.work_unit.block!(reason: "manual_pause")
+    expect(workflow.work_unit.work_unit_locks.active.pluck(:lock_key)).to match_array([ "job:#{job.id}", "maintenance:rebase:job:#{job.id}", *extra ])
+    expect { waiting.mark_running! }.to raise_error(WorkUnits::Launcher::LockConflict)
     expect(workflow.work_unit.kind).to eq("break_glass_repair")
     expect(workflow.steps.pluck(:kind)).to eq(%w[prepare break_glass_repair grader_fanout grader_collect summarize_amend push])
     expect(workflow.artifact("manual_agentic_run_github_destructive")).to be(false)
@@ -55,9 +70,22 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     expect(ManualAgenticRun::GithubAccess.for(Run.new(step: workflow.steps.find_by!(kind: "summarize_amend")))).not_to be_enabled
   end
 
+  it "returns the original locks when reservation fails before the intervention is recorded" do
+    waiting = attach_work_unit(Workflow.create!(job:, trigger_kind: "initial", agent_provider: "claude"))
+    allow(RecoveryIntervention).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
+
+    expect {
+      described_class.call(user: operator, job:, base: "current_pr_branch", instructions: "Inspect.",
+        reason: "Repair.", github_access: true, expected_outcomes: { pull_request: { state: "open" } })
+    }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(waiting.work_unit_locks.active.pluck(:lock_key)).to eq([ "job:#{job.id}" ])
+    expect(BreakGlass::Fence.active_job_ids).not_to include(job.id)
+  end
+
   it "rejects pushing from a fresh checkout" do
     expect {
       described_class.call(
+        user: operator,
         job: job,
         base: "fresh_checkout",
         instructions: "Diagnose branch divergence.",

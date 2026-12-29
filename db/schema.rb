@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_195815) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_000151) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -464,6 +464,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_195815) do
     t.bigint "workflow_id"
     t.index ["branch_name", "sha"], name: "idx_branch_publications_branch_sha", unique: true
     t.index ["created_at"], name: "idx_branch_publications_created_at"
+  end
+
+  create_table "break_glass_effects", force: :cascade do |t|
+    t.integer "run_id", null: false
+    t.integer "operator_id", null: false
+    t.string "subject_type", null: false
+    t.integer "subject_id", null: false
+    t.string "tool", null: false
+    t.json "before_value", null: false
+    t.json "after_value", null: false
+    t.json "inverse", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["operator_id"], name: "index_break_glass_effects_on_operator_id"
+    t.index ["run_id"], name: "index_break_glass_effects_on_run_id"
+    t.index ["subject_type", "subject_id"], name: "index_break_glass_effects_on_subject"
   end
 
   create_table "browser_error_auto_reports", force: :cascade do |t|
