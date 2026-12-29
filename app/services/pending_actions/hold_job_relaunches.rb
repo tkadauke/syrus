@@ -18,9 +18,6 @@ module PendingActions
 
     private
 
-    def repair_action_job_or_nil
-      scope = user.admin? ? Job.visible_to(user, scope: Job.all) : Job.visible_to(user)
-      scope.find_by(id: payload["job_id"])
-    end
+    def repair_action_job_or_nil = accessible_action_job_or_nil
   end
 end
