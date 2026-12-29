@@ -86,7 +86,7 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(walkthrough.content_type).to eq("video/webm")
       expect(walkthrough.duration_seconds).to eq(95)
       expect(walkthrough.title).to eq("Checkout run")
-      expect(walkthrough.file).to be_attached
+      expect(walkthrough.file.download).to eq("webm-bytes")
       # Regression: the note is PERSISTED on the row (not shipped as a
       # transient job kwarg) so a retry re-injects the user's guidance
       # instead of silently dropping it.
@@ -119,18 +119,33 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
     end
 
-    it "422s with validation_failed for a non-video content type" do
+    def expect_rejected_upload(**params)
       sign_in_as(user)
-
-      post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: {
-        file: upload_file(name: "notes.txt", content_type: "text/plain", content: "not a video")
-      }
+      expect(ActiveStorage::Blob.service).not_to receive(:upload)
+      expect {
+        post "/api/v1/app/chats/#{chat.id}/video_walkthroughs", params: params
+      }.not_to change(ActiveStorage::Blob, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to include("webm")
       expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |j| j[:job] }).not_to include(VideoWalkthroughs::AnalysisJob)
+    end
+
+    it "rejects a non-video content type before storage" do
+      expect_rejected_upload(file: upload_file(name: "notes.txt", content_type: "text/plain", content: "not a video"))
+      expect(parse_body.dig("error", "message")).to include("webm")
+    end
+
+    it "rejects excessive duration before storage" do
+      expect_rejected_upload(file: upload_file, duration_seconds: VideoWalkthroughs::Walkthrough::MAX_DURATION_SECONDS + 1)
+    end
+
+    it "rejects oversized videos before storage" do
+      # Exercise the actual validator without constructing a 500 MB request.
+      allow_any_instance_of(ActionDispatch::Http::UploadedFile).to receive(:size)
+        .and_return(VideoWalkthroughs::Walkthrough::MAX_FILE_SIZE + 1)
+      expect_rejected_upload(file: upload_file)
     end
 
     it "422s with missing_file when no file is attached" do
