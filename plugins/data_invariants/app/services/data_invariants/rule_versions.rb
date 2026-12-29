@@ -56,6 +56,7 @@ module DataInvariants
       snapshot = evaluation.merge("identity_generation" => generation, "identity_types" => types,
         "source_fingerprint" => source.fingerprint, "identity_confirmed" => !!query_changed && !reset,
         "identity_reset" => reset, "author_id" => @context.user.id)
+      snapshot["app_author"] = true if @context.surface == :api
       snapshot["author_chat_id"] = @context.chat_session.id if @context.chat?
       Rule.transaction do
         locked = @rule.new_record? ? @rule : Rule.lock.find(@rule.id)

@@ -2,6 +2,7 @@ class SpaController < ApplicationController
   layout "spa"
   before_action :resume_session_for_public_path, if: :public_spa_path?
   before_action :enforce_signup_gate, if: :signup_spa_path?
+  before_action :guard_sidebar_route
   before_action :require_admin, if: :admin_spa_path?
   before_action :require_chat_owner, if: :chat_spa_path?
   after_action :prevent_spa_shell_storage, only: :show
@@ -53,6 +54,20 @@ class SpaController < ApplicationController
     return unless token
 
     Invitation.find_by(token: token)
+  end
+
+  # Only explicit guarded routes participate. Legacy admin links can
+  # redirect to the corresponding app path, never render an admin shell.
+  def guard_sidebar_route
+    requested = normalized_path.delete_suffix("/")
+    route = PluginRouteResolver.guarded_sidebar_route(requested)
+    return unless route
+    return head :not_found unless route.enabled
+
+    path = requested.sub(%r{\A/admin/}, "/")
+    return head :not_found unless App::SidebarPagesPayload.new.authorized?(route, path)
+
+    redirect_to path if requested != path
   end
 
   def admin_spa_path?
