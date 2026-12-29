@@ -46,7 +46,10 @@ models:
       execution identity is ghost state because Ruby keeps successful
       admission local to each ChatTurnJob#perform invocation. A queued
       execution is live before perform reaches begin_turn_for!, so the model
-      makes claim events without a preceding job-start event no-ops. Agent
+      makes claim events without a preceding job-start event no-ops. The
+      claimant passes its own ActiveJob id and its own execution is not counted
+      as the recorded turn being live (claimableBy), so a retry of a crashed
+      turn can claim it; any other execution for the turn still blocks. Agent
       start uses only that local admission and performs no invented global
       ownership or running-state recheck. The spec uses
       run_concurrent_writers to release both jobs together. The committed
@@ -56,7 +59,7 @@ models:
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: begin_turn_for!
-    sha: 77d292bf07152576
+    sha: 2e7c5627da330024
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: end_turn_for!
@@ -72,7 +75,7 @@ models:
   - path: app/services/chat_turn_liveness.rb
     owner: ChatTurnLiveness
     method: pending_chat_turn_job?
-    sha: 5e5452eae3d3e47e
+    sha: 52dc2798a9383dd4
   - path: app/services/chat_turn_liveness.rb
     owner: ChatTurnLiveness
     method: process_for_turn?
@@ -88,7 +91,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: perform
-    sha: 7452f68fae610194
+    sha: cbea0d0659b51305
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_turn!

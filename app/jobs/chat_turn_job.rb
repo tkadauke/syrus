@@ -65,7 +65,7 @@ class ChatTurnJob < ApplicationJob
         Thread.current[:syrus_chat_turn_lifecycle_locked] = nil
       end
     end
-    return unless chat.begin_turn_for!(user_message)
+    return unless chat.begin_turn_for!(user_message, job_id: job_id)
     turn_started = true
 
     @chat = chat
