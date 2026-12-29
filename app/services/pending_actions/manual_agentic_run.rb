@@ -6,6 +6,7 @@ module PendingActions
     def execute
       progress!("Creating manual agentic workflow...")
       result = ::ManualAgenticRun::Enqueuer.call(
+        user: user,
         job: repair_action_job,
         base: payload.fetch("base"),
         instructions: payload.fetch("instructions"),
