@@ -6,7 +6,7 @@ module App
       COLLECTORS = %w[grader_collect preflight_grader_collect].freeze
       GRADING = (GRADERS + FANOUTS + COLLECTORS + %w[grade]).freeze
 
-      Row = Data.define(:kind, :state, :loop_id, :iteration, :retired) do
+      Row = Data.define(:id, :kind, :state, :loop_id, :iteration, :retired, :retry_of_id) do
         def active? = state.in?(%w[running awaiting_answer])
         def resolved? = state.in?(%w[succeeded skipped])
         def pending? = state == "queued"
@@ -18,15 +18,16 @@ module App
         ids = workflows.select(&:running?).map(&:id).uniq
         return {} if ids.empty?
 
-        # Retries of a Step reuse its row. Manual restarts instead leave the
-        # entire replaced loop in place, including its successful children.
+        # Preflight infrastructure retries create new rows in the same iteration.
+        # Manual restarts leave the entire replaced loop in place.
+        retry_of_id = Arel.sql("CAST(JSON_EXTRACT(details, '$.retry_of_step_id') AS SIGNED)")
         retired = Arel.sql("CASE WHEN JSON_EXTRACT(details, '$.retry_until_barrier_superseded') = TRUE THEN 1 ELSE 0 END")
         rows = Step.where(workflow_id: ids)
           .where.not(state: "cancelled")
           .where("COALESCE(JSON_EXTRACT(details, '$.superseded_by_manual_grade_loop_restart'), 0) = 0")
           .where("state != 'failed' OR COALESCE(JSON_EXTRACT(details, '$.try_branch_expanded'), 0) = 0")
           .order(:workflow_id, :position, :id)
-          .pluck(:workflow_id, :kind, :state, :loop_id, :iteration, retired)
+          .pluck(:workflow_id, :id, :kind, :state, :loop_id, :iteration, retired, retry_of_id)
         rows.group_by(&:first).transform_values do |records|
           new(records.map { |_, *fields| Row.new(*fields) }).summary
         end
@@ -96,9 +97,13 @@ module App
 
       def grading_detail(phase)
         current = phase.find(&:active?) || phase.find(&:pending?)
-        return { repair_round: current.iteration - 1 } if current && !current.grading?
+        # A check-only rerun may execute Format or Generate without a repair agent.
+        if current && !current.grading? && Step::Kind.fetch(current.kind).agentic
+          return { repair_round: current.iteration - 1 }
+        end
 
-        graders = phase.select { |row| GRADERS.include?(row.kind) }
+        superseded = phase.filter_map(&:retry_of_id).to_set
+        graders = phase.select { |row| GRADERS.include?(row.kind) && !superseded.include?(row.id) }
         return {} if graders.empty?
 
         { graders: { completed: graders.count { |row| row.resolved? || row.state == "failed" }, total: graders.size } }
