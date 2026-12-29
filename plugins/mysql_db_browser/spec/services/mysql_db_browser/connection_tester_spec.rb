@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe MysqlDbBrowser::ConnectionTester do
+  before { Current.api_user = Factories.user(admin: true) }
   it "reports success when the query succeeds" do
     fake_client = instance_double(Mysql2::Client, query: [], close: nil)
     original = described_class.client_factory

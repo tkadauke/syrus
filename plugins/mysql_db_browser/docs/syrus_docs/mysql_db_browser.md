@@ -234,10 +234,10 @@ credential's scope policy accepts the caller. Repository scope also requires
 the repository to be present in the run/chat token's allowed repository IDs.
 An unusable connection is reported exactly like a missing connection, mirroring
 `Mcp::Tools::AuthorizationSupport`'s `find_job!`/`find_run!` pattern for
-first-party tools. `AgenticAccess.connection!`/`.connection_with_write_access!`
-delegate their gating logic to the shared `Syrus::Host::AgenticConnection`
-concern, which `K8sCluster::AgenticAccess` also extends - see the K8s Cluster
-docs' Agentic write-access gating section for the parallel shape.
+first-party tools. Discovery and execution check the current credential’s
+expiry, revocation status, allowed host, surface and permitted tools. A saved
+ID cannot bypass a restricted caller’s connection grant. Browser write
+permission and agent access do not grant scheduled reads.
 
 The plugin also publishes canonical permission metadata for operator-managed
 rules. It distinguishes connection, database, table, query, schema, and
