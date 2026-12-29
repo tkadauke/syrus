@@ -1227,6 +1227,16 @@ saving any versions. Reinstalling the same release is a no-op. Upgrades
 stage new versions for review and keep active versions running until you
 activate their replacements.
 
+The optional MySQL pack `syrus_relational` version 1 checks approval records,
+unreleased locks, active work under terminal parents, idle Workflows,
+running Jobs without active Workflows, failed or abandoned dependencies
+and stranded landing ownership. Lock leaks and stalled landing lanes have
+a 15-minute grace period. Blockers get one hour and idle work gets two
+hours, extended to three days for a running Job whose last Workflow is
+blocked. Terminal WorkUnit lock ownership is also reported immediately,
+once per owner. Each rule requests a full scan every hour to catch changes
+to related records.
+
 Chat agents can list and read rules, checks and violation histories, and
 list links to visible Jobs. Administrators have access across rules. Other
 users need separate grants per rule for rules, checks, violations and Job
