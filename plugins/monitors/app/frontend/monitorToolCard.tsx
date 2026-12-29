@@ -102,6 +102,9 @@ export function monitorToolCard(toolName: MonitorToolName): ToolCardRenderer {
     toolName,
     readOnly: !writes && toolName !== "monitor_dry_run",
     collapsedSummary(context) {
+      // Stream building can precede the plugin locale gate. Leave the summary
+      // empty so ToolGroup computes it after loading the active translations.
+      if (!i18n.hasResourceBundle(i18n.language, "monitors")) return null
       const refusal = refusalOf(context)
       if (refusal) return t("tool_refused_summary", { code: refusal.code })
       const parsed = result(context)

@@ -6,13 +6,13 @@ en:
       acknowledging: "Acknowledging monitor failure…"
     alert:
       title:
-        one: "A monitor has an open incident."
-        other: "%{count} monitors have open incidents."
+        one: "A monitor has an open failure."
+        other: "%{count} monitor failures are open."
       message:
         one: "A confirmed failure of %{monitors} has not been acknowledged."
         other: "%{count} confirmed failures (%{monitors}) have not been acknowledged."
-      action: "Open the incidents, look at the failing runs and acknowledge each incident you are handling."
-      cta: "Open incidents"
+      action: "Review the failing runs and acknowledge each failure you are handling."
+      cta: "View failures"
     alerts:
       incident_opened: "Monitor %{monitor} has a confirmed failure at step %{step}: %{outcome}."
       teardown_failed: "Teardown failed for monitor %{monitor} (%{step}). The run's result is unchanged."

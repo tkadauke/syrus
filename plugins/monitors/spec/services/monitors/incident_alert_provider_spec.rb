@@ -9,16 +9,30 @@ RSpec.describe Monitors::IncidentAlertProvider, :monitors do
     expect(described_class.system_alerts).to eq([])
   end
 
-  it "raises one alarm for the open incidents nobody acknowledged" do
+  it "links to failures and describes the unacknowledged failure in each locale" do
+    confirm_failure(monitor)
+    {
+      en: [ "A monitor has an open failure.", "each failure", "View failures" ],
+      de: [ "Ein Monitor hat einen offenen Fehler.", "jeden Fehler", "Fehler anzeigen" ],
+      la: [ "Monitor defectum apertum habet.", "quemque defectum", "Defectus ostende" ]
+    }.each do |locale, (title, instruction, label)|
+      alert = I18n.with_locale(locale) { described_class.system_alerts.sole }
+      expect(alert.title).to eq(title)
+      expect(alert.action_steps.sole).to include(instruction)
+      expect(alert.cta).to eq(text: label, path: "/monitors/failures")
+    end
+  end
+
+  it "raises one alarm for the open failures nobody acknowledged" do
     confirm_failure(monitor)
     confirm_failure(create_monitor_with_version(name: "login"))
 
     alert = described_class.system_alerts.sole
 
     expect(alert).to have_attributes(id: "monitors_incidents", severity: :alarm)
-    expect(alert.title).to eq("2 monitors have open incidents.")
+    expect(alert.title).to eq("2 monitor failures are open.")
     expect(alert.message).to include("checkout", "login")
-    expect(alert.cta).to eq(text: "Open incidents", path: "/monitors/incidents")
+    expect(alert.cta).to eq(text: "View failures", path: "/monitors/failures")
   end
 
   it "changes its dismissal key when the set of incidents changes" do
