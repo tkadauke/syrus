@@ -36,6 +36,37 @@ module Syrus
         metadata(record) if record
       end
 
+      # Serialize management against the profile that was authorized. The
+      # caller supplies a credential reference, never the password.
+      def self.save_postgresql!(context:, attributes:, id: nil)
+        raise Unavailable unless admin?(context)
+
+        ::DatabaseProfile.transaction do
+          record = id ? editable_postgresql!(id, context) : ::DatabaseProfile.new(engine: "postgresql")
+          record.assign_attributes(attributes.slice(:label, :host, :port, :username, :default_database,
+            :default_schema, :search_path, :agentic_access_enabled))
+          record.assign_attributes(allow_writes: false, tls_mode: "verify_full")
+          record.credential_store_credential_id = yield(metadata(record))
+          record.save!
+          metadata(record)
+        end
+      end
+
+      def self.delete_postgresql!(context:, id:)
+        raise Unavailable unless admin?(context)
+
+        ::DatabaseProfile.transaction { editable_postgresql!(id, context).destroy! }
+        nil
+      end
+
+      def self.editable_postgresql!(id, context)
+        record = ::DatabaseProfile.lock.find_by!(id:, engine: "postgresql")
+        raise Unavailable unless connections(context:, consumer: "postgresql.admin")&.find(record.id)
+
+        record
+      end
+      private_class_method :editable_postgresql!
+
       # Keep the historical credential type protected even without a loaded
       # browser manifest. No type, grant or allowed tool needs rewriting.
       def self.managed_credential_type?(type)

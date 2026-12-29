@@ -171,7 +171,7 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   // loose text match now resolves to two cards.
   const pluginCard = page.getByRole("region", { name: "Registered plugins" })
     .locator("article")
-    .filter({ has: page.getByRole("heading", { name: "MySQL DB Browser", exact: true }) })
+    .filter({ has: page.getByRole("heading", { name: "DB Browser", exact: true }) })
   await expect(pluginCard).toBeVisible()
   const enableButton = pluginCard.getByRole("button", { name: "Enable" })
   if (await enableButton.isVisible()) {
