@@ -19,7 +19,9 @@ module Repairs
       members = Workflows::StepPreloader.sorted(iteration.where(kind: "grader"))
       return unless members.all? { |step| same_snapshot?(step, snapshot) && step.terminal? }
 
-      shards = members.select { |step| rerunnable?(step) }
+      failed = members.select(&:failed?)
+      outcomes = GraderOutcome.for_failed_steps(failed)
+      shards = failed.select { |step| rerunnable?(outcomes.fetch(step.id)) }
       new(snapshot:, collector:, shards:) if shards.any? && shards.first.latest_run
     end
 
@@ -30,10 +32,7 @@ module Repairs
         details.fetch("source_snapshot", {}).to_h.all? { |key, value| snapshot[key] == value }
     end
 
-    def self.rerunnable?(step)
-      return false unless step.failed?
-
-      outcome = GraderOutcome.for_step(step)
+    def self.rerunnable?(outcome)
       outcome.test_failed? || outcome.outcome == GraderOutcome::INFRASTRUCTURE_FAILED ||
         outcome.outcome == GraderOutcome::INCONCLUSIVE
     end

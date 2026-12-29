@@ -1,10 +1,22 @@
 models:
 - model: RepairReuse.lean
   mirrors:
+  - path: app/services/grader_outcome.rb
+    owner: GraderOutcome
+    method: for_step
+    sha: d596fbae7e6b0041
+  - path: app/services/grader_outcome.rb
+    owner: GraderOutcome
+    method: for_failed_steps
+    sha: 367cd3211eba49bd
+  - path: app/services/grader_outcome.rb
+    owner: GraderOutcome
+    method: call
+    sha: eb0019c79ca925d6
   - path: app/services/repairs/grader_rerun.rb
     owner: GraderRerun
     method: self.for
-    sha: 6bfd2221b860a881
+    sha: da023b2377920373
   - path: app/services/repairs/grader_rerun.rb
     owner: GraderRerun
     method: self.same_snapshot?
@@ -12,7 +24,7 @@ models:
   - path: app/services/repairs/grader_rerun.rb
     owner: GraderRerun
     method: self.rerunnable?
-    sha: 429d40894f57968a
+    sha: d04a2bba624440df
   - path: app/services/repairs/grader_rerun.rb
     owner: GraderRerun
     method: identity
@@ -46,9 +58,10 @@ models:
     method: suite_wide_repair_input?
     sha: 61e63f6d4b4b62df
   conformance:
-    mode: pending
-    note: keepAfter is a pure decision over (own scope, dependency scopes, repair
-      diff files, later-step files); a fixture over small target graphs with fingerprints
-      derived from the changed files would compare whether partition_evidence_driven_repair_graders
-      carries the prior pass forward. The focused-substitute path for CI graders is
-      outside the model and must be excluded.
+    mode: fixture
+    oracle: grader_rerun
+    spec: spec/services/retry_jobs/rerun_graders_spec.rb
+    domain: All ordered pairs of terminal typed outcomes and a mismatched
+      snapshot for each second outcome. Exercises real selection and evidence
+      reset after cleanup with publication stubbed. The independent landing
+      repair scope and focused-substitute decisions remain outside this fixture.
