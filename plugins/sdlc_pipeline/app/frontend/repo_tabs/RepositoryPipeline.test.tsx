@@ -128,6 +128,51 @@ describe("RepositoryPipelineRoute", () => {
     expect(screen.getByRole("link", { name: "Workflow" })).toHaveAttribute("href", "/jobs/JOB-9?tab=workflows#workflow-3")
   })
 
+  it("separates Job motion, failure and attention from pipeline evidence", async () => {
+    const items = ["queued", "running", "landing", "failed", "closed", "closed"].map((state, id) => ({
+      id,
+      state,
+      slug: `JOB-${id}`,
+      title: `Item ${id}`,
+      closure_reason: id === 4 ? "cancelled" : null,
+      needs_attention: state === "running",
+      attention_reason: "Check dependencies",
+      age_seconds: 60,
+      paths: { job: `/jobs/${id}` },
+      evidence: { type: "job_state", state: "failed" }
+    }))
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({
+        repository: { id: 1, slug: "acme/widgets" },
+        generated_at: "2026-10-31T12:00:00Z",
+        evidence: { status: "complete", incomplete_count: 0 },
+        groups: [],
+        stages: [{ key: "review", label: "Review", kind: "lifecycle", total: items.length, attention_count: 1, highlighted_items: items }]
+      })
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <RepositoryPipelineRoute repositoryId="1" prefix="" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const lane = await screen.findByRole("region", { name: "Review, 6 items" })
+    expect(within(lane).getByText("Queued").querySelector("circle")).toBeInTheDocument()
+    expect(lane.querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
+    expect(lane.querySelectorAll('span[style*="background-color: var(--color-info)"]')).toHaveLength(3)
+    expect(lane.querySelectorAll('span[style*="background-color: var(--color-danger)"]')).toHaveLength(1)
+    expect(within(lane).getByText("Running").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "info")
+    expect(within(lane).getByText("Check dependencies").closest(".bg-warning-surface")).toHaveTextContent("Attention")
+    expect(lane.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
+    expect(within(lane).getByText("Landing").querySelector('[data-work-motion="still"]')).toBeInTheDocument()
+    expect(lane.querySelector('[data-work-motion="dock"]')).toBeNull()
+    expect(within(lane).getByText("Failed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
+    expect(lane.querySelectorAll('[data-work-tone="neutral"]')).toHaveLength(2)
+    expect(within(lane).queryByText("Merged")).toBeNull()
+  })
+
   it("opens an accessible drill-down and restores focus when Escape closes it", async () => {
     const overview = {
       repository: { id: 1, slug: "acme/widgets" },
@@ -149,9 +194,11 @@ describe("RepositoryPipelineRoute", () => {
               id: 9,
               slug: "JOB-9",
               title: "Ship it",
+              pinned: true,
+              closure_reason: "pr_merged",
               state: "closed",
               needs_attention: false,
-              age_seconds: 60,
+              age_seconds: 2592000,
               paths: { job: "/jobs/JOB-9", delivery: "/jobs/JOB-9", release: "/jobs/JOB-9" },
               evidence: { type: "deployment_stage", stage_name: "production" }
             }
@@ -179,12 +226,19 @@ describe("RepositoryPipelineRoute", () => {
 
     expect(await screen.findByText(/Delivery evidence is partial/)).toBeInTheDocument()
     const opener = screen.getByRole("region", { name: "Production, 1 items" }).querySelector("button") as HTMLButtonElement
+    const merged = screen.getByText("Merged").closest("[data-work-tone]")!
+    expect(merged).toHaveAttribute("data-work-tone", "success")
+    expect(merged.closest("[style*=opacity]")).toBeNull()
+    expect(screen.getByText("Ship it")).toHaveStyle({ opacity: "0.68" })
+    expect(screen.getByText("Pinned")).toBeVisible()
+    expect(screen.getByText("30d")).toBeVisible()
     opener.focus()
     fireEvent.click(opener)
     const dialog = await screen.findByRole("dialog", { name: "Production stage details" })
     const closeButton = screen.getByRole("button", { name: "Close details" })
     await waitFor(() => expect(closeButton).toHaveFocus())
     expect(closeButton.querySelector("svg")).toBeInTheDocument()
+    expect(within(dialog).getByText("Merged")).toBeVisible()
     expect(within(dialog).getByRole("link", { name: "Release" })).toHaveAttribute("href", "/jobs/JOB-9")
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
@@ -259,7 +313,10 @@ describe("RepositoryPipelineRoute", () => {
           history: {
             from: "2026-10-30T12:00:00Z",
             to: "2026-10-31T12:00:00Z",
-            checkpoint: { at: "2026-10-30T12:00:00Z", placements: [] },
+            checkpoint: {
+              at: "2026-10-30T12:00:00Z",
+              placements: [{ job_id: 9, stage: "implementing", item: { id: 9, slug: "JOB-9", state: "running" } }]
+            },
             deltas: [
               {
                 at: "2026-10-31T10:00:00Z",
@@ -273,7 +330,7 @@ describe("RepositoryPipelineRoute", () => {
                     id: 9,
                     slug: "JOB-9",
                     title: "Historical card",
-                    state: "closed",
+                    state: "landing",
                     paths: { job: "/jobs/JOB-9" },
                     metadata_as_of: "2026-10-31T12:00:00Z"
                   }
@@ -326,6 +383,8 @@ describe("RepositoryPipelineRoute", () => {
     expect(screen.getByLabelText(/History window/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "View trace" }))
     expect(screen.getByText("Trace for JOB-9")).toBeInTheDocument()
+    expect(screen.getAllByText("Landing")).toHaveLength(2)
+    expect(screen.getByText("Trace for JOB-9").parentElement?.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
     expect(screen.getByText(/entered/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/History window/), { target: { value: "30" } })
     await waitFor(() =>

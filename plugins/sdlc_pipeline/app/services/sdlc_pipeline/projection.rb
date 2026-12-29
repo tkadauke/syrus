@@ -126,7 +126,7 @@ module SdlcPipeline
         id: job.id,
         slug: job.slug,
         title: job.issue_title,
-        state: job.state,
+        **JobStatus.live(job),
         epic: job.epic && { id: job.epic.id, slug: job.epic.slug, title: job.epic.title },
         needs_attention: job.needs_attention?,
         attention_reason: job.needs_attention_reason,
