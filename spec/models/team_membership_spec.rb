@@ -4,6 +4,13 @@ RSpec.describe TeamMembership do
   let(:team) { Team.create!(name: "Platform") }
   let(:user) { Factories.user }
 
+  it "locks the destination team when adding a grant" do
+    team
+    expect(Team).to receive(:lock).and_call_original
+
+    team.team_memberships.create!(user: user, role: "member")
+  end
+
   it "accepts a valid role" do
     membership = team.team_memberships.build(user: user, role: "member")
     expect(membership).to be_valid
