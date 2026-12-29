@@ -1,14 +1,35 @@
 require "rails_helper"
 
 RSpec.describe Prompts::AgentQuestionPolicy do
-  it "renders every resolved eagerness without silently falling back" do
-    QuestionEagerness::Base::LEVELS.each do |level|
+  QuestionEagerness::Base::LEVELS.each do |level|
+    it "renders #{level} with guidance for each standalone decision" do
       resolution = AgentQuestions::PolicyResolution::Result.new(
         eagerness: level, eagerness_source: "job", timeout: nil, timeout_source: "default"
       )
 
-      expect(described_class.new(resolution: resolution).to_s).to include("Effective eagerness: #{level}")
+      prompt = described_class.new(resolution: resolution).to_s
+      expect(prompt).to include("Effective eagerness: #{level}", "Answer timeout: off")
+      expect(prompt.squish).to include(
+        "including later items in a batch", "without the sidebar header, Job, transcript or earlier answers",
+        "application or system and the feature", "what someone is doing", "what happens today",
+        "why the answer matters", "everyday language", "one concrete decision",
+        "visible question", "recommend and why", "match the separate default",
+        "what people will experience", "meaningful tradeoffs"
+      )
     end
+  end
+
+  it "shows how to rewrite both reminder questions with their own context and outcomes" do
+    resolution = AgentQuestions::PolicyResolution::Result.new(
+      eagerness: "balanced", eagerness_source: "job", timeout: nil, timeout_source: "default"
+    )
+    prompt = described_class.new(resolution: resolution).to_s
+
+    expect(prompt.scan("After — In Sound Finder’s Watch feature").size).to eq(2)
+    expect(prompt).to include("Before — The window editor", "Which listening periods",
+      "unexpected alerts", "opt in for each period", "all unpaused periods")
+    expect(prompt).to include("Before — How should setup", "saved sound search", "a “hunt”",
+      "fix the schedule", "wrong sound", "current pitch")
   end
 
   it "makes a question-friendly policy actionable for a material ambiguity" do
