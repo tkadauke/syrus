@@ -54,7 +54,7 @@ type Check = {
   started_at: string
   finished_at: string
 }
-type Access = { violations: boolean; rules: boolean; checks: boolean; targets: boolean; create_target: boolean }
+type Access = { violations: boolean; rules: boolean; checks: boolean; targets: boolean; create_target: boolean; local_target: boolean }
 type Payload = ViolationPayload & {
   rules?: Rule[]
   rule?: Rule
@@ -79,7 +79,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function TargetForm({ target }: { target?: Target }) {
+function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
   const { t } = useT("data_invariants")
   const action = useAction()
   const navigate = useNavigate()
@@ -99,6 +99,7 @@ function TargetForm({ target }: { target?: Target }) {
             {["postgresql", "mysql"].map((a) => (
               <option key={a}>{a}</option>
             ))}
+            {local && <option value="syrus">Syrus</option>}
           </Select>
         </label>
       )}
@@ -110,10 +111,10 @@ function TargetForm({ target }: { target?: Target }) {
       )}
       <Button
         variant="primary"
-        disabled={!name || (!target && !ref) || action.isPending}
+        disabled={!name || (!target && adapter !== "syrus" && !ref) || action.isPending}
         onClick={() =>
           action.mutate(
-            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, credential_id: ref || undefined } },
+            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, credential_id: adapter === "syrus" ? undefined : ref || undefined } },
             {
               onSuccess: (result) => {
                 setRef("")
@@ -359,7 +360,7 @@ function Content({ path, access }: { path: string; access: Access }) {
           {!targets.length && <Text muted>{t("none")}</Text>}
         </Panel>
       )}
-      {targets && access.create_target && <TargetForm />}
+      {targets && access.create_target && <TargetForm local={access.local_target} />}
       {target && (
         <>
           <Panel title={target.name}>
@@ -368,7 +369,7 @@ function Content({ path, access }: { path: string; access: Access }) {
             </Text>
           </Panel>
           {target.actions.includes("connections") && <TargetForm target={target} />}
-          {target.actions.includes("test") && target.adapter !== "syrus" && <Editor path={path} save={target.actions.includes("edit")} />}
+          {target.actions.includes("test") && <Editor path={path} save={target.actions.includes("edit")} />}
         </>
       )}
       {rules && (
