@@ -1,4 +1,4 @@
-import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "@app/toolCardParsing"
 import i18n from "../../../i18n"
@@ -65,7 +65,7 @@ function parseNode(value: unknown): PlanNode | null {
   return {
     jobId,
     slug: displayValue(value.slug),
-    status: value.state ? toolStatus("job", value) : null,
+    status: recordedState(value) ? toolStatus("job", value) : null,
     branchName: displayValue(value.branch_name),
     currentBase: displayValue(value.current_base),
     targetBase: displayValue(value.target_base),

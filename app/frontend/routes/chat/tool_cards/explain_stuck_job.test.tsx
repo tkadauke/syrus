@@ -64,6 +64,20 @@ const FULL_PAYLOAD = {
 }
 
 describe("explain_stuck_job tool card", () => {
+  it("hides stale diagnostic details when the recorded Job is restricted", () => {
+    const ctx = context({
+      parsedResult: {
+        ...FULL_PAYLOAD,
+        job: { ...FULL_PAYLOAD.job, state: "closed", work_status: { state: "restricted" }, closure_reason: "pr_merged" },
+        landing: { landing_failure_reason: "private failure" }
+      }
+    })
+    expect(explainStuckJobToolCard.collapsedSummary?.(ctx)).toBe("JOB-5")
+    const { container } = render(<>{explainStuckJobToolCard.renderExpanded(ctx)}</>)
+    expect(screen.getByText("Restricted")).toBeVisible()
+    expect(container).not.toHaveTextContent(/pr_merged|checks failed|private failure|Fix the thing|stale_heartbeat/)
+  })
+
   it("registers under the normalized MCP tool name and publishes catalog states", () => {
     expect(explainStuckJobToolCard.toolName).toBe("explain_stuck_job")
     expect(normalizedToolName("mcp__syrus-chat-sidecar__explain_stuck_job")).toBe("explain_stuck_job")

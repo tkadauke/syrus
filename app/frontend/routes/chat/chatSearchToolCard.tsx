@@ -1,4 +1,4 @@
-import { toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import type { ReactNode } from "react"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import i18n from "../../i18n"
@@ -158,7 +158,7 @@ function parseAttachedJobs(value: unknown): AttachedJob[] {
         id,
         slug: displayValue(item.slug),
         title: displayValue(item.title),
-        status: item.state ? toolStatus("job", item) : null,
+        status: recordedState(item) ? toolStatus("job", item) : null,
         repositoryId: displayValue(item.repository_id),
         repository: displayValue(item.repository)
       }

@@ -1,4 +1,4 @@
-import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ReactNode } from "react"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
@@ -172,7 +172,7 @@ function dependencies(value: unknown): Dependency[] {
         jobId,
         epicId,
         unresolved,
-        status: item.state && (jobId || epicId) ? toolStatus(jobId ? "job" : "epic", item) : null,
+        status: recordedState(item) && (jobId || epicId) ? toolStatus(jobId ? "job" : "epic", item) : null,
         slug: displayValue(item.slug),
         state: displayValue(item.state)
       }
@@ -198,7 +198,7 @@ function parse(context: ToolCardContext): Card | null {
   const parsed = context.parsedResult
   if (!isPlainObject(parsed) || !isPlainObject(parsed.job)) return null
   const jobId = displayValue(parsed.job.id),
-    state = displayValue(parsed.job.state)
+    state = recordedState(parsed.job)
   if (!jobId || !state) return null
   const workflowGroups = isPlainObject(parsed.workflows) ? parsed.workflows : null
   const runGroups = isPlainObject(parsed.runs) ? parsed.runs : null
@@ -236,6 +236,7 @@ function errorMessage(context: ToolCardContext) {
 function collapsedSummary(context: ToolCardContext) {
   if (context.resultError) return "Could not explain stuck Job"
   const card = parse(context)
+  if (card?.status.key === "restricted") return `JOB-${card.jobId}`
   return card ? `${card.slug || `JOB-${card.jobId}`}: ${card.stuck ? "stuck" : "not stuck"}` : null
 }
 
@@ -288,6 +289,13 @@ function renderExpanded(context: ToolCardContext) {
   if (context.resultError) return <EmptyState>{errorMessage(context) || "Unable to explain this Job."}</EmptyState>
   const card = parse(context)
   if (!card) return context.resultSettled && !context.resultBody.trim() ? <EmptyState>No diagnosis was returned.</EmptyState> : null
+  if (card.status.key === "restricted")
+    return (
+      <CardShell>
+        <EntityReference id={card.jobId} kind="job" />
+        <ToolStatusPill status={card.status} />
+      </CardShell>
+    )
   const noDetails =
     !card.issues.length &&
     !card.stuckItems.length &&
