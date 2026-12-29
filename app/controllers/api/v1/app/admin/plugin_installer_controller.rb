@@ -124,6 +124,9 @@ module Api
               return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
             end
             render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
+          rescue StandardError => error
+            Rails.error.report(error, handled: true)
+            render_error("plugin_apply_failed", error.message, status: :internal_server_error)
           end
 
           def export_lockfile
@@ -179,13 +182,17 @@ module Api
             }
           end
 
-          def serialize_installation(installation, record, loaded, publication)
+          def serialize_installation(installation, record, manifest, publication)
             release = installation.plugin_release
             health = if installation.fleet_quarantined? || record&.last_error_at?
               "degraded"
             elsif !installation.enabled_for_sync?
               "disabled"
-            elsif loaded&.version != release.version || !record
+            elsif manifest&.version != release.version
+              "pending_restart"
+            elsif !manifest.loaded || !plugin_health.healthy?(installation.plugin_name)
+              "degraded"
+            elsif !record
               "pending_restart"
             else
               "healthy"
@@ -193,6 +200,10 @@ module Api
             health = publication unless publication == "published" || release.source == "bundled"
             { name: installation.plugin_name, version: release.version, release_id: release.id, source: release.source,
               trust_label: release.trust_label, digest: release.content_digest, health: }
+          end
+
+          def plugin_health
+            @plugin_health ||= Syrus::PluginRegistry.health
           end
 
           def serialize_change(change, installed_by_name: nil, manifests: nil)
