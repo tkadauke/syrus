@@ -11,6 +11,10 @@ confirmation. Human UI and CLI closes may omit a reason; Syrus records those
 as `cancelled` with human provenance. System automation always supplies a
 registered reason.
 
+If you can manage execution and the repair is available, choose
+**More actions (⋯)** → **Abandon Job** in the Job header. Confirm to
+cancel active work and close the Job as `cancelled`.
+
 Closing a Job as cancelled, replaced, declined, or gave up also cleans up
 after it on GitHub, best-effort: Syrus closes the Job's open pull request with
 a short comment and deletes the Job's `syrus/*` branch. It only closes a pull
