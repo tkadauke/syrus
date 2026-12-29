@@ -155,7 +155,7 @@ Declare one family at a time with `provides family_name: "Provider::Class", impl
 - `speech_to_text` (service; required core: `key`, `display_name`, `available_for?`) — `speech_to_text_provider` (provisional, collect, Service class or instance, Array of them, or nil)
 - `surface` (facet; required core: `key`, `display_name`) — `admin_pages` (stable, collect, Module, Array<Module>, or nil), `artifact_renderers` (stable, collect, Module, Array<Module>, or nil), `filter_chips` (stable, collect, Array<FilterChips>), `filter_subjects` (stable, collect, Array<FilterSubject>), `preview_panel_viewers` (provisional, collect, Module, Array<Module>, or nil), `repo_page_tabs` (stable, collect, Module, Array<Module>, or nil), `sidebar_pages` (stable, collect, Module, Array<Module>, or nil), `ui_slots` (stable, collect, Module, Array<Module>, or nil), `workspace_tabs` (stable, collect, Module, Array<Module>, or nil)
 - `toolkit` (facet; required core: `key`, `display_name`) — `chat_tools` (stable, collect, Module or nil), `credential_probes` (stable, collect, Array<ProbeRegistration>), `permissions` (stable, collect, Module or nil), `run_context` (provisional, collect, Hash), `secret_extractors` (stable, collect, Array<secret extractor>), `workflow_tools` (stable, collect, Module or nil)
-- `work_policy` (facet; required core: `key`, `display_name`) — `repair_classifier` (provisional, first_claim, Object), `system_alerts` (provisional, collect, Array), `work_gate` (provisional, collect, Array<Veto> or nil)
+- `work_policy` (facet; required core: `key`, `display_name`) — `invariant_reports` (provisional, collect, Array of invariant report hashes), `repair_classifier` (provisional, first_claim, Object), `system_alerts` (provisional, collect, Array), `work_gate` (provisional, collect, Array<Veto> or nil)
 
 ## Workflow composition anchors
 
@@ -689,4 +689,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 162618 bytes (UTF-8, including this line).
+Size: 162696 bytes (UTF-8, including this line).
