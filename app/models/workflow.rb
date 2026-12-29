@@ -1169,15 +1169,22 @@ class Workflow < ApplicationRecord
   # so the stored blob's content_type always matches what was validated
   # against SubmitVisualArtifactTool::ALLOWED_CONTENT_TYPES and what the
   # typed_artifacts payload records.
+  #
+  # The bytes are uploaded before anything is recorded or the previous blob
+  # purged: attach(io:) commits the attachment first and uploads after
+  # commit, so a storage outage left an attachment with no file behind it.
   def attach_visual_artifact!(type:, data:, content_type:, filename:)
-    purge_visual_artifact!(type)
-    visual_artifacts.attach(
+    blob = ActiveStorage::Blob.build_after_unfurling(
       io: StringIO.new(data),
       filename: filename,
       content_type: content_type,
       identify: false,
       metadata: { "artifact_type" => type.to_s }
     )
+    blob.upload_without_unfurling(StringIO.new(data))
+    blob.save!
+    purge_visual_artifact!(type)
+    visual_artifacts.attach(blob)
     visual_artifact_for(type)
   end
 
