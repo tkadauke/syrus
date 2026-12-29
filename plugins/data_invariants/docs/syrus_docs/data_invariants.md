@@ -93,7 +93,9 @@ retain their existing authentication.
   Data Invariants read access and works with DB Browser disabled. Only admins
   see the management link when DB Browser is enabled. Never enter login details.
 - To replace an unavailable connection, select a new profile of the same
-  engine. For a replica pair select both profiles. If the target has rules,
+  engine. For a replica pair, choose distinct primary and replica IDs.
+  After remapping, test a draft until you republish. Saved tests require
+  the original read connection. If the target has rules,
   you also need edit, test, activate and cursor permissions. Confirming stops
   every rule on the target. History stays available. Open each latest version,
   review its SQL, then publish after a bounded test to start fresh violation

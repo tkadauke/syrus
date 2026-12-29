@@ -36,18 +36,19 @@ module DataInvariants
         @policy.authorize_target!(target, :connections)
         deny! unless Target::EXTERNAL_ADAPTERS.include?(target.adapter)
         # Match publication's lock order and reject rules added during acquisition.
-        rules = target.persisted? ? target.rules.lock.order(:id).to_a : []
+        rule_ids = target.persisted? ? target.rules.lock.order(:id).pluck(:id) : []
         if target.persisted?
           target.lock!
-          deny! unless target.rules.lock.order(:id).pluck(:id) == rules.map(&:id)
+          deny! unless target.rules.lock.order(:id).pluck(:id) == rule_ids
         end
         deny! unless target.replica_credential_id.present? == replica_connection_id.present?
+        deny! if connection_id == replica_connection_id
         primary = resolve(target, connection_id)
         replica = resolve(target, replica_connection_id) if replica_connection_id
-        if rules.any?
+        if rule_ids.any?
           deny! unless confirm_reset == true
           @policy.authorize_target!(target, :edit, :activate, :cursor, :test)
-          suspend!(rules)
+          suspend!(rule_ids)
         end
         target.name = name if name
         target.update!(connection_id: primary.id, credential_id: primary.credential_store_credential_id,
@@ -57,13 +58,13 @@ module DataInvariants
 
     private
 
-    def suspend!(rules)
-      published = RuleVersion.where(rule_id: rules.map(&:id)).distinct.pluck(:rule_id).to_set
-      rules.each do |rule|
-        rule.assign_attributes(enabled: false, active_version_id: nil, pending_cursor: nil, pending_filing_check_id: nil,
-          invalid_reason: (published.include?(rule.id) ? { code: "connection_changed" } : nil))
-        rule.save!(context: :activation)
-      end
+    def suspend!(rule_ids)
+      published = RuleVersion.where(rule_id: rule_ids).distinct.pluck(:rule_id)
+      reset = { enabled: false, active_version_id: nil, pending_cursor: nil, pending_filing_check_id: nil, updated_at: Time.current }
+      Rule.where(id: published).update_all(reset.merge(invalid_reason: { code: "connection_changed" }))
+      Rule.where(id: rule_ids - published).update_all(reset.merge(invalid_reason: nil))
+      # Bulk updates bypass Rule#stop_checks. Preserve the queued/running transition order for the whole target.
+      Check.where(rule_id: rule_ids).disable_active!(code: "rule_invalid")
     end
 
     def deny! = raise(ActiveRecord::RecordNotFound)
@@ -77,7 +78,10 @@ module DataInvariants
     end
 
     def safe(value)
-      value.to_s.truncate(100) unless value.to_s.match?(%r{://|@|[[:cntrl:]]|(?:password|token|secret|pwd)\s*[:=]}i)
+      return unless String === value && value.match?(/\A[\p{L}\p{N} ._()-]{1,100}\z/)
+      return if value.match?(/(?:authorization|bearer|api[ _-]?key|password|token|secret|pwd|credential)/i)
+
+      value
     end
   end
 end

@@ -285,6 +285,69 @@ RSpec.describe "Data Invariants application", type: :request do
     let(:browser) { PluginRecord.find_by!(name: "mysql_db_browser") }
     let(:url) { "#{api}/targets/#{target.id}" }
 
+    def activate_fixture(owner)
+      version = owner.versions.build(number: 1, sql: "SELECT id FROM orders", evaluation: {
+        target_id: target.id, credential_id: credential.id, connection_id: target.read_connection_id,
+        adapter: engine, identity_columns: [ "id" ], identity_generation: 1
+      }.stringify_keys)
+      version.save!(context: :publication)
+      owner.update_columns(enabled: true, active_version_id: version.id)
+      version
+    end
+
+    it "omits credential-like labels and database names from options" do
+      target.action_grants.create!(user_id: user.id, action: "connections")
+      profile.update!(label: "api_key=abc123", default_database: "Bearer abc123")
+      get url
+      expect(response.parsed_body.dig("target", "connections").sole).to eq(
+        "id" => profile.id, "engine" => engine, "schema" => "public")
+      expect(response.body).not_to include("abc123")
+    end
+
+    it "rejects a primary reused as its own replica before changing any rules" do
+      sign_in_as(admin)
+      replica = profile.dup
+      replica.update!(label: "Replica")
+      target.update!(replica_connection_id: replica.id, replica_credential_id: credential.id)
+      version = activate_fixture(rule)
+      post url, params: { name: "Changed", connection_id: profile.id.to_s, replica_connection_id: profile.id, confirm_reset: true }, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(target.reload.attributes.values_at("connection_id", "replica_connection_id")).to eq([ profile.id, replica.id ])
+      expect(rule.reload).to have_attributes(enabled: true, active_version_id: version.id)
+    end
+
+    it "blocks saved tests pending republication even when the same profile is selected again" do
+      sign_in_as(admin)
+      version = activate_fixture(rule)
+      post url, params: { name: target.name, connection_id: profile.id, confirm_reset: true }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(rule.reload).to be_connection_changed
+      expect(DataInvariants::Database).not_to receive(:for)
+      post "#{api}/rules/#{rule.id}/test", params: { version_id: version.id }, as: :json
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "stops checks in one batch and blocks saved tests across a shared-credential remap" do
+      sign_in_as(admin)
+      version = activate_fixture(rule)
+      second = activate_fixture(other)
+      draft = target.rules.create!(name: "Draft")
+      queued = rule.checks.create!(target:, rule_version: version, scheduled_at: Time.current, trigger_kind: "manual")
+      running = other.checks.create!(target:, rule_version: second, scheduled_at: Time.current, trigger_kind: "manual", state: "running")
+      replacement = profile.dup
+      replacement.update!(label: "Archive", default_database: "archive")
+      expect(DataInvariants::Check).to receive(:disable_active!).once.and_call_original
+      post url, params: { name: target.name, connection_id: replacement.id, confirm_reset: true }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect([ rule.reload, other.reload ]).to all(be_connection_changed)
+      expect(draft.reload).not_to be_connection_changed
+      expect(queued.reload).to have_attributes(state: "disabled", finished_at: be_present)
+      expect(running.reload).to have_attributes(state: "disabling", finished_at: nil)
+      expect(DataInvariants::Database).not_to receive(:for)
+      post "#{api}/rules/#{rule.id}/test", params: { version_id: version.id }, as: :json
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "separates scoped selection, browser administration and target grants" do
       browser.update!(enabled: false)
       target.action_grants.create!(user_id: user.id, action: "test")
@@ -349,9 +412,13 @@ RSpec.describe "Data Invariants application", type: :request do
   end
 
   it "retests immutable definitions, checks the caller's credential and rechecks app authority in workers" do
-    credential = CredentialStore::Credential.create!(name: "External", credential_type: "database",
-      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ])
-    remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id)
+    credential = CredentialStore::Credential.create!(name: "External", credential_type: "credential_store.postgresql_connection",
+      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ],
+      allowed_tools: %w[data_invariants database.scheduled_read], target_constraints: { allowed_hosts: [ "db.example.org" ] })
+    profile = DatabaseProfile.create!(label: "Users", engine: "postgresql", host: "db.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+    remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id, connection_id: profile.id)
     %w[edit activate cursor test run].each { |action| remote.action_grants.create!(user_id: user.id, action: action) }
     draft = { sql: "SELECT id FROM users WHERE id > ?", parameters: [ { name: "minimum", type: "integer", value: "9007199254740993" } ],
       identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ],

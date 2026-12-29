@@ -46,7 +46,7 @@ module DataInvariants
       # Re-test the immutable candidate without holding a lock over remote I/O.
       database = target.database(context: @context)
       test = RuleTest.new(-> { false })
-      @report = test.call(@rule, @context, RuleDefinition.published_options(version))
+      @report = test.call(@rule, @context, RuleDefinition.published_options(version), saved_version: version)
       reject!(version, report[:status]) unless report[:status] == :ok
       source = test.source
       reject!(version, :invalid_schema) unless source.fingerprint == config["source_fingerprint"]
