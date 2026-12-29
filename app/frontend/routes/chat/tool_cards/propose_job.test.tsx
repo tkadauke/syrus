@@ -104,6 +104,7 @@ describe("propose_job tool card", () => {
 
     render(<>{proposeJobToolCard.renderExpanded(context({ parsedResult }))}</>)
 
+    expect(proposeJobToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("JOB-18 · deployment stage · production")
     expect(screen.getByText("rendering").tagName).toBe("STRONG")
     expect(screen.getAllByRole("link", { name: "JOB-18" })[0]).toHaveAttribute("href", "/jobs/18")
     expect(screen.getByRole("link", { name: "EPIC-7" })).toHaveAttribute("href", "/epics/7")
