@@ -70,27 +70,53 @@ module ApplicationCable
     end
 
     def credentials_current?
-      !!(current_user && @credential&.current_for?(current_user) &&
-        User.where(id: current_user.id, password_digest: credential_password_digest).exists?)
+      credential_status == :current
+    end
+
+    # :current, :revoked, or :unavailable when the database could not answer.
+    # Unavailable fails closed like revoked -- nothing is performed or
+    # delivered -- but it is not a revocation: a lock wait on the user's row
+    # timing out behind unrelated work used to close the socket as
+    # unauthorized and tell the browser never to reconnect, leaving the UI
+    # silently stale for minutes.
+    def credential_status
+      return :revoked unless current_user && @credential
+
+      current = @credential.current_for?(current_user) &&
+        User.where(id: current_user.id, password_digest: credential_password_digest).exists?
+      current ? :current : :revoked
     rescue ActiveRecord::ActiveRecordError
-      false
+      :unavailable
     end
 
     # Hold the same rows that credential revocation mutates until Action Cable
     # has accepted the frame. A completed revocation therefore sorts entirely
-    # before the freshness check or entirely after the hand-off.
+    # before the freshness check or entirely after the hand-off. Returns
+    # :delivered, or the credential_status that refused the frame.
     def with_current_credentials
-      return false unless current_user && @credential
+      return :revoked unless current_user && @credential
 
       User.transaction do
         user = User.lock.find_by(id: current_user.id, password_digest: credential_password_digest)
-        next false unless user && @credential.current_for?(user, lock: true)
+        next :revoked unless user && @credential.current_for?(user, lock: true)
 
         yield
-        true
+        :delivered
       end
     rescue ActiveRecord::ActiveRecordError
-      false
+      :unavailable
+    end
+
+    # A revoked credential must not come back; an unanswerable check must.
+    # The reconnect authenticates from scratch in #connect, so a credential
+    # revoked meanwhile is still refused there, and the client's reconnect
+    # sweep recovers whatever the refused frame carried.
+    def refuse_for_credentials(status)
+      if status == :unavailable
+        close(reason: "credentials_unavailable", reconnect: true)
+      else
+        close(reason: "unauthorized", reconnect: false)
+      end
     end
 
     private
@@ -110,9 +136,10 @@ module ApplicationCable
       end
 
       def require_current_credentials
-        return if credentials_current?
+        status = credential_status
+        return if status == :current
 
-        close(reason: "unauthorized", reconnect: false)
+        refuse_for_credentials(status)
         throw :abort
       end
 

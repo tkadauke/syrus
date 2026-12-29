@@ -14,13 +14,13 @@ RSpec.describe CredentialFenceTestChannel, type: :channel do
     stub_connection current_user: Factories.user
     connection.define_singleton_method(:with_current_credentials) do |&block|
       block.call
-      true
+      :delivered
     end
     subscribe
   end
 
   it "does not perform an action after the connection credentials become stale" do
-    allow(connection).to receive(:credentials_current?).and_return(false)
+    allow(connection).to receive(:credential_status).and_return(:revoked)
     allow(connection).to receive(:close)
 
     perform :mutate
@@ -38,12 +38,35 @@ RSpec.describe CredentialFenceTestChannel, type: :channel do
   end
 
   it "does not transmit when the locked credential fence rejects delivery" do
-    connection.define_singleton_method(:with_current_credentials) { false }
+    connection.define_singleton_method(:with_current_credentials) { :revoked }
     allow(connection).to receive(:close)
 
     subscription.transmit({ type: "changed" })
 
     expect(transmissions).to be_empty
     expect(connection).to have_received(:close).with(reason: "unauthorized", reconnect: false)
+  end
+
+  # Regression: a lock wait on the user's row timing out behind unrelated
+  # work closed the socket as unauthorized with no reconnect, and the UI
+  # stayed silently stale until the page was reloaded.
+  it "drops a frame it cannot verify but tells the client to reconnect" do
+    connection.define_singleton_method(:with_current_credentials) { :unavailable }
+    allow(connection).to receive(:close)
+
+    subscription.transmit({ type: "changed" })
+
+    expect(transmissions).to be_empty
+    expect(connection).to have_received(:close).with(reason: "credentials_unavailable", reconnect: true)
+  end
+
+  it "does not perform an action it cannot verify, and tells the client to reconnect" do
+    allow(connection).to receive(:credential_status).and_return(:unavailable)
+    allow(connection).to receive(:close)
+
+    perform :mutate
+
+    expect(described_class.performed).to be(false)
+    expect(connection).to have_received(:close).with(reason: "credentials_unavailable", reconnect: true)
   end
 end
