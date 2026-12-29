@@ -50,9 +50,7 @@ function ManualAgenticRunDetails({ context }: { context: ToolCardContext }) {
           title={i18n.t("chat:manual_agentic_run.reason")}
         />
       ) : null}
-      {context.input?.state_mutations === true ? (
-        <div className="text-xs text-warning-text">{i18n.t("chat:manual_agentic_run.state_authority")}</div>
-      ) : null}
+      {context.input?.state_mutations === true ? <div className="text-xs text-warning-text">{i18n.t("chat:manual_agentic_run.state_authority")}</div> : null}
       {githubAccess ? <div className="text-xs text-warning-text">{i18n.t("chat:manual_agentic_run.break_glass_hint")}</div> : null}
       {expectedOutcomes ? (
         <MarkdownPreview
