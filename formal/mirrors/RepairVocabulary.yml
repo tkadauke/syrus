@@ -235,7 +235,7 @@ models:
     sha: 24020e6476d51447
   - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
     function: RecoveryCard
-    sha: 9ee5a02a6192b046
+    sha: 608176adfaff2554
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: retry_payload
