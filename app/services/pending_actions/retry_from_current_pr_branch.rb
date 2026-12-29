@@ -12,6 +12,7 @@ module PendingActions
       workflow = divergence_workflow(job)
       progress!("Creating retry workflow from current PR branch...")
       result = ::ManualAgenticRun::Enqueuer.call(
+        user: user,
         job: job,
         base: "current_pr_branch",
         instructions: instructions,

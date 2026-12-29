@@ -8,6 +8,15 @@ RSpec.describe AutoRetryJob do
   let(:step) { workflow.first_step }
   let(:run) { step.runs.first }
 
+  it "defers a pending retry before stale evaluation while a repair owns the Job" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    attach_work_unit(Workflow.create!(job:, trigger_kind: "break_glass_repair", agent_provider: "claude"))
+    expect_any_instance_of(AutoRetryAttempt).not_to receive(:stale_pending_reason)
+    expect { described_class.perform_now(attempt.id) }.to have_enqueued_job(described_class).with(attempt.id)
+    expect(attempt.reload).to have_attributes(skipped_reason: nil, performed_at: nil)
+    expect(attempt.scheduled_at).to be > Time.current
+  end
+
   it "does not dispatch a step or workflow retry when the recovery plan requires an operator" do
     plan = instance_double(
       Recovery::Plan::Result, automatic?: false, operator_review_step?: false,

@@ -185,7 +185,8 @@ class JobStateRepair
     }.freeze
     ALLOWED_EVENTS = EXPECTED_STATES.keys.freeze
 
-    def initialize(job:, event:, reason:)
+    def initialize(job:, event:, reason:, user:)
+      @user = user
       @job = job
       @event = event.to_s
       @reason = reason.to_s.strip
@@ -194,6 +195,13 @@ class JobStateRepair
     def call
       raise ArgumentError, "event is not allowed: #{event}" unless ALLOWED_EVENTS.include?(event)
 
+      metadata = StateTransition.current_reason_metadata.slice(:break_glass_run)
+      StateTransition.with_source("operator", user: @user, metadata:) { apply! }
+    end
+
+    private
+
+    def apply!
       ApplicationRecord.transaction do
         job.lock!
         job.reload(lock: true)
@@ -205,12 +213,10 @@ class JobStateRepair
         job.reload(lock: true)
         raise ArgumentError, "#{job.slug} cannot apply #{event} from #{job.state} after runtime cleanup" unless job.public_send(guard)
 
-        StateTransition.with_source("reconciler") do
-          applied = job.public_send("#{event}!")
-          raise ArgumentError, "#{job.slug} did not apply #{event} from #{job.state}" unless applied
+        applied = job.public_send("#{event}!")
+        raise ArgumentError, "#{job.slug} did not apply #{event} from #{job.state}" unless applied
 
-          job.save!
-        end
+        job.save!
         job.reload(lock: true)
         unless EXPECTED_STATES.fetch(event).include?(job.state)
           raise ArgumentError, "#{job.slug} applied #{event} but reached unexpected state #{job.state}"
@@ -220,8 +226,6 @@ class JobStateRepair
         Result.new(job: job, message: "Applied #{event} to #{job.slug}: #{from_state} -> #{job.state}.")
       end
     end
-
-    private
 
     attr_reader :job, :event, :reason
 

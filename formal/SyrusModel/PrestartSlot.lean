@@ -2,6 +2,8 @@
 # Who may hold the landing slot while blocked (NY7 and NY27, both Option A)
 
 The repository landing slot is the mutex every landing path checks.
+These starvation statements concern landing attempts. A break-glass
+reservation is held until terminal cleanup even during an indefinite pause.
 `WorkUnit#block!` surrenders it (`release_landing_locks!`) in two cases:
 
 * the reason is in `EXTERNALLY_CLEARED_BLOCKED_REASONS` — `agent_cannot_proceed`,
@@ -51,6 +53,12 @@ def externallyCleared : Reason → Bool
     `prestart_landing_block?`. -/
 def blockReleases (prestart : Bool) (r : Reason) : Bool :=
   externallyCleared r || prestart
+
+def releasesReservation (repair prestart : Bool) (r : Reason) : Bool :=
+  !repair && blockReleases prestart r
+
+theorem repair_keeps_slot (prestart : Bool) (r : Reason) :
+    releasesReservation true prestart r = false := by simp [releasesReservation]
 
 /-- Starvation: an indefinite block keeps the slot. -/
 def Starves (surrenders : Reason → Bool) : Prop := ∃ r, indefinite r = true ∧ surrenders r = false
