@@ -173,7 +173,7 @@ third-party Ruby gems; they may depend on Rails and use Syrus's plugin APIs.
 For packaged plugins, an administrator uploads the archive on **Admin →
 Plugins** or runs `syrus plugin install PATH`. Syrus validates the package and
 signature, rejects revoked releases, and stages a capability manifest for
-review. Staging does not change desired state. Confirmation is explicit; CLI
+review. Staging leaves installed plugins unchanged. Confirmation is explicit; CLI
 scripts use `--yes`. The capability manifest is disclosure, not enforcement,
 and plugin tools still use normal permissions. Updates and removals follow the
 same confirmation gate. After confirmation, **Apply changes** synchronizes the
@@ -181,6 +181,18 @@ active set and restarts the fleet. `syrus plugin list` reports versions, trust,
 sources, and health; `syrus plugin remove NAME` stages removal. Import/export
 lockfiles record name, version, digest, source, and registry provenance while
 the database remains canonical.
+
+In **Admin → Plugins → External**, review added and removed access before
+confirming. **Discard** cancels a review. **Uninstall** starts a removal
+review. Under **Uploaded releases**, choose **Install** to reuse a saved
+package or **Delete** to permanently remove an unused copy. An **Unsigned
+local** upload has no publisher signature. Only install code you trust.
+
+If a change is saved but publication fails, choose **Retry publishing**.
+Restarting alone cannot load unpublished changes. Once published, **Apply
+changes** restarts all Syrus processes, including workers with active runs.
+Check **Convergence** while waiting for restart. If a plugin shows degraded
+health, check its errors and quarantine settings.
 
 `syrus plugin install NAME[@VERSION]` first reuses a stored release, which
 supports rollback, then consults the synchronized git registry index at
