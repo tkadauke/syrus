@@ -46,6 +46,32 @@ RSpec.describe ChatEpicProposalMaterializer do
     )
   end
 
+  it "checks visibility once per owner and loads existing Job edges together across waiting Epics" do
+    card = child_for(epic_proposal, "api")
+    epics = Array.new(3) { Factories.epic(user: user, repository: repository) }
+    epics.each { |epic| EpicDependency.create!(epic: epic, unresolved_chat_proposal: card, satisfaction_mode: "landed") }
+    job = Factories.job_record(user: user, repository: repository)
+    existing = EpicDependency.create!(epic: epics.first, depends_on_job: job, satisfaction_mode: "landed")
+    card.update!(job: job, state: "confirmed")
+
+    allow(Job).to receive(:visible_to).and_call_original
+    lookups = []
+    record = lambda do |event|
+      sql = event.payload[:sql]
+      lookups << sql if sql.match?(/SELECT .*FROM .epic_dependencies. WHERE .*depends_on_job_id. =/i)
+    end
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+      ChatEpicProposalDependencyWirer.new(user: user).resolve_confirmed_proposal!(card)
+    end
+
+    expect(Job).to have_received(:visible_to).with(user).once
+    expect(lookups.size).to eq(1)
+    gates = EpicDependency.where(epic: epics)
+    expect(gates).to include(existing)
+    expect(gates.map(&:epic_id)).to match_array(epics.map(&:id))
+    expect(gates).to all(have_attributes(depends_on_job: job, satisfaction_mode: "landed"))
+  end
+
   it "resolves a whole-Epic landed requirement on another bundle's child exactly once" do
     publisher = chat_session.proposals.create!(slug: "publisher", title: "Publish", body: "Publish.", kind: "epic")
     api = child_for(publisher, "api")
