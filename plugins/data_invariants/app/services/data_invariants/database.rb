@@ -108,7 +108,12 @@ module DataInvariants
       outcome = :rejected
       raise Rejected unless block_given? && Integer === timeout_ms && timeout_ms.between?(1, 60_000)
       raise Rejected unless DataInvariants.enabled? && CredentialStore.enabled? && credential_id&.positive?
-      raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+      if context.chat?
+        action = { preview: :test, verify: :edit, scan: :run }[operation]
+        raise Rejected unless ActionPolicy.new(context).allowed?(action, target: @target)
+      else
+        raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+      end
 
       statement = Statement.compile(sql, binds) { |index| placeholder(index) }
       statement = "EXPLAIN #{statement}" if operation == :explain

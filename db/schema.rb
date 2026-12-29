@@ -1649,6 +1649,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["scope_type", "scope_id", "credential_type"], name: "idx_credential_store_credentials_scope_type"
   end
 
+  create_table "data_invariants_action_grants", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.integer "target_id", null: false
+    t.string "action", limit: 32, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["target_id"], name: "index_data_invariants_action_grants_on_target_id"
+    t.index ["user_id", "action", "target_id"], name: "idx_on_user_id_action_target_id_7ec67bb50e", unique: true
+  end
+
   create_table "data_invariants_checks", force: :cascade do |t|
     t.integer "rule_id", null: false
     t.integer "rule_version_id", null: false
