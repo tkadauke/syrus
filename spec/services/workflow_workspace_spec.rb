@@ -228,6 +228,25 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(calls).to eq(2)
     end
 
+    it "returns the preparation result and closes the file when explicit unlock is unsupported" do
+      sentinel = nil
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        if mode == File::LOCK_UN
+          sentinel = original.receiver
+          raise Errno::ENOTSUP
+        end
+
+        original.call(mode)
+      end
+
+      expect(ws.send(:with_preparation_lock) { :prepared }).to eq(:prepared)
+      expect(sentinel).to be_closed
+    end
+
+    it "propagates lock errors raised by the preparation itself" do
+      expect { ws.send(:with_preparation_lock) { raise Errno::ENOTSUP } }.to raise_error(Errno::ENOTSUP)
+    end
+
     it "declares a retryable Problem when the lock stays refused" do
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
         raise Errno::ENOTSUP if mode == File::LOCK_EX
