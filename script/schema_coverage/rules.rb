@@ -18,6 +18,17 @@ class SchemaCoverage
       entry[:sources] |= [ source ]
     end
 
+    def check(table, name, expression)
+      # Consume entire single-quoted literals so embedded double quotes stay intact.
+      mysql = expression.gsub(/'(?:''|[^'])*'|"((?:""|[^"])*)"/) do |token|
+        identifier = Regexp.last_match(1)
+        next token unless identifier
+
+        "`#{identifier.gsub('""', '"').gsub("`", "``")}`"
+      end
+      add(table, "check", name, { sqlite: "NOT (#{expression})", mysql: "NOT (#{mysql})" }, "db/schema.rb")
+    end
+
     def orphan(table, column, parent, pk, source)
       add(table, "orphan", column, "s.#{column} IS NOT NULL AND NOT EXISTS " \
         "(SELECT 1 FROM #{parent} p WHERE p.#{pk} = s.#{column})", source)

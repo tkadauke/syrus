@@ -95,6 +95,27 @@ RSpec.describe SchemaCoverage do
     expect { described_class.classifications({ "items" => policy }, []) }.to raise_error(/Unknown table/)
   end
 
+  it "renders quoted check identifiers per adapter without rewriting string literals" do
+    schema = described_class::Migrations.new
+    schema.sources["items"] << "db/schema.rb"
+    expression = %q{length(trim("sql")) > 0 AND "label" <> 'don''t change "sql"'}
+    check = double(name: "definition", expression:)
+    columns = %w[id sql label].map { |name| double(name:, null: true) }
+    connection = double(columns:, primary_key: "id", indexes: [], check_constraints: [ check ])
+    db.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, "sql" TEXT, label TEXT)')
+    allow(connection).to receive(:execute) { |query| db.execute(query) }
+    allow(YAML).to receive(:safe_load_file).and_return({})
+    generator = described_class.new(connection, described_class::Migrations.new, schema, [])
+    allow(generator).to receive(:registries)
+
+    files = generator.generate
+    expect(JSON.parse(files.fetch("mysql.json")).dig("rules", 0, "sql")).to end_with(
+      %q{WHERE NOT (length(trim(`sql`)) > 0 AND `label` <> 'don''t change "sql"')})
+    expect(JSON.parse(files.fetch("sqlite.json")).dig("rules", 0, "sql")).to end_with("WHERE NOT (#{expression})")
+  ensure
+    db.close
+  end
+
   it "refuses to treat an id-only table as covered without a classification" do
     schema = described_class::Migrations.new
     schema.sources["items"] << "db/schema.rb"
