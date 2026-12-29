@@ -400,11 +400,13 @@ it("confirms the destination and outcome before filing and shows separate observ
   )
 })
 
+const connections = [{ id: 45, engine: "postgresql", label: "Sales", database: "orders", schema: "public" }]
+
 it("registers a configured local target without sending an external credential", async () => {
   const fetch = vi
     .spyOn(window, "fetch")
     .mockImplementation(async (url) =>
-      jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true, local_target: true } : { targets: [] })
+      jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true, local_target: true } : { targets: [], connections })
     )
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -415,7 +417,7 @@ it("registers a configured local target without sending an external credential",
   )
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Primary" } })
   fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "syrus" } })
+  fireEvent.change(screen.getByLabelText("Database engine"), { target: { value: "syrus" } })
   expect(screen.queryByLabelText("Saved connection ID")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
   await waitFor(() =>
@@ -429,7 +431,7 @@ it("registers a configured local target without sending an external credential",
 it("registers an external target by saved connection ID", async () => {
   const fetch = vi
     .spyOn(window, "fetch")
-    .mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [] }))
+    .mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [], connections }))
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={["/data_invariants/targets"]}>
@@ -449,7 +451,7 @@ it("registers an external target by saved connection ID", async () => {
 })
 
 it("shows the bound profile separately and omits the blank replacement ID when renaming", async () => {
-  const target = { id: 3, name: "Reports", adapter: "postgresql", connection_id: 45, actions: ["connections"], in_use: false }
+  const target = { id: 3, name: "Reports", adapter: "postgresql", connection_id: 45, connections, actions: ["connections"], in_use: false }
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true } : { target }))
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -473,7 +475,9 @@ it("shows the bound profile separately and omits the blank replacement ID when r
 it.each(["mysql", "postgresql"])("gives safe guidance for inaccessible %s connection IDs", async (adapter) => {
   vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
     if (init?.method === "POST") return jsonResponse({ error: { code: "not_found", message: "private diagnostic" } }, 404)
-    return jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [] })
+    return jsonResponse(
+      String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [], connections: [{ ...connections[0], engine: adapter }] }
+    )
   })
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -483,12 +487,65 @@ it.each(["mysql", "postgresql"])("gives safe guidance for inaccessible %s connec
     </QueryClientProvider>
   )
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Reports" } })
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: adapter } })
+  fireEvent.change(screen.getByLabelText("Database engine"), { target: { value: adapter } })
   const input = screen.getByLabelText("Saved connection ID")
-  expect(input).toHaveAccessibleDescription("Copy the connection ID from the list in DB Browser.")
+  expect(input).toHaveAccessibleDescription("Choose a connection authorized for Data Invariants.")
   fireEvent.change(input, { target: { value: "45" } })
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
   expect(await screen.findByText(/Check the saved connection ID, database engine and your permissions/)).toBeVisible()
   expect(screen.queryByText(/private diagnostic/)).toBeNull()
-  expect(input).toHaveValue(45)
+  expect(input).toHaveValue("45")
+})
+
+it("shows an empty disabled picker and offers management only when the server supplies the link", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+    jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [], connections: [], management_path: "/db_browser" })
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByLabelText("Saved connection ID")).toBeDisabled()
+  expect(screen.getByText(/No authorized connections/)).toBeVisible()
+  expect(screen.getByRole("link", { name: /Manage connections/ })).toHaveAttribute("href", "/db_browser")
+  expect(screen.getByRole("button", { name: "Save target" })).toBeDisabled()
+})
+
+it("allows scoped replacement in the version editor without browser management and requires explicit reset", async () => {
+  const target = {
+    id: 3,
+    name: "Reports",
+    adapter: "postgresql",
+    actions: ["test", "edit", "connections", "activate", "cursor"],
+    connections,
+    reset_required: true
+  }
+  const version = { id: 2, number: 1, editable: true, target, draft: { sql: "SELECT id FROM orders", identity_columns: ["id"] } }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { rules: true } : { version }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/rules/4/versions/2"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("No current connection is visible.")).toBeVisible()
+  expect(screen.queryByRole("link", { name: /Manage connections/ })).toBeNull()
+  expect(screen.getByRole("option", { name: "Sales · #45 · postgresql · orders · public" })).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
+  const save = screen.getByRole("button", { name: "Save target" })
+  expect(save).toBeDisabled()
+  expect(screen.getByLabelText("Read-only SQL query")).toBeDisabled()
+  expect(screen.getByText(/Republish each rule after a bounded test/)).toBeVisible()
+  fireEvent.click(screen.getByRole("checkbox", { name: /Stop all rules/ }))
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/app/data_invariants/targets/3",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Reports", adapter: "postgresql", connection_id: "45", confirm_reset: true }) })
+    )
+  )
 })

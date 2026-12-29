@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 
 RSpec.describe DataInvariants::JobPolicy, type: :request do
   let!(:admin) { Factories.user(admin: true) }
@@ -203,6 +204,26 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     save(manual.merge(max_evidence_bytes: 128), "manual")
     link = DataInvariants::JobLink.record!(rule: rule, job_id: Factories.job(repository: repo).id, violation_ids: [ episode.id ]).sole
     expect(link.instructions["violations"]).to eq([ { "id" => episode.id, "evidence" => {} } ])
+  end
+
+  context "with a saved external connection" do
+    include_context "authorized external invariant reader"
+    let(:engine) { "mysql" }
+
+    it "omits connection details and credentials from the Job prompt" do
+      profile.update!(label: "private warehouse")
+      grant
+      grant("file_job")
+      check = rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
+      episode = rule.violations.create!(target: target, fingerprint: "example", identity_values: "private_key",
+        identity_generation: 1, first_detected_at: Time.current, last_detected_at: Time.current,
+        detection_count: 1, current_evidence: {})
+      episode.occurrences.create!(check: check, fingerprint: episode.fingerprint, detected_at: Time.current, evidence: {})
+      save(manual, "manual")
+      prompt = DataInvariants::JobInstructions.new(rule.reload).render([ episode.id ]).first.fetch("rendered_prompt")
+      expect(prompt).to include("Review Owners")
+      expect(prompt).not_to match(/private|db.example.org|reader|reports|credential_id|connection_id/i)
+    end
   end
 
   it "freezes bounded masked observations and the operator request on every link" do

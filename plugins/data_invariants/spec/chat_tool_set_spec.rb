@@ -97,7 +97,7 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   it "registers seven confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
-    expect(definitions.size).to eq(15)
+    expect(definitions.size).to eq(17)
     definitions = definitions.select { |entry| DataInvariants::PermissionProvider::VIEW_OPERATIONS.key?(entry[:name]) }
     expect(definitions.size).to eq(7)
     definitions.each do |definition|
@@ -220,6 +220,45 @@ RSpec.describe DataInvariants::ChatToolSet do
       end
     end
 
+    it "binds approval to numeric profile IDs and redacts unsafe labels from discovery" do
+      profile.update!(label: "mysql://reader:private_password@db.example.org")
+      result = approved_read("list_data_invariant_connections", target_id: target.id)
+      expect(result.fetch("connections").sole).to eq("id" => profile.id, "database" => "reports", "engine" => engine)
+      args = { target_id: target.id, connection_id: profile.id, confirm_reset: true }
+      item = pending_request("bind_data_invariant_connection", **args, confirm: true).authorization_items.sole
+      expect(item.normalized_arguments).to eq(args.stringify_keys)
+      expect(item.resource_scope).to eq(args.except(:confirm_reset).stringify_keys)
+    end
+
+    it "remaps an unavailable profile only with reset confirmation and requires fresh publication and activation" do
+      args = refs.merge(confirm: true)
+      read("enable_data_invariant_rule", **args, operation: "full_reset")
+      owner = target.rules.find(args[:rule_id])
+      replacement = profile.dup
+      replacement.update!(label: "Reports copy")
+      profile.update!(agentic_access_enabled: false)
+      list = read("list_data_invariant_connections", target_id: target.id)
+      expect(list.fetch("connections")).to eq([ { "id" => replacement.id, "engine" => engine,
+        "database" => "reports", "label" => "Reports copy" } ])
+      expect(list["reset_required"]).to be(true)
+      bind = "bind_data_invariant_connection"
+      selection = { target_id: target.id, connection_id: replacement.id, confirm: true }
+      expect(call_tool(bind, **selection).error?).to be(true)
+      expect(owner.reload).to be_enabled
+      expect(read(bind, **selection, confirm_reset: true)).to include("republish_required" => true)
+      expect(owner.reload).not_to be_enabled
+      expect(owner.active_version_id).to be_nil
+      expect(owner).to be_connection_changed
+      expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("status" => "invalid_activation")
+      target.reload
+      updated = read("update_data_invariant_rule", **args.except(:version_id), expected_number: 1, draft: draft)
+      expect(updated.dig("test", "status")).to eq("ok")
+      expect(owner.reload).not_to be_enabled
+      expect(owner.current_version.evaluation).to include("identity_generation" => 2, "connection_id" => replacement.id)
+      expect(read("enable_data_invariant_rule", **args.merge(version_id: updated.fetch("version_id")),
+        operation: "full_reset")).to include("state" => "enabled")
+    end
+
     it "distinguishes cursor operations in approval evidence without changing the resource scope" do
       args = refs.merge(confirm: true)
       read("enable_data_invariant_rule", **args, operation: "full_reset")
@@ -321,6 +360,22 @@ RSpec.describe DataInvariants::ChatToolSet do
 
     context "as a non-administrator" do
       let(:user) { Factories.user(admin: false) }
+
+      it "allows a scoped non-admin to select by ID and rechecks the exact grant on use" do
+        grant = target.action_grants.create!(user_id: user.id, action: "connections")
+        name = "list_data_invariant_connections"
+        expect(read(name, target_id: target.id).fetch("connections").sole["id"]).to eq(profile.id)
+        args = { target_id: target.id, connection_id: profile.id, confirm: true }
+        bind = "bind_data_invariant_connection"
+        expect(read(bind, **args)).to include("connection_id" => profile.id)
+        expect(call_tool(bind, **args, credential_id: credential.id).error?).to be(true)
+        expect(call_tool(bind, **args.merge(connection_id: profile.label)).error?).to be(true)
+        credential.update!(allowed_surfaces: [ "admin" ])
+        expect(read(name, target_id: target.id)["connections"]).to be_empty
+        expect(call_tool(bind, **args).error?).to be(true)
+        grant.destroy!
+        expect(call_tool(name, target_id: target.id).error?).to be(true)
+      end
 
       it "loads action grants once per discovery and reflects revocations on the next pass" do
         grant = target.action_grants.create!(user_id: user.id, action: "edit")

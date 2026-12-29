@@ -5,23 +5,38 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { UnderlineTabs } from "@app/components/Tabs"
 import { ApiError, getJson } from "@app/api/client"
-import { Button, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
+import { Button, Checkbox, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { ViolationList, ViolationDetail, type ViolationPayload } from "./Violations"
 import { api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
-type Target = Named & {
-  adapter: string
-  actions: string[]
-  in_use: boolean
-  connection_id?: number
-  replica_connection_id?: number
-  max_concurrent_checks: number
-  max_pending_checks: number
+type Connection = { id: number; engine: string; label?: string; database?: string; schema?: string }
+type Options = { connections?: Connection[]; management_path?: string }
+type Target = Named &
+  Options & {
+    replica?: boolean
+    reset_required?: boolean
+    adapter: string
+    actions: string[]
+    in_use: boolean
+    connection_id?: number
+    replica_connection_id?: number
+    max_concurrent_checks: number
+    max_pending_checks: number
+  }
+type Version = {
+  target?: Target
+  id: number
+  number: number
+  incremental: boolean
+  strategy: string
+  created_at: string
+  definition: object
+  editable: boolean
+  draft?: Draft
 }
-type Version = { id: number; number: number; incremental: boolean; strategy: string; created_at: string; definition: object; editable: boolean; draft?: Draft }
 type Rule = Named & {
   job_policy: string
   policy_editor?: PolicyEditor
@@ -30,6 +45,7 @@ type Rule = Named & {
   interval_seconds: number
   active_version_id: number | null
   pending_cursor_operation: string | null
+  invalid_reason?: string
   recovery: string | null
   versions: Version[]
   actions: string[]
@@ -63,18 +79,19 @@ type Check = {
   finished_at: string
 }
 type Access = { violations: boolean; rules: boolean; checks: boolean; targets: boolean; create_target: boolean; local_target: boolean }
-type Payload = ViolationPayload & {
-  rules?: Rule[]
-  rule?: Rule
-  targets?: Target[]
-  target?: Target
-  versions?: Version[]
-  version?: Version
-  checks?: Check[]
-  check?: Check
-  cursor_check?: Check
-  next_before_id?: number
-}
+type Payload = ViolationPayload &
+  Options & {
+    rules?: Rule[]
+    rule?: Rule
+    targets?: Target[]
+    target?: Target
+    versions?: Version[]
+    version?: Version
+    checks?: Check[]
+    check?: Check
+    cursor_check?: Check
+    next_before_id?: number
+  }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -87,13 +104,46 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
+function TargetForm({ target, local, options, onSelection }: { target?: Target; local?: boolean; options: Options; onSelection?: (pending: boolean) => void }) {
   const { t } = useT("data_invariants")
   const action = useAction()
   const navigate = useNavigate()
   const [name, setName] = useState(target?.name ?? "")
   const [adapter, setAdapter] = useState(target?.adapter ?? "postgresql")
   const [ref, setRef] = useState("")
+  const [replica, setReplica] = useState("")
+  const [confirmed, setConfirmed] = useState(false)
+  const choices = options.connections?.filter((item) => item.engine === adapter) ?? []
+  const reset = !!target?.reset_required && !!ref
+  const canReset = ["edit", "test", "activate", "cursor"].every((action) => target?.actions.includes(action))
+  const invalid =
+    (!!ref && !choices.some((item) => String(item.id) === ref)) || (target?.replica && !!ref && !choices.some((item) => String(item.id) === replica))
+  const picker = (secondary: boolean) => (
+    <label>
+      {t(secondary ? "replicaPicker" : "reference")}
+      <Select
+        value={secondary ? replica : ref}
+        disabled={!choices.length}
+        aria-describedby="connection-hint"
+        onChange={(e) => {
+          setConfirmed(false)
+          if (secondary) setReplica(e.target.value)
+          else {
+            onSelection?.(!!e.target.value)
+            setRef(e.target.value)
+            setReplica("")
+          }
+        }}
+      >
+        <option value="">{t("selectConnection")}</option>
+        {choices.map((item) => (
+          <option key={item.id} value={item.id}>
+            {[item.label, "#" + item.id, item.engine, item.database, item.schema].filter(Boolean).join(" · ")}
+          </option>
+        ))}
+      </Select>
+    </label>
+  )
   return (
     <Panel title={t(target ? "connection" : "newTarget")}>
       <label>
@@ -103,7 +153,13 @@ function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
       {!target && (
         <label>
           {t("adapter")}
-          <Select value={adapter} onChange={(e) => setAdapter(e.target.value)}>
+          <Select
+            value={adapter}
+            onChange={(e) => {
+              setAdapter(e.target.value)
+              setRef("")
+            }}
+          >
             {["postgresql", "mysql"].map((a) => (
               <option key={a}>{a}</option>
             ))}
@@ -117,27 +173,48 @@ function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
           {target.replica_connection_id && <Text>{t("replicaConnection", { id: target.replica_connection_id })}</Text>}
         </div>
       )}
-      {!target?.in_use && adapter !== "syrus" && (
-        <div className="grid gap-1">
-          <label>
-            {t("reference")}
-            <Input type="number" min="1" value={ref} aria-describedby="connection-hint" onChange={(e) => setRef(e.target.value)} />
-          </label>
-          <Text muted id="connection-hint">
-            {t(target ? "keepConnection" : "findConnection")}
-          </Text>
+      {adapter !== "syrus" && (
+        <div className="grid gap-2">
+          {(!target?.reset_required || canReset) && (
+            <>
+              {picker(false)}
+              {target?.replica && ref && picker(true)}
+              <Text muted id="connection-hint">
+                {t(!choices.length ? "noConnections" : target ? "keepConnection" : "findConnection")}
+              </Text>
+            </>
+          )}
+          {options.management_path && <Link to={options.management_path}>{t("manageProfiles")}</Link>}
+          {reset && (
+            <>
+              <Notice tone="warning">{t("resetWarning")}</Notice>
+              <Checkbox label={t("confirmReset")} checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            </>
+          )}
         </div>
       )}
       <Button
         variant="primary"
-        disabled={!name || (!target && adapter !== "syrus" && !ref) || action.isPending}
+        disabled={!name || invalid || (reset && !confirmed) || (!target && adapter !== "syrus" && !ref) || action.isPending}
         onClick={() =>
           action.mutate(
-            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, connection_id: adapter === "syrus" ? undefined : ref || undefined } },
+            {
+              path: target ? "/targets/" + target.id : "/targets",
+              body: {
+                name,
+                adapter,
+                connection_id: ref || undefined,
+                replica_connection_id: replica || undefined,
+                confirm_reset: reset ? confirmed : undefined
+              }
+            },
             {
               onSuccess: (result) => {
                 setRef("")
-                if (result.target) navigate(root + "/targets/" + result.target.id)
+                setReplica("")
+                setConfirmed(false)
+                onSelection?.(false)
+                if (!target && result.target) navigate(root + "/targets/" + result.target.id)
               }
             }
           )
@@ -224,7 +301,7 @@ function RuleControls({ rule }: { rule: Rule }) {
           </>
         )}
       </div>
-      {version && can("test") && (
+      {version && rule.invalid_reason !== "connection_changed" && can("test") && (
         <div className="flex flex-wrap items-end gap-3">
           <label>
             {t("version")}
@@ -362,6 +439,7 @@ function useResource<T>(path: string, refresh?: (data: T) => boolean) {
 function Content({ path, access }: { path: string; access: Access }) {
   const { t } = useT("data_invariants")
   const { rule_id } = useParams()
+  const [selecting, setSelecting] = useState(false)
   const { search, pathname } = useLocation()
   const query = new URLSearchParams(search)
   const resource = useResource<Payload>(path + search, (data) => !!data.check && !data.check.finished_at)
@@ -383,7 +461,7 @@ function Content({ path, access }: { path: string; access: Access }) {
           {!targets.length && <Text muted>{t("none")}</Text>}
         </Panel>
       )}
-      {targets && access.create_target && <TargetForm local={access.local_target} />}
+      {targets && access.create_target && <TargetForm options={resource.data} local={access.local_target} />}
       {target && (
         <>
           <Panel title={target.name}>
@@ -391,8 +469,12 @@ function Content({ path, access }: { path: string; access: Access }) {
               {target.adapter} · {t("capacity", target)}
             </Text>
           </Panel>
-          {target.actions.includes("connections") && <TargetForm target={target} />}
-          {target.actions.includes("test") && <Editor path={path} save={target.actions.includes("edit")} />}
+          {target.actions.includes("connections") && <TargetForm options={target} target={target} onSelection={setSelecting} />}
+          {target.actions.includes("test") && (
+            <fieldset disabled={selecting} className="min-w-0">
+              <Editor path={path} save={target.actions.includes("edit")} />
+            </fieldset>
+          )}
         </>
       )}
       {rules && (
@@ -445,7 +527,12 @@ function Content({ path, access }: { path: string; access: Access }) {
             <Text>{version.created_at}</Text>
             <pre className="whitespace-pre-wrap break-all">{JSON.stringify(version.draft ?? version.definition, null, 2)}</pre>
           </Panel>
-          {version.draft && version.editable && <Editor initial={version.draft} number={version.number} path={"/rules/" + rule_id} save />}
+          {version.target && <TargetForm options={version.target} target={version.target} onSelection={setSelecting} />}
+          {version.draft && version.editable && (
+            <fieldset disabled={selecting} className="min-w-0">
+              <Editor initial={version.draft} number={version.number} path={"/rules/" + rule_id} save />
+            </fieldset>
+          )}
         </>
       )}
       {checks && (

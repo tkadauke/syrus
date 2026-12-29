@@ -1,5 +1,6 @@
 require "rails_helper"
 require_relative "support/postgresql_commands"
+require_relative "support/external_reader"
 require "pg"
 
 RSpec.describe "Data Invariants application", type: :request do
@@ -241,7 +242,8 @@ RSpec.describe "Data Invariants application", type: :request do
   it "accepts only compatible brokered handles when registering a target" do
     sign_in_as(admin)
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
-      scope_type: "instance", created_by: admin, payload: "private")
+      scope_type: "instance", created_by: admin, payload: "private",
+      allowed_tools: [ "data_invariants" ], target_constraints: { allowed_hosts: [ "reports.example.org" ] })
     profile = DatabaseProfile.create!(label: "Reports", engine: "postgresql", host: "reports.example.org", port: 5432,
       username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
       credential_store_credential_id: credential.id)
@@ -255,7 +257,8 @@ RSpec.describe "Data Invariants application", type: :request do
 
   it "shows only authorized binding IDs to connection managers and preserves them on rename" do
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
-      scope_type: "user", scope_id: user.id, created_by: admin, allowed_surfaces: [ "api" ], payload: "private")
+      scope_type: "user", scope_id: user.id, created_by: admin, allowed_surfaces: [ "api" ], payload: "private",
+      allowed_tools: [ "data_invariants" ], target_constraints: { allowed_hosts: [ "reports.example.org" ] })
     primary = DatabaseProfile.create!(label: "Primary", engine: "postgresql", host: "reports.example.org", port: 5432,
       username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
       credential_store_credential_id: credential.id)
@@ -274,6 +277,64 @@ RSpec.describe "Data Invariants application", type: :request do
     credential.update!(scope_id: admin.id)
     get url
     expect(response.parsed_body.fetch("target").keys).not_to include("connection_id", "replica_connection_id")
+  end
+
+  context "with saved profiles" do
+    include_context "authorized external invariant reader"
+    let(:engine) { "postgresql" }
+    let(:browser) { PluginRecord.find_by!(name: "mysql_db_browser") }
+    let(:url) { "#{api}/targets/#{target.id}" }
+
+    it "separates scoped selection, browser administration and target grants" do
+      browser.update!(enabled: false)
+      target.action_grants.create!(user_id: user.id, action: "test")
+      alternate = profile.dup
+      alternate.update!(label: "Archive")
+      params = { name: "Updated", connection_id: alternate.id }
+      get url
+      expect(response.parsed_body.fetch("target")).not_to have_key("connections")
+      post url, params:, as: :json
+      expect(response).to have_http_status(:not_found)
+      target.action_grants.create!(user_id: user.id, action: "connections")
+      get url
+      data = response.parsed_body.fetch("target")
+      expect(data.fetch("connections")).to include({ "id" => alternate.id, "engine" => engine,
+        "label" => "Archive", "database" => "reports", "schema" => "public" })
+      expect(response.body).not_to match(/management_path|db.example.org|reader|credential|private/)
+      post url, params:, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(target.reload.connection_id).to eq(alternate.id)
+      browser.update!(enabled: true)
+      get url
+      expect(response.body).not_to include("management_path")
+      post "/api/v1/app/admin/mysql_connections", params: {}, as: :json
+      expect(response.status).to be_in([ 403, 404 ])
+      sign_in_as(admin)
+      get "#{api}/targets"
+      expect(response.parsed_body["management_path"]).to eq("/db_browser")
+      browser.update!(enabled: false)
+      get "#{api}/targets"
+      expect(response.parsed_body).not_to have_key("management_path")
+    end
+
+    it "rejects mixed references, revoked scope and browser-only access without leaking profile data" do
+      target.action_grants.create!(user_id: user.id, action: "connections")
+      params = { name: "Changed", connection_id: profile.id }
+      [ { credential_id: credential.id }, { label: "Reports" }, { connection_id: [ profile.id ] },
+        { replica_connection_id: profile.id }, { password: "private" } ].each do |extra|
+        post url, params: params.merge(extra), as: :json
+        expect(response).to have_http_status(:not_found)
+      end
+      [ { scope_type: "user", scope_id: admin.id }, { scope_type: "instance", scope_id: nil, allowed_tools: [ "postgresql.read" ] } ].each do |change|
+        credential.update!(change)
+        get url
+        expect(response.parsed_body.dig("target", "connections")).to eq([])
+        post url, params:, as: :json
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to match(/Reports|private|credential|db.example.org/)
+      end
+      expect(target.reload.name).to eq("Reports")
+    end
   end
 
   it "requires a separate grant for connection changes and never returns credential handles" do
