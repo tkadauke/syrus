@@ -1,0 +1,18 @@
+{"model": "break_glass_fence", "mode": "sampled", "cases": [
+  {"input":{"affected":false,"extra":false,"repair":false,"running":false},"output":{"allowMutation":true,"allowTransfer":true,"reservedKeys":[0,1]}},
+  {"input":{"affected":false,"extra":true,"repair":false,"running":false},"output":{"allowMutation":true,"allowTransfer":true,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":true,"extra":false,"repair":false,"running":false},"output":{"allowMutation":true,"allowTransfer":true,"reservedKeys":[0,1]}},
+  {"input":{"affected":true,"extra":true,"repair":false,"running":false},"output":{"allowMutation":true,"allowTransfer":true,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":false,"extra":false,"repair":true,"running":false},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":false,"extra":true,"repair":true,"running":false},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":true,"extra":false,"repair":true,"running":false},"output":{"allowMutation":false,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":true,"extra":true,"repair":true,"running":false},"output":{"allowMutation":false,"allowTransfer":false,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":false,"extra":false,"repair":false,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":false,"extra":true,"repair":false,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":true,"extra":false,"repair":false,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":true,"extra":true,"repair":false,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":false,"extra":false,"repair":true,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":false,"extra":true,"repair":true,"running":true},"output":{"allowMutation":true,"allowTransfer":false,"reservedKeys":[0,1,2]}},
+  {"input":{"affected":true,"extra":false,"repair":true,"running":true},"output":{"allowMutation":false,"allowTransfer":false,"reservedKeys":[0,1]}},
+  {"input":{"affected":true,"extra":true,"repair":true,"running":true},"output":{"allowMutation":false,"allowTransfer":false,"reservedKeys":[0,1,2]}}
+]}
