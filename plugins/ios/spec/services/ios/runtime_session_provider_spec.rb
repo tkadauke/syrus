@@ -200,6 +200,17 @@ RSpec.describe Ios::RuntimeSessionProvider do
       end
     end
 
+    it "localizes the invalid screenshot message while keeping the provider error code stable" do
+      daemon
+      session = lifecycle.start!
+      driver.screenshot_bytes = "broken"
+      { de: "ungültigen PNG-Screenshot", la: "imaginem PNG invalidam" }.each do |locale, phrase|
+        result = I18n.with_locale(locale) { provider.snapshot(session.id) }
+        expect(result).to include(error: "invalid_screenshot", message: a_string_including(phrase))
+      end
+      lifecycle.stop!
+    end
+
     it "reports missing image support without filing evidence" do
       daemon
       lifecycle.start!

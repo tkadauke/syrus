@@ -45,6 +45,7 @@ de:
     environment_unavailable: "Die Coworker-Umgebung ist nicht verfügbar oder inkompatibel. Bitte einen Administrator, das Image und seine Runtime-Kompatibilität zu prüfen."
   server:
     runtime_relay:
+      invalid_screenshot: "Der Simulator hat einen ungültigen PNG-Screenshot zurückgegeben"
       lease_required: "%{owner} muss ein aktives Eingabe-Lease halten, bevor Eingabeereignisse gesendet werden"
       liveness:
         never_connected: "Für Worker %{worker} hat sich noch nie ein Runtime-Relay-Daemon verbunden"
