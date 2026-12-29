@@ -7,7 +7,7 @@ module DataInvariants
 
       cutoff = 15.minutes.ago
       Check.active.where(updated_at: ...cutoff).find_each do |check|
-        next if check.state == "queued" && check.scheduled_at.future?
+        next if check.state == "queued" && check.scheduled_at >= cutoff
 
         Scheduler.retry_or_stop!(check, "failed", "worker_timeout", stale_before: cutoff)
       end

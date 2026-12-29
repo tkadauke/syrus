@@ -87,6 +87,10 @@ waiting for a local database connection or a failed replica lag check
 defers the same check for 30–60 seconds. After three deferrals, continued
 pressure skips it. You can cancel during backoff. Checks without progress
 for 15 minutes expire on a later tick unless eligible for a keyset retry.
+For queued checks, the 15 minutes start at the scheduled delivery time or
+the last update, whichever comes later. Each lag probe uses a connection
+attempt, so a lower connection limit can stop a check before all three
+deferrals are used.
 
 Set overrides in the target's `runtime_limits` object. For example,
 `{"starts_per_minute":10,"pages":50,"check_ms":90000,"query_ms":2000}`
@@ -104,7 +108,7 @@ may be zero.
 | `pages` | 10000 | Candidate page attempts |
 | `rows` | 21000 | Streamed rows across reads, including probes and lookahead |
 | `bytes` | 67108864 | Streamed JSON bytes across reads |
-| `connections` | 2 | Connection attempts across the check |
+| `connections` | 4 | Connection attempts across the check, including replica lag probes |
 | `starts_per_minute` | 60 | New checks per target |
 | `jitter_seconds` | 30 | Maximum scheduling delay, capped at half the interval |
 | `max_lag_seconds` | Off | Defer if lag exceeds this threshold or cannot be observed |

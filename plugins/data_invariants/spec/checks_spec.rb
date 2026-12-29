@@ -2,6 +2,8 @@ require "rails_helper"
 require "pg"
 
 RSpec.describe DataInvariants::CheckJob, type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:admin) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
@@ -218,6 +220,36 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(seeks).to be_empty
   end
 
+  [ true, false ].each do |recovered|
+    it "allows three lag deferrals then #{recovered ? 'completes on recovery' : 'skips under persistent pressure'}" do
+      target.update!(runtime_limits: { max_lag_seconds: 5 })
+      3.times do |index|
+        described_class.perform_now(check.id)
+        expect(check.reload.state).to eq("queued")
+        expect(check.runtime_usage).to include("connections" => index + 1, "deferrals" => index + 1)
+        travel_to(check.scheduled_at + 1.second)
+      end
+      expect(seeks).to be_empty
+      if recovered
+        allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t", "replay_epoch" => "123455" } ])
+      end
+      described_class.perform_now(check.id)
+      expect(check.reload.runtime_usage).to include("connections" => 4)
+      expect(check.state).to eq(recovered ? "completed" : "skipped")
+      expect(check.failure).to eq(recovered ? nil : { "code" => "replica_pressure" })
+    ensure
+      travel_back
+    end
+  end
+
+  it "honors an explicit connection cap during lag backoff" do
+    target.update!(runtime_limits: { max_lag_seconds: 5, connections: 1 })
+    described_class.perform_now(check.id)
+    travel_to(check.reload.scheduled_at + 1.second) { described_class.perform_now(check.id) }
+    expect(check.reload.failure).to eq("code" => "limit_exceeded")
+    expect(check.runtime_usage).to include("connections" => 1)
+  end
+
   it "samples aggregate work and recurrence without exporting row or credential labels" do
     described_class.perform_now(check.id)
     rule.violations.first.resolve!(reason: "confirmed")
@@ -258,6 +290,31 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     end.to raise_error(DataInvariants::Database::Rejected)
     expect(budget.usage["rows"]).to eq(1)
     expect(check.reload.pages_completed).to eq(0)
+  end
+
+  it "keeps bound and inline values out of debug logs and slow SQL samples" do
+    samples = []
+    performance = Syrus::Host::PerformanceLogging
+    allow(performance).to receive(:enabled?).and_return(true)
+    allow(performance).to receive(:slow_sql_threshold_ms).and_return(0)
+    allow(performance).to receive(:emit) { |event| samples << event.fetch("sql", nil) }
+    output = StringIO.new
+    logger = ActiveSupport::Logger.new(output)
+    allow(ActiveRecord::Base).to receive(:logger).and_return(logger)
+    check.update!(cursor_lower: [ 928374 ], cursor_upper: [ 928375 ], page_checkpoint: { "key" => [ 928376 ] })
+    DataInvariants::Check.with_connection do |connection|
+      connection.unprepared_statement do
+        check.update!(page_checkpoint: { "key" => [ "inline_sentinel" ] })
+        version = rule.versions.build(number: 2, sql: "SELECT id FROM sql_sentinel",
+          evaluation: rule.current_version.evaluation.merge("parameters" => [ "bind_sentinel" ]))
+        version.save!(context: :publication)
+      end
+    end
+    expect(check.reload.page_checkpoint).to eq("key" => [ "inline_sentinel" ])
+    [ output.string, samples.join ].each do |log|
+      expect(log).to include("data_invariants_checks")
+      expect(log).not_to match(/92837[456]|inline_sentinel|sql_sentinel|bind_sentinel/)
+    end
   end
 
   it "keeps SQL, bind values and seek keys out of record inspection" do
@@ -395,13 +452,16 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     rule.update!(interval_seconds: 3600)
     allow(DataInvariants::Scheduler).to receive(:rand).with(0..1800).and_return(1800)
     scheduled = DataInvariants::Scheduler.due!(rule)
-    scheduled.update_columns(updated_at: 16.minutes.ago)
-    DataInvariants::Callbacks.on_tick
-    expect(scheduled.reload).to have_attributes(state: "queued", scheduled_at: be > 29.minutes.from_now)
+    [ -1.minute, 1.second, 14.minutes ].each do |offset|
+      travel_to(scheduled.scheduled_at + offset) { DataInvariants::Callbacks.on_tick }
+      expect(scheduled.reload.state).to eq("queued")
+    end
+    travel_to(scheduled.scheduled_at + 16.minutes) { DataInvariants::Callbacks.on_tick }
+    expect(scheduled.reload.failure).to eq("code" => "worker_timeout")
   end
 
   it "expires abandoned work and ignores late delivery" do
-    check.update_columns(updated_at: 16.minutes.ago)
+    check.update_columns(updated_at: 16.minutes.ago, scheduled_at: 16.minutes.ago)
     DataInvariants::Callbacks.on_tick
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(outcome: "unknown", failure: { "code" => "worker_timeout" })
