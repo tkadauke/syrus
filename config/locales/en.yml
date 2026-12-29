@@ -135,6 +135,8 @@ en:
         missing_verified_artifact: "must have a verified artifact"
         revoked_release: "has been revoked"
       plugin_release:
+        in_use: "This release is in use. Finish pending changes and publish them before deleting it."
+        unpublished: "Publish the saved plugin changes before restarting."
         bundled_archive_present: "must be absent for bundled releases"
         artifact_identity_immutable: "plugin release artifact identity is immutable after storage or selection"
       plugin_registry:
