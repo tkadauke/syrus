@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_100159) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_174216) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -1780,6 +1780,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_100159) do
     t.integer "max_pending_checks", default: 20, null: false
     t.json "runtime_limits"
     t.bigint "replica_credential_id"
+    t.bigint "connection_id"
+    t.bigint "replica_connection_id"
     t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
   end

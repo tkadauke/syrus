@@ -3,10 +3,31 @@ require "pg"
 module DataInvariants
   class Database
     class Postgresql < Database
-      # The database name lives inside the brokered payload. Recheck the
-      # leased record's revision without reading that payload outside the broker.
+      def self.migration_profile(context, credential, profile)
+        raise Unavailable unless credential.credential_type == "data_invariants.postgresql"
+
+        endpoint = nil
+        ProfileBinding.with_login(context, credential.id) do |login, _, _|
+          endpoint = login
+          nil
+        end
+        if profile
+          raise Unavailable unless ProfileBinding.public_schema?(profile) && endpoint.matches?(profile)
+          return profile
+        end
+
+        Syrus::Host::DatabaseProfiles::Profile.new(id: nil, label: "Data Invariants PostgreSQL #{credential.id}",
+          engine: "postgresql", **endpoint.to_h, default_schema: "public", search_path: [ "public" ],
+          tls_mode: "verify_full", credential_store_credential_id: credential.id, agentic_access_enabled: false,
+          allow_writes: false, created_at: nil, updated_at: nil)
+      end
+
       def source_current?(source)
-        source.revision.present? && CredentialStore::Credential.where(id: credential_id).lock.pick(:updated_at) == source.revision
+        profile = saved_profile(lock: true)
+        revision = CredentialStore::Credential.where(id: credential_id).lock.pick(:updated_at)
+        revision && source == resolved_source(profile, revision)
+      rescue Unavailable
+        false
       end
 
       private
@@ -28,36 +49,31 @@ module DataInvariants
       def schema_expression = "CURRENT_SCHEMA()"
       def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
 
+      def saved_profile(lock: false)
+        profile = super
+        raise Unavailable unless ProfileBinding.public_schema?(profile)
+
+        profile
+      end
+
+      def resolved_source(profile, revision)
+        fingerprint = source_fingerprint(profile.host, profile.port, profile.default_database, profile.username)
+        Source.new(fingerprint, [ profile.id, revision ])
+      end
+
       def with_client(timeout_ms)
-        host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
-        raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
+        raise Unavailable unless binding_current?
 
-        revision = nil
-        capture_revision = lambda do |credential|
-          revision = credential.updated_at
-          nil
-        end
-        CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
-          credential_validator: capture_revision,
-          type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
-          tool_name: credential_tool(context), target: { host: host }) do |payload, metadata|
-          settings = metadata.fetch(:safe_metadata)
-          raise Unavailable unless settings.fetch("host") == host
+        profile = saved_profile
+        ProfileBinding.with_login(context, credential_id) do |endpoint, password, revision|
+          raise Unavailable unless endpoint.matches?(profile)
 
-          login = JSON.parse(payload)
-          raise Unavailable unless %w[database username password].all? do |key|
-            String === login[key] && login[key].present? && !login[key].include?("\0")
-          end
-          database = login.fetch("database")
-          raise Unavailable unless /\A[a-zA-Z0-9_-]+\z/.match?(database)
-          port = Integer(settings.fetch("port", 5432))
-          raise Unavailable unless port.between?(1, 65_535)
-
-          PG.connect(host: host, port: port, dbname: database, user: login.fetch("username"),
-            password: login.fetch("password"), connect_timeout: [ 5, timeout_ms.fdiv(1000).ceil ].min, sslmode: "verify-full",
-            options: "-c client_encoding=UTF8 -c search_path=public") do |client|
+          options = CredentialStore::DatabaseConnections::Postgresql.options(profile, password)
+          options[:connect_timeout] = [ options.fetch(:connect_timeout), timeout_ms.fdiv(1000).ceil ].min
+          options[:options] = "-c client_encoding=UTF8 -c search_path=public"
+          PG.connect(**options) do |client|
             client.set_notice_processor { |_| nil }
-            yield client, Source.new(source_fingerprint(host, port, database, login.fetch("username")), revision)
+            yield client, resolved_source(profile, revision)
           end
         end
       end

@@ -11,12 +11,18 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
   let(:path) { "/api/v1/admin/data_invariants" }
   let(:credential) do
-    CredentialStore::Credential.create!(name: "Reporting", credential_type: "database",
+    CredentialStore::Credential.create!(name: "Reporting", credential_type: "data_invariants.postgresql",
       scope_type: "instance", created_by: admin, payload: "private connection")
   end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  let(:profile) do
+    DatabaseProfile.create!(label: "Reports", engine: "postgresql", host: "db.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      agentic_access_enabled: true, credential_store_credential_id: credential.id)
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id, connection_id: profile.id) }
   let(:rule) { target.rules.create!(name: "Owners", max_rows: 2) }
-  let(:source) { DataInvariants::Database::Source.new("reports", credential.updated_at) }
+  let(:fingerprint) { Digest::SHA256.hexdigest(JSON.generate([ "db.example.org", 5432, "reports", "reader" ])) }
+  let(:source) { DataInvariants::Database::Source.new(fingerprint, [ profile.id, credential.updated_at ]) }
   let(:client) { double("PostgreSQL") }
   let(:rows) { [ { "id" => 7 }, { "id" => 9 } ] }
   let(:seeks) { [] }
@@ -83,7 +89,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(seeks).to be_empty
     expect { rule.update!(enabled: true) }.to raise_error(ActiveRecord::RecordInvalid)
     credential.update!(revoked_at: nil)
-    restored = DataInvariants::Database::Source.new("reports", credential.updated_at)
+    restored = DataInvariants::Database::Source.new(fingerprint, [ profile.id, credential.updated_at ])
     adapter = target.database(context: context)
     allow(adapter).to receive(:preview) do |_, on_columns:, **|
       2.times { |pass| on_columns.call([ "id" ], pass) }
