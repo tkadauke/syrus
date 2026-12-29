@@ -81,7 +81,8 @@ Model one transaction at the locked decision point. The input owners are
 distinct Job IDs from subject lookup, Workflow, Runs, train and WorkUnit
 membership. Missing, unstable, non-Job or self-repair targets map to no
 owners. Authorization combines the running caller, Step, Workflow and unit
-bindings, live Job lock and confirming admin. These checks are conjunctive,
+bindings, live Job lock and confirming admin. The separate confirmed bit
+requires explicit permission for state mutations on this repair. These checks are conjunctive,
 so the reason for rejection cannot change the direct effect set.
 
 The ready bit combines well-formed arguments, AASM permission and successful
@@ -111,20 +112,20 @@ def permits (tool field : String) (events : List String) : Bool :=
     events.contains field
   else ["release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work"].contains tool
 
-def journal (job : Nat) (owners : List Nat) (authorized ready : Bool)
+def journal (job : Nat) (owners : List Nat) (authorized confirmed ready : Bool)
     (tool field : String) (events : List String) : List (String × String) :=
-  if authorized && owners == [job] && ready && stateTools.contains tool && permits tool field events then
+  if authorized && confirmed && owners == [job] && ready && stateTools.contains tool && permits tool field events then
     [(tool, field)]
   else []
 
-theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized ready : Bool)
+theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized confirmed ready : Bool)
     (tool field : String) (events : List String)
-    (h : journal job owners authorized ready tool field events ≠ []) :
-    authorized = true ∧ owners = [job] ∧ ready = true ∧ tool ∈ stateTools ∧
+    (h : journal job owners authorized confirmed ready tool field events ≠ []) :
+    authorized = true ∧ confirmed = true ∧ owners = [job] ∧ ready = true ∧ tool ∈ stateTools ∧
     (tool = "set_column" → field ∈ columns) ∧
     (tool = "job_transition" → field ∈ jobEvents) ∧
     (tool ∈ ["workflow_transition", "step_transition", "run_transition"] → field ∈ events) ∧
-    journal job owners authorized ready tool field events = [(tool, field)] := by
+    journal job owners authorized confirmed ready tool field events = [(tool, field)] := by
   unfold journal at *
   split <;> simp_all [permits]
   all_goals grind
