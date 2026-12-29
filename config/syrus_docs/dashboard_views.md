@@ -18,8 +18,8 @@ the pull request can merge.
 
 An in-progress Epic shows Landing while any visible child is landing. Focus,
 hover over, or tap its progress bar for counts by stage. Merged includes
-external PR merges. Other successful closures, cancellations, and failed Jobs
-do not count as merges.
+external PR merges. Cancelled Jobs are counted separately from external PRs closed
+without merging. Neither counts as a merge.
 
 In the full Epic preview, counts include all visible Jobs, even those omitted
 from the short list.

@@ -332,7 +332,20 @@ describe.each(["desktop", "mobile", "kanban"])("%s effective Job state", (view) 
     expect(container.querySelector("article, tbody tr")).toHaveClass("bg-danger-surface")
   })
 
+  it.each(["running", "repairing"] as const)("keeps live %s work visible during a provider block", (effective_state) => {
+    renderJob({
+      state: "queued",
+      summary_state: effective_state,
+      start_blocked_reason: "provider_availability",
+      work_status: { state: "queued", effective_state, active_work: effective_state, outcome: null }
+    })
+    expect(screen.getByText(effective_state === "running" ? "Running" : "Repairing").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "info")
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument()
+    if (view === "kanban") expect(screen.getByText("Provider availability paused")).toBeInTheDocument()
+  })
+
   it.each([
+    ["cancelled", "Cancelled", "neutral"],
     ["external_pr_merged", "Merged", "success"],
     ["external_pr_closed", "Closed", "neutral"]
   ])("resolves %s before stale summary evidence", (closure_reason, label, tone) => {
