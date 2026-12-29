@@ -40,11 +40,13 @@ module DataInvariants
 
         connection = connections.sole
         raise Unavailable if connection.default_database.blank?
+        raise Unavailable if context.chat? && !connection.agentic_access_enabled?
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
+        tool = context.chat? ? "mysql_db_browser_execute_query" : material::ADMIN_TOOL_NAME
         CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
           type: material::CREDENTIAL_TYPE, purpose: "Read Data Invariants target",
-          tool_name: material::ADMIN_TOOL_NAME, target: { host: connection.host }) do |password, _|
+          tool_name: tool, target: { host: connection.host }) do |password, _|
           # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
           read_timeout = timeout_ms.fdiv(1000).ceil
           client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,

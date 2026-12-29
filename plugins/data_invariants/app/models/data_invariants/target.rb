@@ -5,6 +5,7 @@ module DataInvariants
     EXTERNAL_ADAPTERS = %w[mysql postgresql].freeze
 
     has_many :rules, inverse_of: :target, dependent: :restrict_with_error
+    has_many :action_grants, dependent: :delete_all
 
     validates :max_concurrent_checks, numericality: { only_integer: true, greater_than: 0 }
     validates :max_pending_checks, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
