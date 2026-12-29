@@ -80,7 +80,10 @@ RSpec.describe Syrus::SchemaCache do
       File.write(path, stale_contents)
 
       reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)
-      expect { reflection.load!(pool) }.to output(/Ignoring .*schema_cache\.yml because it has expired/).to_stderr
+      # Rails uses Kernel#warn, which is silent when $VERBOSE is nil.
+      enable_warnings do
+        expect { reflection.load!(pool) }.to output(/Ignoring .*schema_cache\.yml because it has expired/).to_stderr
+      end
 
       expect(reflection.cached?("jobs")).to be(false)
       expect(reflection.columns_hash(pool, "jobs")).to include("id")
