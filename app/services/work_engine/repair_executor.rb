@@ -65,9 +65,7 @@ module WorkEngine
         def execute
           return skipped("plan is not marked safe for automatic execution") unless plan.auto_executable
 
-          BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) do |active|
-            active ? skipped("break-glass repair active") : with_audit { perform }
-          end
+          execute_fenced
         rescue StandardError => e
           if transient_database_lock_error?(e)
             result = skipped("deferred due to transient database lock: #{e.message}")
@@ -85,6 +83,16 @@ module WorkEngine
 
         def perform
           skipped("no executor policy exists for #{plan.action}")
+        end
+
+        def execute_fenced
+          with_fence { with_audit { perform } }
+        end
+
+        def with_fence
+          BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) do |active|
+            active ? skipped("break-glass repair active") : yield
+          end
         end
 
         def with_audit
@@ -594,15 +602,16 @@ module WorkEngine
           existing_run_ids = run.step&.runs&.pluck(:id) || []
           with_transition_reason do
             run.agent_outcome = AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+            # The event persists the Run. A second save clears the state
+            # change before the fence transaction runs commit callbacks.
             run.fail!
-            run.save!
           end
           orphan_running_spawned_processes_for!(run)
           if (replacement_run = worker_died_replacement_run(run, existing_run_ids: existing_run_ids))
             return success("marked #{run_label(run)} worker_died; queued replacement #{run_label(replacement_run)} on #{step_label(run.step)}")
           end
 
-          success("marked #{run_label(run)} worker_died; no automatic retry was scheduled, leaving follow-up to terminal-state reconciliation or operator review")
+          success("marked #{run_label(run)} worker_died; retry evaluation follows commit")
         end
 
         def heartbeat_since_plan(run)
@@ -2571,34 +2580,44 @@ module WorkEngine
         def perform = mark_worker_died!
       end
 
-      class MarkWorkerDiedAndResumeFailedStep < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+      module WorkerDeathRetry
+        private
 
-          schedule_auto_retry!(retry_kind: "resume_failed_step")
+        # Failure propagation can replace the Run or exhaust its budget.
+        # Let it commit before deciding, then acquire the fence again in
+        # case an operator reserved the Job between the two transactions.
+        def execute_fenced
+          result = with_fence { with_audit { mark_worker_died! } }
+          return result unless result.status == "applied"
+
+          with_fence do
+            with_audit do
+              if active_runtime_work_for_job?(target_job)
+                skipped("worker_died failure already created active replacement work")
+              else
+                schedule_auto_retry!(retry_kind: retry_kind)
+              end
+            end
+          end
         end
+      end
+
+      class MarkWorkerDiedAndResumeFailedStep < Base
+        include WorkerDeathRetry
+
+        def retry_kind = "resume_failed_step"
       end
 
       class MarkWorkerDiedAndRetryFailedStep < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+        include WorkerDeathRetry
 
-          schedule_auto_retry!(retry_kind: "failed_step")
-        end
+        def retry_kind = "failed_step"
       end
 
       class MarkWorkerDiedAndRetryWorkflow < Base
-        def perform
-          result = mark_worker_died!
-          return result unless result.status == "applied"
-          return skipped("worker_died failure already created active replacement work") if active_runtime_work_for_job?(target_job)
+        include WorkerDeathRetry
 
-          schedule_auto_retry!(retry_kind: "retry_workflow")
-        end
+        def retry_kind = "retry_workflow"
       end
 
       class ResumeFailedStep < Base
@@ -2703,6 +2722,8 @@ module WorkEngine
           return skipped("#{job_label(job)} is no longer a stranded stacked publication") unless candidate
           return skipped("#{run_label(run)} no longer controls #{job_label(job)}'s pr_open") unless candidate.run.id == run.id
 
+          # Redrive writes Step details before invoking the retry launcher.
+          Lineage.lock!(candidate.step)
           redrive = StackedPublicationRedrive.call(candidate)
           redrive.started? ? success("#{redrive.message} with #{run_label(redrive.run)}") : skipped(redrive.message)
         end
