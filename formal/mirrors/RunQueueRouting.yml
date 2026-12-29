@@ -69,7 +69,7 @@ models:
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: compatible_resume_queue
-    sha: c3134fbe80f26c6a
+    sha: 232ec33f5bf5e0fc
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: blocked_reason_for

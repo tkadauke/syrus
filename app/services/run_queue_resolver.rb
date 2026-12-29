@@ -171,6 +171,12 @@ class RunQueueResolver
     return nil if @ignore_workflow_affinity
 
     queue = run.resume_worker_queue
+    # Older failed workspaces only recorded a hostname. Current workers
+    # consume their host dispatch queue alongside the storage resume queue.
+    if queue.blank? && trigger_kind == Workflows::BreakGlassRepair.trigger_kind &&
+        !run.distributed_parallel_run? && workflow.worker_storage_key.blank? && workflow.worker_hostname.present?
+      queue = WorkerStorageIdentity.dispatch_queue_name(hostname: workflow.worker_hostname)
+    end
     return nil if queue.blank?
     return queue if live_capable_worker_for?(queue, requirements, allow_unknown_default: true)
     # `resume_worker_queue` already checked storage-affinity liveness. Keep
