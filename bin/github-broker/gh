@@ -1,0 +1,14 @@
+#!/usr/local/bin/ruby --disable-gems
+require "json"
+require "socket"
+
+socket = UNIXSocket.new("\0" + ENV.fetch("SYRUS_GITHUB_SOCKET"))
+line = socket.gets
+if line == "ready\n"
+  socket.puts(JSON.generate(command: File.basename($PROGRAM_NAME), args: ARGV, cwd: Dir.pwd))
+  line = socket.gets
+end
+response = JSON.parse(line)
+$stdout.write(response.fetch("stdout", ""))
+$stderr.write(response.fetch("stderr", ""))
+exit Integer(response.fetch("exit_status", 1))

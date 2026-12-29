@@ -146,18 +146,7 @@ module AgentProviders
       result
     ensure
       @run.agent_budget = nil if budget
-      if defined?(ManualAgenticRun::GithubAccess)
-        begin
-          access = ManualAgenticRun::GithubAccess.for(@run)
-          begin
-            access.collect_audit! if access.enabled?
-          rescue StandardError => e
-            Rails.logger.error("[ManualAgenticRun::GithubAccess] audit collection failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
-          end
-        ensure
-          ManualAgenticRun::GithubAccess.cleanup(@run)
-        end
-      end
+      finish_github_access
     end
 
     def run_once(prompt:, log_sink:, timeout:, max_turns:)
@@ -172,6 +161,8 @@ module AgentProviders
           resume_session_id: nil
         )
       end
+    ensure
+      finish_github_access
     end
 
     def record_result!(result, log:)
@@ -204,6 +195,15 @@ module AgentProviders
     end
 
     private
+
+    def finish_github_access
+      access = ManualAgenticRun::GithubAccess.for(@run)
+      access.collect_audit! if access.enabled?
+    rescue StandardError => e
+      Rails.logger.error("[ManualAgenticRun::GithubAccess] audit collection failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
+    ensure
+      ManualAgenticRun::GithubAccess.cleanup(@run)
+    end
 
     attr_reader :workspace, :parent_session_id, :workflow, :job, :provider_account
 

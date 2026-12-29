@@ -13,6 +13,11 @@ The sampled candidates already satisfy standard placement, affinity, version
 and queue constraints. `healthy` covers all other required checks. `ghPassed`
 means no reported gh failure. Credential issuance is outside this model.
 
+Broker authorization abstracts the kernel peer and live process-tree checks
+as booleans. Socket names and copied environments confer no authority. The
+proxy separately checks the connecting provider process. OS identity lookup,
+client installation and resource cleanup are exercised in integration specs.
+
 Elapsed time is whole seconds since the recorded start (or initialization
 when absent), since ceil(deadline - now) <= 0 exactly at expiry. Calls are
 persisted plus newly reported tool_call events. We assume a nondecreasing
@@ -24,6 +29,14 @@ latency, termination, cleanup and external effects are outside these decisions.
 namespace SyrusModel.BreakGlass
 
 def eligible (repair ghPassed healthy : Bool) := (!repair || ghPassed) && healthy
+
+def brokerAllowed (confirmed agentMember providerMember : Bool) :=
+  confirmed && agentMember && providerMember
+
+theorem sibling_denied (confirmed agentMember providerMember : Bool)
+    (h : agentMember = false ∨ providerMember = false) :
+    brokerAllowed confirmed agentMember providerMember = false := by
+  rcases h with h | h <;> simp [brokerAllowed, h]
 
 def remaining (elapsed calls : Nat) : Bool := elapsed < 900 && calls < 100
 

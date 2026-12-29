@@ -23,11 +23,26 @@ RSpec.describe ManualAgenticRun::GithubAccess do
   end
 
   before do
+    # Exercise the same client source copied into the worker's root-owned bin directory.
+    allow(access).to receive(:wrapper_directory).and_return(Rails.root.join("bin/github-broker").to_s)
     workflow.set_artifact!("manual_agentic_run_github_access", true)
     allow_any_instance_of(Installation).to receive(:scoped_token).and_return(token: "ghs_top_secret", expires_at: 30.minutes.from_now)
     allow(access).to receive(:real_command).with("gh").and_return(real_command)
     allow(access).to receive(:real_command).with("git").and_return(real_command)
     allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Rails.root)
+  end
+
+  def agent_command(env, *command, chdir: Rails.root, owner: run)
+    capture = ProcessRunner.new(env:, command:, mounts: ProcessRunner.mounts(chdir),
+      network: "agent", timeout: 10, kind: "agent", run: owner, backend: Execution::Local.new).capture
+    [ capture.stdout, capture.stderr, capture.result ]
+  end
+
+  def local_proxy(dir)
+    tree = described_class::ProcessTree.new
+    tree.bind(Process.pid)
+    described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug,
+      destructive: false, provider_tree: tree).start
   end
 
   after do
@@ -39,14 +54,23 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     env = access.environment
     expect(env["GH_TOKEN"]).to be_nil
     wrapper_dir = env.fetch("PATH").split(":").first
-    expect(Dir.children(wrapper_dir)).to contain_exactly("broker-ca.pem", "broker.sock", "gh", "git")
-    expect(Dir.glob("#{wrapper_dir}/**/*").select { |path| File.file?(path) }.map { |path| File.binread(path) }.join).not_to include("ghs_top_secret")
+    broker_dir = File.dirname(env.fetch("GH_CONFIG_DIR"))
+    expect(Dir.children(broker_dir)).to contain_exactly("broker-ca.pem")
+    expect(File.read(File.join(broker_dir, "broker-ca.pem"))).not_to include("ghs_top_secret")
     expect(env.to_json).not_to include("credential", "audit.jsonl", "ghs_top_secret")
 
-    _out, err, status = Open3.capture3(env, File.join(wrapper_dir, "gh"), "api", "/repos/acme/widgets")
+    _out, err, status = agent_command(env, File.join(wrapper_dir, "gh"), "api", "/repos/acme/widgets")
     expect(status).to be_success
     expect(err).not_to include("ghs_top_secret")
     expect(access.collect_audit!.to_json).not_to include("ghs_top_secret")
+  end
+
+  it "refuses worker-writable clients before issuing a grant" do
+    allow(access).to receive(:wrapper_directory).and_wrap_original do |method|
+      method.call(Rails.root.join("bin/github-broker").to_s)
+    end
+    expect_any_instance_of(Installation).not_to receive(:scoped_token)
+    expect { access.environment }.to raise_error(ArgumentError, /broker isolation is unavailable/)
   end
 
   it "checks gh before requesting a grant even if the worker previously passed smoke" do
@@ -62,7 +86,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     cached = File.join(real_command_dir, ".config", "gh")
     FileUtils.mkdir_p(cached)
     File.write(File.join(cached, "hosts.yml"), "github.com:\n  oauth_token: saved\n")
-    keys = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SYRUS_GITHUB_BROKER_KEY]
+    keys = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SYRUS_GITHUB_BROKER_KEY SYRUS_GITHUB_SOCKET]
     ambient = keys.index_with("ambient").merge("HOME" => real_command_dir, "GH_CONFIG_DIR" => cached)
     probe = <<~'RUBY'
       config = ENV.fetch("GH_CONFIG_DIR", File.join(ENV.fetch("HOME"), ".config", "gh"))
@@ -77,43 +101,82 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     end
   end
 
-  it "rejects another live Run's wrapper and revoked access on the same worker" do
+  it "binds access to the local agent tree even when a sibling copies the full environment" do
+    first = access.environment
+    summary = Step.create!(workflow: workflow, kind: "summarize_amend", position: 1)
+    ordinary = Run.create!(job: job, step: summary, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
+    wrapper = File.join(first.fetch("PATH").split(":").first, "gh")
+    args = [ wrapper, "api", "/repos/acme/widgets" ]
+    ready = File.join(real_command_dir, "ready")
+    done = File.join(real_command_dir, "done")
+    script = 'touch "$1"; while [ ! -f "$2" ]; do sleep 0.05; done; shift 2; "$@"'
+    sibling = Thread.new do
+      Timeout.timeout(5) { sleep 0.01 until File.exist?(ready) }
+      agent_command(first, *args, owner: ordinary).last.exit_status
+    ensure
+      FileUtils.touch(done)
+    end
+    expect(agent_command(first, "/bin/sh", "-c", script, "provider", ready, done, *args).last).to be_success
+    expect(sibling.value).to eq(77)
+    expect(access.collect_audit!.size).to eq(1)
+    described_class.cleanup(run)
+    expect { UNIXSocket.new("\0" + first.fetch(described_class::SOCKET_ENV)) }.to raise_error(Errno::ECONNREFUSED)
+    subsequent = access.environment
+    expect(subsequent.fetch(described_class::SOCKET_ENV)).not_to eq(first.fetch(described_class::SOCKET_ENV))
+    expect(agent_command(subsequent, *args).last).to be_success
+  ensure
+    sibling&.join
+  end
+
+  it "keeps two confirmed brokers independent when one Run finishes" do
     first = access.environment
     repair = Step.create!(workflow: workflow, kind: "break_glass_repair", position: 1)
     second_run = Run.create!(job: job, step: repair, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
     other = described_class.new(second_run)
     allow(other).to receive(:real_command).and_return(real_command)
+    allow(other).to receive(:wrapper_directory).and_return(Rails.root.join("bin/github-broker").to_s)
     second = other.environment
-    first_dir, second_dir = [ first, second ].map { |env| env.fetch("PATH").split(":").first }
-    args = [ "api", "/repos/acme/widgets" ]
-    first_wrapper = File.join(first_dir, "gh")
-    second_wrapper = File.join(second_dir, "gh")
-    expect(Open3.capture3(second, first_wrapper, *args).last.exitstatus).to eq(77)
-    expect(Open3.capture3(first, second_wrapper, *args).last.exitstatus).to eq(77)
-    summary = Step.create!(workflow: workflow, kind: "summarize_amend", position: 2)
-    ordinary_run = Run.create!(job: job, step: summary, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
-    ordinary = described_class.for(ordinary_run).environment
-    expect(Open3.capture3(first.merge(ordinary), first_wrapper, *args).last.exitstatus).to eq(77)
+    args = [ "gh", "api", "/repos/acme/widgets" ]
+
+    expect(agent_command(first, *args, owner: second_run).last.exit_status).to eq(77)
+    expect(agent_command(second, *args).last.exit_status).to eq(77)
     expect(access.collect_audit!).to be_empty
     described_class.cleanup(run)
-    expect(File.exist?(first_dir)).to be(false)
-    expect(Open3.capture3(second, second_wrapper, *args).last).to be_success
+    expect(agent_command(second, *args, owner: second_run).last).to be_success
     expect(other.collect_audit!.size).to eq(1)
-    described_class.cleanup(second_run)
-    expect(File.exist?(second_dir)).to be(false)
-
-    subsequent = access.environment
-    wrapper = File.join(subsequent.fetch("PATH").split(":").first, "gh")
-    expect(Open3.capture3(first, wrapper, *args).last.exitstatus).to eq(77)
-    expect(Open3.capture3(subsequent, wrapper, *args).last).to be_success
   ensure
     described_class.cleanup(second_run) if second_run
-    described_class.cleanup(ordinary_run) if ordinary_run
+  end
+
+  it "rejects a copied proxy credential outside the provider process tree" do
+    tree = described_class::ProcessTree.new
+    proxy = described_class::CredentialProxy.new(dir: real_command_dir, token: "ghs_top_secret",
+      repository: repository.slug, destructive: false, provider_tree: tree).start
+    allow(Faraday).to receive(:get).and_return(Struct.new(:status, :body, :headers).new(200, "ok", {}))
+    probe = <<~'RUBY'
+      require "net/http"
+      uri = URI("https://#{ENV.fetch('GH_HOST')}/api/v3/repos/acme/widgets")
+      http = Net::HTTP.new(uri.host, uri.port, nil)
+      http.use_ssl = true
+      http.ca_file = ENV.fetch("SSL_CERT_FILE")
+      puts http.get(uri.path, "Authorization" => "token #{ENV.fetch('GH_ENTERPRISE_TOKEN')}").code
+    RUBY
+    command = [ RbConfig.ruby, "-e", probe ]
+    invoke = lambda do |binding|
+      ProcessRunner.new(env: proxy.gh_environment, command:, mounts: ProcessRunner.mounts(real_command_dir),
+        network: "agent", timeout: 10, kind: "git", run:, local_process_tree: binding,
+        backend: Execution::Local.new).capture.stdout.strip
+    end
+    expect(invoke.call(tree)).to eq("200")
+    expect(invoke.call(nil)).to eq("502")
+    expect(Faraday).to have_received(:get).once
+  ensure
+    proxy&.stop
   end
 
   it "keeps the real credential out of provider subprocess environments" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
       environments = [ proxy.gh_environment, proxy.git_environment ]
 
       expect(environments.to_json).not_to include("ghs_top_secret")
@@ -126,7 +189,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "enforces exact repository and destructive semantics at the credential proxy" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
 
       expect { proxy.send(:upstream_for, "/api/v3/repos/acme/widgets-evil/issues") }
         .to raise_error(/restricted to acme\/widgets/)
@@ -152,7 +215,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
     expect(access).to be_enabled
     expect(described_class.new(summarize_run)).not_to be_enabled
-    expect(described_class.new(summarize_run).environment.fetch(described_class::BROKER_KEY)).to be_nil
+    expect(described_class.new(summarize_run).environment.fetch(described_class::SOCKET_ENV)).to be_nil
   ensure
     described_class.cleanup(summarize_run) if summarize_run
   end
@@ -179,7 +242,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "forwards the authenticated REST request shape used by gh api" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
       upstream = Struct.new(:status, :body, :headers).new(200, '{"id":123}', { "content-type" => "application/json" })
       allow(Faraday).to receive(:get).and_return(upstream)
       env = proxy.gh_environment
@@ -201,9 +264,9 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "rejects cross-repository access before invoking GitHub" do
     env = access.environment
-    _out, err, status = Open3.capture3(env, File.join(env.fetch("PATH").split(":").first, "gh"), "api", "/repos/other/repo")
+    _out, err, status = agent_command(env, File.join(env.fetch("PATH").split(":").first, "gh"), "api", "/repos/other/repo")
 
-    expect(status.exitstatus).to eq(77)
+    expect(status.exit_status).to eq(77)
     expect(err).to include("restricted to acme/widgets")
   end
 
@@ -211,44 +274,44 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     env = access.environment
     wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
     Dir.mktmpdir do |outside|
-      _out, err, status = Open3.capture3(env, wrapper, "api", "/repos/acme/widgets", chdir: outside)
+      _out, err, status = agent_command(env, wrapper, "api", "/repos/acme/widgets", chdir: outside)
 
-      expect(status.exitstatus).to eq(77)
+      expect(status.exit_status).to eq(77)
       expect(err).to include("restricted to the workflow workspace")
     end
   end
 
   it "rejects destructive commands without separate authority" do
     env = access.environment
-    _out, err, status = Open3.capture3(env, File.join(env.fetch("PATH").split(":").first, "gh"), "api", "/repos/acme/widgets/issues/9", "-X", "PUT")
+    _out, err, status = agent_command(env, File.join(env.fetch("PATH").split(":").first, "gh"), "api", "/repos/acme/widgets/issues/9", "-X", "PUT")
 
-    expect(status.exitstatus).to eq(78)
+    expect(status.exit_status).to eq(78)
     expect(err).to include("separately confirmed destructive authority")
   end
 
   it "rejects high-level GraphQL-backed gh commands explicitly" do
     env = access.environment
-    _out, err, status = Open3.capture3(env, File.join(env.fetch("PATH").split(":").first, "gh"), "pr", "view", "9")
+    _out, err, status = agent_command(env, File.join(env.fetch("PATH").split(":").first, "gh"), "pr", "view", "9")
 
-    expect(status.exitstatus).to eq(79)
+    expect(status.exit_status).to eq(79)
     expect(err).to include("high-level gh commands are unavailable", "only gh api")
   end
 
   it "rejects the long gh api destructive method without separate authority" do
     env = access.environment
     wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
-    _out, err, status = Open3.capture3(env, wrapper, "api", "/repos/acme/widgets/issues/9", "--method", "DELETE")
+    _out, err, status = agent_command(env, wrapper, "api", "/repos/acme/widgets/issues/9", "--method", "DELETE")
 
-    expect(status.exitstatus).to eq(78)
+    expect(status.exit_status).to eq(78)
     expect(err).to include("separately confirmed destructive authority")
   end
 
   it "rejects the equals form of a destructive gh api method" do
     env = access.environment
     wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
-    _out, err, status = Open3.capture3(env, wrapper, "api", "/repos/acme/widgets/issues/9", "--method=DELETE")
+    _out, err, status = agent_command(env, wrapper, "api", "/repos/acme/widgets/issues/9", "--method=DELETE")
 
-    expect(status.exitstatus).to eq(78)
+    expect(status.exit_status).to eq(78)
     expect(err).to include("separately confirmed destructive authority")
   end
 
@@ -261,8 +324,8 @@ RSpec.describe ManualAgenticRun::GithubAccess do
       [ "push", "-d", "origin", "repair" ], [ "push", "--force-with-lease=repair", "origin", "repair" ],
       [ "push", "--mirror", "origin" ], [ "push", "--prune", "origin" ],
       [ "push", "origin", "+repair:repair" ] ].each do |args|
-      _out, err, status = Open3.capture3(env, wrapper, *args)
-      expect(status.exitstatus).to eq(78), args.join(" ")
+      _out, err, status = agent_command(env, wrapper, *args)
+      expect(status.exit_status).to eq(78), args.join(" ")
       expect(err).to include("separately confirmed destructive authority")
     end
   end
@@ -271,12 +334,12 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     env = access.environment
     wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
 
-    _out, auth_err, auth_status = Open3.capture3(env, wrapper, "auth", "token")
-    _out, api_err, api_status = Open3.capture3(env, wrapper, "api", "/orgs/acme")
+    _out, auth_err, auth_status = agent_command(env, wrapper, "auth", "token")
+    _out, api_err, api_status = agent_command(env, wrapper, "api", "/orgs/acme")
 
-    expect(auth_status.exitstatus).to eq(79)
+    expect(auth_status.exit_status).to eq(79)
     expect(auth_err).to include("unavailable")
-    expect(api_status.exitstatus).to eq(77)
+    expect(api_status.exit_status).to eq(77)
     expect(api_err).to include("restricted to repos/acme/widgets")
   end
 
@@ -291,8 +354,8 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
 
     travel 31.minutes do
-      _out, err, status = Open3.capture3(env, wrapper, "pr", "view")
-      expect(status.exitstatus).to eq(79)
+      _out, err, status = agent_command(env, wrapper, "pr", "view")
+      expect(status.exit_status).to eq(79)
       expect(err).to include("credential expired")
     end
   end
@@ -302,7 +365,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
   # resolves it to the path the authority checks never saw.
   it "refuses non-canonical paths instead of matching authority on the raw target" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
 
       [
         "/repos/acme/widgets/../../other/repo/contents/x",
@@ -332,7 +395,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
   # slip past the destructive checks.
   it "applies destructive authority to request methods case-insensitively" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
 
       expect(proxy.send(:destructive_request?, "delete", "/repos/acme/widgets/git/refs/heads/main", "")).to be(true)
       expect(proxy.send(:destructive_request?, "put", "/repos/acme/widgets/pulls/9/merge", "")).to be(true)
@@ -345,7 +408,7 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "refuses a lowercase destructive verb end to end through the proxy" do
     Dir.mktmpdir do |dir|
-      proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start
+      proxy = local_proxy(dir)
       allow(Faraday).to receive(:delete)
       env = proxy.gh_environment
       host, port = env.fetch("GH_HOST").split(":")

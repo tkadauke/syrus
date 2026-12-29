@@ -213,10 +213,12 @@ requirements. A failed `gh` check blocks the repair, and Syrus verifies the
 CLI again before requesting credentials. Ordinary agents run without the
 worker’s GitHub tokens, saved CLI logins or access to another Run’s broker.
 
-Syrus mints a short-lived credential for that Run and repository only, exposes
-authenticated repository-scoped `gh api` and Git transport only inside the
-authorized manual step. High-level GraphQL-backed `gh` commands are unavailable.
-Direct Git pushes require destructive authority; ordinary committed output
+Syrus mints a short-lived credential for that Run and repository only. The
+worker verifies that broker requests come from the confirmed agent or its
+child processes. Authenticated `gh api` and Git transport require the standard
+Linux worker’s protected wrappers and process verification.
+High-level GraphQL-backed `gh` commands are unavailable.
+Direct Git pushes require destructive authority. Ordinary committed output
 continues through Syrus's normal publication step. Syrus audits remote
 operations without retaining the secret. Other repositories
 are rejected. After publication, Syrus independently reads the provider state

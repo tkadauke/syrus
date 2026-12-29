@@ -918,7 +918,10 @@ risk, and whether destructive operations were separately requested.
 Confirmation starts a `break_glass_repair` Workflow using standard worker
 placement. The standard Linux image includes `gh`. A failed `gh` check blocks
 the repair before authentication. Ordinary agents do not inherit GitHub
-tokens, saved CLI logins or another Run's broker access. Each repair Run
+tokens, saved CLI logins or another Run's broker access. Only the confirmed
+agent process and its descendants can use the broker. Workers without
+process verification or protected CLI wrappers refuse authenticated access.
+Each repair Run
 stops at 15 minutes or 100 provider-reported tool calls and requires operator
 review if either limit is reached. Distributed graders use their own target
 requirements.

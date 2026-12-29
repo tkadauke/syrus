@@ -62,6 +62,25 @@ RSpec.describe AgentProviders do
       expect(run.reload.cost_usd).to eq(BigDecimal("0.123456"))
     end
 
+    it "releases one-shot GitHub state after success and failure on the same Run" do
+      run = Factories.run
+      adapter = Class.new(described_class).new(run:, workspace: nil, parent_session_id: nil)
+      dirs = []
+      allow(adapter).to receive(:invoke) do
+        env = adapter.send(:cli_invocation_env)
+        dirs << File.dirname(env.fetch("GH_CONFIG_DIR"))
+        raise "summary failed" if dirs.size == 2
+        :ok
+      end
+      call = -> { adapter.run_once(prompt: "summary", log_sink: ->(*) {}, timeout: 10, max_turns: 1) }
+      expect(call.call).to eq(:ok)
+      expect { call.call }.to raise_error("summary failed")
+      expect(call.call).to eq(:ok)
+      expect(dirs.uniq.size).to eq(3)
+      expect(dirs.none? { |dir| File.exist?(dir) }).to be(true)
+      expect(ManualAgenticRun::GithubAccess::DIRECTORIES).not_to have_key(run.id)
+    end
+
     it "preserves the invocation error when break-glass audit persistence also fails" do
       run = Factories.run
       provider_class = Class.new(described_class) do

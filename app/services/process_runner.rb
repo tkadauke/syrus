@@ -679,7 +679,7 @@ class ProcessRunner
                  chat_session: nil,
                  agent: nil,
                  display_command: nil,
-                 on_spawned_process: nil,
+                 on_spawned_process: nil, local_process_tree: nil,
                  activity_probe: nil,
                  workload_policy: nil,
                  resource_attribution: {},
@@ -727,6 +727,7 @@ class ProcessRunner
     @chat_session = chat_session
     @agent = agent
     @display_command = display_command
+    @local_process_tree = local_process_tree
     @on_spawned_process = on_spawned_process
     @workload_policy = workload_policy
     @initial_resource_attribution = resource_attribution.deep_stringify_keys
@@ -981,6 +982,8 @@ class ProcessRunner
     aliveness_failed = false
     result = nil
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    tree = @local_process_tree
+    tree ||= ManualAgenticRun::GithubAccess.agent_tree(@run, @env) if @kind == "agent"
     effective_command = command_with_local_execution_request_assertions
 
     @spawned_process = register_spawned_process
@@ -992,6 +995,7 @@ class ProcessRunner
                     unsetenv_others: @unsetenv_others,
                     close_others: true,
                     pgroup: @pgroup) do |stdin, output, wait_thread|
+        tree&.bind(wait_thread.pid)
         @on_spawned_process&.call(@spawned_process) if @spawned_process
         record_chat_process_spawn_latency!(spawn_started_at)
         update_pid!(wait_thread.pid)
@@ -1135,6 +1139,7 @@ class ProcessRunner
       finalize_spawned_process!(outcome: "failed", exit_status: nil)
       raise
     ensure
+      tree&.clear
       @stall_diagnostic&.cleanup
     end
 

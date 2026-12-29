@@ -56,7 +56,7 @@ models:
   - path: app/services/agent_providers/base.rb
     owner: Base
     method: run
-    sha: 3fc93484397e925b
+    sha: 29148122a64e9a14
   - path: app/services/permissions/execution_gate.rb
     owner: ExecutionGate
     method: role_for
@@ -64,7 +64,7 @@ models:
   - path: app/services/process_runner.rb
     owner: ProcessRunner
     method: initialize
-    sha: 1772f690063bb580
+    sha: 0298cb312624a2ae
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: required_capabilities
@@ -180,19 +180,19 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: start_broker
-    sha: 6c285074fd28b6e4
+    sha: 9bba6ba77ac601ef
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
-    method: write_wrapper
-    sha: 1f082cc1e2493a55
+    method: wrapper_directory
+    sha: f5d44151d197462e
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: initialize
-    sha: 2da978e8239e5afd
+    sha: 6033cbf376bcf1b0
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: execute
-    sha: 4be898d4ab8bf878
+    sha: 178a80484adc4953
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: command_environment
@@ -213,3 +213,59 @@ models:
     owner: RunQueueResolver
     method: environment_checks_block_queue?
     sha: 7145b33b2175aff6
+  - path: app/services/agent_providers/base.rb
+    owner: Base
+    method: run_once
+    sha: 819ebe92255c1f50
+  - path: app/services/agent_providers/base.rb
+    owner: Base
+    method: finish_github_access
+    sha: d4919f52524e9582
+  - path: app/services/process_runner.rb
+    owner: ProcessRunner
+    method: run_process
+    sha: 375dd32101ac59cc
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: self.agent_tree
+    sha: 7ff6a28d71dcfb65
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: ProcessTree
+    method: bind
+    sha: 0de25c60f0c3f0bf
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: ProcessTree
+    method: clear
+    sha: 99c93f83c2983a12
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: ProcessTree
+    method: identity
+    sha: 5a139e97bc6a2619
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: ProcessTree
+    method: member?
+    sha: 71363547d1d561a4
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: ProcessTree
+    method: owns_connection?
+    sha: 68b58f7f0822fa4d
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: start
+    sha: fd5f21d2215eda80
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: serve
+    sha: 062622e13b5ce7e9
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: stop
+    sha: 09cb2d174ffe6154
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: initialize
+    sha: c37a05780b2ee595
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: handle
+    sha: 11118bb4da1af27e

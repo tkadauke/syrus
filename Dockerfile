@@ -754,7 +754,12 @@ RUN set -eu; \
 # ============================================================================
 FROM ${WORKER_DEPS_IMAGE} AS worker-dev
 
+# Broker clients must stay outside the worker-writable application tree.
+COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/gh
+COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/git
+
 USER 1000:1000
+RUN test ! -w /opt/syrus-github && test ! -w /opt/syrus-github/gh && test ! -w /opt/syrus-github/git
 
 RUN go version
 RUN cd "$(mktemp -d)" && ruby -rmkmf -e 'abort "native compiler smoke check failed" unless try_compile("int main(){return 0;}")'

@@ -8,14 +8,14 @@ require "tmpdir"
 require "uri"
 
 module ManualAgenticRun
-  # Wrappers present a per-run capability over a local socket. The real
+  # The kernel identifies callers of the per-run abstract socket. The real
   # credential and authoritative audit buffer remain in the worker process.
   class GithubAccess
     PERMISSIONS = { contents: "write", pull_requests: "write", issues: "write" }.freeze
     DESTRUCTIVE_GH = /\Aapi .*\s(?:-X|--method)(?:=|\s)+(?:DELETE|PUT)/i
-    BROKER_KEY = "SYRUS_GITHUB_BROKER_KEY".freeze
+    SOCKET_ENV = "SYRUS_GITHUB_SOCKET".freeze
     ISOLATED_ENV = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
-                      GH_HOST GH_REPO SYRUS_GITHUB_REPOSITORY SYRUS_GITHUB_BROKER_KEY].index_with(nil).freeze
+                      GH_HOST GH_REPO SYRUS_GITHUB_REPOSITORY SYRUS_GITHUB_BROKER_KEY SYRUS_GITHUB_SOCKET].index_with(nil).freeze
     DIRECTORIES = {}
     REGISTRY = {}
     REGISTRY_MUTEX = Mutex.new
@@ -24,6 +24,15 @@ module ManualAgenticRun
 
     def self.isolated_environment(dir)
       ISOLATED_ENV.merge("GH_CONFIG_DIR" => File.join(dir, "config"))
+    end
+
+    # Only the worker's Run attribution can bind a process. The socket name
+    # is public routing information, never proof of authority.
+    def self.agent_tree(run, env)
+      return unless run && env[SOCKET_ENV]
+
+      broker = REGISTRY_MUTEX.synchronize { REGISTRY[run.id] }
+      broker.agent_tree if broker && broker.socket_name == env[SOCKET_ENV]
     end
 
     def self.cleanup(run)
@@ -81,19 +90,17 @@ module ManualAgenticRun
       probe = WorkerEnvironmentSmoke::Shell.new.run([ commands.fetch("gh"), "--version" ], env: env)
       raise ArgumentError, "gh is unavailable on this worker" unless probe.success?
 
+      clients = wrapper_directory
       grant = installation.scoped_token(repository: @repository, permissions: PERMISSIONS)
       raise ArgumentError, "scoped GitHub credential is already expired" unless grant.fetch(:expires_at) > Time.current
-      capability = SecureRandom.hex(32)
-      socket_path = File.join(dir, "broker.sock")
-      broker = Broker.new(socket_path:, proxy_dir: dir, token: grant.fetch(:token), expires_at: grant.fetch(:expires_at), repository: @repository.slug,
+      broker = Broker.new(proxy_dir: dir, token: grant.fetch(:token), expires_at: grant.fetch(:expires_at), repository: @repository.slug,
         destructive: @workflow.artifact("manual_agentic_run_github_destructive") == true,
-        commands:, capability:, run: @run,
+        commands:, run: @run,
         workspace_path: WorkflowWorkspace.path_for(@workflow))
       REGISTRY_MUTEX.synchronize { REGISTRY[@run.id] = broker }
       broker.start
-      %w[gh git].each { |name| write_wrapper(dir, name, socket_path) }
       @workflow.set_artifact!("manual_agentic_run_github_credential_expires_at", grant.fetch(:expires_at).iso8601)
-      env.merge(BROKER_KEY => capability, "PATH" => "#{dir}:#{ENV.fetch('PATH', '')}", "GH_HOST" => "github.com", "GH_REPO" => @repository.slug,
+      env.merge(SOCKET_ENV => broker.socket_name, "PATH" => "#{clients}:#{ENV.fetch('PATH', '')}", "GH_HOST" => "github.com", "GH_REPO" => @repository.slug,
         "SYRUS_GITHUB_REPOSITORY" => @repository.slug)
     end
 
@@ -101,23 +108,93 @@ module ManualAgenticRun
       ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |part| File.join(part, name) }.find { |path| File.file?(path) && File.executable?(path) } || raise(ArgumentError, "#{name} is unavailable on this worker")
     end
 
-    def write_wrapper(dir, name, socket_path)
-      source = <<~RUBY
-        #!/usr/bin/env ruby
-        require "json"; require "socket"
-        socket = UNIXSocket.new(#{socket_path.inspect})
-        socket.puts(JSON.generate(capability: ENV[#{BROKER_KEY.inspect}], command: #{name.inspect}, args: ARGV, cwd: Dir.pwd))
-        response = JSON.parse(socket.read)
-        $stdout.write(response.fetch("stdout", "")); $stderr.write(response.fetch("stderr", ""))
-        exit Integer(response.fetch("exit_status", 1))
-      RUBY
-      File.write(File.join(dir, name), source, mode: "w", perm: 0o700)
+    def wrapper_directory(dir = "/opt/syrus-github")
+      paths = [ File.dirname(dir), dir, "#{dir}/gh", "#{dir}/git" ]
+      unless Socket.const_defined?(:SO_PEERCRED) && File.readable?("/proc/self/stat") && File.readable?("/proc/net/tcp") &&
+             paths.all? { |path| File.executable?(path) && !File.writable?(path) && File.lstat(path).uid.zero? }
+        raise ArgumentError, "GitHub broker isolation is unavailable on this worker"
+      end
+
+      dir
+    end
+
+    # The root is the local runner's actual child, including when the provider
+    # starts tools in new process groups. Check start time to reject PID reuse.
+    class ProcessTree
+      def bind(pid)
+        @root = [ pid, identity(pid).last ]
+      rescue SystemCallError
+        @root = nil
+      end
+
+      def clear
+        @root = nil
+      end
+
+      def member?(pid)
+        root = @root
+        return false unless root
+
+        while pid.positive?
+          parent, started = identity(pid)
+          return root == @root && started == root.last if pid == root.first
+          pid = parent
+        end
+        false
+      rescue SystemCallError, ArgumentError, IndexError
+        false
+      end
+
+      # The proxy uses TCP because the provider CLIs require HTTPS. Match
+      # the client end of this exact loopback connection to an open fd in
+      # the provider tree, even if a sibling copied its entire environment.
+      def owns_connection?(client)
+        local = format("0100007F:%04X", client.peeraddr[1])
+        remote = format("0100007F:%04X", client.addr[1])
+        row = File.foreach("/proc/net/tcp").find { |line| line.split.values_at(1, 2, 3) == [ local, remote, "01" ] }
+        root = @root
+        return false unless row && root
+
+        socket = "socket:[#{row.split.fetch(9)}]"
+        pending = [ root.first ]
+        until pending.empty?
+          pid = pending.pop
+          next unless member?(pid)
+
+          open_socket = Dir.glob("/proc/#{pid}/fd/*").any? do |fd|
+            File.readlink(fd) == socket
+          rescue Errno::ENOENT
+            false
+          end
+          return root == @root if open_socket
+          Dir.glob("/proc/#{pid}/task/*/children").each do |path|
+            pending.concat(File.read(path).split.map(&:to_i))
+          rescue Errno::ENOENT
+            next
+          end
+        end
+        false
+      rescue SystemCallError
+        false
+      end
+
+      private
+
+      def identity(pid)
+        # Fields 4 and 22 after the parenthesized comm (which can contain ')').
+        fields = File.binread("/proc/#{pid}/stat").rpartition(")").last.split
+        [ Integer(fields.fetch(1)), fields.fetch(19) ]
+      end
     end
 
     class Broker
-      def initialize(socket_path:, proxy_dir:, token:, expires_at:, repository:, destructive:, commands:, capability:, run: nil, workspace_path: nil)
-        @socket_path, @token, @expires_at, @repository = socket_path, token, expires_at, repository
-        @capability = capability
+      attr_reader :agent_tree, :socket_name
+
+      def initialize(proxy_dir:, token:, expires_at:, repository:, destructive:, commands:, run: nil, workspace_path: nil)
+        @token, @expires_at, @repository = token, expires_at, repository
+        @socket_name = "syrus-github-#{SecureRandom.hex(24)}"
+        @agent_tree = ProcessTree.new
+        @provider_tree = ProcessTree.new
         @proxy_dir = proxy_dir
         @destructive, @commands = destructive, commands
         @run = run
@@ -128,15 +205,16 @@ module ManualAgenticRun
       def start
         @proxy = CredentialProxy.new(
           dir: @proxy_dir, token: @token, repository: @repository, destructive: @destructive,
-          on_request: method(:record_proxy_request)
+          on_request: method(:record_proxy_request), provider_tree: @provider_tree
         ).start
-        @server = UNIXServer.new(@socket_path)
-        File.chmod(0o600, @socket_path)
+        @server = UNIXServer.new("\0" + socket_name)
         @thread = Thread.new { serve }
         self
       end
 
       def stop
+        @agent_tree.clear
+        @provider_tree.clear
         @server&.close
         @thread&.join(1)
       rescue IOError, Errno::EBADF
@@ -153,8 +231,14 @@ module ManualAgenticRun
       def serve
         loop do
           client = @server.accept
-          request = JSON.parse(client.gets.to_s)
-          client.write(JSON.generate(execute(request)))
+          pid = client.getsockopt(Socket::SOL_SOCKET, Socket::SO_PEERCRED).data.unpack1("i")
+          response = if agent_tree.member?(pid)
+            client.puts("ready")
+            execute(JSON.parse(client.gets.to_s))
+          else
+            { stdout: "", stderr: "GitHub broker authorization failed\n", exit_status: 77 }
+          end
+          client.puts(JSON.generate(response))
         rescue IOError, Errno::EBADF
           break
         rescue StandardError => e
@@ -169,9 +253,6 @@ module ManualAgenticRun
       end
 
       def execute(request)
-        unless ActiveSupport::SecurityUtils.secure_compare(@capability, request["capability"].to_s)
-          return { stdout: "", stderr: "GitHub broker authorization failed\n", exit_status: 77 }
-        end
         raise "scoped GitHub credential expired" unless @expires_at > Time.current
         name, args = request.fetch("command"), Array(request.fetch("args")).map(&:to_s)
         raise "unsupported command" unless @commands.key?(name)
@@ -181,7 +262,7 @@ module ManualAgenticRun
         capture = ProcessRunner.new(
           env: command_environment(name), command: [ @commands.fetch(name), *args ],
           mounts: ProcessRunner.mounts(cwd), network: "agent", timeout: 30.minutes,
-          kind: "git", run: @run
+          kind: "git", run: @run, local_process_tree: @provider_tree
         ).capture
         stdout, stderr, status = capture.stdout, capture.stderr, capture.result
         record(name, args, stdout, status, started)
@@ -257,7 +338,8 @@ module ManualAgenticRun
     class CredentialProxy
       PROXY_METHODS = %w[GET HEAD OPTIONS POST PATCH PUT DELETE].freeze
 
-      def initialize(dir:, token:, repository:, destructive:, on_request: nil)
+      def initialize(dir:, token:, repository:, destructive:, on_request: nil, provider_tree: ProcessTree.new)
+        @provider_tree = provider_tree
         @dir, @token, @repository, @destructive = dir, token, repository, destructive
         @on_request = on_request
         @proxy_capability = SecureRandom.hex(32)
@@ -323,6 +405,7 @@ module ManualAgenticRun
         headers = read_headers(client)
         supplied_capability = headers["authorization"].to_s.sub(/\A(?:Bearer|token)\s+/i, "")
         raise "proxy authorization is invalid" unless ActiveSupport::SecurityUtils.secure_compare(supplied_capability, @proxy_capability)
+        raise "proxy process is invalid" unless @provider_tree.owns_connection?(client)
         body = request_body(client, headers)
         upstream, path, authorization = upstream_for(target)
         # Faraday sends the verb upcased, so the checks see it that way too.

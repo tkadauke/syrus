@@ -21,6 +21,13 @@ RSpec.describe "Dockerfile" do
     expect(worker_deps_stage).to match(/apt-get install --no-install-recommends -y [^&]*\bgh\b[^&]*&& gh --version/)
   end
 
+  it "ships both GitHub clients outside the worker-writable Rails tree" do
+    worker = dockerfile.split("FROM ${WORKER_DEPS_IMAGE} AS worker-dev").last
+    %w[gh git].each do |client|
+      expect(worker).to include("COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/#{client}")
+    end
+  end
+
   def stage(name, until_stage = nil)
     pattern =
       if until_stage
