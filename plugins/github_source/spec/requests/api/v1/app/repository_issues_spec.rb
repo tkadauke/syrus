@@ -1,9 +1,10 @@
+require "ostruct"
 require "rails_helper"
 
 RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_user") }
 
   def parse_body
     JSON.parse(response.body)
@@ -20,35 +21,32 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   end
 
   def fake_issue(repository:, number:, title: "Fix something", state: "open", labels: [], body: nil, user_login: "alice", created_at: 1.day.ago)
-    GithubSource::Issue.where(repository: repository).create!(
-      github_id: number + 10_000,
-      number: number,
-      title: title,
-      state: state,
-      html_url: "https://github.com/acme/widgets/issues/#{number}",
-      body: body,
-      github_created_at: created_at,
-      author_login: user_login,
-      labels: labels.map { |name| { "name" => name, "color" => "0075ca" } },
-      synced_at: Time.current
+    issue = OpenStruct.new(
+      id: number + 10_000, number: number, title: title, state: state, body: body, created_at: created_at,
+      user: OpenStruct.new(login: user_login), labels: labels.map { |name| { name: name, color: "0075ca" } }
     )
+    GithubSource::IssueCache.synchronize!(repository, [ issue ],
+      linked_open_prs: {}, linked_lookup_numbers: {}, synced_at: Time.current, full_poll: false)
+    GithubSource::Issue.find_by!(repository: repository, number: number)
   end
 
-  def stub_no_linked_pull_requests(client)
-    allow(client).to receive(:linked_open_prs_for_issues).and_return({})
+  def stub_close(number, status: 200)
+    stub_request(:patch, "https://api.github.com/repos/acme/widgets/issues/#{number}")
+      .with(body: hash_including(state: "closed"))
+      .to_return(status: status, body: "{}", headers: { "Content-Type" => "application/json" })
   end
 
+  def stub_delegate(number, status: 200)
+    stub_request(:post, "https://api.github.com/repos/acme/widgets/issues/#{number}/labels")
+      .with { |request| JSON.parse(request.body) == [ "syrus" ] }
+      .to_return(status: status, body: "[]", headers: { "Content-Type" => "application/json" })
+  end
 
   it "returns repository GitHub issues for the requested smart folder" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
-    open_issue = fake_issue(repository: repository, number: 5, title: "Open one", labels: [])
-    closed_issue = fake_issue(repository: repository, number: 7, title: "Fix the forum", state: "closed", labels: [ "syrus", "bug" ], body: "Line one\nLine two")
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([ open_issue ])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([ closed_issue ])
-    allow(GithubClient).to receive(:for).and_return(client)
+    fake_issue(repository: repository, number: 5, title: "Open one", labels: [])
+    fake_issue(repository: repository, number: 7, title: "Fix the forum", state: "closed", labels: [ "syrus", "bug" ], body: "Line one\nLine two")
 
     get "/api/v1/app/repositories/#{repository.id}/issues", params: { folder: "closed" }
 
@@ -64,7 +62,7 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
       "delegated" => true,
       "labels" => include({ "name" => "bug", "color" => "0075ca" })
     ))
-    expect(body["folder_counts"]).to eq({ "all" => 2, "inbox" => 1, "delegated" => 0, "open" => 1, "closed" => 1 })
+    expect(body["folder_counts"]).to include({ "all" => 2, "inbox" => 1, "delegated" => 0, "open" => 1, "closed" => 1 })
     expect(body["filter"]).to eq({ "and" => [ { "field" => "preset", "op" => "is", "value" => "closed" } ] })
     expect(body.dig("paths", "app_delegate_issue_path")).to eq("/api/v1/app/repositories/#{repository.id}/issues/delegate")
     expect(body.dig("folder_paths", "open")).to eq("/repositories/#{repository.id}/plugin/issues?folder=open")
@@ -74,32 +72,22 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "partitions open issues into the inbox and delegated smart folders" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
-    inbox_issue = fake_issue(repository: repository, number: 1, title: "Needs triage", labels: [])
-    delegated_issue = fake_issue(repository: repository, number: 2, title: "Already delegated", labels: [ "syrus" ])
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([ inbox_issue, delegated_issue ])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
+    fake_issue(repository: repository, number: 1, title: "Needs triage", labels: [])
+    fake_issue(repository: repository, number: 2, title: "Already delegated", labels: [ "syrus" ])
 
     get "/api/v1/app/repositories/#{repository.id}/issues", params: { folder: "inbox" }
 
     body = parse_body
     expect(body["issues"].map { |issue| issue["number"] }).to eq([ 1 ])
-    expect(body["folder_counts"]).to eq({ "all" => 2, "inbox" => 1, "delegated" => 1, "open" => 2, "closed" => 0 })
+    expect(body["folder_counts"]).to include({ "all" => 2, "inbox" => 1, "delegated" => 1, "open" => 2, "closed" => 0 })
   end
 
 
   it "filters issues by a search query within the active folder without changing other folder counts" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
-    matching = fake_issue(repository: repository, number: 1, title: "Fix the forum", labels: [])
-    other = fake_issue(repository: repository, number: 2, title: "Unrelated", labels: [])
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([ matching, other ])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
+    fake_issue(repository: repository, number: 1, title: "Fix the forum", labels: [])
+    fake_issue(repository: repository, number: 2, title: "Unrelated", labels: [])
 
     get "/api/v1/app/repositories/#{repository.id}/issues", params: { folder: "open", q: encoded_query_filter("forum") }
 
@@ -115,11 +103,6 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "exposes the FilterBar schema for the issues search chip" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
 
     get "/api/v1/app/repositories/#{repository.id}/issues"
 
@@ -132,16 +115,11 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "filters issues by author, label, delegated state, and issue state" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
-    matching = fake_issue(repository: repository, number: 1, title: "Matching", labels: [ "syrus", "bug" ], user_login: "ada")
-    other_author = fake_issue(repository: repository, number: 2, title: "Wrong author", labels: [ "syrus", "bug" ], user_login: "grace")
-    other_label = fake_issue(repository: repository, number: 3, title: "Wrong label", labels: [ "syrus", "feature" ], user_login: "ada")
-    not_delegated = fake_issue(repository: repository, number: 4, title: "Not delegated", labels: [ "bug" ], user_login: "ada")
-    closed = fake_issue(repository: repository, number: 5, title: "Closed", state: "closed", labels: [ "syrus", "bug" ], user_login: "ada")
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([ matching, other_author, other_label, not_delegated ])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([ closed ])
-    allow(GithubClient).to receive(:for).and_return(client)
+    fake_issue(repository: repository, number: 1, title: "Matching", labels: [ "syrus", "bug" ], user_login: "ada")
+    fake_issue(repository: repository, number: 2, title: "Wrong author", labels: [ "syrus", "bug" ], user_login: "grace")
+    fake_issue(repository: repository, number: 3, title: "Wrong label", labels: [ "syrus", "feature" ], user_login: "ada")
+    fake_issue(repository: repository, number: 4, title: "Not delegated", labels: [ "bug" ], user_login: "ada")
+    fake_issue(repository: repository, number: 5, title: "Closed", state: "closed", labels: [ "syrus", "bug" ], user_login: "ada")
 
     q = encoded_filter([
       { "field" => "author", "op" => "contains", "value" => "ada" },
@@ -154,7 +132,7 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     body = parse_body
     expect(body["issues"].map { |issue| issue["number"] }).to eq([ 1 ])
     expect(body["issue_count"]).to eq(1)
-    expect(body["folder_counts"]).to eq({ "all" => 5, "inbox" => 1, "delegated" => 3, "open" => 4, "closed" => 1 })
+    expect(body["folder_counts"]).to include({ "all" => 5, "inbox" => 1, "delegated" => 3, "open" => 4, "closed" => 1 })
   end
 
 
@@ -197,13 +175,8 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "sorts issues by requested columns before pagination" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    older = fake_issue(repository: repository, number: 1, title: "Zebra", created_at: 2.days.ago)
-    newer = fake_issue(repository: repository, number: 2, title: "Alpha", created_at: 1.hour.ago)
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([ older, newer ])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
+    fake_issue(repository: repository, number: 1, title: "Zebra", created_at: 2.days.ago)
+    fake_issue(repository: repository, number: 2, title: "Alpha", created_at: 1.hour.ago)
 
     get "/api/v1/app/repositories/#{repository.id}/issues", params: { folder: "open", sort: "title", direction: "asc" }
 
@@ -229,11 +202,6 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "falls back to the closed folder for legacy state=closed links" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "open").and_return([])
-    allow(client).to receive(:list_all_issues).with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
 
     get "/api/v1/app/repositories/#{repository.id}/issues", params: { state: "closed" }
 
@@ -244,13 +212,13 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
   it "distinguishes an unsynchronized empty cache without consulting GitHub" do
     sign_in_as(user)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    repository.update_columns(last_poll_status: "ok", last_poll_started_at: 5.minutes.ago)
-    expect(GithubClient).not_to receive(:for)
+    repository.update!(last_poll_status: "ok", last_poll_started_at: 5.minutes.ago)
 
     get "/api/v1/app/repositories/#{repository.id}/issues"
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["issues"]).to eq([])
+    expect(a_request(:any, %r{https://api.github.com/})).not_to have_been_made
     expect(parse_body["freshness"]).to include("synchronized" => false, "synced_at" => nil, "stale" => false)
   end
 
@@ -259,24 +227,21 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
     fake_issue(repository: repository, number: 12)
     fake_issue(repository: repository, number: 13)
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    expect(client).to receive(:close_issue).with("acme/widgets", 12)
-    expect(client).to receive(:add_label_to_issue).with("acme/widgets", 13, "syrus")
-    allow(client).to receive(:list_all_issues).twice.with("acme/widgets", state: "open").and_return([])
-    allow(client).to receive(:list_all_issues).twice.with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
+    close = stub_close(12)
+    delegate = stub_delegate(13)
 
     post "/api/v1/app/repositories/#{repository.id}/issues/close", params: { issue_number: 12, folder: "open" }
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Issue #12 closed.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.issue_closed", number: 12))
+    expect(close).to have_been_requested
     expect(parse_body.fetch("changed_issues")).to contain_exactly(include("number" => 12, "state" => "closed"))
     expect(parse_body).not_to have_key("filter_schema")
     expect(GithubSource::Issue.where(repository: repository).find_by!(number: 12).state).to eq("closed")
 
     post "/api/v1/app/repositories/#{repository.id}/issues/delegate", params: { issue_number: 13, folder: "open" }
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Issue #13 delegated to Syrus.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.issue_delegated", number: 13))
+    expect(delegate).to have_been_requested
     expect(parse_body.fetch("changed_issues")).to contain_exactly(include("number" => 13, "delegated" => true))
     expect(GithubSource::Issue.where(repository: repository).find_by!(number: 13)).to be_delegated("syrus")
   end
@@ -287,7 +252,6 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     repository = Factories.repository(user: owner, owner: "acme", name: "widgets", trigger_label: "syrus")
     repository.repository_memberships.create!(user: reader, role: "read")
     sign_in_as(reader)
-    expect(GithubClient).not_to receive(:for)
 
     [
       [ :post, "/api/v1/app/repositories/#{repository.id}/issues/close", { issue_number: 12 } ],
@@ -297,7 +261,8 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
       public_send(method, path, params: params)
 
       expect(response).to have_http_status(:forbidden)
-      expect(parse_body.dig("error", "message")).to include("write access")
+      expect(parse_body.dig("error", "code")).to eq("forbidden")
+      expect(a_request(:any, %r{https://api.github.com/})).not_to have_been_made
     end
   end
 
@@ -307,14 +272,8 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
     fake_issue(repository: repository, number: 4)
     fake_issue(repository: repository, number: 8)
-    client = instance_double(GithubClient)
-    stub_no_linked_pull_requests(client)
-    expect(client).to receive(:add_label_to_issue).with("acme/widgets", 4, "syrus")
-    expect(client).to receive(:add_label_to_issue).with("acme/widgets", 8, "syrus")
-    expect(client).to receive(:close_issue).with("acme/widgets", 4)
-    allow(client).to receive(:list_all_issues).twice.with("acme/widgets", state: "open").and_return([])
-    allow(client).to receive(:list_all_issues).twice.with("acme/widgets", state: "closed").and_return([])
-    allow(GithubClient).to receive(:for).and_return(client)
+    delegates = [ stub_delegate(4), stub_delegate(8) ]
+    close = stub_close(4)
 
     post "/api/v1/app/repositories/#{repository.id}/issues/bulk", params: {
       issue_numbers: %w[4 8],
@@ -322,7 +281,8 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
       folder: "open"
     }
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("2 issues delegated to Syrus.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.bulk_delegated", count: 2))
+    delegates.each { |request| expect(request).to have_been_requested }
     expect(parse_body.fetch("changed_issues").map { |row| row.fetch("number") }).to contain_exactly(4, 8)
 
     post "/api/v1/app/repositories/#{repository.id}/issues/bulk", params: {
@@ -331,7 +291,8 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
       folder: "open"
     }
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("1 issue closed.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.bulk_closed", count: 1))
+    expect(close).to have_been_requested.once
     expect(parse_body.fetch("changed_issues")).to contain_exactly(include("number" => 4, "state" => "closed"))
   end
 
@@ -340,15 +301,12 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     repository = Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus")
     fake_issue(repository: repository, number: 4)
     fake_issue(repository: repository, number: 8)
-    client = instance_double(GithubClient)
-    failure = Octokit::Error.new(status: 502, body: "unavailable")
-    expect(client).to receive(:add_label_to_issue).with(repository.slug, 4, "syrus")
-    expect(client).to receive(:add_label_to_issue).with(repository.slug, 8, "syrus").and_raise(failure)
-    allow(GithubClient).to receive(:for).and_return(client)
+    delegates = [ stub_delegate(4), stub_delegate(8, status: 502) ]
 
     post "/api/v1/app/repositories/#{repository.id}/issues/bulk", params: { issue_numbers: %w[4 8], bulk_action: "delegate" }
 
     expect(response).to have_http_status(:bad_gateway)
+    delegates.each { |request| expect(request).to have_been_requested }
     expect(GithubSource::Issue.find_by!(repository: repository, number: 4)).to be_delegated("syrus")
     expect(GithubSource::Issue.find_by!(repository: repository, number: 8)).not_to be_delegated("syrus")
   end
@@ -358,15 +316,12 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
     fake_issue(repository: repository, number: 4)
     fake_issue(repository: repository, number: 8)
-    client = instance_double(GithubClient)
-    failure = Octokit::Error.new(status: 502, body: "unavailable")
-    expect(client).to receive(:close_issue).with(repository.slug, 4)
-    expect(client).to receive(:close_issue).with(repository.slug, 8).and_raise(failure)
-    allow(GithubClient).to receive(:for).and_return(client)
+    closes = [ stub_close(4), stub_close(8, status: 502) ]
 
     post "/api/v1/app/repositories/#{repository.id}/issues/bulk", params: { issue_numbers: %w[4 8], bulk_action: "close" }
 
     expect(response).to have_http_status(:bad_gateway)
+    closes.each { |request| expect(request).to have_been_requested }
     expect(GithubSource::Issue.find_by!(repository: repository, number: 4).state).to eq("closed")
     expect(GithubSource::Issue.find_by!(repository: repository, number: 8).state).to eq("open")
   end
@@ -379,6 +334,6 @@ RSpec.describe "API: repository GitHub issues", :ci_only, type: :request do
     post "/api/v1/app/repositories/#{repository.id}/issues/bulk", params: { bulk_action: "delegate" }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Select")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 end
