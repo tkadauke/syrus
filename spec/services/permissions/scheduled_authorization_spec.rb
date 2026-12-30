@@ -142,6 +142,42 @@ RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
       expect([ source, sibling ].map(&:checkpoint_state)).to all(eq("resumed"))
     end
 
+    it "recovers both unstaged results from their own requests after an upgrade" do
+      source, sibling = queue_page(1), queue_page(2)
+      remember_job(source)
+      expected = [ source, sibling ].map do |request|
+        checkpoint = request.reload.checkpoint_payload
+        request.execute_confirmation!(raise_on_error: true)
+        # Older workers stored each tool result but only the last prompt on the Run.
+        request.reload.update!(checkpoint_payload: checkpoint)
+        AuthorizationContinuations::Payload.approved(checkpoint:, tool_result: request.payload.fetch("tool_result"))
+      end
+      run.update!(prompt: Prompts::AuthorizationContinuation.new(expected.last).to_s)
+
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
+      results = run.reload.prompt.split("\n\n").filter_map { |part| JSON.parse(part) if part.start_with?("{") }
+      expect(results).to match_array(expected)
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(false)
+      [ source, sibling ].each do |request|
+        expect(request.reload.checkpoint_state).to eq("resumed")
+        expect(request.transitions.where(event_type: "checkpoint_state_changed", to_state: "resumed").count).to eq(1)
+      end
+    end
+
+    it "leaves an unstaged checkpoint with no identifiable result retryable" do
+      request = queue_page(1)
+      request.begin_authorization_resume!
+      run.update!(prompt: "unrelated result")
+
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(false)
+      expect(request.reload.checkpoint_state).to eq("resume_failed")
+      expect(run.reload.prompt).to eq("unrelated result")
+      AuthorizationContinuations::Coordinator.call(request:, outcome: :approved, tool_result: "recovered")
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
+      expect(run.reload.prompt).to include("recovered")
+      expect(run.prompt).not_to include("unrelated result")
+    end
+
     it "resumes each denied checkpoint without executing a tool" do
       requests = [ queue_page(1), queue_page(2) ]
       requests.each do |request|
