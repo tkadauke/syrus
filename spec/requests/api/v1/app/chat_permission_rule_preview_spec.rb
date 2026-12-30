@@ -17,7 +17,12 @@ RSpec.describe "API: permission-management pending action previews", type: :requ
   let(:payload) { { "role" => role, "subject_selector_type" => "interactive_chat", "capability" => "syrus.deploys@v1", "operation" => "syrus.deploys/run@v1" } }
 
   before do
-    allow(Permissions::Catalog).to receive(:descriptors) { [ descriptor ] }
+    capability = descriptor
+    provider = Class.new do
+      include Syrus::Plugin::PermissionProvider
+      define_singleton_method(:permission_capability_descriptors) { [ capability ] }
+    end
+    Syrus::PluginRegistry.register_direct(:permission_provider, provider)
     sign_in_as(user)
   end
 

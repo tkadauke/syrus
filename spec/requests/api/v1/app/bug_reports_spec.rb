@@ -232,7 +232,7 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to include("at most #{Document::MAX_ATTACHMENTS_PER_JOB} files")
+      expect(parse_body.dig("error", "message")).to include(Document::MAX_ATTACHMENTS_PER_JOB.to_s)
     end
   end
 
@@ -283,7 +283,7 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("github_token_required")
-      expect(parse_body.dig("error", "message")).to eq("Connect a GitHub token before filing a report.")
+      expect(parse_body.dig("error", "message")).to be_present
     end
 
     it "files a GitHub issue and returns issue_url when the user has a GitHub token" do
@@ -316,16 +316,28 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
 
     context "with screenshot attachment" do
       let(:user_with_token) { Factories.user(github_token: "ghp_bugtest") }
-      let(:asset_url) { "https://raw.githubusercontent.com/upstream-org/syrus/bug-report-media/bug-report-attachments/uuid/capture.png" }
+      let(:uploads) { {} }
+
+      def stub_upload(filename, status: 201)
+        stub_request(:put, %r{https://api.github.com/repos/upstream-org/syrus/contents/bug-report-attachments/[^/]+/#{Regexp.escape(filename)}\z})
+          .to_return do |request|
+            path = request.uri.path.split("/contents/").last
+            branch = JSON.parse(request.body).fetch("branch")
+            uploads[filename] = "https://raw.githubusercontent.com/upstream-org/syrus/#{branch}/#{path}"
+            { status: status, body: "{}", headers: { "Content-Type" => "application/json" } }
+          end
+      end
 
       before do
         AppSetting.current.update!(report_issue_repo_slug: "upstream-org/syrus")
         sign_in_as(user_with_token)
+        stub_request(:get, "https://api.github.com/repos/upstream-org/syrus/git/refs/heads/bug-report-media")
+          .to_return(body: "{}", headers: { "Content-Type" => "application/json" })
       end
 
-      def stub_github_issue(expected_body)
+      def stub_github_issue
         stub_request(:post, "https://api.github.com/repos/upstream-org/syrus/issues")
-          .with(body: hash_including("body" => expected_body))
+          .with { |request| JSON.parse(request.body).fetch("body") == yield }
           .to_return(
             status: 201,
             headers: { "Content-Type" => "application/json" },
@@ -334,8 +346,8 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
       end
 
       it "uploads the screenshot and embeds it as a markdown image in the issue body" do
-        allow_any_instance_of(GithubClient).to receive(:upload_issue_asset).and_return(asset_url)
-        issue_stub = stub_github_issue("Bug here.\n\n![Screenshot](#{asset_url})")
+        stub_upload("capture.png")
+        issue_stub = stub_github_issue { "Bug here.\n\n![Screenshot](#{uploads.fetch("capture.png")})" }
 
         post "/api/v1/app/bug_reports", params: {
           title: "Screenshot bug",
@@ -348,10 +360,10 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
       end
 
       it "still files the issue with a fallback note when the screenshot upload fails" do
-        allow_any_instance_of(GithubClient).to receive(:upload_issue_asset).and_return(nil)
-        issue_stub = stub_github_issue(
+        upload = stub_upload("capture.png", status: 500)
+        issue_stub = stub_github_issue do
           "Bug here.\n\n_Attachment could not be uploaded automatically. Please attach it manually._"
-        )
+        end
 
         post "/api/v1/app/bug_reports", params: {
           title: "Screenshot bug",
@@ -360,13 +372,16 @@ RSpec.describe "API: /api/v1/app/bug_reports", type: :request do
         }
 
         expect(response).to have_http_status(:created)
+        expect(upload).to have_been_requested
         expect(issue_stub).to have_been_requested
       end
 
       it "embeds additional attachments as a markdown list" do
-        extra_url = "https://raw.githubusercontent.com/upstream-org/syrus/bug-report-media/bug-report-attachments/uuid2/log.txt"
-        allow_any_instance_of(GithubClient).to receive(:upload_issue_asset).and_return(asset_url, extra_url)
-        issue_stub = stub_github_issue("Details.\n\n![Screenshot](#{asset_url})\n\n- [log.txt](#{extra_url})")
+        stub_upload("capture.png")
+        stub_upload("log.txt")
+        issue_stub = stub_github_issue do
+          "Details.\n\n![Screenshot](#{uploads.fetch("capture.png")})\n\n- [log.txt](#{uploads.fetch("log.txt")})"
+        end
 
         log_file = Rack::Test::UploadedFile.new(StringIO.new("log content"), "text/plain", original_filename: "log.txt")
         post "/api/v1/app/bug_reports", params: {

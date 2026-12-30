@@ -369,13 +369,14 @@ RSpec.describe "API: /api/v1/app/chats/:chat_id/shell_commands", type: :request 
         call = LocalToolCall.create!(local_daemon_session: session, chat_session: chat, tool_use_id: "call-1", tool_name: "run_command", state: "dispatched")
         command = chat.chat_shell_commands.create!(user: user, command: "sleep 100", started_at: Time.current, local_tool_call: call)
 
-        broadcasts = []
-        allow(ActionCable.server).to receive(:broadcast) { |stream, msg| broadcasts << [ stream, msg ] }
+        allow(ActionCable.server).to receive(:broadcast).and_call_original
 
         post "/api/v1/app/chats/#{chat.id}/shell_commands/#{command.id}/cancel"
 
         expect(response).to have_http_status(:ok)
-        expect(broadcasts).to include([ "local_daemon_session_#{session.id}_tool_calls", { type: "cancel", tool_call_id: call.id } ])
+        expect(ActionCable.server).to have_received(:broadcast).with(
+          "local_daemon_session_#{session.id}_tool_calls", hash_including(type: "cancel", tool_call_id: call.id), any_args
+        ).at_least(:once)
       end
 
       it "returns a conflict when the daemon hasn't started the command yet" do
