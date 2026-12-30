@@ -192,9 +192,7 @@ describe("RepositoryIssuesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delegate selected" }))
 
     await screen.findByText("2 issues delegated to Syrus.")
-    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(
-      expect.objectContaining({ issue_numbers: [7, 8], bulk_action: "delegate" })
-    )
+    expect(issuePosts(fetchSpy.mock.calls, "bulk")).toContainEqual(expect.objectContaining({ issue_numbers: [7, 8], bulk_action: "delegate" }))
   })
 
   it("summarizes the mobile folder, count, and active filter state", async () => {
@@ -611,8 +609,9 @@ describe("RepositoryIssuesTab", () => {
 
     await waitFor(() => {
       const requests = fetchSpy.mock.calls.map(([input]) => new URL(String(input), "http://test.host"))
-      expect(requests.filter((url) => url.pathname === "/api/v1/app/repositories/1/issues").map((url) => Object.fromEntries(url.searchParams)))
-        .toContainEqual(expect.objectContaining({ folder: "open", sort: "created_at", direction: "asc" }))
+      expect(requests.filter((url) => url.pathname === "/api/v1/app/repositories/1/issues").map((url) => Object.fromEntries(url.searchParams))).toContainEqual(
+        expect.objectContaining({ folder: "open", sort: "created_at", direction: "asc" })
+      )
     })
   })
 
@@ -671,7 +670,11 @@ describe("RepositoryIssuesTab", () => {
     view.unmount()
     renderRoute("/repositories/1/plugin/issues?folder=open")
     await screen.findByRole("columnheader", { name: /Author/ })
-    expect(screen.getAllByRole("columnheader").map((header) => header.textContent).join(" | "))
-      .toMatch(/Issue.*Number.*State.*Author.*Status.*Created.*Actions/)
+    expect(
+      screen
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent)
+        .join(" | ")
+    ).toMatch(/Issue.*Number.*State.*Author.*Status.*Created.*Actions/)
   })
 })
