@@ -6,11 +6,14 @@ import { ChatTour } from "./Chat"
 import type { BootstrapPayload } from "../api/bootstrap"
 
 vi.mock("react-joyride", () => ({
-  Joyride: ({ run, steps }: { run: boolean; steps: Step[] }) => run ? (
-    <section aria-label="Chat tour">
-      {steps.map((step, index) => <h2 key={index}>{step.title}</h2>)}
-    </section>
-  ) : null
+  Joyride: ({ run, steps }: { run: boolean; steps: Step[] }) =>
+    run ? (
+      <section aria-label="Chat tour">
+        {steps.map((step, index) => (
+          <h2 key={index}>{step.title}</h2>
+        ))}
+      </section>
+    ) : null
 }))
 
 function buildBootstrap(seenTours: string[] = []): BootstrapPayload {

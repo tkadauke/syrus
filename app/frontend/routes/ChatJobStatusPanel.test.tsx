@@ -639,12 +639,14 @@ function pendingProposal(overrides: Partial<ChatJobStatusPendingProposal> = {}):
 
 describe("ChatJobStatusPanel pending proposals", () => {
   function proposalPosts(calls: Parameters<typeof fetch>[]) {
-    return calls.flatMap(([input, init]) => {
-      const match = String(input).match(/\/chats\/8\/proposals\/(\d+)\/(confirm|reject)$/)
-      if (init?.method !== "POST" || !match) return []
-      const body = init.body ? JSON.parse(String(init.body)) : {}
-      return [{ id: Number(match[1]), action: match[2], route_to_backlog: body.route_to_backlog, start: body.start }]
-    }).sort((left, right) => left.id - right.id)
+    return calls
+      .flatMap(([input, init]) => {
+        const match = String(input).match(/\/chats\/8\/proposals\/(\d+)\/(confirm|reject)$/)
+        if (init?.method !== "POST" || !match) return []
+        const body = init.body ? JSON.parse(String(init.body)) : {}
+        return [{ id: Number(match[1]), action: match[2], route_to_backlog: body.route_to_backlog, start: body.start }]
+      })
+      .sort((left, right) => left.id - right.id)
   }
 
   it("renders a pending Job proposal card above confirmed job status cards", async () => {
@@ -820,9 +822,9 @@ describe("ChatJobStatusPanel pending proposals", () => {
 
     await waitFor(() => {
       const posts = proposalPosts(fetchSpy.mock.calls)
-      expect(posts.map(post => post.id)).toEqual(pendingProposals.map(proposal => proposal.id).sort((a, b) => a - b))
+      expect(posts.map((post) => post.id)).toEqual(pendingProposals.map((proposal) => proposal.id).sort((a, b) => a - b))
       for (const proposal of pendingProposals) {
-        expect(posts.filter(post => post.id === proposal.id)).toMatchObject([{ action: "confirm", route_to_backlog: true, start: undefined }])
+        expect(posts.filter((post) => post.id === proposal.id)).toMatchObject([{ action: "confirm", route_to_backlog: true, start: undefined }])
       }
     })
   })
