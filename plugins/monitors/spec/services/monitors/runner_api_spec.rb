@@ -1,4 +1,5 @@
 require "rails_helper"
+require "open3"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
 
@@ -26,6 +27,31 @@ RSpec.describe Monitors::RunnerApi, :monitors do
   it "exposes only the runner operations" do
     expect(described_class::OPERATIONS).to include(*%w[start heartbeat record_step_result attach_artifact finish])
     expect(described_class.public_instance_methods(false).map(&:to_s)).to match_array(described_class::OPERATIONS)
+  end
+
+  it "accepts only operations sent by the runner client" do
+    # Observe the wire names independently of the Ruby dispatch allowlist.
+    script = <<~'JS'
+      import { PassThrough } from "node:stream"
+      import { openRpc } from "./rpc.mjs"
+
+      const input = new PassThrough()
+      const output = new PassThrough()
+      const client = openRpc({ input, output })
+      output.on("data", line => {
+        const { id, op } = JSON.parse(line)
+        process.stdout.write(op + "\n")
+        input.write(JSON.stringify({ id, ok: true }) + "\n")
+      })
+      for (const [name, request] of Object.entries(client)) {
+        if (name !== "close") await request({})
+      }
+      client.close()
+    JS
+    output, error, status = Open3.capture3("node", "--input-type=module", "-e", script,
+      chdir: File.expand_path("../../../runner/lib", __dir__))
+    expect(status).to be_success, error
+    expect(described_class::OPERATIONS).to match_array(output.lines(chomp: true).uniq)
   end
 
   describe "#heartbeat" do

@@ -35,6 +35,19 @@ describe("MonitorsList", () => {
     expect(within(within(table).getByRole("row", { name: /login/ })).queryByText(/flake/)).toBeNull()
   })
 
+  // jsdom cannot measure breakpoints. Keep the responsive styles isolated from the data checks.
+  it("uses a stacked layout with inline labels on small screens and a scrollable table on larger screens", async () => {
+    mockMonitors(monitorsPayload())
+    renderList()
+
+    const table = await screen.findByRole("table", { name: "Monitors" })
+    const row = within(table).getByRole("row", { name: /checkout/ })
+    expect(table).toHaveClass("block", "sm:table")
+    expect(table.closest(".overflow-visible")).toHaveClass("overflow-visible", "sm:overflow-x-auto")
+    expect(within(row).getByText("30-day pass rate")).toHaveClass("sm:hidden")
+    expect(within(row).getByText("Duration")).toHaveClass("sm:hidden")
+  })
+
   it("shows each monitor's state, last run, 30-day pass rate and duration sparkline", async () => {
     mockMonitors(
       monitorsPayload({
@@ -68,11 +81,7 @@ describe("MonitorsList", () => {
     renderList()
 
     const table = await screen.findByRole("table", { name: "Monitors" })
-    expect(table).toHaveClass("block", "sm:table")
-    expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
     const [passing, failing, flaky, disabled] = [/checkout/, /login/, /search/, /billing/].map((name) => within(table).getByRole("row", { name }))
-    expect(within(passing).getByText("30-day pass rate")).toHaveClass("sm:hidden")
-    expect(within(passing).getByText("Duration")).toHaveClass("sm:hidden")
     expect(within(passing).getByText("checkout")).toBeInTheDocument()
     expect(within(passing).getByText("staging · every 5 min")).toBeInTheDocument()
     expect(within(passing).getByText("Passing")).toBeInTheDocument()

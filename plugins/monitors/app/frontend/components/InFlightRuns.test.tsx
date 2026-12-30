@@ -50,18 +50,27 @@ afterEach(() => {
 })
 
 describe("In flight", () => {
+  // jsdom cannot measure breakpoints. Keep the responsive styles isolated from the data checks.
+  it("uses a stacked layout with inline labels on small screens and a scrollable table on larger screens", async () => {
+    mockApi()
+    renderOverview()
+
+    const table = await screen.findByRole("table", { name: "Runs in flight" })
+    const row = within(table).getByRole("row", { name: /checkout/ })
+    expect(table).toHaveClass("block", "sm:table")
+    expect(table.closest(".overflow-visible")).toHaveClass("overflow-visible", "sm:overflow-x-auto")
+    expect(within(row).getByText("Elapsed (run)")).toHaveClass("sm:hidden")
+    expect(within(row).getByText("Elapsed (step)")).toHaveClass("sm:hidden")
+    expect(within(row).getByText("Started")).toHaveClass("sm:hidden")
+  })
+
   it("lists runs executing now with the current step and elapsed time against the deadline", async () => {
     mockApi()
 
     renderOverview()
 
     const table = await screen.findByRole("table", { name: "Runs in flight" })
-    expect(table).toHaveClass("block", "sm:table")
-    expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
     const row = within(table).getByRole("row", { name: /checkout/ })
-    expect(within(row).getByText("Elapsed (run)")).toHaveClass("sm:hidden")
-    expect(within(row).getByText("Elapsed (step)")).toHaveClass("sm:hidden")
-    expect(within(row).getByText("Started")).toHaveClass("sm:hidden")
     expect(within(row).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/runs/21")
     expect(within(row).getByText("Running")).toBeInTheDocument()
     expect(within(row).getByText("create_order")).toBeInTheDocument()
@@ -87,7 +96,15 @@ describe("In flight", () => {
     mockApi([runSummary(), runSummary({ id: 22, monitor: { id: 2, name: "login" } })])
     renderOverview()
     const tab = screen.getByRole("link", { name: /In flight/ })
-    expect(await within(tab).findByText("2")).toHaveClass("ml-2", "rounded-[var(--radius-control)]")
+    expect(await within(tab).findByText("2")).toBeInTheDocument()
+  })
+
+  it("visually separates the rounded count badge from the tab label", async () => {
+    mockApi()
+    renderOverview()
+
+    const tab = screen.getByRole("link", { name: /In flight/ })
+    expect(await within(tab).findByText("1")).toHaveClass("ml-2", "rounded-[var(--radius-control)]")
   })
 
   it("shows a queued run waiting for a worker", async () => {
