@@ -22,10 +22,13 @@ vi.mock("../pluginAgentProviderConnectPanels", async (importOriginal) => {
           return (
             <>
               <input aria-label={"Authorization code (" + provider + ")"} />
-              <button type="button" onClick={() => {
-                if (!deferBootstrapRefresh) void client.invalidateQueries({ queryKey: ["bootstrap"] })
-                onConnected({})
-              }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!deferBootstrapRefresh) void client.invalidateQueries({ queryKey: ["bootstrap"] })
+                  onConnected({})
+                }}
+              >
                 Simulate connect ({provider})
               </button>
             </>
@@ -179,7 +182,10 @@ describe("ConfigureAgentModal", () => {
 
   it("completes connection and refreshes credentials and bootstrap only after onboarding connect succeeds", async () => {
     let resolveConnect!: (response: Response) => void
-    connect = () => new Promise((resolve) => { resolveConnect = resolve })
+    connect = () =>
+      new Promise((resolve) => {
+        resolveConnect = resolve
+      })
     const onSaved = vi.fn()
     const { client } = renderModal({ onSaved })
     const keys = ["credentials", "me", "setup", "credential-options", "bootstrap"]

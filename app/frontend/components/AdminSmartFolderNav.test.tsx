@@ -43,10 +43,7 @@ describe("AdminSmartFolderNav", () => {
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Confirm delete" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/smart_folders/10",
-        expect.objectContaining({ method: "DELETE" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/smart_folders/10", expect.objectContaining({ method: "DELETE" }))
     })
     await waitFor(() => {
       expect(onMutationSuccess).toHaveBeenCalledTimes(1)
@@ -131,7 +128,7 @@ describe("AdminSmartFolderNav", () => {
   it("uses the shared compact spacing contract for plugin saved folders", () => {
     renderNav({
       activeFolderId: 10,
-      folders: smartFolders().map((folder) => folder.id === 10 ? { ...folder, active: true } : folder)
+      folders: smartFolders().map((folder) => (folder.id === 10 ? { ...folder, active: true } : folder))
     })
 
     const sidebar = screen.getByRole("heading", { name: "Queues" }).parentElement
@@ -351,17 +348,13 @@ function smartFolders(): AdminSmartFolder[] {
 
 function savedFilter() {
   return {
-    and: [
-      { value: "runs", op: "is", field: "queue_name" }
-    ]
+    and: [{ value: "runs", op: "is", field: "queue_name" }]
   }
 }
 
 function changedFilter() {
   return {
-    and: [
-      { field: "queue_name", op: "is", value: "merges" }
-    ]
+    and: [{ field: "queue_name", op: "is", value: "merges" }]
   }
 }
 
@@ -370,18 +363,20 @@ function showSavedFolderActions(name: string, count: number) {
 }
 
 function mockSmartFolderFetch() {
-  return vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(
-    new Response(
-      JSON.stringify({
-        subject_type: "admin_queue",
-        subject_label: "Admin queue",
-        dashboard_path: "/admin/queue",
-        smart_folders: [],
-        message: "Smart folder updated."
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } }
+  return vi.spyOn(window, "fetch").mockImplementation(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          subject_type: "admin_queue",
+          subject_label: "Admin queue",
+          dashboard_path: "/admin/queue",
+          smart_folders: [],
+          message: "Smart folder updated."
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
     )
-  ))
+  )
 }
 
 function dataTransferStub() {

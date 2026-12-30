@@ -69,12 +69,14 @@ describe("GeminiSetupSheet", () => {
     vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
       if (url === "/api/v1/app/credentials/test_gemini_key" && init?.method === "POST") {
         validations.push(JSON.parse(String(init.body)))
-        return jsonResponse({ credential_test: {
-          credential: "gemini_api_key",
-          ok: valid,
-          message: valid ? "Gemini key works." : "Google rejected this key.",
-          details: valid ? { model: "gemini-2.5-flash" } : {}
-        } })
+        return jsonResponse({
+          credential_test: {
+            credential: "gemini_api_key",
+            ok: valid,
+            message: valid ? "Gemini key works." : "Google rejected this key.",
+            details: valid ? { model: "gemini-2.5-flash" } : {}
+          }
+        })
       }
       if (url === "/api/v1/app/credentials" && init?.method === "PATCH") saves.push(JSON.parse(String(init.body)).user)
       return jsonResponse({})

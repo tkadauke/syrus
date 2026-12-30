@@ -1,13 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  type GraphEdge,
-  type GraphNode,
-  TopoDepGraph,
-  computeNodeLayers,
-  computeOrderedColumns,
-} from "./TopoDepGraph"
+import { type GraphEdge, type GraphNode, TopoDepGraph, computeNodeLayers, computeOrderedColumns } from "./TopoDepGraph"
 
 function CurrentPath() {
   return <output aria-label="Current path">{useLocation().pathname}</output>
@@ -22,7 +16,7 @@ function node(id: string, overrides: Partial<GraphNode> = {}): GraphNode {
     epic_id: 1,
     url: `/epics/${id}`,
     is_focal: false,
-    ...overrides,
+    ...overrides
   }
 }
 
@@ -130,7 +124,10 @@ describe("computeOrderedColumns", () => {
 
     const columns = computeOrderedColumns(nodes, edges)
 
-    expect(columnIds(columns)).toEqual([["a", "b"], ["d", "c"]])
+    expect(columnIds(columns)).toEqual([
+      ["a", "b"],
+      ["d", "c"]
+    ])
   })
 
   it("routes a multi-layer edge through dummy layers without distorting unrelated card order", () => {
@@ -189,13 +186,7 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders a button for each node showing its label", () => {
-    renderGraph(
-      [
-        node("epic_1", { label: "EPIC-1 My Epic" }),
-        node("epic_2", { label: "EPIC-2 Other Epic" }),
-      ],
-      []
-    )
+    renderGraph([node("epic_1", { label: "EPIC-1 My Epic" }), node("epic_2", { label: "EPIC-2 Other Epic" })], [])
     expect(screen.getByText("My Epic")).toBeInTheDocument()
     expect(screen.getByText("Other Epic")).toBeInTheDocument()
   })
