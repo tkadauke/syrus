@@ -378,6 +378,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `git_history` | `GitHistory::Surface` | - | `repo_page_tabs` | - |
 | `github_source` | `SyrusGithubSource::Surface` | - | `admin_pages`, `repo_page_tabs`, `ui_slots` | - |
 | `global_search` | `GlobalSearch::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
+| `incidents` | `Incidents::Surface` | - | `sidebar_pages`, `repo_page_tabs` | - |
 | `k8s_cluster` | `K8sCluster::Surface` | - | `sidebar_pages` | - |
 | `local_backups` | `LocalBackups::Surface` | - | `admin_pages` | - |
 | `main_branch_health` | `MainBranchHealth::Surface` | - | `repo_page_tabs`, `ui_slots` | - |
@@ -434,6 +435,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `data_invariants` | `DataInvariants::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `design_docs` | `DesignDocs::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
+| `incidents` | `Incidents::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `k8s_cluster` | `K8sCluster::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `main_branch_health` | `MainBranchHealth::Toolkit` | - | `workflow_tools`, `permissions` | - |
 | `mockups` | `Mockups::Toolkit` | - | `chat_tools` | - |

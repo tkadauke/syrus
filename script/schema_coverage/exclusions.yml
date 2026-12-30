@@ -125,6 +125,11 @@ associations:
   - Epic.jobs has_many {}
   - Epic.rollback_jobs has_many {"class_name":"Job","foreign_key":"rollback_epic_id"}
   - Epic.versions has_many {"class_name":"EpicVersion"}
+  - Incidents::DecisionRequest.decision has_one {"class_name":"DecisionEvent"}
+  - Incidents::DecisionRequest.requester has_one {"class_name":"DecisionEvent"}
+  - Incidents::Incident.incident_repositories has_many {}
+  - Incidents::Incident.incident_slugs has_many {}
+  - Incidents::Incident.subscriptions has_many {}
   - Installation.repositories has_many {}
   - Installation.repository_memberships has_many {}
   - Job.approving_users has_many {"source":"user","through":"job_approvals"}
@@ -409,6 +414,22 @@ identifiers:
   - data_invariants_view_grants.user_id
   - data_invariants_violations.resolution_check_id
   - design_doc_anchors.marker_id
+  - incident_coworker_responders.coworker_id
+  - incident_coworker_responders.user_id
+  - incident_decision_events.chat_session_id
+  - incident_decision_events.coworker_id
+  - incident_decision_events.result_incident_id
+  - incident_decision_events.run_id
+  - incident_decision_events.user_id
+  - incident_decision_requests.replaces_id
+  - incident_participation_events.chat_session_id
+  - incident_participation_events.coworker_id
+  - incident_participation_events.run_id
+  - incident_participation_events.user_id
+  - incident_responders.user_id
+  - incident_subscriptions.user_id
+  - incidents.lead_coworker_id
+  - incidents.lead_user_id
   - installations.account_id
   - invariant_violations.subject_id
   - jobs.filed_by_coworker_id
@@ -601,6 +622,10 @@ optional_attributes:
   - github_auth_fallback_diagnostics error_message(TEXT) error_status(INTEGER)
   - github_source_issues author_login(varchar) body(TEXT) github_created_at(datetime(6)) github_updated_at(datetime(6)) linked_open_pr(json) linked_open_pr_checked_at(datetime(6)) synced_at(datetime(6))
   - grader_conclusions duration_s(float) exit_code(INTEGER) log_bytes(bigint) log_path(varchar(1024)) metadata(json) required(boolean)
+  - incident_decision_events reason(TEXT)
+  - incident_decision_requests audience_preview(json)
+  - incident_participation_events previous_lead(varchar) reason(TEXT) target(varchar)
+  - incidents impact(TEXT) intake(json) objective(TEXT)
   - input_sources credentials(TEXT)
   - installations cached_token(TEXT) cached_token_expires_at(datetime(6)) gh_api_blocked_at(datetime(6)) gh_api_blocked_reason(TEXT) gh_rate_limit_limit(INTEGER) gh_rate_limit_observed_at(datetime(6)) gh_rate_limit_remaining(INTEGER) gh_rate_limit_reset_at(datetime(6)) gh_rate_limit_resource(varchar(32)) removed_at(datetime(6)) selected_repository_ids(json)
   - instance_versions capabilities(json) capability_diagnostics(json) data_root_available_bytes(bigint) data_root_path(varchar) data_root_total_bytes(bigint) data_root_used_percent(INTEGER) desired_version(json) finished_at(datetime(6)) last_heartbeat_at(datetime(6)) macos_updater_status(json) outcome(varchar) plugin_set_details(json) plugin_set_digest(varchar) plugin_set_revision(INTEGER)
