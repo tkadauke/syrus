@@ -1,7 +1,7 @@
 import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { stubScrollIntoView } from "@app/test/app/domGlobals"
@@ -751,4 +751,33 @@ it("replaces an old slug and keeps an explicit path back to the original history
   })
   visit("/incidents/old-name")
   expect(await screen.findByRole("link", { name: /Earlier report/ })).toHaveAttribute("href", "/incidents/INC-3?source=1")
+})
+
+it("keeps cancelled preventive work visible and accepts a reasoned risk decision", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["evidence"] },
+        incoming: [],
+        links: [],
+        owners: [[8, "Dana"]],
+        follow_ups: [{ id: 2, link_id: 42, job_id: 77, owner_user_id: 8, status: "cancelled", due_on: "2026-01-03", overdue: true, decision_needed: true }]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+  expect(screen.getByText(/Overdue/)).toBeInTheDocument()
+  expect(screen.getByText(/Dana/, { selector: "p" })).toHaveTextContent("2026-01-03")
+  fireEvent.click(screen.getByText("Edit follow-up"))
+  const form = screen.getByText("Edit follow-up").parentElement!
+  fireEvent.change(within(form).getByLabelText("Decision"), { target: { value: "accepted_risk" } })
+  fireEvent.change(within(form).getByLabelText("Rationale"), { target: { value: "Limited exposure" } })
+  fireEvent.click(within(form).getByText("Save decision"))
+  await waitFor(() =>
+    expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/work/disposition"))?.[1]?.body).toEqual(
+      JSON.stringify({ link_id: 42, disposition: "accepted_risk", rationale: "Limited exposure" })
+    )
+  )
 })
