@@ -20,7 +20,7 @@ RSpec.describe "Achievements workbench", type: :request do
 
       expect(response).to have_http_status(:ok)
       keys = JSON.parse(response.body)["definitions"].map { |row| row["key"] }
-      expect(keys.size).to eq(16)
+      expect(keys).to match_array(Achievements::Registry.default.keys)
       expect(keys).to include("honor.initium", "honor.socii_admissi")
       expect(keys.grep(/\Aexample\./)).to be_empty
     end

@@ -1,8 +1,11 @@
 require "rails_helper"
+require_relative "../../support/unlock_writes"
 
 RSpec.describe Achievements::Subscribers do
+  include ActiveJob::TestHelper
+
   let(:event) do
-    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: 1, kind: "direct", origin: "operator" })
+    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: Factories.user.id, kind: "direct", origin: "operator" })
   end
 
   it "subscribes only to events the evaluators understand, all of which core declares" do
@@ -11,13 +14,13 @@ RSpec.describe Achievements::Subscribers do
   end
 
   it "evaluates events while enabled" do
-    allow(Achievements).to receive(:enabled?).and_return(true)
+    PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: true, disableable: true)
 
-    expect { described_class.on_event(event) }.to change(Achievements::Unlock, :count).by(1)
+    expect { described_class.on_event(event) }.to change { Achievements::Unlock.where(definition_key: "honor.genesis", subject_id: 1).count }.by(1)
   end
 
   it "does nothing once the plugin is disabled" do
-    allow(Achievements).to receive(:enabled?).and_return(false)
+    PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: false, disableable: true)
 
     expect { described_class.on_event(event) }.not_to change(Achievements::Unlock, :count)
   end
@@ -31,12 +34,12 @@ RSpec.describe Achievements::Subscribers do
   end
 
   it "receives epic.upserted payload with the state and origin it needs from core" do
-    epic = Factories.epic
-    allow(Syrus::Events).to receive(:publish)
+    PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: true, disableable: true)
+    epic = Factories.epic(origin: "operator")
 
-    epic.send(:publish_epic_upserted_event)
-
-    expect(Syrus::Events).to have_received(:publish).with("epic.upserted", hash_including(epic_id: epic.id, state: epic.state, origin: epic.origin))
+    expect { epic.update!(title: "Updated epic") }.to have_enqueued_job(DomainEventJob).with(
+      "epic.upserted", hash_including("epic_id" => epic.id, "state" => epic.state, "origin" => epic.origin), "Achievements::Subscribers"
+    )
   end
 end
 
@@ -44,13 +47,15 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
   include ActiveJob::TestHelper
 
   let(:event) do
-    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: 1, kind: "direct", origin: "operator" })
+    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: Factories.user.id, kind: "direct", origin: "operator" })
   end
 
-  before { allow(Achievements).to receive(:enabled?).and_return(true) }
+  include Achievements::UnlockWrites
+
+  before { PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: true, disableable: true) }
 
   it "schedules a retry instead of losing the event when persistence fails" do
-    allow(Achievements::Unlock).to receive(:record!).and_raise(ActiveRecord::StatementInvalid, "connection lost")
+    before_next_unlock_insert { raise ActiveRecord::StatementInvalid, "connection lost" }
     allow(Rails.logger).to receive(:error)
 
     expect { described_class.on_event(event) }
@@ -58,23 +63,18 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
   end
 
   it "recovers the unlock when the retry job runs after the failure clears" do
-    perform_enqueued_jobs(only: Achievements::EvaluationRetryJob) do
-      calls = 0
-      allow(Achievements::Unlock).to receive(:record!).and_wrap_original do |original, *args, **kwargs|
-        calls += 1
-        raise ActiveRecord::StatementInvalid, "connection lost" if calls == 1
-
-        original.call(*args, **kwargs)
+    expect do
+      perform_enqueued_jobs(only: Achievements::EvaluationRetryJob) do
+        before_next_unlock_insert { raise ActiveRecord::StatementInvalid, "connection lost" }
+        allow(Rails.logger).to receive(:error)
+        described_class.on_event(event)
       end
-      allow(Rails.logger).to receive(:error)
-
-      expect { described_class.on_event(event) }.to change(Achievements::Unlock, :count).by(1)
-    end
+    end.to change { Achievements::Unlock.where(definition_key: "honor.genesis", subject_id: 1).count }.by(1)
+    expect(performed_jobs.pluck(:job)).to include(Achievements::EvaluationRetryJob)
   end
 
   it "retries through the real DomainEventJob delivery path" do
-    PluginRecord.find_or_create_by!(name: "achievements").update!(enabled: true, disableable: true)
-    allow(Achievements::Unlock).to receive(:record!).and_raise(ActiveRecord::StatementInvalid, "connection lost")
+    before_next_unlock_insert { raise ActiveRecord::StatementInvalid, "connection lost" }
     allow(Rails.logger).to receive(:error)
 
     expect { DomainEventJob.perform_now("job.created", event.payload, "Achievements::Subscribers") }
@@ -82,7 +82,7 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
   end
 
   it "does not retry a disabled plugin's event" do
-    allow(Achievements).to receive(:enabled?).and_return(false)
+    PluginRecord.find_by!(name: "achievements").update!(enabled: false)
 
     expect { Achievements::EvaluationRetryJob.perform_now("job.created", event.payload, Time.current.iso8601) }
       .not_to change(Achievements::Unlock, :count)
