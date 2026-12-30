@@ -85,16 +85,16 @@ RSpec.describe "App API target graph inspection", type: :request do
   describe "GET /api/v1/app/repositories/:id/target_graph" do
     it "caches compilation by default-branch revision and returns 304 only while the rendered payload is unchanged" do
       with_graph_checkout(graph_yaml, revision: "a" * 40)
-      allow(TargetGraph::Compiler).to receive(:compile).and_call_original
 
       get "/api/v1/app/repositories/#{repository.id}/target_graph"
       etag = response.headers.fetch("ETag")
       expect(response).to have_http_status(:ok)
 
+      # A different checkout at the same revision must still use the cached graph.
+      with_graph_checkout(graph_yaml.gsub("assets", "styles"), revision: "a" * 40)
       get "/api/v1/app/repositories/#{repository.id}/target_graph", headers: { "If-None-Match" => etag }
 
       expect(response).to have_http_status(:not_modified)
-      expect(TargetGraph::Compiler).to have_received(:compile).once
 
       create_target_health(target_label: "//:app", status: "failed", fingerprint_prefix: "z")
       get "/api/v1/app/repositories/#{repository.id}/target_graph", headers: { "If-None-Match" => etag }
@@ -103,24 +103,19 @@ RSpec.describe "App API target graph inspection", type: :request do
       expect(response.headers.fetch("ETag")).not_to eq(etag)
       app_target = parse_body["targets"].find { |target| target["label"] == "//:app" }
       expect(app_target.dig("health", "status")).to eq("failed")
-      expect(TargetGraph::Compiler).to have_received(:compile).once
+      expect(parse_body.fetch("targets").pluck("label")).to include("//:assets")
     end
 
     it "misses the compiled graph cache when the default-branch revision changes" do
-      revision = "a" * 40
-      allow(App::TargetGraphCheckout).to receive(:with_default_branch) do |repository:, user:, &block|
-        Dir.mktmpdir("target-graph-revision-spec-") do |dir|
-          File.write(File.join(dir, ".syrus.yml"), graph_yaml)
-          block.call(Pathname.new(dir), revision)
-        end
-      end
-      allow(TargetGraph::Compiler).to receive(:compile).and_call_original
-
+      with_graph_checkout(graph_yaml, revision: "a" * 40)
       get "/api/v1/app/repositories/#{repository.id}/target_graph"
-      revision = "b" * 40
-      get "/api/v1/app/repositories/#{repository.id}/target_graph"
+      expect(parse_body.fetch("targets").pluck("label")).to include("//:assets")
 
-      expect(TargetGraph::Compiler).to have_received(:compile).twice
+      with_graph_checkout(graph_yaml.gsub("assets", "styles"), revision: "b" * 40)
+      get "/api/v1/app/repositories/#{repository.id}/target_graph"
+      labels = parse_body.fetch("targets").pluck("label")
+      expect(labels).to include("//:styles")
+      expect(labels).not_to include("//:assets")
     end
 
     it "returns projects, targets, dependency edges, executable metadata, health, and pagination" do

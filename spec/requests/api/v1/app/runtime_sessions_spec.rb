@@ -104,16 +104,18 @@ RSpec.describe "App API runtime sessions", type: :request do
     it "passes a clamped limit to the provider and truncates oversized provider responses" do
       sign_in_as(user)
       session = build_runtime_session
-      provider = double("provider")
-      allow(provider).to receive(:session_live?).with(session.id).and_return(true)
-      allow(RuntimeSessionProviders).to receive(:for).and_return(double(new: provider))
       big = Array.new(900) { |i| "line-#{i}" }
-      expect(provider).to receive(:logs).with(session.id, "0", { limit: 500 }).and_return({ entries: big, cursor: 900 })
+      requests = []
+      stub_runtime_provider_class.define_method(:logs) do |id, cursor, options|
+        requests << [ id, cursor, options[:limit] ]
+        { entries: big, cursor: 900 }
+      end
 
       get "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/logs", params: { cursor: 0, limit: 100_000 }
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["entries"].size).to eq(500)
+      expect(requests).to include([ session.id, "0", 500 ])
+      expect(parse_body.fetch("entries")).to eq(big.first(500))
       expect(parse_body["cursor"]).to eq(500)
     end
   end
@@ -121,9 +123,17 @@ RSpec.describe "App API runtime sessions", type: :request do
   describe "index efficiency" do
     it "answers an unchanged poll with 304 and does not query leases per session" do
       sign_in_as(user)
-      3.times { build_runtime_session }
-
-      get "/api/v1/app/chats/#{chat_session.id}/runtime_sessions"
+      path = "/api/v1/app/chats/#{chat_session.id}/runtime_sessions"
+      sessions = [ build_runtime_session ]
+      load_sessions = lambda do
+        metrics = capture_performance_budget { get path }
+        expect(response).to have_http_status(:ok)
+        expect(parse_body.fetch("runtime_sessions").pluck("id")).to match_array(sessions.map(&:id))
+        metrics[:queries].grep(/runtime_control_leases/i).size
+      end
+      baseline = load_sessions.call
+      4.times { sessions << build_runtime_session }
+      get path
       expect(response).to have_http_status(:ok)
       etag = response.headers["ETag"]
       expect(etag).to be_present
@@ -131,13 +141,7 @@ RSpec.describe "App API runtime sessions", type: :request do
       get "/api/v1/app/chats/#{chat_session.id}/runtime_sessions", headers: { "If-None-Match" => etag }
       expect(response).to have_http_status(:not_modified)
 
-      lease_queries = []
-      sub = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        lease_queries << payload[:sql] if payload[:sql].include?("runtime_control_leases")
-      end
-      get "/api/v1/app/chats/#{chat_session.id}/runtime_sessions"
-      ActiveSupport::Notifications.unsubscribe(sub)
-      expect(lease_queries.size).to eq(1)
+      expect(load_sessions.call).to be <= baseline
     end
   end
 
@@ -397,7 +401,7 @@ RSpec.describe "App API runtime sessions", type: :request do
         params: { event: { type: "text", text: "hello" } }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("take input control")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
     end
   end
 end

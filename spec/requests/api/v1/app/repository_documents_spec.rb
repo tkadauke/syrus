@@ -68,7 +68,7 @@ RSpec.describe "API: /api/v1/app/repository_documents", type: :request do
     expect(document.user).to eq(user)
     expect(document.title).to eq("API notes")
     expect(document.file).to be_attached
-    expect(parse_body["message"]).to eq("Document added.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repository_documents.added"))
     expect(parse_body["document"]).to include(
       "filename" => "notes.md",
       "file_path" => "/api/v1/app/repository_documents/#{document.id}/file"
@@ -160,7 +160,7 @@ RSpec.describe "API: /api/v1/app/repository_documents", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("supported text, PDF, Office, or image file")
+    expect(parse_body.dig("error", "message")).to include(I18n.t("errors.messages.unsupported_file_type"))
   end
 
   it "deletes repository documents" do
@@ -179,7 +179,7 @@ RSpec.describe "API: /api/v1/app/repository_documents", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(ActiveStorage::Blob.where(id: blob.id)).to be_empty
-    expect(parse_body["message"]).to eq("Document removed.")
+    expect(parse_body["message"]).to eq(I18n.t("api.repository_documents.removed"))
   end
 
   it "does not expose another user's repository or documents" do

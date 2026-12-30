@@ -30,7 +30,7 @@ RSpec.describe "User signup", type: :request do
     it "blocks GET /users/new and redirects to login" do
       get new_user_path
       expect(response).to redirect_to(new_session_path)
-      expect(flash[:alert]).to match(/invitation-only/)
+      expect(flash[:alert]).to eq(I18n.t("users.signup_invitation_only"))
     end
 
     it "blocks POST /users and does not create a user" do
