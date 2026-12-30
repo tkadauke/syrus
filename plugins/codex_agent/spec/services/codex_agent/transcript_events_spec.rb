@@ -9,10 +9,13 @@ RSpec.describe CodexAgent::TranscriptEvents do
     input = jsonl(type: "event_msg", payload: { type: "mcp_tool_call_end", call_id: "only",
       invocation: { server: "example", tool: "private_read", arguments: { text: "private input" } },
       result: { "Ok" => "private result" } })
-    event = ClaudeTranscript.new(input).events.to_a.sole
+    transcript = ClaudeTranscript.new(input)
+    event = transcript.events.to_a.sole
     expect(event.data).to include(name: "mcp__example__private_read", tool_use_id: "only")
     allow(Syrus::PluginRegistry).to receive(:private_transcript_tools).and_return(Set["private_read"])
-    expect(Admin::Transcripts::PrivateTools.new.project([ event ]).sole.data.fetch(:content)).to eq("[redacted]")
+    projected = Admin::Transcripts::PrivateTools.new.project(transcript).sole
+    expect(projected.data.fetch(:content)).to eq("[redacted]")
+    expect(projected.data.to_json).not_to match(/private input|private result/)
   end
 
   describe "Codex rollout JSONL compatibility" do
