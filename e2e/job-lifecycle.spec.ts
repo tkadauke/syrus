@@ -71,7 +71,7 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   await openJob(page, title)
   // States render through the shared work-status labels ("Failed", not the
   // raw "failed" state name).
-  await expect(page.getByText("Failed", { exact: true }).first()).toBeVisible()
+  await expect(page.getByTestId("job-header-toolbar").getByText("Failed", { exact: true })).toBeVisible()
 
   // A failed Job keeps "Retry failed step" as the header's one inline action
   // (JobHeader's primary-action list); only the rest fold into the overflow
@@ -98,7 +98,7 @@ test("cancels a queued job and reflects it in the dashboard", async ({ page }) =
 
   const title = "Coordinate scheduled task rollout"
   await openJob(page, title)
-  await expect(page.getByText("Queued", { exact: true }).first()).toBeVisible()
+  await expect(page.getByTestId("job-header-toolbar").getByText("Queued", { exact: true })).toBeVisible()
 
   await page.getByTestId("job-header-actions").getByRole("button", { name: "More actions", exact: true }).click()
   await page.getByRole("menuitem", { name: "Cancel" }).click()
