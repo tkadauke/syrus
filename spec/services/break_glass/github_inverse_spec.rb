@@ -11,10 +11,30 @@ RSpec.describe BreakGlass::GithubInverse do
 
   it "restores recorded REST fields only within the original repository" do
     path = "/repos/#{repository.slug}/issues/12"
+    expect(client).to receive(:get).with(path).and_return({ title: "After", body: "unrelated" })
     expect(client).to receive(:patch).with(path, { title: "Before" })
-    replay.call("method" => "PATCH", "path" => path, "body" => { "title" => "Before" })
+    replay.call("method" => "PATCH", "path" => path, "body" => { "title" => "Before" }, "expected" => { "title" => "After" })
     expect { replay.call("method" => "DELETE", "path" => "/repos/other/repo/issues/comments/12") }
       .to raise_error(ArgumentError)
+  end
+
+  it "preserves a newer PR edit and refuses legacy inverses without evidence" do
+    path = "/repos/#{repository.slug}/pulls/12"
+    inverse = { "method" => "PATCH", "path" => path, "body" => { "body" => "old" } }
+    expect(client).not_to receive(:patch)
+    expect(client).to receive(:get).once.with(path).and_return({ body: "maintainer edit" })
+    expect { replay.call(inverse) }.to raise_error(described_class::ResourceChanged)
+    expect { replay.call(inverse.merge("expected" => { "body" => "repair" })) }.to raise_error(described_class::ResourceChanged)
+  end
+
+  it "does not reinstate a trigger removed after the repair added another label" do
+    path = "/repos/#{repository.slug}/issues/12"
+    expect(client).to receive(:get).with(path).and_return({ labels: [ { name: "extra" } ] })
+    expect(client).not_to receive(:put)
+    expect do
+      replay.call("method" => "PUT", "path" => "#{path}/labels", "body" => { "labels" => [ "trigger" ] },
+        "expected" => { "labels" => %w[extra trigger] })
+    end.to raise_error(described_class::ResourceChanged)
   end
 
   it "leases each ref at the accepted tip and reports a racing push without forcing over it" do
