@@ -70,10 +70,20 @@ RSpec.describe "Coworkers plugin" do
     expect(report.tables).to match_array(owned_tables)
     expect(report.tables).not_to include("review_evidences", "runs", "scheduled_tasks")
 
-    ownership = YAML.safe_load_file(Rails.root.join("plugins/coworkers/config/plugin_ownership.yml"))
-    fields = ownership.fetch("ownership").fetch("inline_fields").flat_map do |table, config|
-      config.fetch("drop_columns", []).map { |column| [ table, column ] }
+    # Only plugin migrations establish ownership. Core also adds coworker-prefixed
+    # columns, and the plugin adds scheduled_tasks.after_run without a prefix.
+    additions = /\badd_(column|reference)\s*\(?\s*[:'"](\w+)['"]?\s*,\s*[:'"](\w+)/
+    fields = Rails.root.glob("plugins/coworkers/db/migrate/*.rb").flat_map do |migration|
+      migration.read.scan(additions).filter_map do |kind, table, name|
+        next if owned_tables.include?(table)
+
+        [ table, kind == "reference" ? "#{name}_id" : name ]
+      end
+    end.uniq
+    ActiveRecord::Base.connection_pool.with_connection do |connection|
+      fields.select! { |table, column| connection.column_exists?(table, column) }
     end
+    expect(fields).to include([ "scheduled_tasks", "after_run" ])
     expect(report.inline_fields.map { |field| [ field.table, field.column ] }).to match_array(fields)
   end
 
