@@ -27,11 +27,13 @@ RSpec.describe Deploy::GithubImages do
   # them. Every command is recorded, which is how the examples prove nothing
   # was built or uploaded.
   class DeploySpec::FakeGithubShell
-    attr_reader :calls
+    attr_reader :calls, :downloaded_runs
     attr_accessor :runs, :manifest, :tags, :pushed_commit, :dry_run, :dispatch_error
 
     def initialize(commit:)
       @calls = []
+      @listed_runs = []
+      @downloaded_runs = []
       @runs = []
       @tags = {}
       @pushed_commit = commit
@@ -49,9 +51,10 @@ RSpec.describe Deploy::GithubImages do
       in [ "gh", "run", "list", *]
         # Consumed one answer per poll, so an example can say "in progress,
         # in progress, done"; the last answer sticks.
-        answer = runs.length > 1 ? runs.shift : runs.first
-        ok(JSON.generate(Array(answer)))
-      in [ "gh", "run", "download", *, "--dir", dir ]
+        @listed_runs = Array(runs.length > 1 ? runs.shift : runs.first)
+        ok(JSON.generate(@listed_runs))
+      in [ "gh", "run", "download", id, *, "--dir", dir ]
+        @downloaded_runs << @listed_runs.find { |run| run.fetch("databaseId").to_s == id }
         return failed("no artifact matches") if manifest.nil?
 
         File.write(File.join(dir, Deploy::GithubImages::MANIFEST_FILE), JSON.generate(manifest))
@@ -132,9 +135,10 @@ RSpec.describe Deploy::GithubImages do
 
       github_images.ensure_available!
 
-      expect(shell.runs.first).to include(hash_including("conclusion" => "success"))
+      expect(shell.downloaded_runs).not_to be_empty
+      expect(shell.downloaded_runs).to all(include("databaseId" => 42, "status" => "completed", "conclusion" => "success")),
+        "expected downloads only after GitHub reported success, got #{shell.downloaded_runs.inspect}"
       expect(clock.slept).not_to be_empty
-      expect(shell.commands).to include(a_string_starting_with("gh run download 42 "))
       expect(out.string).to include("GitHub build: #{run_url}")
       expect(out.string).to include("#{digests.size} image digests for #{sha} match GitHub's build")
     end
