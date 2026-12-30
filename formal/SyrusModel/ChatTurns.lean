@@ -386,80 +386,101 @@ theorem every_schedule_at_most_one_running (schedule : List ExecutionEvent)
 
 /-! ## Queued-message delivery protocol -/
 
-/-- `accepted` records enqueue order, `pending` is the undelivered database
-queue, and `started` records the messages which have started turns.  The Ruby
-promoter serializes the idle test and the head removal under the chat row lock.
-Historical `started` entries are retained only as ghost state. -/
+/-- One completed promotion holds the chat lock throughout. `quiet` is an
+arbitrary set of ids whose live mention decision is false when delivered.
+Unique ids are delivered once, so this also represents decisions made after
+membership changes. The histories are ghost state. We consider ready user
+rows only. Stops, plugin holds, unavailable checkouts and busy agents defer
+delivery, and loop cleanup, system batches, storage and job failures are
+outside this protocol. -/
 structure QueueState where
   busy : Bool
   accepted : List Nat
   pending : List Nat
+  delivered : List Nat
   started : List Nat
+  quiet : List Nat
 deriving DecidableEq, Repr
 
-def promoteHead (s : QueueState) : QueueState :=
-  if s.busy then s else
-    match s.pending with
-    | [] => s
-    | message :: rest =>
-        { s with busy := true, pending := rest, started := s.started ++ [message] }
+/-- Consume the ready prefix through the first turn-triggering row. -/
+def drainReady (s : QueueState) : List Nat → QueueState
+  | [] => { s with pending := [] }
+  | message :: rest =>
+    let next := { s with delivered := s.delivered ++ [message] }
+    if message ∈ s.quiet then drainReady next rest
+    else { next with busy := true, pending := rest, started := s.started ++ [message] }
 
-/-- The fixed controller path: persist a fresh id, then always invoke the
-locked promoter. Replayed ids are ignored in this abstraction. -/
+def promoteHead (s : QueueState) : QueueState :=
+  if s.busy then s else drainReady s s.pending
+
+/-- Persistence precedes a separate promotion call. Replayed ids are ignored. -/
 def enqueueQueued (s : QueueState) (message : Nat) : QueueState :=
   if message ∈ s.accepted then s else
-    promoteHead { s with
+    { s with
       accepted := s.accepted ++ [message]
       pending := s.pending ++ [message] }
 
-/-- The turn-finish hook clears busy and invokes the same locked promoter. -/
+/-- Release precedes the finisher’s separate promotion call. -/
 def finishQueued (s : QueueState) : QueueState :=
-  promoteHead { s with busy := false }
+  { s with busy := false }
 
 inductive QueueEvent
   | enqueue (message : Nat)
   | finish
+  | promote
 deriving DecidableEq, Repr
 
 def queueStep (s : QueueState) : QueueEvent → QueueState
   | .enqueue message => enqueueQueued s message
   | .finish => finishQueued s
+  | .promote => promoteHead s
 
 def queueRun : QueueState → List QueueEvent → QueueState
   | s, [] => s
   | s, event :: rest => queueRun (queueStep s event) rest
 
-/-- FIFO and exactly-once are represented by the accepted sequence being
-exactly the started prefix followed by the pending suffix.  The idle clause is
-the no-stranding property. -/
+/-- FIFO delivery, exact correspondence between addressed rows and turns. -/
+def QueueOrdered (s : QueueState) : Prop :=
+  s.accepted.Nodup ∧ s.delivered ++ s.pending = s.accepted ∧
+    s.started = s.delivered.filter (fun id => id ∉ s.quiet)
+
 def QueueSafe (s : QueueState) : Prop :=
-  s.accepted.Nodup ∧ s.started ++ s.pending = s.accepted ∧
-    (s.busy = false → s.pending = [])
+  QueueOrdered s ∧ (s.busy = false → s.pending = [])
+
+theorem drain_ready_safe (rows : List Nat) (s : QueueState) (nodup : s.accepted.Nodup)
+    (order : s.delivered ++ rows = s.accepted)
+    (starts : s.started = s.delivered.filter (fun id => id ∉ s.quiet)) :
+    QueueSafe (drainReady s rows) := by
+  induction rows generalizing s with
+  | nil => exact ⟨⟨nodup, order, starts⟩, fun _ => rfl⟩
+  | cons message rest ih =>
+    by_cases quiet : message ∈ s.quiet
+    · simp only [drainReady, quiet, ↓reduceIte]
+      apply ih
+      · exact nodup
+      · simpa using order
+      · simp [quiet, starts]
+    · simp only [drainReady, quiet, ↓reduceIte]
+      refine ⟨⟨nodup, ?_, ?_⟩, by simp⟩
+      · simpa using order
+      · simp [quiet, starts]
 
 theorem promote_head_safe (s : QueueState) (nodup : s.accepted.Nodup)
-    (order : s.started ++ s.pending = s.accepted) :
+    (order : s.delivered ++ s.pending = s.accepted)
+    (starts : s.started = s.delivered.filter (fun id => id ∉ s.quiet)) :
     QueueSafe (promoteHead s) := by
-  cases busy : s.busy with
-  | false =>
-      cases pending : s.pending with
-      | nil =>
-          have order' : s.started = s.accepted := by simpa [pending] using order
-          simp [promoteHead, busy, pending, QueueSafe, nodup, order']
-      | cons message rest =>
-          have order' : s.started ++ message :: rest = s.accepted := by
-            simpa [pending] using order
-          simp only [promoteHead, busy, Bool.false_eq_true, ↓reduceIte, pending]
-          refine ⟨nodup, ?_, by simp⟩
-          simpa [List.append_assoc] using order'
-  | true => simp [promoteHead, busy, QueueSafe, nodup, order]
+  unfold promoteHead
+  split
+  · exact ⟨⟨nodup, order, starts⟩, by simp_all⟩
+  · exact drain_ready_safe _ _ nodup order starts
 
-theorem enqueue_queued_safe (s : QueueState) (message : Nat) (safe : QueueSafe s) :
-    QueueSafe (enqueueQueued s message) := by
+theorem enqueue_queued_safe (s : QueueState) (message : Nat) (safe : QueueOrdered s) :
+    QueueOrdered (enqueueQueued s message) := by
   by_cases old : message ∈ s.accepted
   · simpa [enqueueQueued, old] using safe
   · simp only [enqueueQueued, old, ↓reduceIte]
-    rcases safe with ⟨nodup, order, idle⟩
-    apply promote_head_safe
+    rcases safe with ⟨nodup, order, starts⟩
+    refine ⟨?_, ?_, starts⟩
     · simp [List.nodup_append, nodup]
       intro a member equal
       apply old
@@ -467,33 +488,37 @@ theorem enqueue_queued_safe (s : QueueState) (message : Nat) (safe : QueueSafe s
     · rw [← order]
       simp [List.append_assoc]
 
-theorem finish_queued_safe (s : QueueState) (safe : QueueSafe s) :
-    QueueSafe (finishQueued s) := by
-  simp only [finishQueued]
-  rcases safe with ⟨nodup, order, idle⟩
-  apply promote_head_safe
-  · exact nodup
-  · exact order
+theorem locked_promotion_safe (s : QueueState) (safe : QueueOrdered s) :
+    QueueSafe (promoteHead s) :=
+  promote_head_safe s safe.1 safe.2.1 safe.2.2
 
-theorem queue_step_safe (s : QueueState) (event : QueueEvent) (safe : QueueSafe s) :
-    QueueSafe (queueStep s event) := by
+theorem queue_step_safe (s : QueueState) (event : QueueEvent) (safe : QueueOrdered s) :
+    QueueOrdered (queueStep s event) := by
   cases event with
   | enqueue message => exact enqueue_queued_safe s message safe
-  | finish => exact finish_queued_safe s safe
+  | finish => exact safe
+  | promote => exact (locked_promotion_safe s safe).1
 
-def emptyQueue : QueueState := ⟨false, [], [], []⟩
+def emptyQueue (quiet : List Nat) : QueueState := ⟨false, [], [], [], [], quiet⟩
 
-/-- For every finite ordering of enqueue requests and turn finishes, accepted
-messages start once in FIFO order, and an idle chat has no pending message. -/
-theorem every_queue_schedule_safe (schedule : List QueueEvent) :
-    QueueSafe (queueRun emptyQueue schedule) := by
-  have general : ∀ initial, QueueSafe initial → QueueSafe (queueRun initial schedule) := by
+/-- Inserts, releases and locked promotions can interleave in any order.
+A row may be pending at idle between insertion or release and promotion. -/
+theorem every_queue_prefix_ordered (quiet : List Nat) (schedule : List QueueEvent) :
+    QueueOrdered (queueRun (emptyQueue quiet) schedule) := by
+  have general : ∀ initial, QueueOrdered initial → QueueOrdered (queueRun initial schedule) := by
     induction schedule with
     | nil => intro initial safe; exact safe
     | cons event rest ih =>
         intro initial safe
         exact ih (queueStep initial event) (queue_step_safe initial event safe)
-  exact general emptyQueue (by simp [emptyQueue, QueueSafe])
+  exact general (emptyQueue quiet) (by simp [emptyQueue, QueueOrdered])
+
+/-- Every completed schedule ends in a promoter call because both enqueue
+and finish invoke it after their mutation. Whatever the preceding steps,
+that call leaves no ready message stranded at idle. -/
+theorem every_queue_schedule_safe (quiet : List Nat) (schedule : List QueueEvent) :
+    QueueSafe (promoteHead (queueRun (emptyQueue quiet) schedule)) :=
+  locked_promotion_safe _ (every_queue_prefix_ordered quiet schedule)
 
 /-! ## Wakeup delivery protocol -/
 
