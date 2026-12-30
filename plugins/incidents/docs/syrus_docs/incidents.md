@@ -216,12 +216,14 @@ attributed decisions, response changes and handovers, newest occurrence first.
 Responders can record earlier events in local time. Backdated events also show
 when they were recorded. **Digest** includes recorded events, committed
 decisions, handovers, redactions and comments highlighted by human responders.
+Adding or removing a highlight keeps your draft and current view.
 Editing a post clears its highlight and any pending suggestion.
 
 Use `timeline:42` as the entire Evidence field to link a response revision to
 entry 42 on the same incident. A link follows the entry through edits and
 redaction. Avoid copying sensitive excerpts. A signed-in human responder with
-write access to an affected repository can choose **Redact**, select a reason
+write access to an affected repository can choose **Redact**, check the
+entry number and occurrence time, select a reason
 and confirm. This permanently clears the post and its earlier versions and
 removes mentions. The actor, time and reason remain visible. Independent
 copies in other messages or reports must be handled separately.
