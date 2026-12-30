@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/muse_spec_support"
 require "tmpdir"
 
 # Conformance (formal/ORACLE.md): plugins/muse_agent/formal/fixtures/
@@ -19,33 +20,9 @@ require "tmpdir"
 # it with a fresh UUID. The spec checks that for the fixture's blank ids
 # instead.
 RSpec.describe "Muse session path model conformance" do
+  include MuseSpecSupport
+
   cases = FormalConformance.cases("muse_session_path")
-
-  def process_result(exit_status)
-    Syrus::Host::ProcessRunner::Result.new(exit_status:, timed_out: false, stopped: false, silent_timed_out: false,
-                                           operator_killed: false, aliveness_failed: false, duration_s: 0.1,
-                                           spawned_process_id: nil)
-  end
-
-  def stub_muse_processes(captured)
-    lines = [
-      { record_type: "event", payload_type: "run.terminal.completed",
-        payload: { outcome: "success", turns: 1, final_text: "done", usage: { input_tokens: 1, output_tokens: 1 } } }.to_json
-    ]
-    allow(Syrus::Host::ProcessRunner).to receive(:new) do |**kwargs|
-      captured << kwargs
-      instance_double(Syrus::Host::ProcessRunner).tap do |runner|
-        allow(runner).to receive(:run) do
-          if kwargs[:command][0, 2] == %w[muse exec]
-            lines.each { |line| kwargs[:on_output_line].call(line) }
-          else
-            File.write(kwargs[:command].last, "{\"exported\":true}\n")
-          end
-          process_result(0)
-        end
-      end
-    end
-  end
 
   def ruby_answer(session_id)
     Dir.mktmpdir("muse-session-path") do |root|
@@ -55,34 +32,61 @@ RSpec.describe "Muse session path model conformance" do
       transcript_dir = File.join(root, "transcripts")
       FileUtils.mkdir_p([ workspace, muse_home ])
       captured = []
-      stub_muse_processes(captured)
+      stub_muse_processes do |request|
+        captured << request
+        if request[:command].first(2) == %w[muse exec]
+          request.fetch(:on_output_line).call(completed_event)
+        else
+          path = flag_value(request[:command], "--out")
+          expect(File.dirname(path)).to eq(transcript_dir)
+          File.write(path, { exported: true }.to_json)
+        end
+        process_result
+      end
 
       result = MuseInvocation.new(workspace, prompt: "P", api_key: "muse-secret", session_id:, muse_home:,
                                   transcript_policy: :redacted_export, transcript_dir:).run
 
+      expect(result).to be_success
       exec = captured.find { |kwargs| kwargs[:command][0, 2] == %w[muse exec] }
       export = captured.find { |kwargs| kwargs[:command][0, 2] == %w[muse export] }
-      export_path = export&.dig(:command)&.last
+      export_path = flag_value(export[:command], "--out") if export
+      used = flag_value(exec.fetch(:command), "--session-id")
+      expect(result.transcript_jsonl.lines.map { |line| JSON.parse(line) }).to eq([ JSON.parse(completed_event) ]) unless export
       {
-        used: exec.fetch(:command)[exec.fetch(:command).index("--session-id") + 1],
+        used:,
         probe: !exec.fetch(:activity_probe).nil?,
         export_file: !export.nil? && File.dirname(export_path) == transcript_dir &&
-          File.basename(export_path).start_with?("muse-#{session_id}-") && result.transcript_path == export_path
+          File.basename(export_path).start_with?("muse-#{used}-") && result.transcript_path == export_path
       }
     end
   end
 
   it "covers every short id and the adversarial ids" do
-    expect(cases.size).to eq(1 + 11 + 121 + 42)
-    expect(cases.count { |c| c.fetch("probe") }).to eq(32)
+    alphabet = "aZ0_-./* \\é".chars
+    short_ids = [ "", *alphabet, *alphabet.product(alphabet).map(&:join) ]
+    adversarial = [
+      *%w[... ./a ../a ../../a a/.. a/../b a/b /a a/ a? [a] {a,b} %2e%2e ~ ~/a -a _a .a a. a- a_ a.jsonl a..b muse-session A_B-c.9],
+      "a\\b", "a b", " a", "a\n", "\na", "a\t", "a\r", "a\0b", "aé", "ａ", "a\u200bb",
+      "11111111-2222-4333-8444-555555555555", "019e7a3c-5d2f-7b10-9c4e-2f1a6b8d0e93",
+      "a" * 201, "a" * 202, "a" * 200 + ".", "a" * 240
+    ]
+    ids = cases.map { |example| example.fetch("session_id") }
+    missing = (short_ids + adversarial) - ids
+    expect(missing).to be_empty, "Restore session path coverage for #{missing.inspect} and run formal/regenerate-fixtures"
+    cases.each do |example|
+      id = example.fetch("session_id")
+      expect(example.fetch("probe")).to eq(id.match?(/\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z/)), id.inspect
+    end
   end
 
   it "replaces a blank id before either path is built" do
     blank = cases.select { |c| c.fetch("session_id").blank? }
-    expect(blank.map { |c| c.fetch("session_id") }).to contain_exactly("", " ", "  ")
+    expect(blank.map { |c| c.fetch("session_id") }).to include("", " ", "  ")
     blank.each do |example|
       answer = ruby_answer(example.fetch("session_id"))
       expect(answer[:used]).to match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/)
+      expect(answer).to include(probe: true, export_file: true)
       expect(example.slice("probe", "export_file")).to eq("probe" => false, "export_file" => false)
     end
   end
