@@ -430,20 +430,24 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
   it "lets only the lock winner use a concurrently presented token" do
     user = Factories.user(password: "oldsecret")
     token = user.password_reset_token
-    # Let another reset win after the initial lookup but before the row lock.
-    winner = false
-    consume = lambda do |*, payload|
-      next if winner || payload[:name] != "User Load"
+    # Pause only after this token resolves, before the caller can lock the row.
+    competing_reset = false
+    allow(User).to receive(:find_by_password_reset_token!).and_wrap_original do |lookup, presented_token|
+      resolved = lookup.call(presented_token)
+      if presented_token == token && !competing_reset
+        competing_reset = true
+        winner = PasswordResets::Consumer.call(token:, password_params: {
+          password: "winnersecret", password_confirmation: "winnersecret"
+        })
+        expect(winner).to be_success
+      end
+      resolved
+    end
 
-      winner = true
-      user.update!(password: "winnersecret", password_confirmation: "winnersecret")
-    end
-    ActiveSupport::Notifications.subscribed(consume, "sql.active_record") do
-      patch "/api/v1/app/auth/passwords/#{token}", params: {
-        password: "newsecret",
-        password_confirmation: "newsecret"
-      }, as: :json
-    end
+    patch "/api/v1/app/auth/passwords/#{token}", params: {
+      password: "newsecret",
+      password_confirmation: "newsecret"
+    }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("invalid_token")
