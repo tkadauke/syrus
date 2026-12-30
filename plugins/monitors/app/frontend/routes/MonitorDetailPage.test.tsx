@@ -32,6 +32,13 @@ function mockApi(history: MonitorHistory | ((url: string) => MonitorHistory) = h
 afterEach(() => vi.restoreAllMocks())
 
 describe("MonitorDetailPage", () => {
+  it("requests the specific historical failure from the monitor link", async () => {
+    const fetch = mockApi()
+    renderAt("/monitors/1#failure-63")
+    await screen.findByRole("heading", { name: "checkout" })
+    expect(fetch.mock.calls.map(([url]) => String(url))).toContain("/api/v1/app/monitors/1?failure_id=63")
+  })
+
   it("shows the steps with their assertions, the schedule, alert policy and enabled state", async () => {
     mockApi()
 
