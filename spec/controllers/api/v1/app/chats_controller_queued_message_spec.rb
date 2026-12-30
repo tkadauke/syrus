@@ -5,24 +5,20 @@ RSpec.describe Api::V1::App::ChatsController do
 
   it "promotes through the locked idle decision when the controller instance is stale" do
     user = Factories.user
-    chat = ChatSession.create!(user: user, turn_in_flight: true)
+    chat = ChatSession.create!(user: user, title: "Next steps", turn_in_flight: true)
     stale_chat = ChatSession.find(chat.id)
     chat.update!(turn_in_flight: false)
 
     controller = described_class.new
+    controller.request = ActionDispatch::TestRequest.create
+    controller.set_response!(ActionDispatch::TestResponse.new)
+    controller.params = { id: chat.id, content: "Do the next thing" }
+    # The turn finished after the controller read the session.
     allow(controller).to receive(:find_chat_session).and_return(stale_chat)
-    allow(controller).to receive(:message_text).and_return("Do the next thing")
-    allow(controller).to receive(:message_has_attachments?).and_return(false)
-    allow(controller).to receive(:message_content).and_return({ "text" => "Do the next thing" })
-    allow(controller).to receive(:performed?).and_return(false)
-    allow(controller).to receive(:params).and_return(ActionController::Parameters.new)
-    allow(controller).to receive(:first_user_message).and_return(nil)
-    allow(controller).to receive(:chat_mutation_payload).and_return({})
-    allow(controller).to receive(:render)
 
     Current.api_user = user
     expect {
-      controller.send(:enqueue_message)
+      controller.enqueue_message
     }.to change(ChatMessage, :count).by(1).and have_enqueued_job(ChatTurnJob)
 
     queued = chat.chat_queued_messages.sole

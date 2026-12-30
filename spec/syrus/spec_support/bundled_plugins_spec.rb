@@ -10,9 +10,11 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
         record.update_columns(updates)
       end
 
-      expect(Syrus::PluginRegistry).to receive(:clear_plugin_record_cache!).at_least(:once).and_call_original
-
-      described_class.restore_test_provider_records
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: false))
+        described_class.restore_test_provider_records
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: "codex_agent", enabled?: true))
+      end
 
       described_class::TEST_ENABLED_PLUGIN_NAMES.each do |plugin_name|
         expect(PluginRecord.find_by!(name: plugin_name)).to be_enabled
@@ -35,29 +37,34 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
       described_class.restore_test_provider_records
       expect(described_class.required_records_already_enabled?).to be(true)
 
-      expect(Syrus::PluginRegistry).not_to receive(:all_plugins)
-      expect(Syrus::PluginRegistry).to receive(:clear_plugin_record_cache!).at_least(:once).and_call_original
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(1.hour) do
+        record = PluginRecord.find_by!(name: "codex_agent")
+        record.update_column(:enabled, false)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: record.name, enabled?: false))
+        record.update_column(:enabled, true)
 
-      described_class.restore_test_provider_records
+        allow(Syrus::PluginRegistry).to receive(:all_plugins).and_call_original
+        expect(described_class.restore_test_provider_records).to be(true)
+        expect(Syrus::PluginRegistry).not_to have_received(:all_plugins)
+        expect(Syrus::PluginRegistry.all_plugins).to include(have_attributes(name: record.name, enabled?: true))
+      end
     end
 
     it "fails open when plugin registry materialization cannot read plugin_records" do
+      PluginRecord.find_by!(name: "codex_agent").update_column(:enabled, false)
       allow(Syrus::PluginRegistry).to receive(:all_plugins).and_raise(
         ActiveRecord::StatementInvalid.new("SQLite3::SQLException: no such table: plugin_records")
       )
 
-      expect {
-        described_class.restore_test_provider_records
-      }.not_to raise_error
+      expect(described_class.restore_test_provider_records).to be(false)
     end
 
     it "fails open when provider records cannot be restored" do
+      PluginRecord.find_by!(name: "codex_agent").update_column(:enabled, false)
       allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([])
       allow(PluginRecord).to receive(:find_or_create_by!).and_raise(ActiveRecord::ConnectionNotEstablished)
 
-      expect {
-        described_class.restore_test_provider_records
-      }.not_to raise_error
+      expect(described_class.restore_test_provider_records).to be(false)
     end
   end
 
@@ -174,22 +181,17 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
   # examples that need the default then failed with "requires beta mode",
   # far from the cause and with nothing naming it.
   it "reports why it could not set beta mode instead of failing silently" do
-    reported_failures = described_class.instance_variable_get(:@reported_beta_mode_failures)
-    described_class.instance_variable_set(:@reported_beta_mode_failures, Set.new)
     example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
-    settings = AppSetting.current
-    allow(AppSetting).to receive(:current).and_return(settings)
-    allow(settings).to receive(:reload).and_return(settings)
-    allow(settings).to receive(:beta_mode_enabled?).and_return(true)
-    allow(described_class).to receive(:app_settings_table_available?).and_return(true)
-    allow(settings).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(settings))
-    expect(described_class).to receive(:warn).with(
-      %r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::RecordInvalid}
-    )
+    AppSetting.with_current_cache do
+      AppSetting.current.update!(beta_mode_enabled: true)
+      # Give this failure a unique signature so warning deduplication stays local.
+      error = ActiveRecord::StatementInvalid.new("write failed #{SecureRandom.uuid}")
+      allow(AppSetting.current).to receive(:update!).and_call_original
+      allow(AppSetting.current).to receive(:update!).with(beta_mode_enabled: false).and_raise(error)
 
-    described_class.with_default_beta_mode(example) { nil }
-  ensure
-    described_class.instance_variable_set(:@reported_beta_mode_failures, reported_failures)
+      expect { described_class.with_default_beta_mode(example) { nil } }
+        .to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::StatementInvalid}).to_stderr
+    end
   end
 
   describe ".establish_default_beta_mode" do

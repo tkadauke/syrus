@@ -74,8 +74,9 @@ RSpec.describe "syrus:prepare_search" do
       [ "grader failed", "", stale_event.id, stale_event.occurred_at.utc.iso8601(6), "error", "worker", "host-a", "spec" ]
     )
 
+    expect(SearchRecord.connection.columns(:operational_log_fts).map(&:name)).not_to include("context_json")
     expect { OperationalLogIndex.search(since: 1.hour.ago) }
-      .to raise_error(ActiveRecord::StatementInvalid, /no such column: context_json/)
+      .to raise_error(ActiveRecord::StatementInvalid) { |error| expect(error.sql).to include("context_json") }
 
     Rake::Task["syrus:prepare_search"].invoke
 

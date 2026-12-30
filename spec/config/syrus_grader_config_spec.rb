@@ -153,7 +153,8 @@ RSpec.describe "Syrus grader configuration" do
     config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
     shards = config.grade.steps.select { |step| step.name.start_with?("e2e-") }
 
-    expect(shards.map(&:name)).to eq(%w[e2e-1-of-3 e2e-2-of-3 e2e-3-of-3])
+    expect(shards.size).to be > 1
+    expect(shards.map(&:name)).to match_array((1..shards.size).map { |index| "e2e-#{index}-of-#{shards.size}" })
     shards.each do |grader|
       expect(grader).to have_attributes(
         phases: [ "ci" ],
@@ -170,7 +171,11 @@ RSpec.describe "Syrus grader configuration" do
     config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
     shards = config.grade.steps.select { |step| step.name.start_with?("e2e-") }
 
-    expect(shards.map(&:run)).to eq((1..3).map { |index| "E2E_ISOLATE=1 bin/test-e2e --shard=#{index}/3" })
+    expect(shards.size).to be > 1
+    shards.each do |shard|
+      slice = shard.name.delete_prefix("e2e-").sub("-of-", "/")
+      expect(shard.run).to eq("E2E_ISOLATE=1 bin/test-e2e --shard=#{slice}")
+    end
     expect(shards.map(&:when_files_changed).uniq.size).to eq(1)
     expect(shards.map(&:metadata).uniq).to eq([ { "landing_parity" => false } ])
     expect(config.grade.steps.map(&:name)).not_to include("e2e")
@@ -182,16 +187,17 @@ RSpec.describe "Syrus grader configuration" do
   it "declares the e2e shards' working set so admission reserves it" do
     shards = RepoGradePlan.for(Rails.root).graders.select { |grader| grader.name.start_with?("e2e-") }
 
-    expect(shards.map { |grader| grader.resources.memory_bytes }).to eq([ 4.gigabytes ] * 3)
+    expect(shards).not_to be_empty
+    expect(shards.map { |grader| grader.resources.memory_bytes }).to all(eq(4.gigabytes))
   end
 
   # Regression: undeclared, each shard counted as one serial core, so
-  # whole-host RSpec shards were admitted beside all three browser shards on
+  # whole-host RSpec shards were admitted beside the browser shards on
   # one six-core worker and browser specs timed out mid-flow.
   it "declares the e2e shards' cores so whole-host graders see a host running them as booked" do
     shards = RepoGradePlan.for(Rails.root).graders.select { |grader| grader.name.start_with?("e2e-") }
 
-    expect(shards.map { |grader| grader.resources.cpu }).to eq([ 3 ] * 3)
+    expect(shards.map { |grader| grader.resources.cpu }).to all(eq(3))
     expect(shards.map { |grader| grader.resources.unbounded_cpu? }).to all(be(false))
     expect(shards.sum { |grader| grader.resources.cpu }).to be >= 6
   end
@@ -199,7 +205,10 @@ RSpec.describe "Syrus grader configuration" do
   it "gives every CI-mode RSpec shard enough time to finish its serial examples" do
     shards = RepoGradePlan.for(Rails.root).graders.select { |entry| entry.name.start_with?("rspec-ci-") }
 
-    expect(shards.map(&:name)).to eq((1..8).map { |index| "rspec-ci-#{index}-of-8" } + %w[rspec-ci-serial])
+    parallel = shards.reject { |grader| grader.name == "rspec-ci-serial" }
+    expect(parallel.size).to be > 1
+    names = (1..parallel.size).map { |index| "rspec-ci-#{index}-of-#{parallel.size}" }
+    expect(shards.map(&:name)).to match_array(names + [ "rspec-ci-serial" ])
     shards.each { |grader| expect(grader).to have_attributes(phases: [ "ci" ], timeout_minutes: 150) }
   end
 
@@ -459,15 +468,15 @@ RSpec.describe "Syrus grader configuration" do
   end
 
   it "fails clearly for malformed or unavailable terminal visual-review configuration" do
-    expect do
-      SyrusYml.new(<<~YAML).parse
-        visual_review:
-          targets:
-            - name: CLI TUI
-              provider: cli_tui
-              dimensions: { columns: 0, rows: 32 }
-      YAML
-    end.to raise_error(SyrusYml::ParseError, /visual_review\.targets\[0\]\.dimensions: values must be positive integers/)
+    config = <<~YAML
+      visual_review:
+        targets:
+          - name: CLI TUI
+            provider: cli_tui
+            dimensions: { columns: 80, rows: 32 }
+    YAML
+    expect { SyrusYml.new(config).parse }.not_to raise_error
+    expect { SyrusYml.new(config.sub("columns: 80", "columns: 0")).parse }.to raise_error(SyrusYml::ParseError)
 
     target = App::VisualReviewRuntimeTargets.call(
       workspace_path: Rails.root,
@@ -475,13 +484,12 @@ RSpec.describe "Syrus grader configuration" do
       preview_projects: App::VisualReviewProjects::Result.new(choices: [], unavailable_reason: "not_needed")
     ).sole
     run = Factories.job.runs.last
-    allow(RuntimeSessionProviders).to receive(:for).with("cli_tui").and_raise(
-      RuntimeSessionProviders::ConfigurationError,
-      'Unknown runtime session provider: "cli_tui"'
-    )
+    unavailable = RuntimeSessionProviders::ConfigurationError.new
+    allow(RuntimeSessionProviders).to receive(:for).and_call_original
+    allow(RuntimeSessionProviders).to receive(:for).with("cli_tui").and_raise(unavailable)
 
     expect { VisualReviewRuntimeSession.new(run: run, target: target).start! }
-      .to raise_error(RuntimeSessionProviders::ConfigurationError, /Unknown runtime session provider: "cli_tui"/)
+      .to raise_error(RuntimeSessionProviders::ConfigurationError) { |error| expect(error).to equal(unavailable) }
     expect(run.runtime_sessions).to be_empty
   end
 

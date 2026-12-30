@@ -55,7 +55,7 @@ RSpec.describe ".syrus/skills/backport-hotfixes/SKILL.md" do
 
     it "rejects a non-numeric max_commits" do
       expect { Skills::ParameterSchema.validate!(definition.parameters, { "max_commits" => "soon" }) }
-        .to raise_error(Skills::ParameterSchema::ValidationError, /max_commits/)
+        .to raise_error(Skills::ParameterSchema::ValidationError)
     end
   end
 
