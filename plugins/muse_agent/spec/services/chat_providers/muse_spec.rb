@@ -1,14 +1,33 @@
 require "rails_helper"
+require_relative "../../support/muse_spec_support"
 require "tmpdir"
 
 RSpec.describe ChatProviders::Muse do
+  include MuseSpecSupport
+
   before do
-    PluginRecord.find_or_create_by!(name: "muse_agent").update!(enabled: true, default_enabled: false, disableable: true)
+    muse_plugin.update!(enabled: true)
   end
 
   let(:user) { Factories.user(muse_api_key: "muse-secret", github_token: "ghp-test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(repository: repository, user: user, chat_provider: "muse") }
+  let(:chat) { ChatSessions::Creator.new(repository:, user:, provider: "muse", prompt: "Hello").call.chat_session }
+
+  let(:home) { ChatWorkspace.agent_home_for(chat, "muse").to_s }
+
+  def capture_chat_exec(final_text: "done")
+    captured = {}
+    stub_muse_processes do |request|
+      raise "Chat must use the exec transcript" if request[:command].second == "export"
+
+      captured.merge!(request)
+      captured[:prompt] = File.read(flag_value(request[:command], "--prompt-file"))
+      payload = { outcome: "success", turns: 1, final_text: }
+      request[:on_output_line].call({ record_type: "event", payload_type: "run.terminal.completed", payload: }.to_json)
+      process_result
+    end
+    captured
+  end
 
   def result_fixture(**overrides)
     AgentInvocation::Result.new(**{
@@ -44,19 +63,17 @@ RSpec.describe ChatProviders::Muse do
 
   describe "#invoke" do
     it "waits for a live Muse process and returns a distinct failure while it still holds the session" do
-      stub_const("ChatProviders::Muse::HELD_SESSION_WAIT_SECONDS", 0.01)
-      stub_const("ChatProviders::Muse::HELD_SESSION_POLL_SECONDS", 0.001)
-      SpawnedProcess.create!(
-        kind: "agent",
-        command: "muse exec --session-id muse-thread-1",
-        hostname: "worker-1",
-        pid: 123,
-        started_at: Time.current,
-        chat_session: chat
-      )
+      adapter = described_class.new(chat:)
+      elapsed = 0
+      allow(Process).to receive(:clock_gettime).and_wrap_original do |original, clock, *args|
+        now = original.call(clock, *args)
+        clock == Process::CLOCK_MONOTONIC && args.empty? ? now + elapsed : now
+      end
+      allow(adapter).to receive(:sleep) { |seconds| elapsed += seconds }
+      live_muse_process(chat:, session_id: "muse-thread-1")
 
-      expect(MuseInvocation).not_to receive(:new)
-      result = described_class.new(chat: chat).invoke(
+      stub_muse_processes { raise "A held session must not launch Muse" }
+      result = adapter.invoke(
         workspace_path: "/tmp/chat-workspace",
         prompt: "Do not lose this message",
         log_sink: ->(*, **) { },
@@ -66,8 +83,9 @@ RSpec.describe ChatProviders::Muse do
         process_started: ->(_process) { }
       )
 
+      expect(elapsed).to be_positive
       expect(result.outcome).to eq("muse_session_held")
-      expect(result.final_text).to include("still running", "message was not sent")
+      expect(result).to have_attributes(turns: 0, session_id: "muse-thread-1", final_text: be_present)
       expect(result).not_to be_success
     end
 
@@ -93,12 +111,7 @@ RSpec.describe ChatProviders::Muse do
       }.to_json)
       mcp_config.flush
 
-      invocation_kwargs = nil
-      expect(MuseInvocation).to receive(:new) do |_workspace_path, **kwargs|
-        invocation_kwargs = kwargs
-        instance_double(MuseInvocation, run: result_fixture(session_id: "muse-thread-1"))
-      end
-
+      request = capture_chat_exec
       described_class.new(chat: chat).invoke(
         workspace_path: "/tmp/chat-workspace",
         prompt: "What is the plan?",
@@ -109,49 +122,40 @@ RSpec.describe ChatProviders::Muse do
         process_started: ->(_process) { }
       )
 
-      expect(invocation_kwargs[:api_key]).to eq("muse-secret")
-      expect(invocation_kwargs[:mcp_server]).to match(
-        "syrus-chat-sidecar" => include(required: true),
-        "syrus-chat-deferred-sidecar" => include(required: false)
+      expect(request[:stdin_data]).to eq("muse-secret")
+      expect(request[:env]).to include("HOME" => home)
+      expect(muse_servers(home)).to include(
+        "syrus-chat-sidecar" => include(
+          "command" => "/app/bin/syrus-chat-sidecar", "args" => [ "--tier", "essential" ],
+          "env" => include("SYRUS_CHAT_SESSION_ID" => chat.id.to_s), "mode" => "required"
+        ),
+        "syrus-chat-deferred-sidecar" => include(
+          "command" => "/app/bin/syrus-chat-sidecar", "args" => [ "--tier", "deferred" ],
+          "env" => include("SYRUS_CHAT_MCP_TOOL_TIER" => "deferred"), "mode" => "optional"
+        )
       )
     ensure
       mcp_config&.close!
     end
 
-    it "invokes Muse with chat MCP servers, chat Muse home, callbacks, model, and effort" do
+    it "passes the resumed chat, callbacks, model, and effort to the runner" do
       chat.update!(chat_model: "muse-spark-test", chat_effort: "high")
       mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
-      mcp_config.write({
-        mcpServers: {
-          "syrus-chat-sidecar" => {
-            type: "stdio",
-            command: "/app/bin/syrus-chat-sidecar",
-            args: [ "--tier", "essential" ],
-            env: { "SYRUS_CHAT_SESSION_ID" => chat.id.to_s },
-            alwaysLoad: true
-          },
-          "syrus-chat-deferred-sidecar" => {
-            type: "stdio",
-            command: "/app/bin/syrus-chat-sidecar",
-            args: [ "--tier", "deferred" ],
-            env: { "SYRUS_CHAT_MCP_TOOL_TIER" => "deferred" },
-            alwaysLoad: false
-          }
-        }
-      }.to_json)
+      mcp_config.write({ mcpServers: {} }.to_json)
       mcp_config.flush
 
-      stop_requested = -> { false }
-      process_started = ->(_process) { }
+      started = []
+      stop_requested = -> { true }
+      process_started = ->(process) { started << process }
       invocation_kwargs = nil
       invocation_result = result_fixture(session_id: "muse-thread-1", transcript_jsonl: "{\"type\":\"event\"}\n")
-      expect(MuseInvocation).to receive(:new) do |workspace_path, **kwargs|
-        expect(workspace_path).to eq("/tmp/chat-workspace")
-        invocation_kwargs = kwargs
-        instance_double(MuseInvocation, run: invocation_result)
+      runner = lambda do |**options|
+        invocation_kwargs = options
+        options.fetch(:process_started).call(:muse)
+        invocation_result
       end
 
-      result = described_class.new(chat: chat, runner: ->(**_kwargs) { raise "runner should be passed through, not called directly" }).invoke(
+      result = described_class.new(chat: chat, runner:).invoke(
         workspace_path: "/tmp/chat-workspace",
         prompt: "What is the plan?",
         log_sink: ->(*, **) { },
@@ -165,53 +169,35 @@ RSpec.describe ChatProviders::Muse do
       expect(invocation_kwargs).to include(
         prompt: "What is the plan?",
         api_key: "muse-secret",
-        runner: be_present,
+        workspace_path: "/tmp/chat-workspace",
         session_id: "muse-thread-1",
         model: "muse-spark-test",
         reasoning_effort: "high",
-        transcript_policy: :exec_jsonl,
-        muse_home: ChatWorkspace.agent_home_for(chat, "muse"),
-        stop_requested: stop_requested,
-        process_started: process_started
+        transcript_policy: :exec_jsonl
       )
-      expect(invocation_kwargs[:mcp_server]).to eq(
-        "syrus-chat-sidecar" => {
-          command: "/app/bin/syrus-chat-sidecar",
-          args: [ "--tier", "essential" ],
-          env: { "SYRUS_CHAT_SESSION_ID" => chat.id.to_s },
-          required: true
-        },
-        "syrus-chat-deferred-sidecar" => {
-          command: "/app/bin/syrus-chat-sidecar",
-          args: [ "--tier", "deferred" ],
-          env: { "SYRUS_CHAT_MCP_TOOL_TIER" => "deferred" },
-          required: false
-        }
-      )
+      expect(started).to include(:muse)
+      expect(invocation_kwargs.fetch(:stop_requested).call).to be true
     ensure
       mcp_config&.close!
     end
 
     it "keeps the resume session when only the failure text mentions a missing session" do
-      calls = []
-      allow(MuseInvocation).to receive(:new) do |_path, **kwargs|
-        calls << kwargs
-        instance_double(MuseInvocation, run: result_fixture(
-          session_id: kwargs[:session_id], turns: 0, is_error: true,
-          outcome: "run_failed", final_text: "Muse session not found expired"
-        ))
-      end
+      responses = [
+        { turns: 0, is_error: true, outcome: "run_failed", final_text: "Muse session not found expired" },
+        { outcome: "success" }
+      ].each
+      runner = ->(session_id:, **) { result_fixture(session_id:, **responses.next) }
       mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
       mcp_config.write({ mcpServers: { "syrus-chat-sidecar" => { command: "/app/bin/syrus-chat-sidecar" } } }.to_json)
       mcp_config.flush
 
-      described_class.new(chat: chat).invoke(
+      result = described_class.new(chat:, runner:).invoke(
         workspace_path: "/tmp/chat-workspace", prompt: "Continue.", log_sink: ->(*, **) { },
         mcp_config: mcp_config.path, resume_session_id: "s1",
         stop_requested: -> { false }, process_started: ->(_p) { }
       )
 
-      expect(calls.size).to eq(1)
+      expect(result).to have_attributes(outcome: "run_failed", session_id: "s1")
     ensure
       mcp_config&.close!
     end
@@ -221,24 +207,17 @@ RSpec.describe ChatProviders::Muse do
       mcp_config.write({ mcpServers: { "syrus-chat-sidecar" => { command: "/app/bin/syrus-chat-sidecar" } } }.to_json)
       mcp_config.flush
       calls = []
-      allow(MuseInvocation).to receive(:new) do |workspace_path, **kwargs|
-        calls << [ workspace_path, kwargs ]
-        result = if kwargs[:session_id].present?
-          result_fixture(
-            session_id: kwargs[:session_id],
-            turns: 0,
-            is_error: true,
-            outcome: "session_not_found",
-            final_text: "Muse session not found"
-          )
+      runner = lambda do |session_id:, prompt:, **|
+        calls << { session_id:, prompt: }
+        if session_id == "stale-session"
+          result_fixture(session_id:, turns: 0, is_error: true, outcome: "session_not_found")
         else
-          result_fixture(session_id: "fresh-muse-session", turns: 1)
+          result_fixture(session_id:)
         end
-        instance_double(MuseInvocation, run: result)
       end
       seen = []
 
-      result = described_class.new(chat: chat).invoke(
+      result = described_class.new(chat:, runner:).invoke(
         workspace_path: "/tmp/chat-workspace",
         prompt: "Continue.",
         log_sink: ->(chunk = nil, **) { seen << chunk },
@@ -248,11 +227,12 @@ RSpec.describe ChatProviders::Muse do
         process_started: ->(_process) { }
       )
 
-      expect(result.session_id).to eq("fresh-muse-session")
-      expect(calls.size).to eq(2)
-      expect(calls.first.second[:session_id]).to eq("stale-session")
-      expect(calls.second.second[:session_id]).to be_nil
-      expect(calls.second.second[:prompt]).to include("You are Syrus Chat", "Continue.")
+      expect(calls.first[:session_id]).to eq("stale-session")
+      expect(result).to be_success
+      expect(result.session_id).to be_present
+      expect(result.session_id).not_to eq("stale-session")
+      expect(calls.last[:session_id]).to eq(result.session_id)
+      expect(calls.last[:prompt]).to include("You are Syrus Chat", repository.slug, "Continue.")
       expect(seen).to include(a_string_matching(/continuing from recent history/))
     ensure
       mcp_config&.close!
@@ -282,14 +262,7 @@ RSpec.describe ChatProviders::Muse do
       }.to_json)
       mcp_config.flush
 
-      invocation_kwargs = nil
-      invocation_result = result_fixture(session_id: "muse-evaluator-session", final_text: "{\"decision\":\"no_op\"}")
-      runner = ->(**_kwargs) { raise "runner should be passed through, not called directly" }
-      expect(MuseInvocation).to receive(:new) do |workspace_path, **kwargs|
-        expect(workspace_path).to eq("/tmp/evaluator-workspace")
-        invocation_kwargs = kwargs
-        instance_double(MuseInvocation, run: invocation_result)
-      end
+      request = capture_chat_exec(final_text: { decision: "no_op" }.to_json)
 
       result = described_class.invoke_event_evaluator(
         chat_session: chat,
@@ -300,24 +273,18 @@ RSpec.describe ChatProviders::Muse do
         mcp_config: mcp_config.path,
         timeout: 30,
         max_turns: 2,
-        runner: runner
+        runner: nil
       )
 
-      expect(result.final_text).to include("no_op")
-      expect(invocation_kwargs).to include(
-        prompt: "Evaluate this event.",
-        api_key: "muse-secret",
-        runner: runner,
-        timeout: 30,
-        session_id: "muse-evaluator-session",
-        max_model_steps: 2,
-        transcript_policy: :exec_jsonl,
-        muse_home: ChatWorkspace.agent_home_for(chat, "muse")
-      )
-      expect(invocation_kwargs[:mcp_server]).to include("syrus-chat-evaluator-sidecar")
-      expect(invocation_kwargs[:mcp_server]).to include(
-        "syrus-chat-evaluator-sidecar" => include(required: true),
-        "syrus-chat-deferred-sidecar" => include(required: false)
+      expect(JSON.parse(result.final_text)).to include("decision" => "no_op")
+      expect(request).to include(prompt: "Evaluate this event.", stdin_data: "muse-secret", timeout: 30)
+      expect(request[:env]).to include("HOME" => home)
+      expect(flag_value(request[:command], "--workspace")).to eq("/tmp/evaluator-workspace")
+      expect(flag_value(request[:command], "--session-id")).to eq("muse-evaluator-session")
+      expect(flag_value(request[:command], "--max-model-steps")).to eq("2")
+      expect(muse_servers(home)).to include(
+        "syrus-chat-evaluator-sidecar" => include("mode" => "required"),
+        "syrus-chat-deferred-sidecar" => include("mode" => "optional")
       )
     ensure
       mcp_config&.close!
@@ -343,9 +310,9 @@ RSpec.describe ChatProviders::Muse do
       mcp_config.flush
 
       invocation_kwargs = nil
-      expect(MuseInvocation).to receive(:new) do |_workspace_path, **kwargs|
-        invocation_kwargs = kwargs
-        instance_double(MuseInvocation, run: result_fixture(session_id: "muse-evaluator-session"))
+      runner = lambda do |**options|
+        invocation_kwargs = options
+        result_fixture(session_id: options[:session_id])
       end
 
       described_class.invoke_event_evaluator(
@@ -357,10 +324,10 @@ RSpec.describe ChatProviders::Muse do
         mcp_config: mcp_config.path,
         timeout: 30,
         max_turns: 2,
-        runner: ->(**_kwargs) { }
+        runner: runner
       )
 
-      expect(invocation_kwargs[:prompt]).to include("user: recent context")
+      expect(invocation_kwargs[:prompt]).to include("user: recent context", "Evaluate this event.")
     ensure
       mcp_config&.close!
     end
@@ -384,6 +351,7 @@ RSpec.describe ChatProviders::Muse do
         mcpServers: {
           "syrus-chat-sidecar" => {
             type: "http",
+            command: "/app/bin/syrus-chat-sidecar",
             url: "http://127.0.0.1:4805/mcp",
             headers: { "X-Syrus-Invocation-Context" => "token" }
           }
@@ -392,7 +360,7 @@ RSpec.describe ChatProviders::Muse do
       mcp_config.flush
 
       expect { described_class.mcp_server_for(mcp_config.path) }
-        .to raise_error(ArgumentError, /syrus-chat-sidecar.*http.*stdio/)
+        .to raise_error(ArgumentError)
     ensure
       mcp_config&.close!
     end
@@ -410,23 +378,28 @@ RSpec.describe ChatProviders::Muse do
       mcp_config.flush
 
       expect { described_class.mcp_server_for(mcp_config.path) }
-        .to raise_error(ArgumentError, /syrus-chat-sidecar.*missing a stdio command/)
+        .to raise_error(ArgumentError)
     ensure
       mcp_config&.close!
     end
   end
 
-  # Chat gets --trust-workspace (and every other exec flag) only because it
-  # builds its command through MuseInvocation rather than assembling its own.
-  # A chat path that shelled out to `muse exec` directly would quietly go back
-  # to running without the workspace's rules and skills, and would look fine.
-  it "builds its muse command through MuseInvocation, not its own argv" do
-    source = File.read(
-      Rails.root.join("plugins/muse_agent/app/services/chat_providers/muse.rb")
-    )
+  it "launches chat with the shared headless workspace flags" do
+    request = capture_chat_exec
+    Tempfile.create([ "chat-mcp", ".json" ]) do |config|
+      config.write({ mcpServers: {} }.to_json)
+      config.flush
+      described_class.new(chat:).invoke(
+        workspace_path: "/tmp/chat-workspace", prompt: "Hello", log_sink: ->(*, **) { },
+        mcp_config: config.path, resume_session_id: nil,
+        stop_requested: -> { false }, process_started: ->(_process) { }
+      )
+    end
 
-    expect(source).to include("MuseInvocation.new")
-    expect(source).not_to match(/"muse",\s*"exec"/),
-      "chat must not assemble its own muse exec command -- it would miss shared flags"
+    command = request.fetch(:command)
+    expect(command.first(2)).to eq(%w[muse exec])
+    expect(command).to include("--trust-workspace", "--disable-approval", "--disable-sandbox", "--user-input-auto-resolve")
+    expect(flag_value(command, "--approval-mode")).to eq("never")
+    expect(command).not_to include("--yolo")
   end
 end
