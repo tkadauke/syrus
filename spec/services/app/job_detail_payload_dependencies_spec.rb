@@ -1,9 +1,7 @@
 require "rails_helper"
-require "tmpdir"
-require "fileutils"
 
 RSpec.describe App::JobDetailPayload, :ci_only do
-  include AppRepositoryConfig
+  include_context "delivery repositories"
 
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
