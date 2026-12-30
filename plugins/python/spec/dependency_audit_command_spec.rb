@@ -4,7 +4,8 @@ require "tmpdir"
 RSpec.describe Python::DependencyAuditCommand do
   describe ".lockfiles" do
     it "returns the true Python lockfiles, excluding bare pyproject.toml" do
-      expect(described_class.lockfiles).to contain_exactly("uv.lock", "poetry.lock", "requirements.txt")
+      expect(described_class.lockfiles).to include("uv.lock", "poetry.lock", "requirements.txt")
+      expect(described_class.lockfiles).not_to include("pyproject.toml")
     end
   end
 

@@ -1,4 +1,6 @@
 require "rails_helper"
+require "open3"
+require "tmpdir"
 
 RSpec.describe JavaScript::FocusedTestCommand do
   it "derives an exact-test isolated repro command" do
@@ -36,10 +38,28 @@ RSpec.describe JavaScript::FocusedTestCommand do
       base_retry: { "strategy" => "plugin" }
     )
 
-    expect(command).to include("[ -f yarn.lock ]", "node_modules/.yarn-integrity", "yarn install --frozen-lockfile")
-    expect(command).to include("[ -f pnpm-lock.yaml ]", "node_modules/.modules.yaml", "pnpm install --frozen-lockfile")
-    expect(command).to include("[ -f package-lock.json ]", "node_modules/.package-lock.json", "npm ci")
-    expect(command).to include("elif [ -f package.json ]; then", "npm install")
+    {
+      "yarn.lock" => [ ".yarn-integrity", "yarn install --frozen-lockfile" ],
+      "pnpm-lock.yaml" => [ ".modules.yaml", "pnpm install --frozen-lockfile" ],
+      "package-lock.json" => [ ".package-lock.json", "npm ci" ],
+      "package.json" => [ ".package-lock.json", "npm install" ]
+    }.each do |file, (marker, install)|
+      Dir.mktmpdir do |dir|
+        root = Pathname.new(dir)
+        root.join("node_modules/.bin").mkpath
+        root.join(file).write("{}")
+        stubs = 'yarn() { echo "yarn $*"; }; pnpm() { echo "pnpm $*"; }; npm() { echo "npm $*"; }; npx() { echo "$1"; };'
+        run = lambda do
+          stdout, stderr, status = Open3.capture3("bash", "-c", "#{stubs} #{command}", chdir: dir)
+          expect(status).to be_success, stderr
+          stdout.lines.map(&:strip)
+        end
+
+        expect(run.call).to eq([ install, "vitest" ])
+        root.join("node_modules", marker).write("")
+        expect(run.call).to eq([ "vitest" ])
+      end
+    end
   end
 
   it "runs in the grader project directory with project-relative test paths" do

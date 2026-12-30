@@ -1,4 +1,5 @@
 require "rails_helper"
+require "tmpdir"
 require "syrus/plugin/test_kit"
 
 RSpec.describe JavaScript::Ecosystem do
@@ -37,35 +38,40 @@ RSpec.describe JavaScript::Ecosystem do
     }
 
   it "routes grade detection through the repository context" do
-    expect(JavaScript::GradeDetector).to receive(:grade_candidates).with("/repo").and_return([ { name: "vitest" } ])
-
-    result = described_class.grade_candidates(Syrus::Plugin::Context::RepoContext.new(repo_path: "/repo"))
-
-    expect(result).to eq([ { name: "vitest" } ])
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "vitest.config.ts"), "")
+      result = described_class.grade_candidates(Syrus::Plugin::Context::RepoContext.new(repo_path: dir))
+      expect(result).to include(include(name: "vitest", evidence: "vitest.config.ts"))
+    end
   end
 
   it "routes grader diagnostics through the grader context" do
-    context = Syrus::Plugin::Context::GraderContext.new(name: "eslint", command: "npx eslint", workspace_path: "/repo")
-    expect(JavaScript::EslintGraderAugmentor).to receive(:augment_grader_failure).with(
-      name: "eslint", command: "npx eslint", workspace_path: "/repo"
-    ).and_return([ "eslint detail" ])
+    Dir.mktmpdir do |dir|
+      reports = Pathname.new(dir).join(".syrus/eslint-json")
+      reports.mkpath
+      reports.join("report.json").write(JSON.generate([
+        { filePath: "src/widget.js", messages: [ { ruleId: "no-undef", message: "missing variable", line: 3 } ] }
+      ]))
+      context = Syrus::Plugin::Context::GraderContext.new(name: "lint", command: "npx eslint", workspace_path: dir)
 
-    expect(described_class.grader_diagnostics(context)).to eq([ "eslint detail" ])
+      expect(described_class.grader_diagnostics(context)).to include("src/widget.js:3: no-undef: missing variable\n")
+    end
   end
 
   it "returns the dependency-audit plan selected by changed files" do
-    context = Syrus::Plugin::Context::WorkspaceContext.new(
-      workspace_path: "/repo", changed_files: [ "nested/package-lock.json" ]
-    )
-    expect(JavaScript::DependencyAuditCommand).to receive(:audit_command)
-      .with(workspace_path: "/repo").and_return("npm audit --json")
-
-    plan = described_class.dependency_audit(context)
-
-    expect(plan.to_h).to eq(
-      lockfiles: [ "yarn.lock", "pnpm-lock.yaml", "package-lock.json" ],
-      command: "npm audit --json", label: "JavaScript"
-    )
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "package-lock.json"), "{}")
+      context = Syrus::Plugin::Context::WorkspaceContext.new(
+        workspace_path: dir, changed_files: [ "nested/package-lock.json" ]
+      )
+      plan = described_class.dependency_audit(context)
+      expect(plan).to have_attributes(
+        lockfiles: include("yarn.lock", "pnpm-lock.yaml", "package-lock.json"),
+        command: "npm audit --json", label: "JavaScript"
+      )
+      unrelated = Syrus::Plugin::Context::WorkspaceContext.new(workspace_path: dir, changed_files: [ "README.md" ])
+      expect(described_class.dependency_audit(unrelated)).to be_nil
+    end
   end
 
   it "routes focused-test fields through the grader context" do
@@ -73,13 +79,10 @@ RSpec.describe JavaScript::Ecosystem do
       name: "vitest", command: "npx vitest run", failed_cases: [ { "file_path" => "src/a.test.ts" } ],
       base_retry: { "strategy" => "plugin" }, project_path: "component", operation: :command
     )
-    expect(JavaScript::FocusedTestCommand).to receive(:command_for).with(
-      grader_name: "vitest", grader_command: "npx vitest run",
-      failed_cases: [ { "file_path" => "src/a.test.ts" } ],
-      base_retry: { "strategy" => "plugin" }, project_path: "component"
-    ).and_return("npx vitest run src/a.test.ts")
-
-    expect(described_class.focused_tests(context)).to eq("npx vitest run src/a.test.ts")
+    command = described_class.focused_tests(context)
+    expect(command).to start_with("cd component &&")
+    expect(command).to include("npx vitest run", "--outputFile.junit=../.syrus/grade-output/vitest-junit.xml")
+    expect(command).to end_with("src/a.test.ts")
   end
 end
 
@@ -101,10 +104,9 @@ RSpec.describe JavaScript::VitestEcosystem do
     decline_contexts: -> { { grader_types: Syrus::Plugin::Context::GraderContext.new } }
 
   it "routes typed grader configuration through the grader context" do
-    context = Syrus::Plugin::Context::GraderContext.new(config: { "required" => true }, default_failures: "strict")
-    expect(JavaScript::VitestGraderType).to receive(:grade_steps)
-      .with(config: { "required" => true }, default_failures: "strict").and_return([ :vitest_step ])
-
-    expect(described_class.grader_types(context)).to eq([ :vitest_step ])
+    context = Syrus::Plugin::Context::GraderContext.new(config: { "required" => false }, default_failures: "strict")
+    steps = described_class.grader_types(context)
+    expect(steps).to include(have_attributes(name: "vitest"))
+    expect(steps).to all(have_attributes(required: false, failures: "strict"))
   end
 end

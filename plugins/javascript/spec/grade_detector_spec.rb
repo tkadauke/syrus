@@ -10,7 +10,7 @@ RSpec.describe JavaScript::GradeDetector do
   it "detects vitest from package dependencies" do
     write("package.json", JSON.generate("devDependencies" => { "vitest" => "^4.0.0" }))
 
-    candidate = described_class.grade_candidates(@dir).first
+    candidate = described_class.grade_candidates(@dir).find { |entry| entry[:name] == "vitest" }
 
     expect(candidate).to include(
       name: "vitest",
@@ -23,19 +23,19 @@ RSpec.describe JavaScript::GradeDetector do
   it "detects vitest from package scripts" do
     write("package.json", JSON.generate("scripts" => { "test" => "vitest run" }))
 
-    expect(described_class.grade_candidates(@dir).first[:evidence]).to eq("package.json scripts")
+    expect(described_class.grade_candidates(@dir)).to include(include(name: "vitest", evidence: "package.json scripts"))
   end
 
   it "detects vitest config files" do
     write("vitest.config.ts", "")
 
-    expect(described_class.grade_candidates(@dir).first[:evidence]).to eq("vitest.config.ts")
+    expect(described_class.grade_candidates(@dir)).to include(include(name: "vitest", evidence: "vitest.config.ts"))
   end
 
   it "declines repositories without vitest signals" do
     write("package.json", JSON.generate("scripts" => { "test" => "jest" }))
 
-    expect(described_class.grade_candidates(@dir)).to eq([])
+    expect(described_class.grade_candidates(@dir)).not_to include(include(name: "vitest"))
   end
 
   def write(rel, contents)

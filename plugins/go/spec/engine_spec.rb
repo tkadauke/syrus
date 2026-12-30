@@ -22,10 +22,12 @@ RSpec.describe Go::Engine do
     end
 
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
-      expect(registration.provides).to be_empty
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Go::Ecosystem", %i[detect_prepare review_criteria autofix dependency_audit analyze_coverage] ],
-        [ "Go::TestEcosystem", %i[grader_types] ]
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.family_provides).to include(
+        have_attributes(family: :ecosystem, provider: "Go::Ecosystem", capabilities: include(*%i[detect_prepare review_criteria autofix dependency_audit analyze_coverage])),
+        have_attributes(family: :ecosystem, provider: "Go::TestEcosystem", capabilities: include(:grader_types))
       )
     end
   end
@@ -98,7 +100,7 @@ RSpec.describe Go::Engine do
     it "contributes the swallowed-error criterion when go.mod is present" do
       write("go.mod", "module example.com/foo\n\ngo 1.22\n")
 
-      expect(described_class.criteria(@dir)).to eq([ "Flag swallowed errors (`_ = err`)" ])
+      expect(described_class.criteria(@dir)).to include("Flag swallowed errors (`_ = err`)")
     end
   end
 

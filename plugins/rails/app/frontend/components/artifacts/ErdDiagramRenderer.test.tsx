@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { SchemaErdPayload } from "@app/api/artifacts"
 import { ErdDiagramRenderer } from "./ErdDiagramRenderer"
@@ -39,12 +39,10 @@ describe("ErdDiagramRenderer", () => {
   it("renders all column names and types", () => {
     render(<ErdDiagramRenderer payload={{ tables: [usersTable] }} />)
 
-    expect(screen.getAllByText("id").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("email").length).toBeGreaterThan(0)
-    // account_id appears in both the column row and the FK reference section
-    expect(screen.getAllByText("account_id").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("integer")).toHaveLength(2)
-    expect(screen.getAllByText("string").length).toBeGreaterThan(0)
+    for (const column of usersTable.columns) {
+      const row = screen.getByRole("row", { name: new RegExp(`^${column.name}\\b`) })
+      expect(within(row).getByRole("cell", { name: column.type })).toBeVisible()
+    }
   })
 
   it("keeps table boxes intrinsically wide so artifact chrome can scroll them horizontally", () => {
@@ -71,22 +69,15 @@ describe("ErdDiagramRenderer", () => {
   })
 
   it("renders an FK arrow indicator on the FK source column", () => {
-    const { container } = render(<ErdDiagramRenderer payload={{ tables: [usersTable] }} />)
+    render(<ErdDiagramRenderer payload={{ tables: [usersTable] }} />)
 
-    // account_id appears in both the column list and the FK reference section;
-    // the indicator ↗ only appears in the column-list td.
-    const tds = Array.from(container.querySelectorAll("td"))
-    const accountIdTd = tds.find((td) => td.textContent?.includes("account_id") && td.textContent?.includes("↗"))
-    expect(accountIdTd).not.toBeUndefined()
+    expect(screen.getByRole("cell", { name: /account_id/ })).toHaveTextContent("↗")
   })
 
   it("does not render FK indicators on non-FK columns", () => {
-    const { container } = render(<ErdDiagramRenderer payload={{ tables: [usersTable] }} />)
+    render(<ErdDiagramRenderer payload={{ tables: [usersTable] }} />)
 
-    const tds = Array.from(container.querySelectorAll("td"))
-    const emailTd = tds.find((td) => td.textContent?.trim() === "email")
-    expect(emailTd).not.toBeUndefined()
-    expect(emailTd!.textContent).not.toContain("↗")
+    expect(screen.getByRole("cell", { name: /email/ })).not.toHaveTextContent("↗")
   })
 
   it("renders FK references with to_table and to_column", () => {

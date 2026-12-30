@@ -7,8 +7,8 @@ test("signed-in user views the ERD and migration diff renderers on a Job's Revie
   await page.goto("/repositories")
   await page.getByRole("link", { name: "demo/syrus-preview" }).click()
 
-  const recentJobs = page.locator("section").filter({ has: page.getByRole("heading", { name: "Recent jobs" }) })
-  await recentJobs.getByRole("link", { name: "Inspect preview dashboard states" }).click()
+  await expect(page.getByRole("heading", { name: "Recent jobs" })).toBeVisible()
+  await page.getByRole("link", { name: "Inspect preview dashboard states", exact: true }).click()
 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Inspect preview dashboard states")
 
@@ -18,9 +18,9 @@ test("signed-in user views the ERD and migration diff renderers on a Job's Revie
   const artifactSelector = page.getByLabel("Artifact")
   await expect(artifactSelector).toBeVisible()
 
-  const schemaOptionValue = await page.getByRole("option", { name: /Schema ERD/ }).getAttribute("value")
-  expect(schemaOptionValue).not.toBeNull()
-  await artifactSelector.selectOption(schemaOptionValue!)
+  const schemaOption = artifactSelector.getByRole("option", { name: /Schema ERD/ })
+  await expect(schemaOption).toBeAttached()
+  await artifactSelector.selectOption({ label: await schemaOption.innerText() })
 
   // rails_schema_erd, rendered by SyrusRails::SchemaErdRenderer as one box
   // per table with its columns, foreign keys, and indexes.
@@ -35,9 +35,7 @@ test("signed-in user views the ERD and migration diff renderers on a Job's Revie
   // before/after column table plus a change summary list.
   const migrationOption = artifactSelector.getByRole("option", { name: /Migration: AddNeedsAttentionCountToUsers/ })
   await expect(migrationOption).toBeAttached()
-  const migrationOptionValue = await migrationOption.getAttribute("value")
-  if (!migrationOptionValue) throw new Error("Migration artifact option is missing a value")
-  await artifactSelector.selectOption(migrationOptionValue)
+  await artifactSelector.selectOption({ label: await migrationOption.innerText() })
   await expect(page.getByText("Migration: AddNeedsAttentionCountToUsers", { exact: true })).toBeVisible()
   await expect(page.getByText("rails_migration_diff", { exact: true })).toBeVisible()
   await expect(page.getByText("AddNeedsAttentionCountToUsers", { exact: true }).first()).toBeVisible()

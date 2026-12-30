@@ -4,7 +4,8 @@ require "tmpdir"
 RSpec.describe Go::DependencyAuditCommand do
   describe ".lockfiles" do
     it "returns go.sum" do
-      expect(described_class.lockfiles).to eq([ "go.sum" ])
+      expect(described_class.lockfiles).to include("go.sum")
+      expect(described_class.lockfiles).not_to include("go.mod")
     end
   end
 

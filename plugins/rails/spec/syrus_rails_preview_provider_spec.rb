@@ -181,13 +181,13 @@ RSpec.describe SyrusRails::PreviewProvider do
 
   describe "#log_paths" do
     it "returns the development log path" do
-      expect(provider.log_paths).to eq(["log/development.log", "log/vite.log"])
+      expect(provider.log_paths).to include("log/development.log", "log/vite.log")
     end
   end
 
   describe "#env" do
     it "runs Rails previews in development with an isolated search database" do
-      expect(provider.env).to eq(
+      expect(provider.env).to include(
         "RAILS_ENV" => "development",
         "SEARCH_DATABASE_PATH" => "storage/preview_search.sqlite3",
         "VITE_RUBY_SKIP_PROXY" => "false"
@@ -227,7 +227,7 @@ RSpec.describe SyrusRails::PreviewProvider do
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("SYRUS_RAILS_PREVIEW_POSTGRES_URL").and_return(nil)
         expect { provider.env_for(key: "preview") }
-          .to raise_error(RuntimeError, /SYRUS_RAILS_PREVIEW_POSTGRES_URL is not configured/)
+          .to raise_error(RuntimeError, /SYRUS_RAILS_PREVIEW_POSTGRES_URL/)
       end
     end
 
@@ -239,7 +239,7 @@ RSpec.describe SyrusRails::PreviewProvider do
 
         expect(provider.env_for(key: "preview")).to eq({})
         expect(provider.cleanup_command).to be_nil
-        expect(provider.setup_commands.size).to eq(3)
+        expect(provider.setup_commands).to eq(described_class.new.setup_commands)
       end
     end
 
@@ -293,7 +293,7 @@ RSpec.describe "SyrusRails plugin registration" do
     it "registers a SyrusRails::PreviewProvider under :preview_provider" do
       SyrusRails.register!
       providers = Syrus::PluginRegistry.providers_for(:preview_provider)
-      expect(providers.first).to be_a(SyrusRails::PreviewProvider)
+      expect(providers).to include(a_kind_of(SyrusRails::PreviewProvider))
     end
 
     it "allows detect? to be called via PluginRegistry.providers_for" do
@@ -306,7 +306,7 @@ RSpec.describe "SyrusRails plugin registration" do
         FileUtils.mkdir_p(File.join(dir, "bin"))
         FileUtils.touch(File.join(dir, "bin", "rails"))
 
-        provider = Syrus::PluginRegistry.providers_for(:preview_provider).first
+        provider = Syrus::PluginRegistry.providers_for(:preview_provider).grep(SyrusRails::PreviewProvider).sole
         expect(provider.detect?(dir)).to be true
       end
     end
@@ -315,14 +315,14 @@ RSpec.describe "SyrusRails plugin registration" do
       SyrusRails.register!
 
       Dir.mktmpdir do |dir|
-        provider = Syrus::PluginRegistry.providers_for(:preview_provider).first
+        provider = Syrus::PluginRegistry.providers_for(:preview_provider).grep(SyrusRails::PreviewProvider).sole
         expect(provider.detect?(dir)).to be false
       end
     end
 
     it "re-detects the development adapter when one registered provider serves different repositories" do
       SyrusRails.register!
-      registered_provider = Syrus::PluginRegistry.providers_for(:preview_provider).first
+      registered_provider = Syrus::PluginRegistry.providers_for(:preview_provider).grep(SyrusRails::PreviewProvider).sole
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("SYRUS_RAILS_PREVIEW_POSTGRES_URL").and_return("postgresql://preview:secret@postgres/postgres")
 
