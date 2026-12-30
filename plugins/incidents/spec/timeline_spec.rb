@@ -195,7 +195,7 @@ RSpec.describe "Incident timeline", type: :request do
     jsonl = records.map(&:to_json).join("\n")
     capture = AgentProviders::Base::SessionCapture.new(provider: "claude", session_id: "captured",
       transcript_jsonl: jsonl, missing_message: nil)
-    AgentProviders::SessionStore.new(run: run, log: ->(_) {}).capture!(capture)
+    AgentProviders::SessionStore.new(run: run, log: ->(_) { }).capture!(capture)
     publish("redact", **edited, reason: "personal")
 
     sign_in_as(admin)
