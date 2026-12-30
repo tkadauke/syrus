@@ -209,7 +209,7 @@ describe("QuestionInboxDrawer", () => {
     await client.refetchQueries({ queryKey: ["agent-questions", "open"] })
 
     expect(await screen.findByRole("button", { name: "Open questions: 3" })).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveTextContent("1 new question arrived.")
+    expect(await screen.findByRole("status")).toHaveTextContent("1 new question arrived.")
   })
 
   it("shows the open count and answers with the shared question component", async () => {
