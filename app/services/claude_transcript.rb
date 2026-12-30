@@ -52,10 +52,12 @@ class ClaudeTranscript
   # tool_use yields two; a user turn with multiple tool_results
   # yields one per result), so callers should stream-iterate
   # rather than materialize the full list unless small.
-  def events
-    return enum_for(:events) unless block_given?
+  def events(on_record: nil)
+    return enum_for(:events, on_record: on_record) unless block_given?
 
     parsed_records.each do |record|
+      # Display adapters may skip some or all blocks in a decoded record.
+      on_record&.call(record)
       parse_record(record).each { |ev| yield ev }
     end
   end
