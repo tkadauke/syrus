@@ -87,6 +87,8 @@ appear under **Shared with me** in the sidebar.
 Agent turns in a group chat always use the chat owner's pinned provider and
 credentials. Members can mention `@syrus` without configuring that provider
 on their own accounts.
+When a turn ends, queued messages appear in order. Messages without an agent
+mention don’t delay the next queued request to an agent.
 Typing `@` in the composer opens chat-scoped mention suggestions. The list is
 limited to the chat's human participants and rostered agents, the owner's own
 not-yet-rostered coworkers in the owner's chats, and Syrus; it never searches
