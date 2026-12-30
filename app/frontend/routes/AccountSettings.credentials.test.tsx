@@ -247,9 +247,8 @@ describe("CredentialsRoute (provider cards)", () => {
     renderCredentials()
 
     expect(await screen.findByText("Claude Code - Subscription 1")).toBeInTheDocument()
-    expect(screen.getByText("Work")).toBeInTheDocument()
-    expect(screen.getByText("Claude Code - Subscription 4")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Advanced" })).toHaveLength(4)
+    for (const account of accounts) expect(screen.getByText(account.name)).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Advanced" })).toHaveLength(accounts.length)
     expect(screen.getAllByRole("button", { name: "Remove" })[0]).toBeDisabled()
 
     fireEvent.click(screen.getAllByRole("button", { name: "Advanced" })[0])
@@ -320,7 +319,9 @@ describe("CredentialsRoute (provider cards)", () => {
     // Every card shows its connected state — no password field impersonating
     // a saved secret, and no page-wide Save button for the section. Gemini
     // and Agy both read the same gemini_api_key flag, so both show Connected.
-    expect(screen.getAllByText("Connected")).toHaveLength(6)
+    for (const card of screen.getAllByTestId(/^credential-card-/)) {
+      expect(within(card).getByText("Connected")).toBeInTheDocument()
+    }
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
     // Onboarding stays the guided flow: no subscription manager yet.
     expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()

@@ -3,14 +3,33 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
-import * as videoWalkthroughs from "../api/videoWalkthroughs"
+// Load the lazy route before the first interaction, as in Chat.messages.
+import "./Chat"
+import { jsonResponse } from "../testSupport"
 import { chatPayload } from "../test/app/chatPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
 vi.mock("html2canvas-pro", async () => (await import("../test/app/appMocks")).html2canvasModule())
-vi.mock("../api/chats", async (importOriginal) => (await import("../test/app/appMocks")).chatsApiModule(importOriginal))
+
+function mockAttachmentRequests(otherRequest: typeof fetch) {
+  return vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (String(input) !== "/api/v1/app/chats/8/attachments" || init?.method !== "POST") return otherRequest(input, init)
+    const file = (init.body as FormData).get("file") as File
+    return jsonResponse({ id: 991, name: file.name, mime_type: file.type, size: file.size, url: "/api/v1/app/chats/8/attachments/991/file" })
+  })
+}
+
+// jsdom has no media decoder. Deliver the browser metadata event to the real intake code.
+function mockVideoMetadata() {
+  vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(30)
+  vi.spyOn(HTMLMediaElement.prototype, "src", "set").mockImplementation(function (this: HTMLMediaElement) {
+    queueMicrotask(() => this.dispatchEvent(new Event("loadedmetadata")))
+  })
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:walkthrough")
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+}
 
 describe("App chat attachments and walkthroughs", () => {
   installAppTestLifecycle()
@@ -39,8 +58,7 @@ describe("App chat attachments and walkthroughs", () => {
       </QueryClientProvider>
     )
 
-    await screen.findByPlaceholderText("Ask about this repository...")
-    const addAttachment = screen.getByRole("button", { name: "Add attachment" })
+    const addAttachment = await screen.findByRole("button", { name: "Add attachment" })
     expect(addAttachment).toHaveTextContent("+")
     expect(screen.queryByRole("dialog", { name: "Add attachment" })).not.toBeInTheDocument()
     expect(screen.getByLabelText("Chat attachments")).not.toHaveAttribute("accept")
@@ -82,7 +100,7 @@ describe("App chat attachments and walkthroughs", () => {
   it("blocks sending a ready walkthrough alongside image attachments", async () => {
     // Gemini must be configured or the drop opens the setup sheet instead of
     // creating a walkthrough draft (chatPayload defaults gemini_configured off).
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(
+    const fetchSpy = mockAttachmentRequests(
       async () =>
         new Response(
           JSON.stringify({
@@ -97,9 +115,7 @@ describe("App chat attachments and walkthroughs", () => {
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
     )
-    // jsdom implements neither media metadata nor URL.createObjectURL, so the
-    // real measureVideoDuration would hang the intake await; resolve it here.
-    vi.spyOn(videoWalkthroughs, "measureVideoDuration").mockImplementation(async () => 30)
+    mockVideoMetadata()
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -123,7 +139,8 @@ describe("App chat attachments and walkthroughs", () => {
     expect(await screen.findByTestId("walkthrough-chip")).toHaveTextContent("Ready")
     await screen.findByText("screenshot.png")
 
-    const messageCallsBefore = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/message")).length
+    const upload = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => {})
+    fetchSpy.mockClear()
     fireEvent.submit(form)
 
     // Explicit block, not a silent split: the copy from the en locale.
@@ -131,7 +148,8 @@ describe("App chat attachments and walkthroughs", () => {
       await screen.findByText("Send the walkthrough on its own — remove image or file attachments and send them in a separate message.")
     ).toBeInTheDocument()
     // Nothing was sent — no message POST, no upload attempt.
-    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/message")).length).toBe(messageCallsBefore)
+    expect(upload).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringMatching(/\/message$/), expect.anything())
   })
 
   it("blocks dropping a second walkthrough while the first is uploading", async () => {
@@ -150,10 +168,10 @@ describe("App chat attachments and walkthroughs", () => {
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
     )
-    vi.spyOn(videoWalkthroughs, "measureVideoDuration").mockImplementation(async () => 30)
+    mockVideoMetadata()
     // Hold the upload in-flight so the draft stays "uploading" — a settled
     // (ready/failed) draft is replaceable; only an in-flight one is guarded.
-    const uploadSpy = vi.spyOn(videoWalkthroughs, "uploadVideoWalkthrough").mockReturnValue(new Promise(() => {}))
+    const uploadSpy = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => {})
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -246,7 +264,7 @@ describe("App chat attachments and walkthroughs", () => {
   })
 
   it("adds a selected chat attachment chip with a remove button", async () => {
-    vi.spyOn(window, "fetch").mockImplementation(
+    mockAttachmentRequests(
       async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } })
     )
 
@@ -267,7 +285,7 @@ describe("App chat attachments and walkthroughs", () => {
   })
 
   it("removes a selected chat attachment chip", async () => {
-    vi.spyOn(window, "fetch").mockImplementation(
+    mockAttachmentRequests(
       async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } })
     )
 
@@ -289,7 +307,7 @@ describe("App chat attachments and walkthroughs", () => {
   })
 
   it("sends chat message attachments in the JSON payload", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchSpy = mockAttachmentRequests((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
         return Promise.resolve(
@@ -331,13 +349,8 @@ describe("App chat attachments and walkthroughs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8/message",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining('"chat_message":{"text":"Review this diagram","attachments":[{"id":991}]}')
-        })
-      )
+      const post = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/8/message" && init?.method === "POST")
+      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ chat_message: { text: "Review this diagram", attachments: [{ id: 991 }] } })
     })
     await waitFor(() => expect(screen.queryByText("flow-chart.png")).not.toBeInTheDocument())
   })

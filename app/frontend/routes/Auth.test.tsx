@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ReactNode } from "react"
 import { authRedirectTarget, PasswordRequestRoute, PasswordResetRoute, SignInRoute } from "./Auth"
-import * as passkey from "../lib/passkey"
-import i18n from "../i18n"
+import { jsonResponse } from "../testSupport"
+import i18n, { supportedLocales } from "../i18n"
 import { markPublicLocaleReconciled, PUBLIC_LOCALE_STORAGE_KEY, PUBLIC_LOCALE_TEACHING_KEY } from "../i18n/publicLocale"
 
 function renderAt(path: string, routePath: string, element: ReactNode) {
@@ -46,7 +46,11 @@ describe("public language selector", () => {
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
     const select = screen.getByRole("combobox", { name: "Language" })
-    expect(Array.from(select.querySelectorAll("option")).map((option) => option.textContent)).toEqual(["English", "Deutsch", "Latina"])
+    const options = within(select).getAllByRole("option") as HTMLOptionElement[]
+    expect(options.map((option) => option.value)).toEqual(supportedLocales)
+    for (const [locale, name] of Object.entries({ en: "English", de: "Deutsch", la: "Latina" })) {
+      expect(within(select).getByRole("option", { name })).toHaveValue(locale)
+    }
     expect(screen.getByText(/We chose English from your browser settings/)).toBeInTheDocument()
   })
 
@@ -83,9 +87,12 @@ describe("public language selector", () => {
       fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "supersecret" } })
       fireEvent.click(screen.getByRole("button", { name: "Anmelden" }))
 
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-      const [, request] = fetchSpy.mock.calls.find(([, candidate]) => candidate?.body) || []
-      expect(JSON.parse(request?.body as string)).toEqual({
+      const request = await waitFor(() => {
+        const post = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/auth/session" && init?.method === "POST")
+        expect(post).toBeDefined()
+        return post![1]!
+      })
+      expect(JSON.parse(request.body as string)).toMatchObject({
         email_address: "ada@example.org",
         password: "supersecret",
         locale: "de"
@@ -147,27 +154,39 @@ describe("SignInRoute", () => {
 })
 
 describe("SignInRoute passkey button", () => {
+  function supportPasskeys() {
+    vi.stubGlobal("PublicKeyCredential", class {})
+    const get = vi.fn()
+    vi.stubGlobal("navigator", Object.create(window.navigator, { credentials: { value: { get } } }))
+    vi.spyOn(window, "fetch").mockImplementation(async (input) =>
+      String(input) === "/api/v1/app/passkeys/authentication_options"
+        ? jsonResponse({ challenge: "AQID" })
+        : jsonResponse({ sign_in_providers: [] })
+    )
+    return get
+  }
+
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it("renders the passkey button when passkeys are supported", () => {
-    vi.spyOn(passkey, "isPasskeySupported").mockReturnValue(true)
+    supportPasskeys()
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
     expect(screen.getByRole("button", { name: "Sign in with passkey" })).toBeInTheDocument()
   })
 
   it("hides the passkey button when passkeys are not supported", () => {
-    vi.spyOn(passkey, "isPasskeySupported").mockReturnValue(false)
+    vi.stubGlobal("PublicKeyCredential", undefined)
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
     expect(screen.queryByRole("button", { name: "Sign in with passkey" })).toBeNull()
   })
 
   it("shows an error message when passkey sign-in fails", async () => {
-    vi.spyOn(passkey, "isPasskeySupported").mockReturnValue(true)
-    vi.spyOn(passkey, "signInWithPasskey").mockRejectedValue(new Error("bad credential"))
+    supportPasskeys().mockRejectedValue(new Error("bad credential"))
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in with passkey" }))
@@ -176,15 +195,14 @@ describe("SignInRoute passkey button", () => {
   })
 
   it("does not show an error message when user cancels the passkey prompt", async () => {
-    vi.spyOn(passkey, "isPasskeySupported").mockReturnValue(true)
     const cancelled = new DOMException("User cancelled", "NotAllowedError")
-    vi.spyOn(passkey, "signInWithPasskey").mockRejectedValue(cancelled)
+    const prompt = supportPasskeys().mockRejectedValue(cancelled)
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in with passkey" }))
 
-    // Give the async handler a chance to run
-    await screen.findByRole("button", { name: "Sign in with passkey" })
+    await waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(await screen.findByRole("button", { name: "Sign in with passkey" })).toBeEnabled()
     expect(screen.queryByText(/Passkey sign-in failed/)).toBeNull()
   })
 })
@@ -236,7 +254,7 @@ describe("PasswordResetRoute", () => {
   })
 
   it("clears both password fields after a terminal reset error", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(validationResponse()).mockResolvedValueOnce(validationResponse(false))
+    const fetch = vi.fn(async (_input, init) => validationResponse(init?.method !== "PATCH"))
     vi.stubGlobal("fetch", fetch)
     renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
 

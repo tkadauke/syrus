@@ -38,7 +38,7 @@ function installationsPayload(overrides: Record<string, unknown> = {}) {
 function renderRoute(payloadOverrides: Record<string, unknown> = {}) {
   vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(installationsPayload(payloadOverrides)))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/app-shell/admin/installations"]}>
         <AdminInstallations />
@@ -70,10 +70,15 @@ describe("AdminInstallations repositories configurable columns", () => {
   })
 
   it("hides an optional column and persists it under an installations-specific key", async () => {
-    renderRoute()
+    const view = renderRoute()
 
     await screen.findByRole("columnheader", { name: "Syrus owner" })
 
+    const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
+    const hiddenColumn = screen.getByRole("columnheader", { name: "Syrus owner" })
+    const remaining = screen.getAllByRole("columnheader")
+      .filter((header) => header !== hiddenColumn)
+      .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     const menu = await screen.findByRole("menu")
     fireEvent.click(within(menu).getByRole("checkbox", { name: "Syrus owner" }))
@@ -84,11 +89,14 @@ describe("AdminInstallations repositories configurable columns", () => {
     // Repository stays -- it's the required identity column and never appears in the picker.
     expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInTheDocument()
 
-    expect(JSON.parse(window.localStorage.getItem("syrus.admin.installations.repositories.visible_columns") ?? "[]")).toEqual([
-      "app_credential",
-      "pat_credential",
-      "account"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.installations.repositories.visible_columns") ?? "[]")
+    expect(saved).not.toHaveLength(0)
+    expect(saved).not.toContain("syrus_owner")
+    expect(saved).not.toContain("repository")
+
+    view.unmount()
+    renderRoute()
+    await waitFor(() => expect(headers()).toEqual(remaining))
   })
 
   it("shows the empty state when there are no repositories", async () => {
@@ -138,13 +146,11 @@ describe("AdminInstallations repositories configurable columns", () => {
   })
 
   it("shows the queued message and polls for completed sync data", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, options) =>
-        Promise.resolve(
-          options?.method === "POST" ? jsonResponse({ ...installationsPayload(), message: "Installation sync queued." }) : jsonResponse(installationsPayload())
-        )
-      )
+    let slug = "acme/widgets"
+    vi.spyOn(window, "fetch").mockImplementation(async (_input, options) => {
+      if (options?.method === "POST") return jsonResponse({ ...installationsPayload(), message: "Installation sync queued." })
+      return jsonResponse(installationsPayload({ repositories: [installationRepository({ slug })] }))
+    })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
@@ -154,23 +160,13 @@ describe("AdminInstallations repositories configurable columns", () => {
       </QueryClientProvider>
     )
     const refreshButton = await screen.findByRole("button", { name: "Refresh installation list" })
-    vi.useFakeTimers()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     fireEvent.click(refreshButton)
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-    })
+    expect(await screen.findByText("Installation sync queued.")).toBeInTheDocument()
+    await waitFor(() => expect(client.isFetching()).toBe(0))
 
-    expect(screen.getByText("Installation sync queued.")).toBeInTheDocument()
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    const callsAfterInvalidation = fetchSpy.mock.calls.length
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000)
-    })
-    expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsAfterInvalidation)
+    slug = "acme/synced"
+    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    expect(await screen.findByText(slug)).toBeInTheDocument()
   })
 })

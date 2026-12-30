@@ -1,6 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -18,11 +18,11 @@ describe("AdminInvitations", () => {
 
     renderRoute(<AdminInvitations />)
 
-    const copyButton = await screen.findByRole("button", { name: "Copy signup link for foo@bar.com" }, { timeout: 5000 })
-    act(() => { fireEvent.click(copyButton) })
+    const copyButton = await screen.findByRole("button", { name: "Copy signup link for foo@bar.com" })
+    fireEvent.click(copyButton)
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("https://example.com/users/new?token=abc123")
-    expect(screen.getByText("Link copied to clipboard.")).toBeInTheDocument()
+    expect(await screen.findByText("Link copied to clipboard.")).toBeInTheDocument()
   })
 
   it("does not navigate when the share URL is clicked", async () => {
@@ -30,7 +30,7 @@ describe("AdminInvitations", () => {
 
     renderRoute(<AdminInvitations />)
 
-    const copyButton = await screen.findByRole("button", { name: "Copy signup link for foo@bar.com" }, { timeout: 5000 })
+    const copyButton = await screen.findByRole("button", { name: "Copy signup link for foo@bar.com" })
     expect(copyButton.tagName).toBe("BUTTON")
     expect(copyButton).not.toHaveAttribute("href")
   })
@@ -40,10 +40,11 @@ describe("AdminInvitations", () => {
 
     renderRoute(<AdminInvitations />)
 
-    const shareUrl = await screen.findByText("https://example.com/users/new?token=abc123", {}, { timeout: 5000 })
-    expect(shareUrl).toBeInTheDocument()
-    expect(shareUrl.closest("button")).toHaveClass("whitespace-nowrap")
-    expect(shareUrl.closest("table")).toHaveClass("min-w-[72rem]")
+    const table = await screen.findByRole("table")
+    const copy = within(table).getByRole("button", { name: "Copy signup link for foo@bar.com" })
+    expect(copy).toHaveTextContent("https://example.com/users/new?token=abc123")
+    expect(copy).toHaveClass("whitespace-nowrap")
+    expect(table).toHaveClass("min-w-[72rem]")
   })
 
   it("exposes inviter and created as sortable table columns", async () => {

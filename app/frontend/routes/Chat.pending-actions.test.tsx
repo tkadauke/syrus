@@ -79,9 +79,10 @@ describe("App chat pending actions", () => {
 
     expect(await screen.findByText("This needs confirmation.")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Cancel job" })).toBeInTheDocument()
-    expect(screen.getByText((_content, element) => element?.tagName === "P" && element.textContent === "Cancel this job before it lands.")).toBeInTheDocument()
-    expect(screen.getByText("this job").tagName).toBe("STRONG")
-    expect(screen.getByText("Notify reviewers.").tagName).toBe("LI")
+    const paragraph = screen.getAllByRole("paragraph").find((element) => element.textContent === "Cancel this job before it lands.")
+    expect(paragraph).toContainElement(screen.getByText("this job"))
+    expect(screen.getByText("this job")).toHaveRole("strong")
+    expect(screen.getByText("Notify reviewers.")).toHaveRole("listitem")
     expect(screen.getByRole("link", { name: "Refactor checkout flow" })).toHaveAttribute("href", "/jobs/44")
     expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument()
@@ -378,19 +379,15 @@ describe("App chat pending actions", () => {
     const linkedText = await screen.findByText("Feedback queued for confirmation.")
     const actionHeading = screen.getByRole("heading", { name: "Send feedback to JOB-44" })
     const laterText = screen.getByText("A later assistant message.")
-    const linkedArticle = linkedText.closest("article")!
-    const actionCard = actionHeading.closest("article")!
-    const laterArticle = laterText.closest("article")!
 
     expect(screen.queryByRole("heading", { name: "Pending actions" })).not.toBeInTheDocument()
-    expect(linkedArticle.compareDocumentPosition(actionCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(laterArticle.compareDocumentPosition(actionCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(linkedText).toAppearBefore(actionHeading)
+    expect(laterText).toAppearBefore(actionHeading)
     expect(screen.getByRole("link", { name: "JOB-44" })).toHaveAttribute("href", "/jobs/JOB-44")
-    expect(
-      screen.getByText((_content, element) => element?.tagName === "P" && element.textContent === "Please tighten this implementation.")
-    ).toBeInTheDocument()
-    expect(screen.getByText("tighten").tagName).toBe("STRONG")
-    expect(screen.getByText("Use focused tests.").tagName).toBe("LI")
+    const paragraph = screen.getAllByRole("paragraph").find((element) => element.textContent === "Please tighten this implementation.")
+    expect(paragraph).toContainElement(screen.getByText("tighten"))
+    expect(screen.getByText("tighten")).toHaveRole("strong")
+    expect(screen.getByText("Use focused tests.")).toHaveRole("listitem")
   })
 
   it("renders unanchored pending actions after the last message", async () => {
@@ -420,7 +417,7 @@ describe("App chat pending actions", () => {
 
     const lastText = await screen.findByText("Last message.")
     const actionHeading = screen.getByRole("heading", { name: "Send feedback to JOB-44" })
-    expect(lastText.closest("article")!.compareDocumentPosition(actionHeading.closest("article")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(lastText).toAppearBefore(actionHeading)
     expect(screen.queryByRole("heading", { name: "Pending actions" })).not.toBeInTheDocument()
   })
 
