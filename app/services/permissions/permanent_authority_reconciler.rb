@@ -17,8 +17,11 @@ module Permissions
     end
 
     def estimate
-      candidate_scope.preload(:origin, :subject, authorization_items: :prerequisites).count do |candidate|
-        covered_items(candidate, candidate.authorization_items).any?
+      candidates = candidate_scope.preload(:origin, :subject, authorization_items: :prerequisites).to_a
+      RequestLifetime.preload_jobs(candidates)
+      rules = policy_rules
+      candidates.count do |candidate|
+        covered_items(candidate, candidate.authorization_items, rules:).any?
       end
     end
 
@@ -55,7 +58,7 @@ module Permissions
         next false if covered.empty?
 
         covered.each do |item|
-          rule.consume! if lease?
+          rule.consume! if lease? && candidate.action != PermissionRequest::ACTION
           item.decide!("approved", principal: source_request.user, duration:,
             reason: "Authorized by a remembered permission", resulting_authority: rule)
           issue_invocation!(candidate, item) unless candidate.action == PermissionRequest::ACTION
@@ -76,21 +79,29 @@ module Permissions
       nil
     end
 
-    def covered_items(candidate, items)
+    def covered_items(candidate, items, rules: nil)
+      return [] if AuthorizationRequest.individual_review?(candidate)
       return [] unless candidate.actionable? && RequestLifetime.active?(candidate)
       return [] unless candidate.action == PermissionRequest::ACTION || candidate.payload["tool_name"].present?
       return [] if items.any? { |item| item.kind != "operation" || (!item.approved? && !item.actionable?) }
 
       pending = items.select(&:actionable?)
       return [] if lease? && rule.max_uses && rule.used_count + pending.size > rule.max_uses
-      return [] unless pending.all? { |item| item.prerequisites.all?(&:approved?) && covered?(candidate, item) }
+      rules ||= policy_rules
+      return [] unless pending.all? { |item| item.prerequisites.all?(&:approved?) && covered?(candidate, item, rules:) }
 
       pending
     rescue Catalog::UnknownCapability, ArgumentError
       []
     end
 
-    def covered?(candidate, item)
+    def policy_rules
+      rules = Management.new(source_request.user).rules.map(&:to_policy_rule)
+      rules << rule.to_policy_rule if rule.new_record? && !lease?
+      rules
+    end
+
+    def covered?(candidate, item, rules:)
       descriptor = Catalog.find!(
         capability: "#{item.capability}@v#{item.capability_version}",
         operation: "#{item.operation}@v#{item.operation_version}", from: @descriptors ||= Catalog.descriptors
@@ -103,8 +114,6 @@ module Permissions
       # Evaluate only this lease alongside standing policy. Probing an unrelated
       # invocation lease must never spend it, even on a partially covered set.
       management = Management.new(source_request.user)
-      rules = management.rules.map(&:to_policy_rule)
-      rules << rule.to_policy_rule if rule.new_record? && !lease?
       context = evaluation_context(candidate)
       decision = management.explain(descriptor:, role: candidate.runtime_role, resource_scope: item.resource_scope,
         arguments: item.normalized_arguments, context:, rules:, leases: lease? ? [ rule ] : [])

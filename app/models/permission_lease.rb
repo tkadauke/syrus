@@ -33,7 +33,13 @@ class PermissionLease < ApplicationRecord
   end
 
   def available?(context:, fingerprint:, effects:, arguments:, at: Time.current)
-    revoked_at.nil? && (expires_at.nil? || expires_at > at) && uses_remaining? &&
+    uses_remaining? && covers?(context:, fingerprint:, effects:, arguments:, at:)
+  end
+
+  # A reconciled invocation has already spent its use under the lease lock.
+  # Its claim still has to satisfy every other condition of the live lease.
+  def covers?(context:, fingerprint:, effects:, arguments:, at: Time.current)
+    revoked_at.nil? && (expires_at.nil? || expires_at > at) &&
       effects.map(&:to_s).all? { |effect| self.effects.include?(effect) } &&
       constraints_match?(arguments) && duration.available?(context:, fingerprint:)
   end

@@ -55,7 +55,7 @@ module PendingActions
       claim = invocation.claim!(
         fingerprint:, claimant: action.subject, claim_key:,
         origin_resumable: ->(_) { origin_resumable? },
-        revalidate: ->(_) { revalidate_authority(context) }
+        revalidate: ->(issued) { revalidate_authority(context, issued) }
       )
       unless claim.claimed?
         error = LAPSED_CLAIM_STATUSES.include?(claim.status) ? AuthorizationLapsed : ArgumentError
@@ -174,10 +174,15 @@ module PendingActions
       [ "workflow_role", context.role ]
     end
 
-    def revalidate_authority(context)
+    def revalidate_authority(context, invocation)
+      if invocation.audit_payload["permission_lease_id"]
+        reserved_lease = invocation.authority
+        return "reservation_unavailable" unless reserved_lease.is_a?(PermissionLease) &&
+          reserved_lease.id == invocation.audit_payload["permission_lease_id"] && reserved_lease.duration_kind.in?(%w[chat_session job])
+      end
       selector_type, selector_id = subject_selector(context)
       authorization = Permissions::Management.new(context.user).authorize(
-        descriptor: permission_descriptor,
+        descriptor: permission_descriptor, reserved_lease:,
         role: context.role,
         resource_scope: operation_item.resource_scope,
         arguments: payload.fetch("arguments"),
@@ -191,6 +196,8 @@ module PendingActions
           job_id: context.job&.id
         }.compact
       )
+      return "reservation_unavailable" if reserved_lease && authorization.lease != reserved_lease
+
       authorization.authorized? || authorization.decision.decisive_rule&.id || "permission_revalidation_failed"
     end
   end
