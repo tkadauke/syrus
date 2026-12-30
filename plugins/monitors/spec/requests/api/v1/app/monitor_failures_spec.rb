@@ -34,6 +34,8 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     Monitors::MonitorFailures::PAST_LIMIT.times { failure.dup.save! }
     get "#{base}/#{monitor.id}"
     expect(response.parsed_body.dig("failures", "past").pluck("id")).not_to include(failure.id)
+    get "#{base}/#{monitor.id}", params: { failure_id: "0#{failure.id}" }
+    expect(response.parsed_body.dig("failures", "past").pluck("id")).not_to include(failure.id)
     get "#{base}/#{monitor.id}", params: { failure_id: failure.id }
     expect(response.parsed_body.dig("failures", "past").pluck("id").count(failure.id)).to eq(1)
     other = investigated_monitor(alert_policy: "alert_only")
