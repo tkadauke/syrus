@@ -23,8 +23,9 @@ RSpec.describe Discord::Client do
     it "returns nil and logs on network error" do
       stub_request(:post, "https://discord.com/api/v10/users/@me/channels").to_raise(Net::OpenTimeout)
 
-      expect(Rails.logger).to receive(:error).with(include("create_dm_channel"))
+      allow(Rails.logger).to receive(:error).and_call_original
       expect(client.create_dm_channel(42)).to be_nil
+      expect(Rails.logger).to have_received(:error).with(include("create_dm_channel"))
     end
   end
 
@@ -48,8 +49,9 @@ RSpec.describe Discord::Client do
     it "returns nil and logs on network error" do
       stub_request(:post, "https://discord.com/api/v10/channels/channel-1/messages").to_raise(Net::OpenTimeout)
 
-      expect(Rails.logger).to receive(:error).with(include("send_message"))
+      allow(Rails.logger).to receive(:error).and_call_original
       expect(client.send_message(channel_id: "channel-1", content: "Hello")).to be_nil
+      expect(Rails.logger).to have_received(:error).with(include("send_message"))
     end
   end
 

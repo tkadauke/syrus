@@ -26,7 +26,7 @@ RSpec.describe "TokenRotation model conformance" do
   cases = FormalConformance.cases("token_rotation")
 
   it "covers every rotation failure point and every pair of refresh outcomes" do
-    expect(cases.size).to eq(7)
+    expect(cases.map { |example| example.fetch("operation") }).to all(satisfy { |operation| %w[rotate refresh].include?(operation) })
     expect(cases.select { |c| c["operation"] == "rotate" }.map { |c| c["fail"] })
       .to contain_exactly("none", "db_write", "provider_revoke")
     expect(cases.select { |c| c["operation"] == "refresh" }.map { |c| c["refreshes"] })
@@ -47,6 +47,7 @@ RSpec.describe "TokenRotation model conformance" do
 
     before do
       PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)
+      allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_call_original
       allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("token_example").and_return(declaration)
       ConnectedAccounts::ProviderConfig.create!(provider_key: "token_example", authorize_url: "https://example.test/auth",
         token_url: "https://example.test/token", identity_url: "https://example.test/me", client_id: "unused",
@@ -66,7 +67,7 @@ RSpec.describe "TokenRotation model conformance" do
     cases.select { |c| c["operation"] == "rotate" }.each do |example|
       fail_at = example.fetch("fail")
       expected = example.slice("held", "old_revoked_at_provider", "working")
-      variants = fail_at == "db_write" ? db_writes : { "nothing" => -> {} }
+      variants = fail_at == "db_write" ? db_writes : { "nothing" => -> { } }
 
       variants.each do |label, inject|
         it "fails at #{fail_at} (#{label}): #{expected}" do
@@ -106,7 +107,7 @@ RSpec.describe "TokenRotation model conformance" do
 
   describe "refresh" do
     let(:user) { Factories.user }
-    let(:declaration) { instance_double(ConnectedAccounts::ProviderDeclaration) }
+    let(:declaration) { SimpleDelegator.new(ConnectedAccounts::ProviderRegistry.fetch("fake")) }
 
     def tokens(generation)
       { access_token: "access-#{generation}", refresh_token: "refresh-#{generation}", expires_at: 1.minute.from_now.iso8601 }
@@ -125,7 +126,10 @@ RSpec.describe "TokenRotation model conformance" do
           account = ConnectedAccounts::Account.create!(provider: "fake", display_label: "person@example.com", granted_scopes: [ "fake.read" ],
             status: "connected", read_only: true, scope_ceiling: [ "fake.read" ], acting_modes: [ "as_self" ], owner_user: user,
             credential_store_credential: credential)
-          allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_return(declaration)
+          PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)
+          allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_call_original
+          allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_return(declaration)
+          allow(declaration).to receive(:call).and_call_original
 
           issued = 0
           pending = outcomes.dup

@@ -37,8 +37,11 @@ RSpec.describe Telegram::BotAccess do
       around_cache = Rails.cache
       Rails.cache = ActiveSupport::Cache::MemoryStore.new
 
-      2.times { expect(described_class.handle).to eq("syrus_bot") }
-      expect(a_request(:get, "#{api}/getMe")).to have_been_made.times(2) # once to connect, once to resolve; the second read is cached
+      stub_request(:get, "#{api}/getMe").to_return(body: { ok: true, result: { username: "current_bot" } }.to_json)
+      expect(described_class.handle).to eq("current_bot")
+
+      stub_request(:get, "#{api}/getMe").to_return(body: { ok: true, result: { username: "changed_bot" } }.to_json)
+      expect(described_class.handle).to eq("current_bot")
     ensure
       Rails.cache = around_cache
     end

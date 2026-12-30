@@ -18,9 +18,11 @@ RSpec.describe "Discord inbound replay model conformance", :ci_only do
     user = Factories.user
     identity = Factories.platform_identity(user:, platform: "discord", external_id: "99")
     barrier = nil
+    claims = Queue.new
 
     allow_any_instance_of(InboundMessageRouter).to receive(:claim_receipt!).and_wrap_original do |original, **kwargs|
       receipt = original.call(**kwargs)
+      claims << receipt.id
       barrier.wait(:receipt_claimed)
       receipt
     end
@@ -35,10 +37,15 @@ RSpec.describe "Discord inbound replay model conformance", :ci_only do
         "author" => { "id" => "99", "username" => "alice", "bot" => false }
       }
     }
+    allow(Discord::BotAccess).to receive(:configured?).and_return(true)
+    allow(Discord::BotAccess).to receive(:gateway_session) do |on_event:|
+      on_event.call(event.deep_dup)
+      {}
+    end
     writers = 2.times.map do
       lambda do |writer_barrier|
         barrier = writer_barrier
-        Discord::GatewayConnectionJob.new.send(:process_dispatch, event.deep_dup)
+        Discord::GatewayConnectionJob.new.perform
       end
     end
     cleanup = lambda do
@@ -51,13 +58,15 @@ RSpec.describe "Discord inbound replay model conformance", :ci_only do
       clear_enqueued_jobs
     end
 
-    run_concurrent_writers(writers, cleanup:) do
+    run_concurrent_writers(writers, timeout: 60, barrier_timeout: 60, cleanup:) do
       session = ChatSession.find_by!(origin_platform: "discord", user: identity.user)
       messages = session.messages.where(role: "user")
 
       expect(messages.count).to eq(1)
       expect(messages.first.content).to eq("text" => "Hello Syrus")
-      expect(ChatIngressReceipt.where(sender_user: identity.user).count).to eq(1)
+      receipt = ChatIngressReceipt.where(sender_user: identity.user).sole
+      expect(claims.size).to eq(writers.size), "each Gateway delivery must reach the receipt barrier"
+      expect(writers.map { claims.pop(true) }).to all(eq(receipt.id))
       expect(enqueued_jobs.count { |job| job[:job] == ChatTurnJob }).to eq(1)
     end
   end

@@ -2,7 +2,16 @@ require "rails_helper"
 require_relative "../../support/telegram_bot_account"
 
 RSpec.describe Telegram::PlatformAdapter do
-  before { connect_telegram_bot! }
+  let(:chunks_sent) { [] }
+
+  before do
+    connect_telegram_bot!
+    stub_request(:post, "https://api.telegram.org/bottelegram-bot-token/sendMessage").with(body: hash_including(chat_id: "42"))
+      .to_return do |request|
+        chunks_sent << JSON.parse(request.body).fetch("text")
+        { body: { ok: true }.to_json }
+      end
+  end
 
   let(:identity) { Factories.platform_identity(platform: "telegram", external_id: "42") }
   let(:session) { ChatSession.create!(user: identity.user) }
@@ -12,12 +21,9 @@ RSpec.describe Telegram::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => "Hello from Syrus" }) }
 
       it "sends the message text to the identity's external_id" do
-        client = instance_double(Telegram::Client, send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_message).with(chat_id: "42", text: "Hello from Syrus")
+        expect(chunks_sent).to eq([ "Hello from Syrus" ])
       end
     end
 
@@ -35,12 +41,9 @@ RSpec.describe Telegram::PlatformAdapter do
       end
 
       it "delivers joined text blocks" do
-        client = instance_double(Telegram::Client, send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_message).with(chat_id: "42", text: "Hello\nfrom Syrus")
+        expect(chunks_sent).to eq([ "Hello\nfrom Syrus" ])
       end
     end
 
@@ -48,12 +51,9 @@ RSpec.describe Telegram::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: "plain text content") }
 
       it "delivers the string directly" do
-        client = instance_double(Telegram::Client, send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_message).with(chat_id: "42", text: "plain text content")
+        expect(chunks_sent).to eq([ "plain text content" ])
       end
     end
 
@@ -71,12 +71,9 @@ RSpec.describe Telegram::PlatformAdapter do
       end
 
       it "delivers joined text blocks and skips thinking blocks" do
-        client = instance_double(Telegram::Client, send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_message).with(chat_id: "42", text: "Visible reply\nSecond paragraph")
+        expect(chunks_sent).to eq([ "Visible reply\nSecond paragraph" ])
       end
     end
 
@@ -84,11 +81,9 @@ RSpec.describe Telegram::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => "" }) }
 
       it "does not call send_message" do
-        allow(Telegram::Client).to receive(:new)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(Telegram::Client).not_to have_received(:new)
+        expect(chunks_sent).to be_empty
       end
     end
 
@@ -97,25 +92,16 @@ RSpec.describe Telegram::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => long_text }) }
 
       it "splits the message into chunks and sends each" do
-        client = instance_double(Telegram::Client, send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_message).at_least(:twice)
-        expect(client).to have_received(:send_message).with(
-          hash_including(chat_id: "42")
-        ).at_least(:twice)
+        expect(chunks_sent.length).to be >= 2
+        expect(chunks_sent.join.delete("\n")).to eq(long_text.delete("\n"))
       end
 
       it "ensures no chunk exceeds 4096 characters" do
-        chunks_sent = []
-        client = instance_double(Telegram::Client)
-        allow(client).to receive(:send_message) { |args| chunks_sent << args[:text] }
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
+        expect(chunks_sent).not_to be_empty
         expect(chunks_sent).to all(satisfy { |c| c.length <= 4096 })
       end
     end
@@ -125,11 +111,6 @@ RSpec.describe Telegram::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => long_text }) }
 
       it "does not send an empty chunk" do
-        chunks_sent = []
-        client = instance_double(Telegram::Client)
-        allow(client).to receive(:send_message) { |args| chunks_sent << args[:text] }
-        allow(Telegram::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
         expect(chunks_sent).not_to include("")
@@ -143,8 +124,9 @@ RSpec.describe Telegram::PlatformAdapter do
       it "logs the error and does not re-raise" do
         allow(Telegram::Client).to receive(:new).and_raise(RuntimeError, "network failure")
 
-        expect(Rails.logger).to receive(:error).with(include("Telegram::PlatformAdapter"))
+        allow(Rails.logger).to receive(:error).and_call_original
         expect { described_class.new.deliver(message: message, platform_identity: identity) }.not_to raise_error
+        expect(Rails.logger).to have_received(:error).with(include("Telegram::PlatformAdapter"))
       end
     end
   end

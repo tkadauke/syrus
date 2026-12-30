@@ -14,11 +14,14 @@ RSpec.describe "Calendar events API", type: :request do
   end
 
   it "returns normalized events" do
-    payload = { events: [], failures: [] }
-    allow(Calendar::EventQuery).to receive(:call).and_return(payload)
+    chat = ChatSession.create!(user:)
+    wakeup = ChatWakeup.create!(user:, chat_session: chat, prompt: "Review the release", fire_at: 1.hour.from_now)
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
+    allow(Syrus::PluginRegistry).to receive(:providers_for).with("calendar:event_source").and_return([ Calendar::Sources::ChatWakeups ])
     get "/api/v1/app/calendar/events", params: { starts_at: Time.current.iso8601, ends_at: 1.day.from_now.iso8601 }
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to eq("v" => ApiVersion::CURRENT, "events" => [], "failures" => [])
+    expect(response.parsed_body).to include("v" => ApiVersion::CURRENT, "failures" => [])
+    expect(response.parsed_body.fetch("events")).to contain_exactly(include("id" => "wakeup-#{wakeup.id}", "destination_path" => "/chats/#{chat.id}"))
   end
 
   it "is unavailable while the plugin is disabled" do

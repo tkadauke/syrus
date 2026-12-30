@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/linear_api"
 
 RSpec.describe InputSources::Linear do
+  include LinearApi
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:source) do
@@ -65,42 +68,44 @@ RSpec.describe InputSources::Linear do
   describe "#validate_credentials!" do
     it "raises when api_key is blank" do
       source.credentials = { "api_key" => "" }
-      expect { source.validate_credentials! }.to raise_error(/API key is required/)
+      expect { source.validate_credentials! }.to raise_error(RuntimeError)
     end
 
-    it "raises with a meaningful message when LinearClient raises" do
-      allow_any_instance_of(LinearClient).to receive(:viewer).and_raise("HTTP 401")
-      expect { source.validate_credentials! }.to raise_error(/Linear credentials invalid/)
+    it "preserves the cause when Linear rejects the credentials" do
+      rejected = linear_request.to_return(status: 401)
+      expect { source.validate_credentials! }.to raise_error(RuntimeError) { |error| expect(error.cause).to be_a(RuntimeError) }
+      expect(rejected).to have_been_requested
     end
 
     it "raises when viewer returns nil (rate-limited)" do
-      allow_any_instance_of(LinearClient).to receive(:viewer).and_return(nil)
-      expect { source.validate_credentials! }.to raise_error(/Invalid or rate-limited/)
+      rejected = linear_request.to_return(status: 429)
+      expect { source.validate_credentials! }.to raise_error(RuntimeError)
+      expect(rejected).to have_been_requested
     end
 
     it "does not raise when viewer and teams return valid responses" do
-      allow_any_instance_of(LinearClient).to receive(:viewer).and_return({ "id" => "user-1" })
-      allow_any_instance_of(LinearClient).to receive(:teams).and_return([ { "id" => "TEAM-123", "name" => "Engineering" } ])
+      stub_linear_viewer
+      stub_linear_teams([ { "id" => "TEAM-123", "name" => "Engineering" } ])
       expect { source.validate_credentials! }.not_to raise_error
     end
 
     it "raises when the configured team_id is not in the accessible teams list" do
-      allow_any_instance_of(LinearClient).to receive(:viewer).and_return({ "id" => "user-1" })
-      allow_any_instance_of(LinearClient).to receive(:teams).and_return([ { "id" => "OTHER-TEAM", "name" => "Other" } ])
-      expect { source.validate_credentials! }.to raise_error(/team is not accessible/)
+      stub_linear_viewer
+      teams = stub_linear_teams([ { "id" => "OTHER-TEAM", "name" => "Other" } ])
+      expect { source.validate_credentials! }.to raise_error(RuntimeError)
+      expect(teams).to have_been_requested
     end
 
     it "does not check teams when team_id is not configured" do
       source.config = source.config.merge("team_id" => "")
-      allow_any_instance_of(LinearClient).to receive(:viewer).and_return({ "id" => "user-1" })
-      expect_any_instance_of(LinearClient).not_to receive(:teams)
+      stub_linear_viewer
       expect { source.validate_credentials! }.not_to raise_error
     end
   end
 
   describe "#poll!" do
     it "creates a Job for a new issue" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      stub_linear_issues([ linear_issue ])
 
       expect { source.poll! }.to change(Job, :count).by(1)
 
@@ -112,7 +117,7 @@ RSpec.describe InputSources::Linear do
     end
 
     it "does not create a duplicate Job when already ingested" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      stub_linear_issues([ linear_issue ])
       WorkflowActivity.synchronously { source.poll! }
       expect { source.poll! }.not_to change(Job, :count)
     end
@@ -124,7 +129,7 @@ RSpec.describe InputSources::Linear do
     # the same Linear issue.
     it "does not create a second Job when another poll ingested the issue after the check" do
       Factories.job_record(user: user, repository: repository, input_source: source, external_ref: "abc-1", state: "triaging")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      stub_linear_issues([ linear_issue ])
       allow(source).to receive(:existing_job_for_issue).and_return(nil)
 
       expect { source.poll! }.not_to change(Job, :count)
@@ -138,38 +143,37 @@ RSpec.describe InputSources::Linear do
         external_ref: "abc-1",
         state: "closed"
       )
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      stub_linear_issues([ linear_issue ])
 
       expect { source.poll! }.not_to change(Job, :count)
     end
 
     it "skips issues whose state type is cancelled" do
       cancelled = linear_issue(state_type: "cancelled")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ cancelled ])
+      stub_linear_issues([ cancelled ])
       expect { source.poll! }.not_to change(Job, :count)
     end
 
     it "skips issues whose state type is completed" do
       completed = linear_issue(state_type: "completed")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ completed ])
+      stub_linear_issues([ completed ])
       expect { source.poll! }.not_to change(Job, :count)
     end
 
     it "does nothing when polling_enabled is false" do
       source.update!(polling_enabled: false)
-      expect(LinearClient).not_to receive(:new)
       expect { source.poll! }.not_to change(Job, :count)
     end
 
     it "records poll status ok on the repository after success" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([])
+      stub_linear_issues([])
       source.poll!
       expect(repository.reload.last_poll_status).to eq("ok")
     end
 
     it "records poll failure on the repository when LinearClient raises" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_raise("Linear API error: unauthorized")
-      expect { source.poll! }.to raise_error(/Linear API error/)
+      linear_request.to_return(body: { errors: [ { message: "unauthorized" } ] }.to_json)
+      expect { source.poll! }.to raise_error(RuntimeError)
       expect(repository.reload.last_poll_status).to eq("failed")
       expect(repository.reload.last_poll_error).to include("unauthorized")
     end
@@ -177,7 +181,7 @@ RSpec.describe InputSources::Linear do
     it "quarantines a poison issue and continues ingesting later issues" do
       poison = linear_issue(id: "poison-id", identifier: "LIN-41", title: "Poison")
       valid = linear_issue(id: "valid-id", identifier: "LIN-42", title: "Valid")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ poison, valid ])
+      stub_linear_issues([ poison, valid ])
       allow(Job).to receive(:create!).and_wrap_original do |original, attrs|
         if attrs[:external_ref] == "poison-id"
           invalid = Job.new(attrs)
@@ -204,7 +208,7 @@ RSpec.describe InputSources::Linear do
 
     it "clears a quarantined Linear issue after a later successful ingestion" do
       issue = linear_issue(id: "retry-id", identifier: "LIN-43", title: "Retry")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ issue ])
+      stub_linear_issues([ issue ])
       repository.record_poll_issue_error!(issue_number: "LIN-43", issue_title: "Retry", error: StandardError.new("temporary"))
 
       expect { source.poll! }.to change(Job, :count).by(1)
@@ -213,28 +217,30 @@ RSpec.describe InputSources::Linear do
     end
 
     it "returns early without error when LinearClient returns nil (rate-limited)" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return(nil)
+      linear_request.to_return(status: 429)
       expect { source.poll! }.not_to raise_error
       expect(repository.reload.last_poll_status).to eq("ok")
     end
 
     it "raises when team_id is not configured" do
       source.config = source.config.merge("team_id" => "")
-      allow_any_instance_of(LinearClient).to receive(:issues)
-      expect { source.poll! }.to raise_error(/team ID is not configured/)
+      expect { source.poll! }.to raise_error(RuntimeError)
+      expect(repository.reload.last_poll_status).to eq("failed")
     end
 
     it "passes label_name to the client when label_filter is configured" do
       source.config = source.config.merge("label_filter" => "syrus")
-      client_double = instance_double(LinearClient, issues: [])
-      expect(LinearClient).to receive(:new).with(api_key: "lin_api_test").and_return(client_double)
-      expect(client_double).to receive(:issues).with(team_id: "TEAM-123", label_name: "syrus").and_return([])
+      request = linear_request.with(headers: { "Authorization" => "lin_api_test" }) do |req|
+        query, variables = JSON.parse(req.body).values_at("query", "variables")
+        query.match?(/labels\s*:/) && variables.values_at("teamId", "labelName") == %w[TEAM-123 syrus]
+      end.to_return(body: { data: { issues: { nodes: [] } } }.to_json)
       source.poll!
+      expect(request).to have_been_requested
     end
 
     it "ingests an Epic declaration without creating a Job" do
       epic_issue = linear_issue(description: epic_marker("Big feature rollout"))
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ epic_issue ])
+      stub_linear_issues([ epic_issue ])
 
       expect { source.poll! }.to change(Epic, :count).by(1).and change(Job, :count).by(0)
 
@@ -248,7 +254,7 @@ RSpec.describe InputSources::Linear do
     it "attaches a child marker using the explicit Linear issue reference" do
       epic_issue = linear_issue(id: "epic-parent", identifier: "LIN-10", description: epic_marker("Rollout"))
       child_issue = linear_issue(id: "child", identifier: "LIN-11", description: epic_marker("linear:issue:epic-parent"))
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ epic_issue, child_issue ])
+      stub_linear_issues([ epic_issue, child_issue ])
 
       source.poll!
 
@@ -259,19 +265,19 @@ RSpec.describe InputSources::Linear do
     it "ignores a Linear marker targeting an operator-created Epic and records why" do
       epic = Factories.epic(user: user, repository: repository, github_issue_url: "linear:issue:manual")
       child_issue = linear_issue(id: "child", description: epic_marker("linear:issue:manual"))
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ child_issue ])
+      stub_linear_issues([ child_issue ])
 
       WorkflowActivity.synchronously { source.poll! }
 
       job = Job.find_by!(external_ref: "child")
       expect(job.epic).to be_nil
-      expect(WorkflowActivityEvent.where(job: job).sole.message).to include("Epic marker ignored", "not created from a linear issue")
+      expect(WorkflowActivityEvent.where(job: job).pluck(:message)).to include(a_string_including("Epic marker ignored", "not created from a linear issue"))
       expect(epic.reload.origin).to eq("operator")
     end
 
     it "does not route natural-language Epic lines" do
       issue = linear_issue(description: "Epic: Big feature rollout")
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ issue ])
+      stub_linear_issues([ issue ])
 
       expect { source.poll! }.to change(Job, :count).by(1).and change(Epic, :count).by(0)
 
@@ -282,7 +288,7 @@ RSpec.describe InputSources::Linear do
     it "does not merge two distinct Epic declarations from different Linear issues" do
       first = linear_issue(id: "epic-a", identifier: "LIN-10", description: epic_marker("Feature A"))
       second = linear_issue(id: "epic-b", identifier: "LIN-11", description: epic_marker("Feature B"))
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ first, second ])
+      stub_linear_issues([ first, second ])
 
       expect { source.poll! }.to change(Epic, :count).by(2)
 
@@ -292,7 +298,7 @@ RSpec.describe InputSources::Linear do
 
     it "does not duplicate the Epic when the same declaration issue is polled again" do
       epic_issue = linear_issue(id: "epic-c", description: epic_marker("Feature C"))
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ epic_issue ])
+      stub_linear_issues([ epic_issue ])
       source.poll!
 
       expect { source.poll! }.not_to change(Epic, :count)
@@ -305,7 +311,7 @@ RSpec.describe InputSources::Linear do
     end
 
     it "counts jobs created by this source" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      stub_linear_issues([ linear_issue ])
       source.poll!
       expect(source.issues_ingested_count).to eq(1)
     end

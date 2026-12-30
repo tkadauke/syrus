@@ -5,7 +5,7 @@ RSpec.describe "Google Workspace provider configuration", type: :request do
   let(:manifest) { Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "google_workspace" } }
   let(:declaration) do
     ConnectedAccounts::ProviderDeclaration.build(plugin_name: manifest.name,
-      attributes: manifest.provides.fetch("connected_accounts:provider").sole)
+      attributes: Array(manifest.provides.fetch("connected_accounts:provider")).find { |entry| entry[:key] == "google_workspace" })
   end
 
   before do

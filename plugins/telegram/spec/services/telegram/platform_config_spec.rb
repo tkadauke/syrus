@@ -15,8 +15,9 @@ RSpec.describe Telegram::PlatformConfig do
   end
 
   it "tells the user to send /start <token> to the bot using the handle Telegram reports" do
-    connect_telegram_bot!
-    allow(Telegram::Client).to receive(:new).and_return(instance_double(Telegram::Client, get_me: { "username" => "MyBot" }))
+    stub_request(:get, "https://api.telegram.org/bottelegram-bot-token/getMe")
+      .to_return(body: { ok: true, result: { username: "MyBot" } }.to_json)
+    connect_telegram_bot!(stub_http: false)
 
     expect(described_class.new.instructions("tok")).to eq(
       text: "Send /start tok to @MyBot on Telegram", bot_handle: "MyBot"

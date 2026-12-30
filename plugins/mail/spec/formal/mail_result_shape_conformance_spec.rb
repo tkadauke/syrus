@@ -66,9 +66,10 @@ RSpec.describe "Mail ResultShape model conformance" do
 
   it "covers every body size class with up to two attachments" do
     expect(fixture.mode).to eq("fixture")
-    expect(cases.size).to eq(21)
-    expect(cases.map { |c| c["body"] }.tally).to eq("empty" => 7, "small" => 7, "large" => 7)
-    expect(cases.map { |c| c["attachments"].map { |a| a["fetched"] } }.uniq.size).to eq(7)
+    combinations = (0..2).flat_map { |size| [ true, false ].repeated_permutation(size).to_a }
+    coverage = cases.map { |c| [ c.fetch("body"), c.fetch("attachments").map { |a| a.fetch("fetched") } ] }
+    expect(coverage).to include(*bodies.keys.product(combinations))
+    expect(coverage).to eq(coverage.uniq)
   end
 
   cases.each do |example|

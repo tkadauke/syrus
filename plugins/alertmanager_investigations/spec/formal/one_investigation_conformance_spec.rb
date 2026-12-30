@@ -24,15 +24,10 @@ RSpec.describe "OneInvestigation model conformance" do
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "infra", default_branch: "main") }
+
   let(:configuration) do
-    instance_double(
-      AlertmanagerInvestigations::Configuration,
-      host_label: "instance",
-      rate_limit_window: 30.minutes,
-      max_jobs_per_tick: 5,
-      max_open_jobs_per_repository: 10,
-      runbook_allowed?: true
-    )
+    record = PluginRecord.new(config: { "settings" => { "allowed_runbooks" => "acme/infra:runbooks" } })
+    AlertmanagerInvestigations::Configuration.new(record: record)
   end
 
   def payload(fingerprint)
@@ -52,15 +47,15 @@ RSpec.describe "OneInvestigation model conformance" do
   end
 
   it "covers every interleaving, fingerprint pair and resolution outcome" do
-    expect(cases.size).to eq(48)
-    cases.each do |example|
-      [ 0, 1 ].each do |poller|
-        expect(example["events"].select { |e| e["poller"] == poller }.map { |e| e["event"] }).to eq(%w[precheck locked_create])
+    orders = [ 0, 0, 1, 1 ].permutation.to_a.uniq
+    coverage = cases.map do |c|
+      events = c.fetch("events")
+      [ 0, 1 ].each do |id|
+        expect(events.select { |e| e.fetch("poller") == id }.map { |e| e.fetch("event") }).to eq(%w[precheck locked_create])
       end
+      [ events.map { |e| e.fetch("poller") }, c.fetch("fingerprints"), c.fetch("resolves") ]
     end
-    expect(cases.map { |c| c.values_at("events", "fingerprints", "resolves") }.uniq.size).to eq(48)
-    expect(cases.map { |c| c["fingerprints"] }.uniq).to contain_exactly([ 0, 0 ], [ 0, 1 ])
-    expect(cases.map { |c| c["resolves"] }.uniq).to contain_exactly([ true, true ], [ true, false ], [ false, true ], [ false, false ])
+    expect(coverage).to match_array(orders.product([ [ 0, 0 ], [ 0, 1 ] ], [ true, false ].repeated_permutation(2).to_a))
   end
 
   cases.each do |example|
@@ -76,7 +71,12 @@ RSpec.describe "OneInvestigation model conformance" do
       end
 
       pollers = [ 0, 1 ].map do |poller|
-        client = instance_double(AlertmanagerInvestigations::Client, firing_alerts: [ payload(fingerprints.fetch(fps.fetch(poller))) ])
+        endpoint = "https://poller-#{poller}.example.test"
+        client_config = AlertmanagerInvestigations::Configuration.new(record: nil)
+        allow(client_config).to receive(:base_url).and_return(endpoint)
+        client = AlertmanagerInvestigations::Client.new(configuration: client_config)
+        stub_request(:get, %r{\A#{Regexp.escape(endpoint)}/api/v2/alerts})
+          .to_return(body: [ payload(fingerprints.fetch(fps.fetch(poller))) ].to_json)
         Fiber.new { AlertmanagerInvestigations::Poller.new(client:, configuration:, now: Time.current).call }
           .tap { |fiber| resolving[fiber] = resolves.fetch(poller) }
       end

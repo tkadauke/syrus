@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/tailscale/status", type: :request do
+  before { allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original }
+
   let!(:admin) { Factories.user(admin: true) }
   let(:non_admin) { Factories.user(admin: false) }
 
