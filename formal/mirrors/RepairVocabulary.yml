@@ -79,7 +79,7 @@ models:
   - path: app/services/admin/mcp_tool_card_coverage.rb
     owner: McpToolCardCoverage
     constant: EXPLICIT_CARD_STATUSES
-    sha: ead8854e832a7cf7
+    sha: f51a815b6e089dee
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resumable_run
