@@ -84,21 +84,24 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
     end
 
     it "includes badges from one batched identity-provider call" do
-      indexed_message = message(chat_session, text: "badgeneedle")
-      ChatMessageSearchIndex.insert(indexed_message)
+      other = ChatSession.create!(user:, title: "Another match")
+      sessions = [ chat_session, other ]
+      sessions.each { |session| ChatMessageSearchIndex.insert(message(session, text: "badgeneedle")) }
       provider = Class.new do
         include Syrus::Plugin::ChatIdentityProvider
         define_singleton_method(:chat_status_contributions) do |chat_sessions:, user:|
-          { chat_sessions.first.id => { badges: [ { kind: "agent", id: 7, name: "Ada" } ] } }
+          chat_sessions.index_by(&:id).transform_values { { badges: [ { kind: "agent", id: 7, name: "Ada" } ] } }
         end
       end
       allow(provider).to receive(:chat_status_contributions).and_call_original
       Syrus::PluginRegistry.register_direct(:chat_identity_provider, provider)
 
-      result = response_payload(call_tool("search_chats", query: "badgeneedle")).fetch(:results).first
+      results = response_payload(call_tool("search_chats", query: "badgeneedle")).fetch(:results)
 
-      expect(result[:badges]).to eq([ { kind: "agent", id: 7, name: "Ada" } ])
-      expect(provider).to have_received(:chat_status_contributions).once
+      expect(results.pluck(:chat_session_id)).to match_array(sessions.map(&:id))
+      expect(results).to all(include(badges: [ { kind: "agent", id: 7, name: "Ada" } ]))
+      expect(provider).to have_received(:chat_status_contributions)
+        .with(hash_including(chat_sessions: match_array(sessions))).once
     end
 
     it "returns matches from chats where the current user is a participant but not the owner" do
@@ -245,16 +248,19 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
         state: "running"
       )
       ChatAttachment.create!(chat_session: chat_session, attachable: job)
-      3.times { |i| ChatMessageSearchIndex.insert(message(chat_session, text: "preloadneedle #{i}")) }
-
-      queries = capture_sql do
-        results = response_payload(call_tool("search_chats", query: "preloadneedle")).fetch(:results)
-        expect(results.size).to eq(3)
-        expect(results).to all(include(attached_jobs_count: 1))
+      job_reads = lambda do |expected_matches|
+        queries = capture_sql do
+          results = response_payload(call_tool("search_chats", query: "preloadneedle")).fetch(:results)
+          expect(results.size).to eq(expected_matches)
+          expect(results).to all(include(attached_jobs_count: 1))
+        end
+        queries.grep(/SELECT .*FROM [`"]?jobs\b/i).size
       end
 
-      job_selects = queries.grep(/SELECT .*FROM "?jobs"?/i)
-      expect(job_selects.size).to be <= 1
+      ChatMessageSearchIndex.insert(message(chat_session, text: "preloadneedle first"))
+      one = job_reads.call(1)
+      2.times { |i| ChatMessageSearchIndex.insert(message(chat_session, text: "preloadneedle #{i}")) }
+      expect(job_reads.call(3)).to be <= one
     end
 
     it "excludes soft-deleted messages from search results" do
@@ -358,14 +364,14 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
       response = call_tool("read_chat_messages", chat_session_id: other_user_chat.id)
 
       expect(response[:result][:isError]).to be(true)
-      expect(response[:result][:content].first[:text]).to include("not_authorized")
+      expect(response_payload(response)).to include(error: "not_authorized")
     end
 
     it "handles a missing chat gracefully" do
       response = call_tool("read_chat_messages", chat_session_id: ChatSession.maximum(:id).to_i + 100)
 
       expect(response[:result][:isError]).to be(true)
-      expect(response[:result][:content].first[:text]).to include("not_authorized")
+      expect(response_payload(response)).to include(error: "not_authorized")
     end
 
     it "excludes soft-deleted messages" do
@@ -386,7 +392,7 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
       response = call_tool("read_chat_messages", chat_session_id: chat_session.id)
 
       expect(response[:result][:isError]).to be(true)
-      expect(response[:result][:content].first[:text]).to include("not_authorized")
+      expect(response_payload(response)).to include(error: "not_authorized")
     end
 
     it "includes soft-deleted messages for an admin caller, annotated with who deleted them" do

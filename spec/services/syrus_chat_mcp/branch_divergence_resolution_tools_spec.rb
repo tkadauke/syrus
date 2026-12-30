@@ -106,13 +106,6 @@ RSpec.describe "SyrusChatMcp branch divergence resolution tools" do
   end
 
   it "confirms retry by starting a manual agentic run from the current PR branch" do
-    allow(StepDispatcher).to receive(:start_workflow) do |new_workflow|
-      new_workflow.first_step.runs.create!(
-        job: job,
-        trigger_kind: new_workflow.trigger_kind,
-        agent_provider: new_workflow.agent_provider
-      )
-    end
     response = Mcp::Tools::RetryFromCurrentPrBranchTool.call(
       job_id: job.id,
       workflow_id: workflow.id,
@@ -127,6 +120,7 @@ RSpec.describe "SyrusChatMcp branch divergence resolution tools" do
     }.to change { job.workflows.where(trigger_kind: "manual_agentic_run").count }.by(1)
 
     new_workflow = action.reload.result
+    expect(new_workflow.first_step.runs).to include(have_attributes(job:, trigger_kind: "manual_agentic_run"))
     expect(new_workflow.artifact("manual_agentic_run_base")).to eq("current_pr_branch")
     expect(new_workflow.artifact("manual_agentic_run_instructions")).to eq("Reconcile only the migration change.")
     expect(new_workflow.artifact("manual_agentic_run_push")).to be(true)

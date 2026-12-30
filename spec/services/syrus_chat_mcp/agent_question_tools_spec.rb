@@ -68,8 +68,6 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
   end
 
   describe "confirmation" do
-    before { allow(AgentQuestions::Resume).to receive(:call) }
-
     def pending
       request_answer(chat, [ "Fast" ])
       chat.pending_actions.last
@@ -88,7 +86,7 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
       action = pending
       question.withdraw!
 
-      expect { action.confirm!(user: user) }.to raise_error(/no longer open/)
+      expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
       expect(question.reload.answers).to be_nil
     end
 
@@ -108,24 +106,28 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
   end
 
   it "preloads runs and jobs for a batch instead of querying per question" do
+    query_counts = lambda do |*expected_runs|
+      counts = Hash.new(0)
+      subscriber = lambda do |*, payload|
+        table = payload[:sql].to_s[/FROM ["`]?(runs|jobs)\b/i, 1]
+        counts[table] += 1 if table && !payload[:cached]
+      end
+      response = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        Mcp::Tools::ListOpenAgentQuestionsTool.call(server_context: { chat_session: chat })
+      end
+      rows = JSON.parse(response.content.first.fetch(:text)).fetch("questions")
+      expect(rows.pluck("run_id")).to match_array(expected_runs.map(&:id))
+      counts
+    end
+
+    chat
+    one = query_counts.call(run)
     second_run = Factories.job(user: user, repository: repository, issue_number: 99).initial_run
     AgentQuestion.create!(
       run: second_run,
       questions: [ { "question" => "Second?", "options" => nil, "multiple" => false } ],
       asked_at: Time.current
     )
-    association_queries = []
-    subscriber = ->(*, payload) do
-      sql = payload[:sql].to_s
-      association_queries << sql if sql.match?(/FROM ["`]?(runs|jobs)["`]?/i)
-    end
-
-    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      Mcp::Tools::ListOpenAgentQuestionsTool.call(server_context: { chat_session: chat })
-    end
-
-    expect(association_queries.grep(/FROM ["`]?runs["`]?/i).size).to eq(1)
-    # One visibility query plus one preload query; neither grows with the batch.
-    expect(association_queries.grep(/FROM ["`]?jobs["`]?/i).size).to be <= 2
+    expect(query_counts.call(run, second_run)).to eq(one)
   end
 end

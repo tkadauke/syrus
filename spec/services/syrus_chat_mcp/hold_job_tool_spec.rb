@@ -9,7 +9,7 @@ RSpec.describe "Mcp::Tools::HoldJobTool" do
   let(:member) { Factories.user(email_address: "member@example.com") }
   let(:repository) { Factories.repository(user: admin) }
   let(:admin_session) { ChatSession.create!(user: admin, repository: repository) }
-  let(:job) { Factories.job_record(state: "running", repository: repository, user: admin, pr_number: 77) }
+  let(:job) { running_job(repository, pr_number: 77) }
   let(:prerequisite) { Factories.job_record(state: "running", repository: repository, user: admin, issue_number: 900) }
 
   def call_tool(chat_session, arguments)
@@ -29,10 +29,16 @@ RSpec.describe "Mcp::Tools::HoldJobTool" do
     response.dig(:result, :content, 0, :text)
   end
 
+  def running_job(repo, **attrs)
+    record = Factories.job_with_run(
+      repository: repo, state: "running", workflow_attrs: { state: "running" },
+      step_attrs: { state: "running" }, run_attrs: { state: "running" }, **attrs
+    )
+    attach_work_unit(record.latest_workflow, state: "running")
+    record
+  end
+
   def make_holdable
-    workflow = Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "running")
-    attach_work_unit(workflow, state: "running")
-    Run.create!(job: job, user: admin, trigger_kind: "initial", agent_provider: "claude", state: "running")
     JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")
   end
 
@@ -67,6 +73,7 @@ RSpec.describe "Mcp::Tools::HoldJobTool" do
   end
 
   it "refuses a Job with no active work without creating a pending action" do
+    job = Factories.job_record(state: "running", repository: repository, user: admin, pr_number: 77)
     JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")
 
     response = call_tool(admin_session, job_id: job.id, reason: "x")
@@ -77,11 +84,8 @@ RSpec.describe "Mcp::Tools::HoldJobTool" do
 
   it "lets a non-admin owner request a hold of their own Job" do
     member_repository = Factories.repository(user: member)
-    own_job = Factories.job_record(state: "running", repository: member_repository, user: member, issue_number: 901)
+    own_job = running_job(member_repository, issue_number: 901)
     own_prerequisite = Factories.job_record(state: "running", repository: member_repository, user: member, issue_number: 902)
-    workflow = Workflow.create!(job: own_job, trigger_kind: "initial", agent_provider: "claude", state: "running")
-    attach_work_unit(workflow, state: "running")
-    Run.create!(job: own_job, user: member, trigger_kind: "initial", agent_provider: "claude", state: "running")
     JobDependency.create!(job: own_job, depends_on_job: own_prerequisite, source: "manual")
     session = ChatSession.create!(user: member, repository: member_repository)
 

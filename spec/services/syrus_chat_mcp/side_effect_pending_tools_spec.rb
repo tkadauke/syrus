@@ -129,15 +129,12 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
 
   it "creates and confirms a fire_scheduled_task_now action" do
     task = scheduled_task
-    result = ScheduledTasks::Fire::Result.new(job: Factories.job_record(user: user, repository: repository, kind: "cron", scheduled_task_id: task.id, issue_number: nil), skipped: false, reason: nil)
-    service = instance_double(ScheduledTasks::Fire, call: result)
-    allow(ScheduledTasks::Fire).to receive(:new).with(task).and_return(service)
 
     action = pending_action_from(call_tool("fire_scheduled_task_now", scheduled_task_id: task.id))
 
     expect(action).to have_attributes(action: "fire_scheduled_task_now", payload: { "scheduled_task_id" => task.id })
     expect(action.confirm!).to be true
-    expect(ScheduledTasks::Fire).to have_received(:new).with(task)
+    expect(Job.where(scheduled_task_id: task.id).sole).to have_attributes(user: task.user, kind: "cron")
   end
 
   it "rejects fire-now proposals without repository write access" do
@@ -156,8 +153,8 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
     action = pending_action_from(call_tool("fire_scheduled_task_now", scheduled_task_id: task.id))
     repository.repository_memberships.find_by!(user: user).update!(role: "read")
 
-    expect(ScheduledTasks::Fire).not_to receive(:new)
-    expect { action.confirm! }.to raise_error(ArgumentError, /write access/)
+    expect { action.confirm! }.to raise_error(ArgumentError)
+    expect(Job.where(scheduled_task_id: task.id)).to be_empty
   end
 
   it "lets an admin create and confirm firing another user's scheduled task" do
@@ -179,12 +176,6 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
       tools: [ ScheduledTasks::McpTools::FireScheduledTaskNowTool ],
       server_context: { chat_session: admin_session }
     )
-    result = ScheduledTasks::Fire::Result.new(
-      job: Factories.job_record(user: owner, repository: owner_repository, kind: "cron", scheduled_task_id: task.id, issue_number: nil),
-      skipped: false,
-      reason: nil
-    )
-    allow(ScheduledTasks::Fire).to receive(:new).with(task).and_return(instance_double(ScheduledTasks::Fire, call: result))
 
     raw = admin_server.handle_json({
       jsonrpc: "2.0",
@@ -197,7 +188,7 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
 
     expect(response.dig(:result, :isError)).to be_falsey
     expect(admin_session.pending_actions.find(action_id).confirm!).to be true
-    expect(ScheduledTasks::Fire).to have_received(:new).with(task)
+    expect(Job.where(scheduled_task_id: task.id).sole).to have_attributes(user: task.user, kind: "cron")
   end
 
   it "creates and confirms a create_repo_document action" do
@@ -288,15 +279,16 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
   end
 
   it "creates and confirms a delegate_issue action" do
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:add_label_to_issue)
+    user.update!(github_token: "ghp_writer")
+    labels = stub_request(:post, "https://api.github.com/repos/acme/widgets/issues/7/labels")
+      .with(body: [ repository.trigger_label ].to_json)
+      .to_return_json(body: [ { name: repository.trigger_label } ])
 
     action = pending_action_from(call_tool("delegate_issue", repository_id: repository.id, issue_number: 7))
 
     expect(action).to have_attributes(action: "delegate_issue", payload: { "repository_id" => repository.id, "issue_number" => 7 })
     expect(action.confirm!).to be true
-    expect(client).to have_received(:add_label_to_issue).with("acme/widgets", 7, repository.trigger_label)
+    expect(labels).to have_been_requested
   end
 
   it "creates and confirms pause and resume landing queue actions" do
