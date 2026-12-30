@@ -61,7 +61,7 @@ RSpec.describe "RetryJobs modes" do
     expect(result.run).to have_attributes(step:, workflow:, parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
   end
 
-  it "executes the plan's target and loop flags instead of inferring them from the UI action" do
+  def failed_grade_loop
     job = Factories.job_record(state: "failed")
     template = [ {
       "type" => "retry_until", "max_iterations" => 2, "repair" => [ "implement" ],
@@ -71,6 +71,13 @@ RSpec.describe "RetryJobs modes" do
     target = workflow.steps.create!(kind: "grader_fanout", state: "failed", position: 1, iteration: 2, loop_id: "old-loop")
     workflow.steps.create!(kind: "grader_collect", state: "cancelled", position: 2, iteration: target.iteration, loop_id: target.loop_id)
     target.runs.create!(job:, trigger_kind: "initial", state: "failed")
+    target
+  end
+
+  it "restarts the grade loop when the plan requests a fresh loop" do
+    target = failed_grade_loop
+    workflow = target.workflow
+    job = workflow.job
     plan = Recovery::Plan::Result.new(
       kind: "loop_exhausted", headline: "Restart", recommended_action: "restart_grade_loop",
       mode: "failed_step", explanation: "Restart the loop", guidance: :none, declaration: nil, shape: nil, declared: true,
@@ -86,8 +93,24 @@ RSpec.describe "RetryJobs modes" do
     expect(result.run).to have_attributes(step: result.step, parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
   end
 
+  it "reruns the existing grade loop iteration when the plan preserves it" do
+    target = failed_grade_loop
+    workflow = target.workflow
+    job = workflow.job
+    plan = Recovery::Plan::Result.new(
+      kind: "planned_recovery", headline: "Recover", recommended_action: "rerun_unchanged",
+      mode: "failed_step", explanation: "Retry this iteration", guidance: :none, declaration: nil, shape: nil, declared: true,
+      workflow:, run: nil, step: target, problem_code: "timeout")
+
+    result = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id).execute(plan:)
+
+    expect(result).to be_success
+    expect(result.run.reload.step).to have_attributes(id: target.id, loop_id: "old-loop", iteration: 2)
+    expect(workflow.steps.find_by!(kind: "grader_collect", loop_id: "old-loop")).to be_queued
+  end
+
   %w[rerun_unchanged rebuild_unit run_branch].each do |action|
-    it "executes #{action} at the plan's target without restarting the grade loop" do
+    it "executes #{action} at the plan's target despite a later failure" do
       job = Factories.job_record(state: "failed")
       workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
       target = workflow.steps.create!(kind: "stack_base_agent_rebase", state: "failed", position: 1)
@@ -96,11 +119,15 @@ RSpec.describe "RetryJobs modes" do
         mode: "failed_step", explanation: "Follow the plan", guidance: :none, declaration: nil, shape: nil, declared: true,
         workflow:, run: nil, step: target, problem_code: "timeout")
       target.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      later = workflow.steps.create!(kind: "implement", state: "failed", position: 2)
+      later.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      expect(RetryFailedStepEnqueuer.failed_step_for(workflow)).to eq(later)
+
       result = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id).execute(plan:)
 
       expect(result).to be_success
       expect(result.run).to have_attributes(step: target, workflow:, parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
-      expect(plan).not_to be_restart_grade_loop
+      expect(later.reload).to be_failed
     end
   end
 
