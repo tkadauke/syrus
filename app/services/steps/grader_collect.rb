@@ -703,13 +703,18 @@ module Steps
       repeated = {
         "iteration" => run.iteration,
         "previous_iteration" => run.iteration - 1,
-        "signature" => current_signature,
+        # A digest and the grader names, not the signature itself: the
+        # signature holds every failed grader's whole output, and storing it
+        # made Step rows of 400+ KB, past MySQL's sort buffer, which broke
+        # every sorted read of the Workflow's Steps that included them.
+        "signature_digest" => Digest::SHA256.hexdigest(current_signature.to_json),
+        "failed_graders" => current_signature.map { |entry| entry["name"] },
         "recorded_at" => Time.current.iso8601
       }
       step.update!(details: step.details.to_h.merge("repeated_previous_grader_result" => repeated))
       workflow.set_artifact!(
         "repeated_grader_results",
-        Array(workflow.artifact("repeated_grader_results")) + [ repeated.except("signature") ]
+        Array(workflow.artifact("repeated_grader_results")) + [ repeated.except("signature_digest") ]
       )
     end
 
