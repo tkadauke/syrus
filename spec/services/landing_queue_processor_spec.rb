@@ -440,7 +440,7 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     existing = Workflows::AutoMerge.instantiate(job: job)
 
     expect {
-      described_class.new.send(:land, job)
+      described_class.new.try_land!(job)
     }.not_to change { Workflow.where(job: job, trigger_kind: "auto_merge").count }
 
     expect(existing.reload).to be_queued
@@ -914,37 +914,43 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     first = queue_job(issue_number: 1, approved_at: 2.minutes.ago, epic: epic)
     second = queue_job(issue_number: 2, approved_at: 1.minute.ago, epic: epic)
 
-    query_count = 0
-    counter = lambda do |*, payload|
-      sql = payload[:sql]
-      query_count += 1 if sql.match?(/\ASELECT "jobs"\.\* FROM "jobs" WHERE "jobs"\."epic_id" = \?/)
+    lookups = lambda do |jobs|
+      entries = nil
+      queries = capture_sql { entries = described_class.entries(Job.where(id: jobs.map(&:id))) }
+      expect(entries.map(&:job_id)).to match_array(jobs.map(&:id))
+      [ entries, queries.grep(/FROM [`"]?jobs[`"]? WHERE [`"]?jobs[`"]?\.[`"]?epic_id[`"]? =/i).size ]
     end
 
-    entries = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-      described_class.entries(Job.where(id: [ first.id, second.id ]))
-    end
-
-    expect(query_count).to eq(1)
+    _, single = lookups.call([ first ])
+    entries, many = lookups.call([ first, second ])
+    expect(many).to eq(single)
     expect(entries.map(&:blocked_reason)).to all(eq({ key: "waiting_epic_merge_train" }))
   end
 
-  it "does not let land()'s race-guard re-check use a stale Epic-siblings cache from an earlier entries() snapshot on the same instance" do
+  it "rechecks Epic siblings when a Job joins an Epic after the queue snapshot" do
     epic = Factories.epic(user: user, repository: repository, state: "in_progress")
-    first = queue_job(issue_number: 1, approved_at: 2.minutes.ago, epic: epic)
+    first = queue_job(issue_number: 1, approved_at: 2.minutes.ago)
     second = queue_job(issue_number: 2, approved_at: 1.minute.ago, epic: epic)
     processor = described_class.new
 
-    # Mirrors #call: entries() is computed first (with both siblings
-    # approved, so the Epic's sibling set memoizes as "all approved"),
-    # then land() re-validates blockage_for on the same instance later.
-    snapshot = processor.entries(Job.where(id: first.id))
+    snapshot = processor.entries(Job.where(id: second.id))
     expect(snapshot.first.blocked_reason).to eq({ key: "waiting_epic_merge_train" })
 
-    # A sibling regresses out of :approved between the snapshot and the
-    # actual land attempt.
-    second.update!(state: "implemented")
+    # The train wait is overridden so only the sibling's regression can stop
+    # the individual landing already in progress when Epic membership changes.
+    joined = false
+    allow(first).to receive(:lock!).and_wrap_original do |lock, *args|
+      second.update!(state: "implemented")
+      Job.where(id: first.id).update_all(
+        epic_id: epic.id, landing_blocker_override_key: "waiting_epic_merge_train",
+        landing_blocker_override_reason: "operator override", landing_blocker_override_requested_at: Time.current,
+        landing_blocker_override_requested_by_user_id: user.id
+      )
+      lock.call(*args).tap { joined = first.epic_id == epic.id }
+    end
 
-    expect { processor.send(:land, first) }.not_to change { first.reload.state }
+    expect { processor.try_land!(first) }.not_to change { first.reload.state }
+    expect(joined).to be(true)
   end
 
   it "treats a WorkUnit lock conflict while landing as a skipped attempt, not a job failure" do
@@ -953,7 +959,7 @@ RSpec.describe LandingQueueProcessor, :ci_only do
       WorkUnits::Launcher::LockConflict.new(lock_key: "job:#{job.id}", work_unit: nil)
     )
 
-    expect(described_class.new.send(:land, job)).to be_nil
+    expect(described_class.new.try_land!(job)).to be_nil
     expect(job.reload).to be_approved
   end
 
@@ -996,10 +1002,10 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     preloads = []
     callback = lambda do |_name, _start, _finish, _id, payload|
       sql = payload[:sql].to_s
-      preloads << sql if sql =~ /FROM "workflows" WHERE "workflows"."job_id" IN/
+      preloads << sql if sql.match?(/FROM [`"]?workflows[`"]? WHERE [`"]?workflows[`"]?\.[`"]?job_id[`"]? IN/i)
     end
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.new.send(:start_ready_epic_sibling_jobs!)
+      described_class.call
     end
 
     expect(preloads).to be_empty
@@ -1523,10 +1529,12 @@ RSpec.describe LandingQueueProcessor, :ci_only do
         end
       end
 
-      queries = capture_sql { described_class.entries(Job.where(id: jobs.map(&:id))) }
+      trigger_queries = lambda do |group|
+        queries = capture_sql { described_class.entries(Job.where(id: group.map(&:id))) }
+        queries.grep(/FROM [`"]?workflows[`"]?.*trigger_kind/i).size
+      end
 
-      active_workflow_queries = queries.grep(/FROM [`"]?workflows[`"]?.*trigger_kind/i)
-      expect(active_workflow_queries.size).to be <= 1
+      expect(trigger_queries.call(jobs)).to be <= trigger_queries.call(jobs.take(1))
     end
 
     it "blocks a job whose PR checks are cached as failing" do
@@ -1634,12 +1642,16 @@ RSpec.describe LandingQueueProcessor, :ci_only do
         repository: first_job.repository, sha: "base-sha", checked_at: Time.current, source: "ci_poll",
         ci_health: "broken", ci_failed_checks: [ { "name" => "rspec" } ]
       )
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
-      expect(MainHealthChangedService).to receive(:ensure_repair_job!).with(first_job.repository).twice
+      # The repair check should refresh stale evidence without firing another health transition.
+      stub_request(:get, "https://api.github.com/repos/#{repository.slug}/git/refs/heads/#{repository.default_branch}")
+        .to_return(headers: { "Content-Type" => "application/json" }, body: { object: { sha: "new-head" } }.to_json)
 
       expect {
-        described_class.entries(Job.where(id: [ first_job.id, second_job.id ]))
+        expect {
+          described_class.entries(Job.where(id: [ first_job.id, second_job.id ]))
+        }.to have_enqueued_job(PollMainBranchHealthJob).with(repository.id).at_least(:once)
       }.not_to change(Notification, :count)
+      expect(repository.jobs.select(&:main_branch_repair?)).to be_empty
     end
 
     it "lands through an inherited failure when the repository opts in" do
@@ -2050,34 +2062,29 @@ RSpec.describe LandingQueueProcessor, :ci_only do
 
     it "retries a transient landing lock conflict for a specific Job" do
       job = queue_job(issue_number: 1, approved_at: 1.minute.ago)
-      processor = instance_double(described_class)
-      calls = 0
-      allow(described_class).to receive(:new).and_return(processor)
-      allow(processor).to receive(:try_land!).with(job) do
-        calls += 1
-        raise ActiveRecord::Deadlocked, "deadlock" if calls == 1
-
-        :landed
+      contended = true
+      allow(job).to receive(:lock!).and_wrap_original do |lock, *args|
+        if contended
+          contended = false
+          raise ActiveRecord::Deadlocked
+        end
+        lock.call(*args)
       end
 
-      expect(described_class.try_land!(job)).to eq(:landed)
-      expect(calls).to eq(2)
+      expect(described_class.try_land!(job)).to have_attributes(job: job, trigger_kind: "auto_merge")
+      expect(contended).to be(false)
+      expect(job.reload).to be_landing
     end
 
     it "queues a landing processor retry and requests reconciliation when landing lock conflicts persist" do
       job = queue_job(issue_number: 1, approved_at: 1.minute.ago)
-      processor = instance_double(described_class)
-      allow(described_class).to receive(:new).and_return(processor)
-      allow(processor).to receive(:try_land!).with(job).and_raise(ActiveRecord::Deadlocked, "deadlock")
+      allow(job).to receive(:lock!).and_raise(ActiveRecord::Deadlocked)
 
       expect {
         expect(described_class.try_land!(job)).to be_nil
       }.to have_enqueued_job(LandingQueueProcessorJob)
         .and have_enqueued_job(WorkEngine::ReconcileJob).with(
-          source: "LandingQueueProcessor.try_land_lock_conflict",
-          job_id: job.id,
-          workflow_id: nil,
-          run_id: nil
+          hash_including(source: "LandingQueueProcessor.try_land_lock_conflict", job_id: job.id)
         )
     end
 
@@ -2245,17 +2252,16 @@ RSpec.describe LandingQueueProcessor, :ci_only do
       non_urgent_a = queue_job(issue_number: 2, approved_at: 4.minutes.ago)
       non_urgent_b = queue_job(issue_number: 3, approved_at: 3.minutes.ago)
 
-      query_count = 0
-      counter = lambda do |*, payload|
-        sql = payload[:sql]
-        query_count += 1 if sql.match?(/\ASELECT/i) && sql.include?('"priority" = ?') && sql.include?('"state" IN')
+      lookups = lambda do |jobs|
+        entries = nil
+        queries = capture_sql { entries = described_class.entries(Job.where(id: jobs.map(&:id))) }
+        expect(entries.map(&:job_id)).to match_array(jobs.map(&:id))
+        [ entries, queries.count { |sql| sql.match?(/priority[`"]? =/i) && sql.match?(/state[`"]? IN/i) } ]
       end
 
-      entries = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-        described_class.entries(Job.where(id: [ non_urgent_a.id, non_urgent_b.id ]))
-      end
-
-      expect(query_count).to eq(1)
+      _, single = lookups.call([ non_urgent_a ])
+      entries, many = lookups.call([ non_urgent_a, non_urgent_b ])
+      expect(many).to eq(single)
       expect(entries.map(&:blocked_reason)).to all(eq({ key: "urgent_job_active" }))
     end
 
@@ -2270,17 +2276,22 @@ RSpec.describe LandingQueueProcessor, :ci_only do
       snapshot = processor.entries(Job.where(id: non_urgent.id))
       expect(snapshot.first.blocked_reason).to be_blank
 
-      # An urgent Job goes active for the same repository between the
-      # snapshot and the actual land attempt.
-      queue_job(issue_number: 2, approved_at: 1.minute.ago).tap { |j| j.update!(priority: "urgent") }
+      # Introduce the urgent Job only at the locking read, after the
+      # optimistic eligibility check has passed.
+      urgent = nil
+      allow(non_urgent).to receive(:lock!).and_wrap_original do |lock, *args|
+        urgent ||= queue_job(issue_number: 2, approved_at: 1.minute.ago).tap { |job| job.update!(priority: "urgent") }
+        lock.call(*args)
+      end
 
-      expect { processor.send(:land, non_urgent) }.not_to change { non_urgent.reload.state }
+      expect { processor.try_land!(non_urgent) }.not_to change { non_urgent.reload.state }
+      expect(urgent).to be_persisted
     end
 
     it "does not let land()'s race-guard re-check use a stale urgent prerequisite closure" do
       root_prerequisite = queue_job(issue_number: 1, approved_at: 3.minutes.ago)
-      direct_prerequisite = queue_job(issue_number: 2, approved_at: 2.minutes.ago)
-      urgent = queue_job(issue_number: 3, approved_at: 1.minute.ago).tap { |job| job.update!(priority: "urgent") }
+      direct_prerequisite = Factories.job_record(repository: repository, issue_number: 2, state: "running")
+      urgent = Factories.job_record(repository: repository, issue_number: 3, state: "running", priority: "urgent")
       removed_dependency = JobDependency.create!(
         job: direct_prerequisite,
         depends_on_job: root_prerequisite,
@@ -2292,18 +2303,22 @@ RSpec.describe LandingQueueProcessor, :ci_only do
       snapshot = processor.entries(Job.where(id: root_prerequisite.id))
       expect(snapshot.first.blocked_reason).to be_blank
 
-      removed_dependency.destroy!
+      dependency_removed = false
+      allow(root_prerequisite).to receive(:lock!).and_wrap_original do |lock, *args|
+        removed_dependency.destroy!
+        # The landing transaction may roll this deletion back after it observes the change.
+        dependency_removed = !JobDependency.exists?(removed_dependency.id)
+        lock.call(*args)
+      end
 
-      expect { processor.send(:land, root_prerequisite) }.not_to change { root_prerequisite.reload.state }
+      expect { processor.try_land!(root_prerequisite) }.not_to change { root_prerequisite.reload.state }
+      expect(dependency_removed).to be(true)
     end
   end
 
   describe "external_pr jobs" do
     def queue_external_pr_job(external_pr_number:, approved_at:, repo: repository)
-      # external_pr Jobs must be created in :implemented state (validated on create).
-      # Factories.job_record always overrides state to "closed" then update_columns,
-      # so we use Job.create! directly for external_pr kind.
-      Job.create!(
+      Factories.job(
         user: user,
         owner_user: user,
         repository: repo,

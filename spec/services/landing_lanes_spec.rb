@@ -41,7 +41,8 @@ RSpec.describe "Parallel landing lanes", :ci_only do
     it "keeps an exact-fit first lane but never offers an oversized higher lane" do
       repository.update!(landing_concurrency: 2)
       prefix = "landing:repository:#{repository.id}:branch:"
-      policy = instance_double(DeliveryPolicy, job_landing_branch: "x" * (255 - prefix.length))
+      policy = DeliveryPolicy.for(repository: repository, job: job)
+      allow(policy).to receive(:job_landing_branch).and_return("x" * (255 - prefix.length))
       key = described_class.landing_lock_key_for(job, policy:)
       expect(key.length).to eq(255)
       expect(described_class.landing_lane_keys_for(job, policy:)).to eq([ key ])
@@ -140,7 +141,7 @@ RSpec.describe "Parallel landing lanes", :ci_only do
 
       expect(third.reload).to be_landing
       expect(first.reload).to be_landing
-      expect(landing_lock_keys.size).to eq(2)
+      expect(landing_lock_keys).to match_array(WorkDefinitions.landing_lane_keys_for(first))
     end
 
     it "keeps counting units on higher lanes after landing_concurrency is lowered" do

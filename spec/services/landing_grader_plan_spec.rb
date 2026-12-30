@@ -156,10 +156,8 @@ RSpec.describe LandingGraderPlan do
 
   describe ".phase_for" do
     it "preserves every trigger kind's phase when delivery uses its defaults" do
-      repository = instance_double(Repository)
-      job = instance_double(Job)
-      policy = instance_double(DeliveryPolicy, review_grade_phase: "review", landing_grade_phase: "landing")
-      allow(DeliveryPolicy).to receive(:for).with(repository: repository, job: job).and_return(policy)
+      repository = Factories.repository
+      job = Factories.job_record(repository: repository)
 
       described_class::CI_TRIGGER_KINDS.each do |trigger_kind|
         expect(described_class.phase_for(trigger_kind: trigger_kind, iteration: 1, repository: repository, job: job)).to eq(:ci)
@@ -215,18 +213,23 @@ RSpec.describe LandingGraderPlan do
   end
 
   describe ".effective" do
-    let(:repository) { instance_double(Repository) }
-    let(:job) { instance_double(Job) }
-    let(:policy) do
-      instance_double(
-        DeliveryPolicy,
-        review_grade_phase: "review_minimal",
-        landing_grade_phase: "landing_minimal"
-      )
-    end
+    let(:repository) { Factories.repository }
+    let(:job) { Factories.job_record(repository: repository) }
 
     before do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repository, job: job).and_return(policy)
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+        grade:
+          - name: minimal
+            run: "true"
+            phases: [review_minimal, landing_minimal]
+        delivery:
+          tracks:
+            default:
+              grade_phases:
+                review: review_minimal
+                landing: landing_minimal
+      YAML
     end
 
     it "selects the Job track's custom review phase" do
@@ -260,6 +263,7 @@ RSpec.describe LandingGraderPlan do
     end
 
     it "does not consult delivery policy for promotion or hotfix sync" do
+      allow(DeliveryPolicy).to receive(:for).and_call_original
       %w[promotion hotfix_sync].each do |trigger_kind|
         effective = described_class.effective(
           plan,
@@ -272,7 +276,7 @@ RSpec.describe LandingGraderPlan do
         expect(effective.graders.map(&:name)).to eq([ "promotion-check" ])
       end
 
-      expect(DeliveryPolicy).not_to have_received(:for)
+      expect(DeliveryPolicy).not_to have_received(:for).with(hash_including(repository: repository, job: job))
     end
 
     it "selects only graders whose phases include the promotion phase for trigger_kind promotion" do

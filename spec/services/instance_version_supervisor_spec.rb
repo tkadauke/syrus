@@ -28,13 +28,15 @@ RSpec.describe InstanceVersionSupervisor do
   end
 
   describe ".heartbeat" do
+    around { |example| freeze_time { example.run } }
+
     it "bumps last_heartbeat_at on the supplied instance" do
       sp = InstanceVersion.create!(hostname: "syrus-web-abc", role: "web", version: "abc",
                                     started_at: 2.minutes.ago, last_heartbeat_at: 75.seconds.ago)
 
       described_class.heartbeat(sp)
 
-      expect(sp.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
+      expect(sp.reload.last_heartbeat_at).to eq(Time.current)
     end
 
     it "stamps the worker's data-root usage on each heartbeat (worker role only)" do
@@ -45,7 +47,6 @@ RSpec.describe InstanceVersionSupervisor do
         mounted_on: "/syrus-home", observed_at: Time.current
       )
       allow(DataRootDiskUsage).to receive(:read).and_return(snapshot)
-      allow(WorkerHostHealthSampler).to receive(:record!)
       sp = InstanceVersion.create!(hostname: "syrus-worker-1", role: "worker", version: "abc",
                                     started_at: 2.minutes.ago, last_heartbeat_at: 75.seconds.ago)
 
@@ -57,20 +58,27 @@ RSpec.describe InstanceVersionSupervisor do
       expect(sp.data_root_alert_level).to eq(:warning)
       expect(sp.capabilities).to eq("os" => [ "linux" ])
       expect(sp.capability_diagnostics).to eq("configured" => false)
-      expect(WorkerHostHealthSampler).to have_received(:record!).with(instance: sp, observed_at: kind_of(Time), data_root_snapshot: snapshot, capability_snapshot: capability_snapshot)
+      sample = WorkerHostHealthSample.find_by!(hostname: sp.hostname, observed_at: sp.last_heartbeat_at)
+      expect(sample).to have_attributes(
+        data_root_used_percent: snapshot.used_percent, data_root_available_bytes: snapshot.available_bytes,
+        capabilities: sp.capabilities, capability_diagnostics: sp.capability_diagnostics
+      )
     end
 
     # A worker whose toolchain was repaired takes work again without a restart.
     it "refreshes a worker's environment smoke report before publishing its capabilities" do
       allow(WorkerEnvironmentSmoke).to receive(:publishable?).and_return(true)
-      allow(WorkerEnvironmentSmoke).to receive(:refresh_if_stale!)
+      available = false
+      allow(WorkerEnvironmentSmoke).to receive(:refresh_if_stale!) { available = true }
+      allow(WorkerCapabilities).to receive(:current) do
+        capability_snapshot.merge(diagnostics: { "configured" => available })
+      end
       sp = InstanceVersion.create!(hostname: "syrus-worker-smoke", role: "worker", version: "abc",
                                     started_at: 2.minutes.ago, last_heartbeat_at: 75.seconds.ago)
 
       described_class.heartbeat(sp)
 
-      expect(WorkerEnvironmentSmoke).to have_received(:refresh_if_stale!).ordered
-      expect(WorkerCapabilities).to have_received(:current).ordered
+      expect(sp.reload.capability_diagnostics).to include("configured" => true)
     end
 
     it "keeps heartbeating when the environment smoke refresh raises" do
@@ -81,19 +89,19 @@ RSpec.describe InstanceVersionSupervisor do
 
       described_class.heartbeat(sp)
 
-      expect(sp.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
+      expect(sp.reload.last_heartbeat_at).to eq(Time.current)
     end
 
     it "does not measure disk on a web pod" do
       allow(SyrusVersion).to receive(:role).and_return("web")
       expect(DataRootDiskUsage).not_to receive(:read)
-      expect(WorkerHostHealthSampler).not_to receive(:record!)
       sp = InstanceVersion.create!(hostname: "syrus-web-1", role: "web", version: "abc",
                                     started_at: 1.minute.ago, last_heartbeat_at: 30.seconds.ago)
 
       described_class.heartbeat(sp)
 
       expect(sp.reload.data_root_used_percent).to be_nil
+      expect(WorkerHostHealthSample.where(hostname: sp.hostname)).to be_empty
     end
 
     it "is a no-op when the row has already been finalized" do
@@ -102,11 +110,10 @@ RSpec.describe InstanceVersionSupervisor do
                                     finished_at: 5.seconds.ago, outcome: "shutdown")
       before_heartbeat = sp.last_heartbeat_at
 
-      expect(WorkerHostHealthSampler).not_to receive(:record!)
-
       described_class.heartbeat(sp)
 
-      expect(sp.reload.last_heartbeat_at).to be_within(0.001).of(before_heartbeat)
+      expect(sp.reload.last_heartbeat_at).to eq(before_heartbeat)
+      expect(WorkerHostHealthSample.where(hostname: sp.hostname)).to be_empty
     end
 
     it "skips a redundant write when another process already refreshed the heartbeat" do
@@ -114,11 +121,10 @@ RSpec.describe InstanceVersionSupervisor do
                                     started_at: 1.minute.ago, last_heartbeat_at: 5.seconds.ago)
       before_heartbeat = sp.last_heartbeat_at
 
-      expect(WorkerHostHealthSampler).not_to receive(:record!)
-
       described_class.heartbeat(sp, now: Time.current)
 
-      expect(sp.reload.last_heartbeat_at).to be_within(0.001).of(before_heartbeat)
+      expect(sp.reload.last_heartbeat_at).to eq(before_heartbeat)
+      expect(WorkerHostHealthSample.where(hostname: sp.hostname)).to be_empty
     end
 
     it "still writes when the heartbeat is stale enough to refresh" do
@@ -127,7 +133,7 @@ RSpec.describe InstanceVersionSupervisor do
 
       described_class.heartbeat(sp)
 
-      expect(sp.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
+      expect(sp.reload.last_heartbeat_at).to eq(Time.current)
     end
 
     it "keeps the heartbeat alive when historical sampling fails" do
@@ -138,7 +144,7 @@ RSpec.describe InstanceVersionSupervisor do
                                     started_at: 2.minutes.ago, last_heartbeat_at: 75.seconds.ago)
 
       expect { described_class.heartbeat(sp) }.not_to raise_error
-      expect(sp.reload.last_heartbeat_at).to be_within(2.seconds).of(Time.current)
+      expect(sp.reload.last_heartbeat_at).to eq(Time.current)
     end
   end
 
