@@ -87,6 +87,12 @@ RSpec.describe "frontend table conventions" do
     "plugins/test_insights/app/frontend/repo_tabs/RepositoryTests.tsx#root2" => "test detail history table uses dedicated pagination and fixed columns"
   }.freeze
 
+  it "discovers production TSX sources in both core and plugins" do
+    paths = frontend_sources
+    expect(paths.any? { |path| path.start_with?("app/frontend/") }).to be(true), "Check core TSX discovery in FRONTEND_TABLE_GLOBS"
+    expect(paths.any? { |path| path.start_with?("plugins/") }).to be(true), "Check plugin TSX discovery in FRONTEND_TABLE_GLOBS"
+  end
+
   it "keeps raw table usage explicitly audited" do
     raw_table_paths = frontend_sources.filter_map do |path|
       next if path == "app/frontend/components/ui/DataTable.tsx"
@@ -94,7 +100,7 @@ RSpec.describe "frontend table conventions" do
       path if Rails.root.join(path).read.include?("<table")
     end
 
-    unexpected = raw_table_paths - RAW_TABLE_EXCEPTIONS.keys
+    unexpected = unreviewed_tables(raw_table_paths, RAW_TABLE_EXCEPTIONS)
     expect(unexpected).to be_empty, "Use DataTable.Root or document the raw table exception in #{unexpected.join(', ')}"
   end
 
@@ -111,19 +117,36 @@ RSpec.describe "frontend table conventions" do
 
   it "keeps direct DataTable control omissions explicitly audited" do
     direct_table_instances = frontend_sources.flat_map do |path|
-      next if path == "app/frontend/components/ui/DataTable.tsx"
+      next [] if path == "app/frontend/components/ui/DataTable.tsx"
 
-      source = Rails.root.join(path).read
-      table_root_offsets(source).filter_map.with_index(1) do |offset, ordinal|
-        block = direct_table_root_block(source, offset)
-        next if block.include?("DataTableColumnHeaderRow") && source.include?("DataTableColumnMenu")
+      uncontrolled_tables(path, Rails.root.join(path).read)
+    end
 
-        "#{path}#root#{ordinal}"
-      end
-    end.compact
-
-    unexpected = direct_table_instances - DIRECT_DATA_TABLE_CONTROL_EXCEPTIONS.keys
+    unexpected = unreviewed_tables(direct_table_instances, DIRECT_DATA_TABLE_CONTROL_EXCEPTIONS)
     expect(unexpected).to be_empty, "Add column controls or document the exception for #{unexpected.join(', ')}"
+  end
+
+  it "flags a root without column controls even beside a controlled table" do
+    source = <<~TSX
+      <DataTable.Root><DataTableColumnHeaderRow /><DataTableColumnMenu /></DataTable.Root>
+      <DataTable.Root><tbody /></DataTable.Root>
+    TSX
+    expect(uncontrolled_tables("Orders.tsx", source)).to eq([ "Orders.tsx#root2" ])
+  end
+
+  def unreviewed_tables(actual, exceptions)
+    retired = exceptions.keys - actual
+    warn "Retired table exceptions: #{retired.join(', ')}" if retired.any?
+    actual - exceptions.keys
+  end
+
+  def uncontrolled_tables(path, source)
+    table_root_offsets(source).filter_map.with_index(1) do |offset, ordinal|
+      block = direct_table_root_block(source, offset)
+      next if block.include?("DataTableColumnHeaderRow") && source.include?("DataTableColumnMenu")
+
+      "#{path}#root#{ordinal}"
+    end
   end
 
   def frontend_sources
