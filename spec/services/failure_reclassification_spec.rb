@@ -49,9 +49,10 @@ RSpec.describe FailureReclassification do
   it "rolls the verdict back when the scope cannot be continued, so a retry still sees the previous code" do
     allow(RepairLadderCursor).to receive(:alias_scope!).and_raise(ActiveRecord::StatementInvalid, "boom")
 
-    expect { reclassify }.to raise_error(ActiveRecord::StatementInvalid)
+    expect {
+      expect { reclassify }.to raise_error(ActiveRecord::StatementInvalid)
+    }.not_to have_enqueued_job(WorkEngine::ReconcileJob).with(hash_including(source: "reclassify_failure", run_id: run.id))
     expect(classification.reload.classification).to eq("provider_usage_limit")
-    expect(WorkEngine::Reconciler).not_to have_received(:request)
 
     allow(RepairLadderCursor).to receive(:alias_scope!).and_call_original
     reclassify
