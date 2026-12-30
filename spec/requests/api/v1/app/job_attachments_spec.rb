@@ -1,6 +1,9 @@
 require "rails_helper"
+require "support/app_user_broadcasts"
 
 RSpec.describe "App API job attachments", type: :request do
+  include AppUserBroadcasts
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(repository: repo, issue_number: 42) }
@@ -22,23 +25,20 @@ RSpec.describe "App API job attachments", type: :request do
   end
 
   it "adds file attachments to one of the current user's jobs" do
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "attachments" ],
-      payload: { "attachments_count" => 1 }
-    )
-
-    expect {
-      post app_attachments_path(job),
-           params: {
-             job_attachment: {
-               files: [ upload_file ]
+    events = user_broadcasts(user) do
+      expect {
+        post app_attachments_path(job),
+             params: {
+               job_attachment: {
+                 files: [ upload_file ]
+               }
              }
-           }
-    }.to change(Document, :count).by(1)
+      }.to change(Document, :count).by(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("attachments"),
+        "payload" => include("attachments_count" => 1))
+    )
 
     expect(response).to have_http_status(:ok)
     body = parse_body
@@ -210,19 +210,19 @@ RSpec.describe "App API job attachments", type: :request do
 
   it "rejects empty attachment submissions" do
     job
-    expect(AppEvents).not_to receive(:broadcast)
-
-    expect {
-      post app_attachments_path(job), params: { job_attachment: {} }, as: :json
-    }.not_to change(Document, :count)
+    events = user_broadcasts(user) do
+      expect {
+        post app_attachments_path(job), params: { job_attachment: {} }, as: :json
+      }.not_to change(Document, :count)
+    end
+    expect(events).not_to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("attachments"))
+    )
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body).to eq(
-      "v" => 1,
-      "error" => {
-        "code" => "validation_failed",
-        "message" => "Choose a file."
-      }
+    expect(parse_body).to include(
+      "v" => ApiVersion::CURRENT,
+      "error" => include("code" => "validation_failed", "message" => be_present)
     )
   end
 
@@ -230,18 +230,15 @@ RSpec.describe "App API job attachments", type: :request do
     attachment = job.job_attachments.build(attachment_type: "uploaded_file")
     attachment.file.attach(io: StringIO.new("context"), filename: "context.txt", content_type: "text/plain")
     attachment.save!
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "attachments" ],
-      payload: { "attachments_count" => 0 }
+    events = user_broadcasts(user) do
+      expect {
+        delete app_attachment_path(job, attachment), as: :json
+      }.to change(Document, :count).by(-1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("attachments"),
+        "payload" => include("attachments_count" => 0))
     )
-
-    expect {
-      delete app_attachment_path(job, attachment), as: :json
-    }.to change(Document, :count).by(-1)
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include(

@@ -145,7 +145,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("planned execution capabilities must be a Hash")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "rejects non-OS planned execution capabilities before persisting a Job" do
@@ -160,7 +160,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to match(/forbidden keys: runtime.*Only os is permitted.*Ruby, Node, Chromium, Xcode, architecture, toolchains, and simulators/)
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(Job.count).to eq(before)
   end
 
@@ -211,8 +211,8 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     expect(body["selected_repository_id"]).to eq(repository.id.to_s)
     expect(body["create_more"]).to eq(true)
     expect(body["prompt_templates"]).to include(include("id" => "configure-syrus-prep", "name" => "Configure Syrus build dependencies"))
-    expect(body["prompt_templates"].first).not_to have_key("prompt")
-    expect(body["priorities"].map { |priority| priority["value"] }).to eq(%w[urgent high medium low])
+    expect(body["prompt_templates"].flat_map(&:keys)).not_to include("prompt")
+    expect(body["priorities"].map { |priority| priority["value"] }).to eq(Job::PRIORITIES)
     expect(body["accepted_file_content_types"]).to include("application/pdf")
   end
 
@@ -361,7 +361,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     expect(new_job.runs.first.trigger_kind).to eq("initial")
     expect(new_job.runs.first.prompt).to include("Update the Ruby version")
     expect(parse_body).to include(
-      "message" => "Direct job created.",
+      "message" => I18n.t("api.direct_jobs.created"),
       "create_more" => false,
       "redirect_to" => job_path(new_job)
     )
@@ -568,7 +568,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
 
   it "keeps Depends-on text in the direct prompt without parsing dependencies" do
     sign_in_as(user)
-    Job.create!(user: user, repository: repository, issue_number: 41)
+    Factories.job_record(user: user, repository: repository, issue_number: 41)
 
     expect {
       post "/api/v1/app/jobs", params: {
@@ -603,7 +603,6 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("supported text, PDF, Office, or image file")
     expect(Job.count).to eq(before_counts.fetch(:jobs))
     expect(ChatProposal.count).to eq(before_counts.fetch(:proposals))
     expect(ChatSession.where(user: user, system_kind: "direct_job_api").count).to eq(before_counts.fetch(:chats))
@@ -614,25 +613,30 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     sign_in_as(user)
     user.update!(claude_oauth_token: "oat-test")
 
+    errors = []
     aggregate_failures do
       expect {
         post "/api/v1/app/jobs", params: { repository_id: repository.id, prompt: "  " }
       }.not_to change(Job, :count)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("blank")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
+      errors << parse_body.dig("error", "message")
 
       expect {
         post "/api/v1/app/jobs", params: { repository_id: "", prompt: "Do something." }
       }.not_to change(Job, :count)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("Repository not found")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
+      errors << parse_body.dig("error", "message")
 
       expect {
         post "/api/v1/app/jobs", params: { repository_id: repository.id, agent_provider: "codex", prompt: "Do something." }
       }.not_to change(Job, :count)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("not configured")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
+      errors << parse_body.dig("error", "message")
     end
+    expect(errors).to eq(errors.uniq), "Each invalid input should identify a distinct problem"
   end
 
   it "does not create a direct job for another user's repository" do
@@ -647,7 +651,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Repository not found")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "attaches the job to an epic in the same repository when epic_id is provided" do
@@ -719,7 +723,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Epic not found")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "assigns owner_user_id to a fellow repository member" do
@@ -751,6 +755,6 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("repository access")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 end

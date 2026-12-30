@@ -4,8 +4,9 @@ RSpec.describe "API: /api/v1/app/live_activities", type: :request do
   let(:user) { Factories.user(email_address: "live@example.com", password: "supersecret") }
   let(:job) { Factories.job_record(user: user) }
   let!(:device) do
-    MobileDevice.create!(user: user, platform: "ios", token: "ab" * 32, bundle_id: "app.syrus.ios",
-      apns_environment: "sandbox", server_identifier: "1" * 64, last_registered_at: Time.current)
+    MobileDevice.register!(user: user, session: nil, attributes: {
+      token: "ab" * 32, bundle_id: "app.syrus.ios", apns_environment: "sandbox", server_identifier: "1" * 64
+    })
   end
 
   before do
