@@ -19,24 +19,30 @@ module Incidents
 
           next unless authorized?(item, proposal.job_id)
 
-          ref = proposal.job_id.to_s
-          link = WorkLink.for_target("job", ref).find_or_create_by!(incident: item.incident, relationship: "prevents") do |row|
-            row.target_type = "job"
-            row.target_ref = ref
-            row.target_key = Digest::SHA256.hexdigest(ref)
-            row.author = item.author
-          end
-          # A responder can assign the new Job before this event arrives.
-          # Preserve that explicit assignment instead of showing it twice.
-          if (assigned = FollowUp.find_by(work_link: link))
-            item.destroy!
-            assigned.update!(chat_proposal_id: item.chat_proposal_id)
-          else
-            item.update!(work_link: link)
-          end
-          item.incident.touch
+          link!(item, proposal.job_id, item.author)
         end
       end
+    end
+
+    # Both callers hold the incident lock and authorize the actor against the filed Job.
+    def self.link!(item, job_id, actor)
+      ref = job_id.to_s
+      link = WorkLink.for_target("job", ref).find_or_create_by!(incident: item.incident, relationship: "prevents") do |row|
+        row.target_type = "job"
+        row.target_ref = ref
+        row.target_key = Digest::SHA256.hexdigest(ref)
+        row.author = actor
+      end
+      # A responder can assign the new Job before this event arrives.
+      # Preserve that explicit assignment instead of showing it twice.
+      if (assigned = FollowUp.find_by(work_link: link))
+        item.destroy!
+        assigned.update!(chat_proposal_id: item.chat_proposal_id)
+      else
+        item.update!(work_link: link)
+      end
+      item.incident.touch
+      link
     end
 
     def self.authorized?(item, job_id)

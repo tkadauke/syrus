@@ -1,5 +1,6 @@
 {
   "prevention": {
+    "attach": "Erstellten Job verknüpfen",
     "replacement": "ID des Ersatz-Jobs",
     "replaced": "Ersetzt",
     "title": "Vorbeugende Maßnahmen",
