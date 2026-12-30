@@ -177,6 +177,37 @@ RSpec.describe "Duplicate incident decisions", type: :request do
     expect(row.reload.decision).to have_attributes(actor_kind: "human", user_id: user.id)
   end
 
+  it "resolves long merge chains in one query and stops on cycles" do
+    chain = [ source, *Array.new(12) { |i| record("Report #{i}", repo) }, target ]
+    chain.each_cons(2) { |from, to| from.update!(merged_into_id: to.id) }
+    policy = Incidents::Policy.new(user)
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/FROM .?incidents\b/i) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      expect(policy.canonical_for(source)).to eq(target)
+    end
+    expect(queries.size).to eq(1)
+
+    target.update!(merged_into_id: source.id)
+    expect(policy.canonical_for(source)).to be_nil
+  end
+
+  it "keeps both detail and preview on the source when a hidden hop leads to a readable destination" do
+    hidden = record("Restricted intermediate", other)
+    accept(suggest(source, hidden))
+    accept(suggest(hidden, target))
+    reader = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+    sign_in_as(reader)
+
+    [ "", "/preview" ].each do |suffix|
+      get "#{base}/#{source.slug}#{suffix}"
+      expect(response.parsed_body.dig("incident", "display_id")).to eq(source.display_id)
+      expect(response.parsed_body.dig("incident", "canonical")).to be_nil
+      expect(response.body).not_to include(hidden.title, target.title)
+    end
+  end
+
   it "rejects self merges and stale reverse requests, and follows subsequent merges" do
     suggest(source, source, expected: 422)
     reverse = suggest(target, source)
