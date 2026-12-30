@@ -74,6 +74,8 @@ RSpec.describe "API: /api/v1/admin/performance", type: :request, requires_plugin
   end
 
   it "returns performance diagnostics for admin API clients" do
+    # Keep slow queries from the diagnostics request itself out of the four seeded events.
+    allow(PerformanceLogging::Store).to receive(:append)
     get "/api/v1/admin/performance", headers: auth
 
     expect(response).to have_http_status(:ok)

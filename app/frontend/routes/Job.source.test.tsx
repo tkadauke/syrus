@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { stubVirtualizerMeasurementsForTest } from "../test/virtualizerMeasurements"
 import { App } from "./App"
+// Load the lazy route during collection so a cold Vite transform doesn't
+// consume the source tree's render timeout.
+import "./JobDetail"
 import { jobDetailPayload, jobSourceDiffPayload, jobSourcePayload, jobTimelinePayload } from "../test/app/jobPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
 
