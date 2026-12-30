@@ -31,7 +31,7 @@ RSpec.describe "Mcp::Tools pinned context tools", :full_chat_access do
   end
 
   it "updates the chat pinned context and broadcasts the header" do
-    expect(chat_session).to receive(:broadcast_header).at_least(:once).and_call_original
+    allow(AppEvents).to receive(:broadcast).and_call_original
 
     response = call_tool("update_pinned_context", content: "Keep OAuth callback state in mind.")
 
@@ -41,6 +41,10 @@ RSpec.describe "Mcp::Tools pinned context tools", :full_chat_access do
       message: "Pinned context updated."
     )
     expect(chat_session.reload.pinned_context).to eq("Keep OAuth callback state in mind.")
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user:, resource: "chat", id: chat_session.id,
+      payload: hash_including(action: "update_header", chat: hash_including(pinned_context: chat_session.pinned_context))
+    )).at_least(:once)
   end
 
   it "rejects blank pinned context" do
@@ -53,7 +57,7 @@ RSpec.describe "Mcp::Tools pinned context tools", :full_chat_access do
 
   it "removes the chat pinned context and broadcasts the header" do
     chat_session.update!(pinned_context: "Temporary context")
-    expect(chat_session).to receive(:broadcast_header).at_least(:once).and_call_original
+    allow(AppEvents).to receive(:broadcast).and_call_original
 
     response = call_tool("remove_pinned_context")
 
@@ -65,5 +69,9 @@ RSpec.describe "Mcp::Tools pinned context tools", :full_chat_access do
       message: "Pinned context removed."
     )
     expect(chat_session.reload.pinned_context).to be_nil
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user:, resource: "chat", id: chat_session.id,
+      payload: hash_including(action: "update_header", chat: hash_including(pinned_context: chat_session.pinned_context))
+    )).at_least(:once)
   end
 end

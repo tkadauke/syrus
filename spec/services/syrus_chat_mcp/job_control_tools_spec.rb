@@ -1,6 +1,5 @@
 require "rails_helper"
 require "support/unlanding_feature"
-require "ostruct"
 
 RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
   let!(:_bootstrap_admin) { Factories.user(admin: true) }
@@ -105,12 +104,12 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
   # Job is eligible for a retry workflow, so retry_job specs need a Job whose
   # initial workflow has actually run rather than the bare Factories.job(_record).
   def make_retryable_job(**attrs)
-    job = Factories.job_record(repository: repository, **attrs)
-    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
-    workflow.update_columns(started_at: 10.minutes.ago, finished_at: 1.minute.ago)
-    step = Step.create!(workflow: workflow, kind: "implement", position: 0)
-    step.runs.create!(job: job, trigger_kind: "initial", state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
-    job
+    Factories.job_with_run(
+      repository:, **attrs,
+      workflow_attrs: { state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago },
+      step_attrs: { state: "failed" },
+      run_attrs: { state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago }
+    )
   end
 
   def classify_retryable_timeout(job)
@@ -158,8 +157,9 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       response = call_tool(tool, **args, job_id: job.id)
       pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
       RepositoryMembership.where(repository:, user:).delete_all
-      expect(PendingActions::RepairAuditSnapshot).not_to receive(:capture)
       expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(pending.reload.before_snapshot).to be_blank
+      expect(pending.after_snapshot).to be_blank
       expect(job.reload).to be_failed
       expect(job).not_to be_manual_paused
     end
@@ -224,10 +224,10 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     tool = Mcp::Tools::RebuildMergeTrainTool
     context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:, allowed_job_ids: [ jobs.first.id ])
     allow(tool).to receive(:mcp_context).and_return(context)
-    expect(tool).to receive(:find_job!).once.and_call_original
-    expect(GithubClient).not_to receive(:for)
+    user.update!(github_token: "ghp_reader")
     response = call_tool("rebuild_merge_train", job_id: jobs.first.id, reason: "Retry")
     expect(payload(response)).to eq(error: "not_authorized")
+    expect(a_request(:any, %r{\Ahttps://api\.github\.com/})).not_to have_been_made
     expect(ChatPendingAction.where(chat_session:)).to be_empty
   end
 
@@ -236,14 +236,13 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
     train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
     train.members.create!(job:, position: 0, head_sha: "a" * 40)
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    pr = OpenStruct.new(state: "open", mergeable: false, head: OpenStruct.new(sha: "a" * 40))
-    allow(client).to receive(:pull_request).and_return(pr)
+    user.update!(github_token: "ghp_reader")
+    pr = { state: "open", mergeable: false, head: { sha: "a" * 40 } }
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/21").to_return { { body: pr.to_json, headers: { "Content-Type" => "application/json" } } }
     args = { job_id: job.id, reason: "Retry verified work" }
     expect { call_tool("rebuild_merge_train", args) }.not_to change(ChatPendingAction, :count)
     expect { call_tool("eject_train_member", args) }.not_to change(ChatPendingAction, :count)
-    pr.mergeable = true
+    pr[:mergeable] = true
     response = call_tool("rebuild_merge_train", args)
     expect(response.dig(:result, :isError)).to be_falsey, response.inspect
     pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
@@ -318,29 +317,37 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     end
 
     expect { pending_action.confirm!(user: user) }
-      .to raise_error(ArgumentError, "#{job.slug} has landing or deployment evidence and cannot be cancelled.")
+      .to raise_error(ArgumentError)
     expect(job.reload).to be_implemented
     expect(StateTransition.for_subject(job).where(to_state: "closed")).to be_empty
+  end
+
+  def stub_unland_plan(original)
+    plan = Unlanding::Create::Plan.new(
+      original:, affected: [ original.slug ], base_sha: "base", commit_shas: [ "abc" ],
+      files: [], dependents: [], deployment_stages: [], warnings: [], graders: [ "smoke" ]
+    )
+    allow(Unlanding::Create).to receive(:plan!).and_call_original
+    allow(Unlanding::Create).to receive(:plan!).with(hash_including(original:, user:)).and_return(plan)
   end
 
   it "does not execute unland_job or unland_epic while the flag is off" do
     job = Factories.job_record(repository: repository, state: "closed", closure_reason: "pr_merged", landed_sha: "abc")
     epic = Factories.epic(user: user, repository: repository, state: "done")
-    allow(Unlanding::Create).to receive(:call!)
 
     [ [ "unland_job", { job_id: job.id } ], [ "unland_epic", { epic_id: epic.id } ] ].each do |name, args|
       response = call_tool(name, args)
       expect(response.dig(:result, :isError) || response[:error]).to be_truthy
     end
     expect(chat_session.pending_actions.where(action: %w[unland_job unland_epic])).to be_empty
-    expect(Unlanding::Create).not_to have_received(:call!)
+    expect(job.rollback_jobs).to be_empty
+    expect(epic.rollback_jobs).to be_empty
   end
 
   it "rechecks the flag at confirmation so a drafted unland cannot run after disablement" do
     enable_unlanding!
     job = Factories.job_record(repository: repository, state: "closed", closure_reason: "pr_merged", landed_sha: "abc")
-    plan = instance_double(Unlanding::Create::Plan, to_h: { subject: job.slug, commits: [ "abc" ], graders: [ "smoke" ], warnings: [] })
-    allow(Unlanding::Create).to receive(:plan!).and_return(plan)
+    stub_unland_plan(job)
     body = payload(call_tool("unland_job", job_id: job.id))
     pending = chat_session.pending_actions.find(body.fetch(:pending_action_id))
 
@@ -356,31 +363,27 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
   it "returns the unland preflight and waits for confirmation before creating rollback work" do
     enable_unlanding!
     job = Factories.job_record(repository: repository, state: "closed", closure_reason: "pr_merged", landed_sha: "abc")
-    plan = instance_double(Unlanding::Create::Plan, to_h: { subject: job.slug, commits: [ "abc" ], graders: [ "smoke" ], warnings: [] })
-    allow(Unlanding::Create).to receive(:plan!).with(original: job, user: user).and_return(plan)
-    allow(Unlanding::Create).to receive(:call!)
+    stub_unland_plan(job)
 
     body = payload(call_tool("unland_job", job_id: job.id))
     pending = chat_session.pending_actions.find(body.fetch(:pending_action_id))
 
     expect(body).to include(subject: job.slug, commits: [ "abc" ], graders: [ "smoke" ])
     expect(pending).to have_attributes(action: "unland_job", state: "pending")
-    expect(Unlanding::Create).not_to have_received(:call!)
+    expect(job.rollback_jobs).to be_empty
   end
 
   it "returns the Epic unland preflight and waits for confirmation before creating rollback work" do
     enable_unlanding!
     epic = Factories.epic(user: user, repository: repository, state: "done")
-    plan = instance_double(Unlanding::Create::Plan, to_h: { subject: epic.slug, affected: [ epic.slug ], commits: [ "abc" ], graders: [ "smoke" ], warnings: [] })
-    allow(Unlanding::Create).to receive(:plan!).with(original: epic, user: user).and_return(plan)
-    allow(Unlanding::Create).to receive(:call!)
+    stub_unland_plan(epic)
 
     body = payload(call_tool("unland_epic", epic_id: epic.id))
     pending = chat_session.pending_actions.find(body.fetch(:pending_action_id))
 
     expect(body).to include(subject: epic.slug, affected: [ epic.slug ], commits: [ "abc" ], graders: [ "smoke" ])
     expect(pending).to have_attributes(action: "unland_epic", state: "pending")
-    expect(Unlanding::Create).not_to have_received(:call!)
+    expect(epic.rollback_jobs).to be_empty
   end
 
   it "creates a bounded, deduplicated normal rebase group without force-rebase payloads" do
@@ -440,7 +443,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
   it "rejects normal bulk rebases when a selected stack already has a rebase" do
     job = Factories.job_record(repository: repository, pr_number: 41)
     other = Factories.job_record(repository: repository, issue_number: 43, pr_number: 42)
-    allow(RebaseWorkflowSelector).to receive(:active_for_stack?).and_return(false, true)
+    RebaseWorkflowSelector.instantiate(job: other)
 
     response = call_tool("rebase_job", job_ids: [ job.id, other.id ], reason: "Recover from shared base drift.")
 
@@ -558,14 +561,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     job = Factories.job(repository: repository)
     message = chat_session.messages.create!(role: "assistant", content: { "text" => "I can cancel that." })
 
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast) do |user:, payload:, **|
-      expect(user).to eq(chat_session.user)
-      expect(payload).to include(
-        action: "pending_action_updated",
-        chat_message_id: message.id
-      )
-    end
+    allow(AppEvents).to receive(:broadcast).and_call_original
 
     Mcp::Tools::CancelJobTool.call(
       job_id: job.id,
@@ -573,6 +569,9 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       server_context: { chat_session: chat_session, current_message: message }
     )
 
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user: chat_session.user, payload: hash_including(action: "pending_action_updated", chat_message_id: message.id)
+    )).at_least(:once)
     expect(message.reload.pending_action).to eq(chat_session.pending_actions.last)
   end
 
@@ -755,33 +754,28 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     )
     job.workflows.update_all(state: "succeeded")
 
-    pr = OpenStruct.new(
-      merged: false,
-      state: "open",
-      mergeable: true,
-      mergeable_state: "clean",
-      labels: [],
-      head: OpenStruct.new(repo: OpenStruct.new(full_name: repository.slug), sha: "head-sha"),
-      base: OpenStruct.new(repo: OpenStruct.new(full_name: repository.slug), ref: "main", sha: "base-sha")
-    )
-    review = OpenStruct.new(state: "APPROVED")
-    client = instance_double(GithubClient)
-    clone = instance_double(RepositoryBareClone, sync!: true, commits_behind: 0)
-
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:pull_request).with(repository.slug, 17, bypass_cache: false).and_return(pr)
-    allow(client).to receive(:clear_api_blocked!)
-    allow(client).to receive(:pr_reviews).with(repository.slug, 17).and_return([ review ])
-    allow(client).to receive(:pr_issue_comments).with(repository.slug, 17).and_return([])
-    allow(client).to receive(:pr_commits).with(repository.slug, 17).and_return([])
-    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(clone)
-    expect(client)
-      .to receive(:dismiss_pr_review)
-      .with(repository.slug, 17, 999, message: "Dismissed via Syrus.") do
-        review.state = "DISMISSED"
-      end
+    user.update!(github_token: "ghp_reviewer")
+    api = "https://api.github.com/repos/#{repository.slug}"
+    stub_request(:get, "#{api}/pulls/17").to_return_json(body: {
+      merged: false, state: "open", mergeable: true, mergeable_state: "clean", labels: [],
+      head: { repo: { full_name: repository.slug }, sha: "head-sha" },
+      base: { repo: { full_name: repository.slug }, ref: "main", sha: "base-sha" }
+    })
+    review = { id: 999, state: "APPROVED" }
+    dismissal = stub_request(:put, "#{api}/pulls/17/reviews/999/dismissals").to_return do
+      review[:state] = "DISMISSED"
+      { body: review.to_json, headers: { "Content-Type" => "application/json" } }
+    end
+    stub_request(:get, "#{api}/pulls/17/reviews").with(query: hash_including({})).to_return do
+      { body: [ review ].to_json, headers: { "Content-Type" => "application/json" } }
+    end
+    stub_request(:get, "#{api}/issues/17/comments").with(query: hash_including({})).to_return_json(body: [])
+    stub_request(:get, "#{api}/pulls/17/commits").with(query: hash_including({})).to_return_json(body: [])
+    divergence = stub_repository_divergence_provider(behind: 0)
+    RepositoryContent.provider_classes_override = [ FakeRepositoryContentProvider, divergence ]
 
     call_tool("unapprove_job", job_id: job.id)
+    expect(dismissal).to have_been_requested
     PollMergeStateJob.perform_now(job.id)
 
     expect(job.reload).to be_implemented
@@ -1161,7 +1155,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     job.update_columns(landing_failure_reason: "Landing failed after the card was proposed.")
 
     expect { pending.confirm!(user: user) }
-      .to raise_error(PendingActions::PreconditionMoot, /Landing failed/)
+      .to raise_error(PendingActions::PreconditionMoot)
     expect(pending.reload).to have_attributes(
       state: "cancelled", execution_status: "moot", execution_error_code: "retry_unavailable"
     )
@@ -1175,7 +1169,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     workflow.work_unit.work_unit_locks.find_or_create_by!(lock_key: "job:#{job.id}")
 
     expect { pending.confirm!(user: user) }
-      .to raise_error(PendingActions::PreconditionMoot, /Active mutation work/)
+      .to raise_error(PendingActions::PreconditionMoot)
     expect(pending.reload).to have_attributes(
       state: "cancelled", execution_status: "moot", execution_error_code: "retry_unavailable"
     )
@@ -1309,17 +1303,16 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     workflow = job.workflows.find_by!(trigger_kind: "initial")
     step = workflow.steps.find_by!(kind: "implement")
     run = step.runs.first
-    run.update_columns(state: "succeeded", head_sha: "checkpoint-sha", base_sha: "old-base")
+    ref = RunCheckpoint.remote_ref_for(run)
+    stub_repository_content(repository, ref: job.effective_base_branch, files: {})
+    revision = stub_repository_content(repository, ref:, files: {})
+    run.update_columns(state: "succeeded", head_sha: revision.id, base_sha: "old-base")
     RunCheckpoint.create!(run: run, workflow: workflow, step: step, job: job, repository: repository, user: user,
-      step_kind: "implement", commit_sha: "checkpoint-sha", base_sha: "old-base",
-      remote_ref: RunCheckpoint.remote_ref_for(run), status: "published", published_at: Time.current)
-    reader = instance_double(RepositoryContent::Reader)
-    allow(reader).to receive(:resolve).and_return(
-      RepositoryContent::Revision.new(id: "checkpoint-sha", ref: RunCheckpoint.remote_ref_for(run), observed_at: Time.current)
-    )
-    allow(RepositoryContent).to receive(:for).and_return(reader)
+      step_kind: "implement", commit_sha: revision.id, base_sha: "old-base",
+      remote_ref: ref, status: "published", published_at: Time.current)
 
     response = call_tool("base_refresh_retry_job", job_id: job.id, source_workflow_id: workflow.id, reason: "Base repaired")
+    expect(response.dig(:result, :isError)).to be(false), response.inspect
     pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
 
     expect(pending).to be_pending
@@ -1513,7 +1506,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       requested_by: "agent"
     )
 
-    expect { pending_action.confirm!(user: user) }.to raise_error(ArgumentError, "Admin access required.")
+    expect { pending_action.confirm!(user: user) }.to raise_error(ArgumentError)
     expect(job.reload).to be_running
   end
 

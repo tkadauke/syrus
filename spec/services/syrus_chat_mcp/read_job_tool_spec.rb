@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadJobTool do
+  include ChatMcpDeploymentStages
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -16,11 +18,14 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   it "returns state transition history without querying each transition user separately" do
     job = Factories.job(repository: repository)
     transition_users = Array.new(10) { Factories.user }
+    user_reads = /SELECT [`"]?users[`"]?\.\* FROM [`"]?users[`"]? WHERE/i
+    one = nil
     transition_users.each_with_index do |transition_user, index|
       StateTransition.create!(
         subject: job, from_state: "queued", to_state: "running", event_name: "start",
         source: "operator", user: transition_user, metadata: { "sequence" => index }
       )
+      one = capture_sql { response_payload(call_tool(job_id: job.id)) }.grep(user_reads).size if index.zero?
     end
 
     response = nil
@@ -28,8 +33,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
     payload = response_payload(response)
 
     expect(payload.dig(:job, :state_transitions).size).to be >= 10
-    user_queries = queries.grep(/SELECT [`"]?users[`"]?\.\* FROM [`"]?users[`"]? WHERE/i)
-    expect(user_queries.size).to be <= 2
+    expect(queries.grep(user_reads).size).to be <= one
   end
 
   def call_tool(arguments)
@@ -171,11 +175,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "includes landed_sha and configured deployment stages for landed jobs" do
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-    )
+    stub_deployment_stages(repository, "staging", "production")
     job = Factories.job(repository: repository, landed_sha: "merge-sha", state: "closed")
     reached_at = Time.zone.parse("2026-07-30T12:00:00Z")
     job.deployment_stage_statuses.create!(stage_name: "staging", reached_at: reached_at, tag_sha: "tag-sha")
@@ -192,7 +192,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "omits deployment stages for jobs that have not landed" do
-    expect(RepoDeploymentStagesReader).not_to receive(:for_repository)
+    stub_deployment_stages(repository, "staging")
     job = Factories.job(repository: repository, landed_sha: nil)
 
     response = call_tool(job_id: job.id)
@@ -204,9 +204,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
   end
 
   it "omits deployment stages when the repository has none configured" do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-    )
+    stub_deployment_stages(repository)
     job = Factories.job(repository: repository, landed_sha: "merge-sha", state: "closed")
 
     response = call_tool(job_id: job.id)
@@ -346,6 +344,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
     payload = response_payload(@large_response)
 
     expect(payload[:workflows_index].first).to include(step_count: expected_step_count, run_count: expected_run_count)
+    # Keep inspection bounded even with 200 runs, allowing headroom for fixed authorization and metadata reads.
     expect(queries.size).to be < 40
   end
 

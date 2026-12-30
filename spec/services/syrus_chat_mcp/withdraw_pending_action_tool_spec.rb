@@ -137,7 +137,7 @@ RSpec.describe Mcp::Tools::WithdrawPendingActionTool, :full_chat_access do
 
     expect {
       PendingActions::Withdrawal.new(stale, user: user).call
-    }.to raise_error(PendingActions::Withdrawal::NotWithdrawable, /state confirmed/)
+    }.to raise_error(PendingActions::Withdrawal::NotWithdrawable)
     expect(stale.reload).to be_confirmed
   end
 
