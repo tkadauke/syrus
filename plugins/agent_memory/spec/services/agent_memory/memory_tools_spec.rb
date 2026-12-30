@@ -31,14 +31,13 @@ RSpec.describe "Mcp::Tools shared memory tools" do
 
     context "run surface" do
       it "finds memories matching the query within the job's repository" do
-        create_repo_memory(content: "Alpha deployment notes.")
+        matching = create_repo_memory(content: "Alpha deployment notes.")
         create_repo_memory(content: "Beta release process.")
 
         response = described_class.call(query: "alpha", server_context: run_context)
 
         ids = JSON.parse(response.content.first[:text], symbolize_names: true)[:memories].map { |m| m[:id] }
-        expect(ids.size).to eq(1)
-        expect(AgentMemory::Entry.find(ids.first).content).to include("Alpha")
+        expect(ids).to contain_exactly(matching.id)
       end
 
       it "includes published memories from other users in the same repository" do
@@ -113,13 +112,12 @@ RSpec.describe "Mcp::Tools shared memory tools" do
       it "lists active memories within the job's repository" do
         m1 = create_repo_memory(content: "First note.")
         m2 = create_repo_memory(content: "Second note.")
-        create_repo_memory(content: "Deleted.").tap { |m| m.update!(deleted_at: Time.current) }
+        create_repo_memory(content: "Deleted.").soft_delete_by!(user)
 
         response = described_class.call(server_context: run_context)
         ids = JSON.parse(response.content.first[:text], symbolize_names: true)[:memories].map { |m| m[:id] }
 
-        expect(ids).to include(m1.id, m2.id)
-        expect(ids.size).to eq(2)
+        expect(ids).to contain_exactly(m1.id, m2.id)
       end
 
       it "filters by kind" do
@@ -135,7 +133,7 @@ RSpec.describe "Mcp::Tools shared memory tools" do
       it "returns an error for an invalid scope" do
         response = described_class.call(scope: "team", server_context: run_context)
         expect(response).to be_error
-        expect(response.content.first[:text]).to include("scope must be one of")
+        expect(described_class.call(scope: "repository", server_context: run_context)).not_to be_error
       end
     end
 
@@ -219,10 +217,10 @@ RSpec.describe "Mcp::Tools shared memory tools" do
     end
 
     it "searches memories by content" do
-      create_repo_memory(content: "Alpha deployment notes.")
+      matching = create_repo_memory(content: "Alpha deployment notes.")
       response = call_tool("search_memories", query: "alpha")
       ids = payload(response)[:memories].map { |m| m[:id] }
-      expect(ids.size).to be >= 1
+      expect(ids).to include(matching.id)
     end
 
     it "deletes only memories owned by the caller" do
@@ -262,13 +260,15 @@ RSpec.describe "Mcp::Tools shared memory tools" do
       # Sidecar startup prepends dispatch wrappers to the registry classes, so
       # Method#source_location depends on whether another example built one.
       Mcp::Sidecar.wrap_stdio_tool_dispatch(registry_entries.first[:tool])
-      registry_source_files = registry_entries.filter_map do |entry|
-        Object.const_source_location(entry[:tool].name)&.first
+      duplicates = registry_names.tally.select { |_, count| count > 1 }
+      expect(duplicates).to be_empty, "Give duplicate tools unique names within their tier: #{duplicates}"
+      registry_entries.each do |entry|
+        name = entry.fetch(:tool).name
+        path = Object.const_source_location(name)&.first
+        expect(path).to be_present, "Missing source location for #{name}"
+        expect(tool_directories.any? { |directory| path.start_with?("#{directory}/") }).to be(true),
+          "Move #{name} from #{path} into an MCP tool directory"
       end
-
-      expect(registry_names.uniq.size).to eq(registry_names.size)
-      expect(registry_source_files.size).to eq(registry_entries.size)
-      expect(registry_source_files).to all(satisfy { |path| tool_directories.any? { |directory| path.start_with?("#{directory}/") } })
     end
   end
 end

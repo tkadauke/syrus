@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { setSlugReferenceRegistryForTests } from "@app/lib/slugReferenceRegistry"
 import { normalizedToolCardParsedResult } from "@app/routes/chat/toolRendering"
@@ -53,6 +53,8 @@ beforeEach(() => {
   ])
 })
 
+afterEach(() => setSlugReferenceRegistryForTests(null))
+
 describe("list_memories tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(listMemoriesToolCard.toolName).toBe("list_memories")
@@ -69,11 +71,14 @@ describe("list_memories tool card", () => {
   it("renders linked ids, kind, scope, content preview, and updated_at for a global memory", () => {
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [globalMemory] } }))}</>)
 
-    expect(screen.getAllByRole("link", { name: /MEMORY-7/ })).toHaveLength(2)
-    expect(screen.getAllByText("user pref")).toHaveLength(2)
-    expect(screen.getAllByText("global")).toHaveLength(2)
-    expect(screen.getAllByText("Prefers terse responses.")).toHaveLength(2)
-    expect(screen.getAllByText("2026-09-01T12:00:00Z")).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByRole("link", { name: /MEMORY-7/ })).toBeInTheDocument()
+      expect(view.getByText("user pref")).toBeInTheDocument()
+      expect(view.getByText("global")).toBeInTheDocument()
+      expect(view.getByText("Prefers terse responses.")).toBeInTheDocument()
+      expect(view.getByText("2026-09-01T12:00:00Z")).toBeInTheDocument()
+    }
     expect(screen.queryByText("published")).not.toBeInTheDocument()
     expect(screen.queryByText("private")).not.toBeInTheDocument()
   })
@@ -81,9 +86,12 @@ describe("list_memories tool card", () => {
   it("shows a published pill and repository scope for a published repository memory", () => {
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [publishedRepoMemory] } }))}</>)
 
-    expect(screen.getAllByText("decision")).toHaveLength(2)
-    expect(screen.getAllByText("repository #42")).toHaveLength(2)
-    expect(screen.getAllByText("published")).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByText("decision")).toBeInTheDocument()
+      expect(view.getByText("repository #42")).toBeInTheDocument()
+      expect(view.getByText("published")).toBeInTheDocument()
+    }
   })
 
   it("renders a friendly empty state for no memories", () => {
@@ -95,7 +103,7 @@ describe("list_memories tool card", () => {
   it("does not show a show-more button for short content", () => {
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [globalMemory] } }))}</>)
 
-    expect(screen.queryByText("Show more")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument()
   })
 
   it("shows a show-more button for long content that opens a markdown-rendered modal", () => {
@@ -103,7 +111,7 @@ describe("list_memories tool card", () => {
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [{ ...globalMemory, content: longContent }] } }))}</>)
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    fireEvent.click(screen.getAllByText("Show more")[0])
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Show more" }))
 
     const dialog = screen.getByRole("dialog")
     expect(dialog).toBeInTheDocument()
@@ -115,7 +123,10 @@ describe("list_memories tool card", () => {
     const longParagraph = "word ".repeat(80).trim()
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [{ ...globalMemory, content: longParagraph }] } }))}</>)
 
-    expect(screen.getAllByText("Show more")).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByRole("button", { name: "Show more" })).toBeInTheDocument()
+    }
   })
 
   it("shows the show-more button in the narrow list column for a moderate one-line paragraph that would still wrap past 3 lines there", () => {
@@ -126,7 +137,10 @@ describe("list_memories tool card", () => {
     const moderateParagraph = "word ".repeat(48).trim()
     render(<>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [{ ...globalMemory, content: moderateParagraph }] } }))}</>)
 
-    expect(screen.getAllByText("Show more")).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByRole("button", { name: "Show more" })).toBeInTheDocument()
+    }
   })
 
   it("shows every filter and returned metadata field without inventing private data", () => {
@@ -137,7 +151,7 @@ describe("list_memories tool card", () => {
       source_id: 91,
       author: "agent",
       confidence: 0.8,
-      visibility: "repository",
+      visibility: "private",
       expires_at: "2027-01-01T00:00:00Z",
       last_verified_at: "2026-09-03T00:00:00Z",
       created_at: "2026-08-01T00:00:00Z",
@@ -148,19 +162,23 @@ describe("list_memories tool card", () => {
       <>{listMemoriesToolCard.renderExpanded(context({ input: { scope: "repository", kind: "decision", limit: 25 }, parsedResult: { memories: [memory] } }))}</>
     )
 
+    expect(screen.getByText("repository")).toBeInTheDocument()
     expect(screen.getByText("Requested scope")).toBeInTheDocument()
     expect(screen.getByText("Requested kind")).toBeInTheDocument()
     expect(screen.getByText("Requested limit")).toBeInTheDocument()
-    expect(screen.getAllByText("agent")).toHaveLength(2)
-    expect(screen.getAllByText("17")).toHaveLength(2)
-    expect(screen.getAllByText("job")).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: /JOB-91/ })).toHaveLength(2)
-    expect(screen.getAllByText("0.8")).toHaveLength(2)
-    expect(screen.getAllByText("repository")).toHaveLength(3)
-    expect(screen.getAllByText("2027-01-01T00:00:00Z")).toHaveLength(2)
-    expect(screen.getAllByText("2026-09-03T00:00:00Z")).toHaveLength(2)
-    expect(screen.getAllByText("2026-08-01T00:00:00Z")).toHaveLength(2)
-    expect(screen.getAllByText("23")).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByText("agent")).toBeInTheDocument()
+      expect(view.getByText("17")).toBeInTheDocument()
+      expect(view.getByText("job")).toBeInTheDocument()
+      expect(view.getByRole("link", { name: /JOB-91/ })).toBeInTheDocument()
+      expect(view.getByText("0.8")).toBeInTheDocument()
+      expect(view.getByText("private")).toBeInTheDocument()
+      expect(view.getByText("2027-01-01T00:00:00Z")).toBeInTheDocument()
+      expect(view.getByText("2026-09-03T00:00:00Z")).toBeInTheDocument()
+      expect(view.getByText("2026-08-01T00:00:00Z")).toBeInTheDocument()
+      expect(view.getByText("23")).toBeInTheDocument()
+    }
   })
 
   it("renders pending and error states", () => {
@@ -187,8 +205,11 @@ describe("list_memories tool card", () => {
     const content = `See JOB-42 and https://example.test/docs. ${"More details. ".repeat(30)}`
     render(<MemoryRouter>{listMemoriesToolCard.renderExpanded(context({ parsedResult: { memories: [{ ...globalMemory, content }] } }))}</MemoryRouter>)
 
-    expect(screen.getAllByRole("link", { name: "JOB-42" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "https://example.test/docs" })).toHaveLength(2)
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByRole("link", { name: "JOB-42" })).toBeInTheDocument()
+      expect(view.getByRole("link", { name: "https://example.test/docs" })).toBeInTheDocument()
+    }
   })
 
   it("falls back to null for a malformed payload", () => {

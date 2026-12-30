@@ -4,10 +4,10 @@ RSpec.describe AgentMemory::DataCleanup do
   let(:user) { Factories.user }
 
   it "defers user destruction until the durable purge completes" do
-    AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "global", content: "remembered")
+    memory = AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "global", content: "remembered")
 
     expect { 2.times { user.destroy } }.to have_enqueued_job(MemoryPurgeJob).once
-    expect(AgentMemory::Entry.where(user_id: user.id)).to exist
+    expect(AgentMemory::Entry.where(id: memory.id)).to exist
     operation = MemoryPurgeOperation.find_by!(user_id: user.id)
     expect(operation).to have_attributes(state: "enqueued", provider_key: "agent_memory")
 
@@ -19,17 +19,22 @@ RSpec.describe AgentMemory::DataCleanup do
 
   it "still cleans up while the plugin is disabled" do
     PluginRecord.find_or_create_by!(name: "agent_memory").update!(enabled: false, disableable: true)
-    AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "global", content: "remembered")
+    memory = AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "global", content: "remembered")
 
-    expect { user.destroy! }.to change(AgentMemory::Entry, :count).by(-1)
+    user.destroy!
+    expect(AgentMemory::Entry.where(id: memory.id)).to be_empty
   end
 
   it "records an enqueue failure instead of leaving offboarding stuck as enqueued" do
-    allow(MemoryPurgeJob).to receive(:perform_later).and_return(false)
+    adapter = MemoryPurgeJob.queue_adapter
+    allow(adapter).to receive(:enqueue).and_call_original
+    allow(adapter).to receive(:enqueue).with(an_instance_of(MemoryPurgeJob)).and_raise(ActiveJob::EnqueueError)
 
-    expect { user.destroy }.to raise_error("Could not enqueue memory purge")
+    expect { user.destroy }.to raise_error(RuntimeError) { |error|
+      expect(MemoryPurgeOperation.find_by!(user_id: user.id).last_error).to include(error.message)
+    }
     expect(MemoryPurgeOperation.find_by!(user_id: user.id)).to have_attributes(
-      state: "failed", last_error: /Could not enqueue memory purge/
+      state: "failed", last_error: be_present
     )
   end
 

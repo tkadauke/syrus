@@ -62,11 +62,16 @@ describe("publish_memory tool card", () => {
     )
 
     expect(screen.getByText("private")).toBeInTheDocument()
-    expect(screen.getAllByText("published")).toHaveLength(2)
+    // Both the transition and the returned memory carry a publication state.
+    expect(document.body).toHaveTextContent(/private\s*→\s*published/i)
+    expect(document.body).toHaveTextContent(/decision\s*published/i)
     expect(screen.getByLabelText("State changed from private to published")).toHaveTextContent("→")
     expect(screen.getByRole("link", { name: /MEMORY-19/ })).toHaveAttribute("href", "/memories")
     expect(screen.getByRole("link", { name: /MEMORY-20/ })).toHaveAttribute("href", "/memories")
-    expect(screen.getAllByRole("link", { name: /repository #3/i })).toHaveLength(2)
+    const repositories = screen.getAllByRole("link", { name: /repository #3/i })
+    for (const link of repositories) expect(link).toHaveAttribute("href", "/repositories/3")
+    expect(repositories[0]).toAppearBefore(screen.getByText("Memory ID"))
+    expect(repositories.at(-1)).toAppearAfter(screen.getByText("Scope"))
     for (const value of ["operator@example.test", "0.9", "2027-01-01T00:00:00Z", "2026-08-31T00:00:00Z", "2026-08-30T00:00:00Z", "2026-09-01T00:00:00Z"])
       expect(screen.getByText(value)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")

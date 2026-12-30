@@ -7,11 +7,40 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
   def run_context = { run_id: run.id }
   def chat_context(session) = { chat_session: session }
 
+  def written_memory(response)
+    expect(response).not_to be_error
+    AgentMemory::Entry.find(JSON.parse(response.content.first.fetch(:text)).fetch("id"))
+  end
+
+  def expect_rejected_write(corrected:, **arguments)
+    expect {
+      expect(described_class.call(**arguments)).to be_error
+    }.not_to change(AgentMemory::Entry, :count)
+
+    # Only the invalid input changes, so an unrelated failure cannot pass the example.
+    written_memory(described_class.call(**arguments.merge(corrected)))
+  end
+
   def failed_agent_rebase!(job:, finished_at: Time.current)
     workflow = Workflows::Rebase.instantiate(job: job)
     workflow.steps.find_by!(kind: "agent_rebase").update!(state: "failed", finished_at: finished_at)
     workflow.update!(state: "failed", finished_at: finished_at)
     workflow
+  end
+
+  def rebase_context(failures:)
+    rebase_job = Factories.job(user: run.job.user, repository: repository)
+    failures.times do
+      failed_agent_rebase!(job: rebase_job, finished_at: 5.minutes.ago)
+    end
+    workflow = Workflows::Rebase.instantiate(job: rebase_job)
+    agent_step = workflow.steps.find_by!(kind: "agent_rebase")
+    rebase_run = Factories.run(
+      step: agent_step, job: rebase_job,
+      trigger_kind: "rebase",
+      agent_provider: rebase_job.agent_provider
+    )
+    { run_id: rebase_run.id }
   end
 
   describe "schema surface" do
@@ -44,17 +73,16 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
     end
 
     it "sets author, source_type, and source_id from the run context" do
-      described_class.call(content: "Deploy runs on Buildkite.", kind: "project_fact", server_context: run_context)
+      response = described_class.call(content: "Deploy runs on Buildkite.", kind: "project_fact", server_context: run_context)
 
-      memory = AgentMemory::Entry.last
+      memory = written_memory(response)
       expect(memory).to have_attributes(author: "agent", source_type: "run", source_id: run.id)
     end
 
     it "persists to the job's repository when scope is omitted" do
-      described_class.call(content: "Some knowledge.", kind: "reference", server_context: run_context)
+      response = described_class.call(content: "Some knowledge.", kind: "reference", server_context: run_context)
 
-      expect(AgentMemory::Entry.last.scope).to eq("repository")
-      expect(AgentMemory::Entry.last.scope_id).to eq(repository.id)
+      expect(written_memory(response)).to have_attributes(scope: "repository", scope_id: repository.id)
     end
 
     it "rejects near-duplicate memories in the same recent scope and kind" do
@@ -124,17 +152,17 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
     end
 
     it "rejects global scope because it is not in allowed_memory_scopes for runs" do
-      response = described_class.call(content: "x", kind: "feedback", scope: "global", server_context: run_context)
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("scope must be one of")
+      expect_rejected_write(
+        content: "x", kind: "feedback", scope: "global", server_context: run_context,
+        corrected: { scope: "repository" }
+      )
     end
 
     it "returns an error for empty content" do
-      response = described_class.call(content: "  ", kind: "feedback", server_context: run_context)
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("content is required")
+      expect_rejected_write(
+        content: "  ", kind: "feedback", server_context: run_context,
+        corrected: { content: "A fact" }
+      )
     end
 
     it "rejects oversized content before model validation" do
@@ -150,62 +178,37 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
     end
 
     it "returns an error for an invalid kind" do
-      response = described_class.call(content: "x", kind: "not_a_kind", server_context: run_context)
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("kind must be one of")
+      expect_rejected_write(
+        content: "x", kind: "not_a_kind", server_context: run_context,
+        corrected: { kind: "feedback" }
+      )
     end
 
     it "returns an error for an invalid run context" do
-      response = described_class.call(content: "x", kind: "feedback", server_context: { run_id: 0 })
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
+      expect_rejected_write(
+        content: "x", kind: "feedback", server_context: { run_id: 0 },
+        corrected: { server_context: run_context }
+      )
     end
 
     it "rejects any memory write from a rebase run during a retry storm" do
-      rebase_job = Factories.job(user: run.job.user, repository: repository)
-      RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD.times do
-        failed_agent_rebase!(job: rebase_job, finished_at: 5.minutes.ago)
-      end
-      workflow = Workflows::Rebase.instantiate(job: rebase_job)
-      agent_step = workflow.steps.find_by!(kind: "agent_rebase")
-      rebase_run = agent_step.runs.create!(
-        job: rebase_job,
-        trigger_kind: "rebase",
-        agent_provider: rebase_job.agent_provider
-      )
-
-      response = described_class.call(
+      threshold = RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD
+      expect_rejected_write(
         content: "Future agents should not re-diagnose this conflict; just abort.",
         kind: "feedback",
-        server_context: { run_id: rebase_run.id }
+        server_context: rebase_context(failures: threshold),
+        corrected: { server_context: rebase_context(failures: threshold - 1) }
       )
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("paused during an active rebase retry storm")
     end
 
     it "rejects a benign-sounding rebase fact during a retry storm too" do
-      rebase_job = Factories.job(user: run.job.user, repository: repository)
-      RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD.times do
-        failed_agent_rebase!(job: rebase_job, finished_at: 5.minutes.ago)
-      end
-      workflow = Workflows::Rebase.instantiate(job: rebase_job)
-      agent_step = workflow.steps.find_by!(kind: "agent_rebase")
-      rebase_run = agent_step.runs.create!(
-        job: rebase_job,
-        trigger_kind: "rebase",
-        agent_provider: rebase_job.agent_provider
-      )
-
-      response = described_class.call(
+      threshold = RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD
+      expect_rejected_write(
         content: "The provider registry conflict involved app/services/agent_providers.",
         kind: "project_fact",
-        server_context: { run_id: rebase_run.id }
+        server_context: rebase_context(failures: threshold),
+        corrected: { server_context: rebase_context(failures: threshold - 1) }
       )
-
-      expect(response).to be_error
     end
   end
 
@@ -236,26 +239,24 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
     it "rejects a scope_id pointing to a repository the user doesn't own" do
       other_repo = Factories.repository(user: Factories.user)
 
-      response = described_class.call(content: "x", kind: "reference", scope: "repository",
-                                      scope_id: other_repo.id, server_context: chat_context(chat_session))
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("scope_id must be a repository id owned by the current user")
+      expect_rejected_write(
+        content: "x", kind: "reference", scope: "repository", scope_id: other_repo.id, server_context: chat_context(chat_session),
+        corrected: { scope_id: chat_repo.id }
+      )
     end
 
     it "rejects a scope_id when scope is global" do
-      response = described_class.call(content: "x", kind: "reference", scope: "global",
-                                      scope_id: chat_repo.id, server_context: chat_context(chat_session))
-
-      expect(response).to be_error
-      expect(response.content.first[:text]).to include("scope_id must be omitted")
+      expect_rejected_write(
+        content: "x", kind: "reference", scope: "global", scope_id: chat_repo.id, server_context: chat_context(chat_session),
+        corrected: { scope_id: nil }
+      )
     end
 
     it "does not set author or source fields (user-initiated)" do
-      described_class.call(content: "x", kind: "feedback", scope: "global",
-                           server_context: chat_context(chat_session))
+      response = described_class.call(content: "x", kind: "feedback", scope: "global",
+                                      server_context: chat_context(chat_session))
 
-      memory = AgentMemory::Entry.last
+      memory = written_memory(response)
       expect(memory.author).to be_nil
       expect(memory.source_type).to be_nil
       expect(memory.source_id).to be_nil

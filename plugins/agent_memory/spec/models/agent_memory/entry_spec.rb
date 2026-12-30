@@ -31,14 +31,14 @@ RSpec.describe AgentMemory::Entry do
     memory = build_memory(scope: "repository", scope_id: nil)
 
     expect(memory).not_to be_valid
-    expect(memory.errors[:scope_id]).to include("must be present for repository scope")
+    expect(memory.errors.attribute_names).to contain_exactly(:scope_id)
   end
 
   it "requires global memories to have no scope_id" do
     memory = build_memory(scope: "global", scope_id: repo.id)
 
     expect(memory).not_to be_valid
-    expect(memory.errors[:scope_id]).to include("must be nil for global scope")
+    expect(memory.errors.attribute_names).to contain_exactly(:scope_id)
   end
 
   it "limits content length" do
@@ -52,7 +52,7 @@ RSpec.describe AgentMemory::Entry do
     memory = build_memory(scope: "global", scope_id: nil, published: true)
 
     expect(memory).not_to be_valid
-    expect(memory.errors[:published]).to include("can only be true for repository scope")
+    expect(memory.errors.attribute_names).to contain_exactly(:published)
   end
 
   it "soft deletes memories with the deleting user for audit" do
@@ -80,7 +80,7 @@ RSpec.describe AgentMemory::Entry do
     memory = build_memory(deleted_by_user: owner)
 
     expect(memory).not_to be_valid
-    expect(memory.errors[:deleted_by_user]).to include("requires deleted_at")
+    expect(memory.errors.attribute_names).to contain_exactly(:deleted_by_user)
   end
 
   describe "SCOPE constant" do
@@ -92,10 +92,9 @@ RSpec.describe AgentMemory::Entry do
   describe "audit events" do
     it "emits a created event on save" do
       memory = build_memory
-      expect { memory.save! }.to change(AgentMemory::AuditEvent, :count).by(1)
+      memory.save!
 
-      event = AgentMemory::AuditEvent.last
-      expect(event.event_type).to eq("created")
+      event = memory.audit_events.where(event_type: "created").sole
       expect(event.new_content).to eq(memory.content)
       expect(event.new_kind).to eq(memory.kind)
       expect(event.actor_kind).to eq("system")
@@ -105,11 +104,9 @@ RSpec.describe AgentMemory::Entry do
       memory = build_memory
       memory.save!
 
-      expect { memory.update!(content: "New content.") }
-        .to change(AgentMemory::AuditEvent, :count).by(1)
+      memory.update!(content: "New content.")
 
-      event = AgentMemory::AuditEvent.last
-      expect(event.event_type).to eq("updated")
+      event = memory.audit_events.where(event_type: "updated").sole
       expect(event.previous_content).to eq("The repo uses Rails.")
       expect(event.new_content).to eq("New content.")
     end
@@ -118,11 +115,9 @@ RSpec.describe AgentMemory::Entry do
       memory = build_memory
       memory.save!
 
-      expect { memory.update!(kind: "feedback") }
-        .to change(AgentMemory::AuditEvent, :count).by(1)
+      memory.update!(kind: "feedback")
 
-      event = AgentMemory::AuditEvent.last
-      expect(event.event_type).to eq("updated")
+      event = memory.audit_events.where(event_type: "updated").sole
       expect(event.previous_kind).to eq("project_fact")
       expect(event.new_kind).to eq("feedback")
     end
@@ -132,19 +127,16 @@ RSpec.describe AgentMemory::Entry do
       memory.save!
 
       expect { memory.update!(published: true) }
-        .not_to change(AgentMemory::AuditEvent, :count)
+        .not_to change { memory.audit_events.count }
     end
 
     it "emits a deleted event via soft_delete_by! with user actor" do
       memory = build_memory
       memory.save!
-      initial_count = AgentMemory::AuditEvent.count
 
       memory.soft_delete_by!(owner)
 
-      new_events = AgentMemory::AuditEvent.where("id > ?", AgentMemory::AuditEvent.order(:id).offset(initial_count - 1).pick(:id) || 0)
-      delete_event = AgentMemory::AuditEvent.order(:id).last
-      expect(delete_event.event_type).to eq("deleted")
+      delete_event = memory.audit_events.where(event_type: "deleted").sole
       expect(delete_event.actor_kind).to eq("user")
       expect(delete_event.actor_user).to eq(owner)
       expect(delete_event.previous_content).to eq(memory.content)
@@ -157,8 +149,7 @@ RSpec.describe AgentMemory::Entry do
 
       memory.soft_delete_by!(run)
 
-      delete_event = AgentMemory::AuditEvent.order(:id).last
-      expect(delete_event.event_type).to eq("deleted")
+      delete_event = memory.audit_events.where(event_type: "deleted").sole
       expect(delete_event.actor_kind).to eq("agent")
       expect(delete_event.actor_run).to eq(run)
       expect(delete_event.actor_user).to be_nil
@@ -167,7 +158,6 @@ RSpec.describe AgentMemory::Entry do
     it "does not emit an updated event when only deleted_at changes" do
       memory = build_memory
       memory.save!
-      initial_count = AgentMemory::AuditEvent.count
 
       memory.soft_delete_by!(owner)
 

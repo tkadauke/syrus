@@ -45,10 +45,26 @@ RSpec.describe "Visibility model conformance" do
   end
 
   it "covers every memory in every context, and every budget over lists of up to three memories" do
-    expect(cases.size).to eq(96 + 270)
-    single = cases.select { |c| c["budget"] == 1000 }
-    expect(single.map { |c| c["memories"].sole.values_at("owner", "repo", "published", "deleted") + [ c["context"] ] }.uniq.size).to eq(96)
-    expect(cases.map { |c| c["budget"] }.uniq.size).to eq(19)
+    visibility = cases.select { |example| example["budget"] == 1000 && example["memories"].one? }.map do |example|
+      example["memories"].first.values_at("owner", "repo", "published", "deleted") + [ example["context"] ]
+    end
+    flags = [ false, true ]
+    contexts = [ [], [ 0 ], [ 1 ], [ 0, 1 ] ]
+    expected = [ 0, 1 ].product([ nil, 0, 1 ], flags, flags, contexts)
+    expect(expected - visibility).to be_empty, "Missing visibility cases: #{expected - visibility}"
+
+    # Exercise every line sequence at the clipping boundaries in the model.
+    budgets = [ 0, 1, 11, 12, 13, 19, 20, 21, 24, 31, 32, 33, 40, 41, 52, 53, 60, 61 ]
+    lengths = (0..3).flat_map { |size| [ 12, 20 ].repeated_permutation(size).to_a }
+    covered = cases.filter_map do |example|
+      next unless example["context"].empty? && example["memories"].all? { |m|
+        m.values_at("owner", "repo", "published", "deleted") == [ 0, nil, false, false ]
+      }
+
+      [ example["memories"].pluck("length"), example["budget"] ]
+    end
+    missing = lengths.product(budgets) - covered
+    expect(missing).to be_empty, "Missing line lengths and byte budgets: #{missing}"
   end
 
   cases.each do |example|
