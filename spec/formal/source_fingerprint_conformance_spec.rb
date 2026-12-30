@@ -68,17 +68,14 @@ RSpec.describe "SourceFingerprint model conformance", :runtime_source do
       end
       result
     end
-    # Observe contention on the actual session mutex while the read is paused.
-    # A commit bypassing the lock reaches the swap first and fails immediately.
+    reader_mutex = nil
     allow(store).to receive(:session_mutex).and_wrap_original do |original, *args|
       mutex = original.call(*args)
-      if Thread.current[:installing]
-        installer_events << :contended if mutex.locked?
-      end
+      reader_mutex = mutex if Thread.current[:reading_status]
       mutex
     end
     allow(store).to receive(:swap!).and_wrap_original do |original, *args|
-      installer_events << :swap
+      installer_events << (reader_mutex.owned? ? :swap : :unlocked_swap)
       original.call(*args)
     end
 
@@ -87,6 +84,19 @@ RSpec.describe "SourceFingerprint model conformance", :runtime_source do
       store.status(session)["fingerprint"]
     end
     expect(reading.pop(timeout: 60)).to be(true), "status reader did not reach the manifest"
+    # Probe acquisition only when the installer enters synchronize. Looking
+    # up the mutex alone must never release the paused reader.
+    allow(reader_mutex).to receive(:synchronize).and_wrap_original do |original, &block|
+      next original.call(&block) unless Thread.current[:installing]
+
+      if reader_mutex.try_lock
+        reader_mutex.unlock
+        installer_events << :uncontended
+      else
+        installer_events << :contended
+      end
+      original.call(&block)
+    end
     installer = Thread.new do
       Thread.current[:installing] = true
       store.commit(session, transfer: "new-head", parts: 1, head: "new-head", fingerprint: new_fingerprint)
@@ -97,7 +107,7 @@ RSpec.describe "SourceFingerprint model conformance", :runtime_source do
     expect(installer_events.pop(timeout: 60)).to eq(:contended), "installer did not wait for the manifest reader"
     release_read << true
     expect(status_reader.value).to eq(old_fingerprint)
-    expect(installer_events.pop(timeout: 60)).to eq(:swap), "installer did not swap the tree after the read"
+    expect(installer_events.pop(timeout: 60)).to eq(:swap), "installer must hold the reader's lock during the tree swap"
     installer.value
     expect(store.status(session)["fingerprint"]).to eq(new_fingerprint)
     expect(tree.join("a.swift").read).to eq("new")
