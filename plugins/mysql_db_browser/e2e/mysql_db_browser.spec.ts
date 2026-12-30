@@ -219,6 +219,16 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await expect(page.getByRole("columnheader", { name: "Connection" })).toBeVisible()
   await expect(page.getByRole("columnheader", { name: "Actions" })).toBeVisible()
 
+  await test.step("the confirmation carries the Delete button's danger color", async () => {
+    const remove = connectionRow.getByRole("button", { name: "Delete" })
+    const danger = await remove.evaluate((button) => getComputedStyle(button).backgroundColor)
+    await remove.click()
+    const dialog = page.getByRole("dialog", { name: new RegExp(connectionLabel) })
+    await expect(dialog.getByRole("button", { name: "Confirm" })).toHaveCSS("background-color", danger)
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   await connectionRow.getByRole("button", { name: "Connect" }).click()
   await expect(page.getByRole("heading", { name: `Browsing ${connectionLabel}` })).toBeVisible()
 
