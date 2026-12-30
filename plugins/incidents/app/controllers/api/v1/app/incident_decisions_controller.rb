@@ -14,6 +14,44 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def work
+          id = Integer(params[:link_id], 10) if params[:link_id]
+          render json: ::Incidents::Work.new(params[:id]).list(link_id: id)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def link_work
+          args = params.permit(:target_type, :target_ref, :relationship, :certainty, :rationale, :show_recovery).to_h.symbolize_keys
+          render json: ::Incidents::Work.new(params[:id]).link(**args)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def unlink_work
+          render json: ::Incidents::Work.new(params[:id]).unlink(link_id: params[:link_id])
+        end
+
+        def backlinks
+          type = params.require(:target_type)
+          ref = params.require(:target_ref)
+          scope = ::Incidents::Policy.new(@human)
+          target = ::Incidents::WorkTargets.new(@human, scope).resolve(type, ref)
+          raise ActiveRecord::RecordNotFound unless target
+
+          links = ::Incidents::Work.backlinks(scope, type, ref).map do |row|
+            label = [ row[:display_id], row[:title], I18n.t("incidents.relations.#{row[:relationship]}"),
+              (I18n.t("incidents.relations.#{row[:certainty]}") if row[:certainty]) ].compact.join(" · ")
+            { label: label, path: row[:path] }
+          end
+          if %w[job failure].include?(type)
+            query = { from: type, ref: ref, repo: target[:repository_id] }.compact.to_query
+            links << { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" }
+            links << { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+          end
+          render json: { links: links }
+        end
+
         def linked_incidents
           records = ::Incidents::ChatLink.context(@human, params[:group_id]).order(id: :desc)
           render json: { incidents: records.map { |row|
@@ -204,7 +242,8 @@ module Api
         end
 
         def filing
-          ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h,
+          source = params.permit(:from, :ref, :relation).to_h if params[:from]
+          ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h, source: source,
             rationale: params.require(:rationale), evidence: params.require(:evidence))
         end
 

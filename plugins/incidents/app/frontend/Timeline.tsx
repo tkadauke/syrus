@@ -1,3 +1,4 @@
+import { Work } from "./Work"
 import { useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -77,7 +78,7 @@ export function useTimelineComposer() {
   return { draft, comment, setComment, attachment, reset }
 }
 
-export function Timeline({ reference, composer }: { reference: string; composer: ReturnType<typeof useTimelineComposer> }) {
+export function Timeline({ reference, composer, planned = false }: { reference: string; planned?: boolean; composer: ReturnType<typeof useTimelineComposer> }) {
   const { t } = useT("incidents")
   const [params, setParams] = useSearchParams()
   const [posted, setPosted] = useState(0)
@@ -85,6 +86,7 @@ export function Timeline({ reference, composer }: { reference: string; composer:
   const client = useQueryClient()
   const endpoint = "/api/v1/app/incidents/" + reference + "/timeline"
   const mediaEndpoint = "/api/v1/app/incidents/" + reference + "/media"
+  const work = params.has("work")
   const gallery = params.has("media")
   const thread = params.get("entry")
   const digest = params.has("digest")
@@ -95,6 +97,7 @@ export function Timeline({ reference, composer }: { reference: string; composer:
   const url = (gallery ? mediaEndpoint : endpoint) + "?" + query
   const { data, isError } = useQuery({
     queryKey: ["incidents", "timeline", url],
+    enabled: !work,
     queryFn: async ({ signal }): Promise<Page> => {
       if (!gallery) return getJson<Page>(url, { signal })
       const result = await getJson<GalleryPage>(url, { signal })
@@ -131,6 +134,35 @@ export function Timeline({ reference, composer }: { reference: string; composer:
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["incidents"] })
   })
+  const navigation = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-semibold">{t(work ? "work" : gallery ? "media" : "timeline")}</h2>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" aria-pressed={!work && !gallery && !digest && !thread} onClick={() => navigate({})}>
+          {t("allEntries")}
+        </Button>
+        <Button variant="secondary" aria-pressed={digest} onClick={() => navigate({ digest: "1" })}>
+          {t("digest")}
+        </Button>
+        <Button variant="secondary" aria-pressed={gallery} onClick={() => navigate({ media: "1" })}>
+          {t("media")}
+        </Button>
+        <Button variant="secondary" aria-pressed={work} onClick={() => navigate({ work: "1" })}>
+          {t("work")}
+        </Button>
+      </div>
+    </div>
+  )
+  const from = params.get("from")
+  const ref = params.get("ref")
+  const source = (from === "job" || from === "failure") && ref ? { from, ref } : undefined
+  if (work)
+    return (
+      <section id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
+        {navigation}
+        <Work key={reference + from + ref} reference={reference} planned={planned} source={source} />
+      </section>
+    )
   if (isError) return <p role="alert">{t("unavailable")}</p>
   if (!data?.items) return <Skeleton className="h-16" />
   const active = data.items.find((item) => item.entry_id && item.entry_id === draft.entry_id)
@@ -157,20 +189,7 @@ export function Timeline({ reference, composer }: { reference: string; composer:
   const date = (value: string) => new Date(value).toLocaleString()
   return (
     <section id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{t(gallery ? "media" : "timeline")}</h2>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" aria-pressed={!gallery && !digest && !thread} onClick={() => navigate({})}>
-            {t("allEntries")}
-          </Button>
-          <Button variant="secondary" aria-pressed={digest} onClick={() => navigate({ digest: "1" })}>
-            {t("digest")}
-          </Button>
-          <Button variant="secondary" aria-pressed={gallery} onClick={() => navigate({ media: "1" })}>
-            {t("media")}
-          </Button>
-        </div>
-      </div>
+      {navigation}
       <Card>
         <form
           {...(draft.operation === "comment" ? attachment.handlers : {})}

@@ -17,6 +17,8 @@ export type SidebarPluginPage = {
   /** Whether to also show the generic, unfiltered "All <label>" link above the page's own smart folders. Defaults to true. */
   smart_folder_all_link?: boolean
   /** Endpoint returning {"count": n}; polled to badge the nav entry. */
+  backlinks_api_path?: string
+  backlink_types?: string[]
   badge_api_path?: string | null
 }
 
