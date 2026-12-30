@@ -115,7 +115,8 @@ RSpec.describe DesignDocs::ReviewSuggestion do
 
     result = described_class.accept(suggestion: reviewed, user: owner)
 
-    expect(marker_lost.reload).to have_attributes(state: "stale", conflict_reason: be_present)
+    # The displayed reason is the only persisted distinction between marker failures.
+    expect(marker_lost.reload).to have_attributes(state: "stale", conflict_reason: include(location.status))
     expect(marker_lost.anchor.reload).to have_attributes(status: "stale", stale_as_of_version: result.version)
   end
 
@@ -235,7 +236,7 @@ RSpec.describe DesignDocs::ReviewSuggestion do
     expect(location.status).to eq("duplicated")
 
     expect { DesignDocs::NormalizeAnchorMarkers.call(design_doc: doc) }.not_to raise_error
-    expect(suggestion.reload).to have_attributes(state: "stale", conflict_reason: be_present)
+    expect(suggestion.reload).to have_attributes(state: "stale", conflict_reason: include(location.status))
     expect(doc.reload.markdown).not_to include(suggestion.anchor.marker_id)
   end
 

@@ -1586,7 +1586,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error", "code")).to eq("blank_canonical_body")
-    expect(parse_body.dig("error", "message")).to be_present
+    # The error code identifies the conflict, but only the message tells the reviewer how to recover.
+    expect(parse_body.dig("error", "message")).to include("Restore nonblank content")
     expect(doc.reload.markdown).to eq(marker_only)
     expect(doc.current_version_id).to eq(before[:current_version_id])
     expect(doc.versions.count).to eq(before[:versions])
