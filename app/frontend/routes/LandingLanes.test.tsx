@@ -228,12 +228,35 @@ describe("landing lanes", () => {
       for (const [slug, href] of [["EPIC-72", "/epics/7"], ["JOB-10", "/jobs/10"]]) {
         const link = screen.getByRole("link", { name: slug })
         expect(link).toHaveAttribute("href", href)
-        fireEvent.click(screen.getByRole("button", { name: "Copy " + slug + " to clipboard" }))
+        const copy = screen.getByRole("button", { name: "Copy " + slug + " to clipboard" })
+        // jsdom leaves the native button click to the test after an uncancelled keydown.
+        expect(fireEvent.keyDown(copy, { key: "Enter" })).toBe(true)
+        expect(fireEvent.keyDown(copy, { key: " " })).toBe(true)
+        fireEvent.click(copy)
         expect(writeText).toHaveBeenCalledWith(slug)
+        expect(screen.queryByRole("dialog", { name: "Actions for " + slug })).not.toBeInTheDocument()
         fireEvent.keyDown(link, { key: "Enter" })
         expect(await screen.findByRole("dialog", { name: "Actions for " + slug })).toBeInTheDocument()
         fireEvent.keyDown(document, { key: "Escape" })
       }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("copies directly on touch while tapping the lane slug still opens actions", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }))
+    try {
+      render(<LandingLanesPage payload={payload} />, { wrapper: wrapper() })
+      for (const slug of ["JOB-10", "EPIC-72", "JOB-11"]) {
+        fireEvent.click(screen.getByRole("button", { name: "Copy " + slug + " to clipboard" }))
+        expect(writeText).toHaveBeenCalledWith(slug)
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      }
+      fireEvent.click(screen.getByRole("link", { name: "JOB-10" }))
+      expect(await screen.findByRole("dialog", { name: "Actions for JOB-10" })).toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
     }

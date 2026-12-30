@@ -194,9 +194,12 @@ function LaneSlug({ href, id, kind, slug }: { href: string; id: number; kind: "j
   const prefixed = useRoutePrefixedPath()
   const path = prefixed(href)
   return (
-    <SlugHoverCard href={path} id={id} kind={kind}>
-      <LinkedCopyableSlug href={path} slug={slug} tone="default" />
-    </SlugHoverCard>
+    <LinkedCopyableSlug
+      href={path}
+      slug={slug}
+      tone="default"
+      wrapLink={(link) => <SlugHoverCard href={path} id={id} kind={kind}>{link}</SlugHoverCard>}
+    />
   )
 }
 
