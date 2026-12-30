@@ -398,17 +398,34 @@ describe("Activity shell", () => {
         }
       ]
     }))
-    const group = { members, origin_count: 2, snapshot: "reviewed" }
     const before = { pending_count: 1, raw_pending_count: 7, blocked_agent_count: 2 }
     const after = { pending_count: 1, raw_pending_count: 3, blocked_agent_count: 1 }
-    let saved = false
-    const remaining = members.filter((member) => member.origin.id === 2)
-    vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => ({
-      requests: saved ? [{ ...remaining[0], group: { members: remaining, origin_count: 1, snapshot: "next" } }] : [{ ...members[0], group }],
-      summary: saved ? after : before,
-      pagination: { page: 1, per_page: 5, total: 1, total_pages: 1 }
-    }))
-    vi.spyOn(permissionApi, "fetchPermissionRequestCount").mockImplementation(async () => ({ summary: saved ? after : before }))
+    let remaining = members
+    const currentSummary = () => {
+      if (remaining === members) return before
+      if (!remaining.length) return { pending_count: 0, raw_pending_count: 0, blocked_agent_count: 0 }
+      return { ...after, raw_pending_count: remaining.length }
+    }
+    vi.mocked(permissionApi.decidePermissionRequest).mockImplementation(async (id) => {
+      const approved = remaining.find((member) => member.id === id)!
+      remaining = remaining.filter((member) => member.id !== id)
+      return { request: { ...approved, state: "confirming" } }
+    })
+    vi.spyOn(permissionApi, "batchDecidePermissionRequests").mockImplementation(async (ids) => {
+      const denied = remaining.filter((member) => ids.includes(member.id))
+      remaining = remaining.filter((member) => !ids.includes(member.id))
+      return { requests: denied.map((member) => ({ ...member, state: "rejected" })) }
+    })
+    vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => {
+      const group = {
+        members: remaining,
+        origin_count: new Set(remaining.map((member) => member.origin.id)).size,
+        snapshot: remaining.map((member) => member.id).join("-")
+      }
+      const requests = remaining.length ? [{ ...remaining[0], group }] : []
+      return { requests, summary: currentSummary(), pagination: { page: 1, per_page: 5, total: requests.length, total_pages: 1 } }
+    })
+    vi.spyOn(permissionApi, "fetchPermissionRequestCount").mockImplementation(async () => ({ summary: currentSummary() }))
     vi.spyOn(window, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ preview: { valid: true, additional_matches: 3 } }), {
@@ -416,7 +433,7 @@ describe("Activity shell", () => {
         })
     )
     vi.spyOn(permissionApi, "smartDecidePermissionRequest").mockImplementation(async () => {
-      saved = true
+      remaining = members.filter((member) => member.origin.id === 2)
       return { request: { ...members[0], state: "confirming" }, additional_resolved: 3 }
     })
     const { client } = renderChrome()
@@ -437,11 +454,24 @@ describe("Activity shell", () => {
     expect(first.getByText(/Chat #1/)).toBeVisible()
     fireEvent.click(first.getByRole("button", { name: "Confirm" }))
     expect(await panel.findByText("Additional requests resolved: 3")).toBeVisible()
-    expect(await panel.findByRole("button", { name: /3 requests/ })).toBeVisible()
+    const nextGroup = await panel.findByRole("button", { name: "3 requests · 1 origin" })
+    expect(nextGroup).toBeVisible()
     expect(panel.queryByTestId("permission-request-1")).toBeNull()
     await waitFor(() => expect(trigger.getAttribute("aria-label")).toMatch(/Approvals, 1 pending.*1 blocked/))
     expect(client.getQueryData(["permission_requests", "count"])).toEqual({ summary: after })
     expect(client.getQueryState(["permission_requests", "detail", 90])?.isInvalidated).toBe(true)
+
+    fireEvent.click(nextGroup)
+    if (isMobile) {
+      fireEvent.click(within(panel.getByTestId("permission-request-2")).getByRole("button", { name: "Allow once" }))
+      const pair = await panel.findByRole("button", { name: /2 requests/ })
+      expect(panel.queryByText("Additional requests resolved: 3")).toBeNull()
+      expect(pair).toHaveAccessibleName("2 requests · 1 origin")
+      fireEvent.click(pair)
+    }
+    fireEvent.click(panel.getByRole("button", { name: isMobile ? "Deny all 2" : "Deny all 3" }))
+    expect(await panel.findByText("No permission requests need attention.")).toBeVisible()
+    expect(panel.queryByText("Additional requests resolved: 3")).toBeNull()
   })
 
   it("retires a resolved approval even when the refreshed inbox still includes it", async () => {
