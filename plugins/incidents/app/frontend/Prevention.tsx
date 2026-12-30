@@ -17,9 +17,27 @@ type Item = {
   rationale: string | null
   overdue: boolean
   decision_needed: boolean
+  needs_attachment?: boolean
 }
 
 export type PreventionPage = { follow_ups: Item[]; owners: [number, string][]; responding: boolean }
+
+function AttachFiledJob({ item, endpoint }: { item: Item; endpoint: string }) {
+  const { t } = useT("incidents")
+  const client = useQueryClient()
+  const attach = useMutation({
+    mutationFn: () => postJson(endpoint + "/disposition", { disposition: "attach", follow_up_id: item.id }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["incidents"] })
+  })
+  return (
+    <>
+      <Button disabled={attach.isPending} onClick={() => attach.mutate()}>
+        {t("prevention.attach")}
+      </Button>
+      {attach.isError && <p role="alert">{t("workError")}</p>}
+    </>
+  )
+}
 
 function Decision({ item, owners, endpoint }: { item?: Item; owners: PreventionPage["owners"]; endpoint: string }) {
   const { t } = useT("incidents")
@@ -128,7 +146,10 @@ export function Prevention({ page, endpoint }: { page: PreventionPage; endpoint:
             </p>
             {item.decision_needed && <p>{t("prevention.replace")}</p>}
             {item.rationale && <p>{item.rationale}</p>}
-            {page.responding && (item.link_id || item.decision_needed) && <Decision item={item} owners={page.owners} endpoint={endpoint} />}
+            {page.responding && item.needs_attachment && <AttachFiledJob item={item} endpoint={endpoint} />}
+            {page.responding && !item.needs_attachment && (item.link_id || item.decision_needed) && (
+              <Decision item={item} owners={page.owners} endpoint={endpoint} />
+            )}
           </li>
         ))}
       </ul>

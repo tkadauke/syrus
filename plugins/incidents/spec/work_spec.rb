@@ -207,11 +207,15 @@ RSpec.describe "Incident work", type: :request do
     JSON.parse(invoke("list_outstanding_incident_work").content.first.fetch(:text)).fetch("follow_ups")
   end
 
-  it "binds only this chat's normal pending Job, without inferring priority or allowing confirmation" do
+  def propose_job
     result = Mcp::Tools::ProposeJobTool.call(repo: repo.slug, title: "Prevent stalls", description: "Add regression",
       planned_execution: { capabilities: { os: [ "linux" ] } }, server_context: { chat_session: chat })
     expect(result).not_to be_error
-    proposal = chat.proposals.sole
+    chat.proposals.sole
+  end
+
+  it "binds only this chat's normal pending Job, without inferring priority or allowing confirmation" do
+    proposal = propose_job
     args = assignment.merge(proposal_slug: proposal.slug)
     name = "propose_incident_follow_up"
     expect(invoke(name, **args, priority: "urgent")).to be_error
@@ -228,6 +232,48 @@ RSpec.describe "Incident work", type: :request do
     2.times { Incidents::FollowUpFiling.attach(job_id: filed.id) }
     expect(Incidents::WorkLink.sole).to have_attributes(target_ref: filed.id.to_s, relationship: "prevents")
     expect(outstanding.sole).to include("status" => "pending", "job_id" => filed.id, "owner_user_id" => user.id)
+  end
+
+  it "lets a remaining responder recover a filed Job after the proposer leaves" do
+    peer = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: peer, role: "write")
+    Incidents::Responder.create!(incident: incident, user_id: peer.id)
+    proposal = propose_job
+    expect(invoke("propose_incident_follow_up", **assignment, owner_user_id: peer.id, proposal_slug: proposal.slug)).not_to be_error
+    args = { disposition: "attach", follow_up_id: outstanding.sole.fetch("id") }
+    expect(invoke("set_incident_disposition", **args)).to be_error
+    post "/api/v1/app/incidents/#{incident.id}/participants", params: { operation: "leave" }, as: :json
+    expect(response.status).to eq(200), response.body
+    filed = ChatProposalFiler.new(user: user, repository: repo).file!([ proposal ]).jobs.sole
+    expect(Incidents::WorkLink.count).to eq(0)
+    expect(invoke("set_incident_disposition", **args)).to be_error
+
+    sign_in_as(peer)
+    get path
+    expect(response.parsed_body.fetch("follow_ups").sole).to include("status" => "pending", "job_id" => filed.id, "needs_attachment" => true)
+    filed.update_columns(state: "closed", closure_reason: "cancelled")
+    get path
+    expect(response.parsed_body.fetch("follow_ups").sole).to include("status" => "cancelled", "decision_needed" => true)
+    post "#{path}/disposition", params: args, as: :json
+    expect(response.status).to eq(200), response.body
+    link = Incidents::WorkLink.sole
+    expect(link.author.fetch("user_id")).to eq(peer.id)
+    expect(link.target_ref).to eq(filed.id.to_s)
+    expect(Incidents::FollowUp.sole).to have_attributes(work_link: link, owner_user_id: peer.id, due_on: Date.yesterday)
+    get path
+    expect(response.parsed_body.fetch("follow_ups").sole).to include("link_id" => link.id, "decision_needed" => true)
+  end
+
+  it "clears landed emergency and hotfix Jobs from outstanding work" do
+    fix = Factories.job_record(repository: repo)
+    id = link(source.merge(target_ref: fix.id.to_s, relationship: "prevents"))
+    %w[emergency_landed hotfix_sync_landed].each do |reason|
+      fix.update_columns(state: "closed", closure_reason: reason)
+      expect(outstanding).to be_empty
+      get path
+      expect(response.parsed_body.fetch("follow_ups").sole).to include("status" => "merged", "decision_needed" => false)
+      expect(invoke("set_incident_disposition", **assignment, link_id: id, disposition: "track", replacement_job_id: fix.id)).to be_error
+    end
   end
 
   it "uses live outcomes and returns cancelled prevention to its owner until a reasoned decision" do
