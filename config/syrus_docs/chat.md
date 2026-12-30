@@ -143,7 +143,11 @@ original single-target behavior, or a plural array param
 pending action per id. Passing both or neither is rejected before anything is
 created. `close_job` is deliberately single-target: it requires a registered
 semantic reason and any references or note declared by that reason, so each
-Job's evidence remains explicit. `approve_job` and `unapprove_job` keep executing immediately and
+Job's evidence remains explicit. Only the current execution owner or an
+administrator can close a Job. Syrus rechecks this permission before cancelling
+work or closing the Job, including when the request omits `operation`.
+
+`approve_job` and `unapprove_job` keep executing immediately and
 synchronously for a single `job_id` (unchanged behavior, no pending action
 at all), but a `job_ids` array now goes through the same grouped
 pending-confirmation path where applicable, since batching several
@@ -972,6 +976,53 @@ explicit last resort, `manual_agentic_run` accepts `github_access: true` plus
 provider-verifiable `expected_outcomes`. The confirmation identifies the
 repository, GitHub App identity, permissions, credential use, external-write
 risk, and whether destructive operations were separately requested.
+
+Confirmation starts a `break_glass_repair` Workflow on a worker advertising
+`toolchain:gh_broker`. A failed `gh` check blocks the repair agent. Each repair
+Run stops at 15 minutes or 100 provider-reported tool calls and requires
+operator review if either limit is reached.
+Distributed graders use their own target requirements and can run on workers
+without the broker capability.
+
+With `base: failed_workflow_workspace`, Syrus prefers a capable worker with
+access to the failed workspace. The repair gets a writable copy including
+staged, unstaged and untracked files. The original stays untouched.
+Before each step, Syrus replaces local Git settings with a clean configuration
+and disables hooks. The repair stops if Git metadata redirects exclude-file
+writes outside the checkout. The agent must explicitly commit the intended
+repairs in this copy.
+Syrus skips the push if the snapshot HEAD is unchanged. With push enabled,
+a committed revert can still be published even if it removes the entire PR diff.
+If the workspace is gone, Syrus restores a published snapshot, checkpoint
+or recorded PR head and warns the agent that local edits are missing.
+The repair stops if copying fails or no verified source is available.
+
+The repair reserves the Job and the locks held by its waiting work. A running
+unit must finish before the repair can start. While the repair is queued,
+blocked, or running, automatic reconciliation skips the Job and retries wait.
+If a repair with GitHub access fails, start a new repair and confirm its
+permissions again. Retry and Resume cannot reuse the original grant.
+
+To grant the active repair Step state tools for this Job, request
+`state_mutations: true` with `github_access: true` and confirm the listed
+permissions. GitHub access alone leaves state mutations disabled.
+When push is enabled, the confirmation fixes the repository, branch and PR.
+Changing the target stops publication and requires a new confirmation.
+`job_transition` uses the same 13 events as `force_state_transition`.
+`workflow_transition`, `step_transition`, and `run_transition` require an event
+permitted in the current state. The agent can use `release_lock` for a stale
+or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
+for one stale Workflow, and `reenqueue_work` for one queued Run.
+Syrus records the queue job ID before dispatch. If the journal transaction
+rolls back, Syrus discards the request. The ID alone does not confirm delivery.
+`set_column` accepts only the Job's `branch_name` or `pr_number` and requires
+both the expected old value and the new value. Each successful operation
+records one journal entry under the confirming administrator's identity.
+
+Syrus records who confirmed manual and break-glass runs. For break-glass
+writes, it also records how to undo each change. The GitHub broker supports
+issue and PR edits, labels, new comments, branch updates, and Git pushes.
+It refuses writes for which it cannot record an inverse.
 
 The credential exists only for that manual Run, is scoped to the Job's
 repository, and is removed when the agent invocation ends. Authenticated

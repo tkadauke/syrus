@@ -10,6 +10,7 @@ class Run < ApplicationRecord
   # row by Steps::Base#ensure_run_still_active!. Nil when the Run was not
   # claimed by a RunJob in this process.
   attr_accessor :claimed_execution_attempt
+  attr_accessor :agent_budget
   # Thread-local list of Runs created while a RunJob drives their Workflow
   # inline, and therefore not enqueued (see #enqueue_run_job).
   INLINE_HELD_RUN_IDS = :syrus_inline_held_run_ids
@@ -400,8 +401,10 @@ class Run < ApplicationRecord
     true
   end
 
-  def reenqueue!(ignore_workflow_affinity: false)
-    enqueue_run_job(force: true, ignore_workflow_affinity: ignore_workflow_affinity)
+  # A transactional caller can take responsibility for dispatching the
+  # routed job once its audit record commits.
+  def reenqueue!(ignore_workflow_affinity: false, &dispatch)
+    enqueue_run_job(force: true, ignore_workflow_affinity: ignore_workflow_affinity, &dispatch)
   end
 
   def distributed_parallel_run?
@@ -508,7 +511,10 @@ class Run < ApplicationRecord
     return block_for_missing_capable_worker!(decision) if decision.blocked?
 
     record_run_queue_decision!(decision)
-    RunJob.set(queue: decision.queue_name, priority: solid_queue_priority).perform_later(id)
+    options = { queue: decision.queue_name, priority: solid_queue_priority }
+    return yield RunJob.new(id), options if block_given?
+
+    RunJob.set(**options).perform_later(id)
   end
 
   def workflow_template_class

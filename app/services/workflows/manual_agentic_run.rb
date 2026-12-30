@@ -8,12 +8,14 @@ module Workflows
   class ManualAgenticRun < Base
     def self.trigger_kind = "manual_agentic_run"
 
+    def self.skip_push?(workflow) = workflow.artifact("manual_agentic_run_push") == false
+
     def self.steps_for(job)
       chain = [
         "prepare",
         Workflows::RetryUntil.new(
           max_iterations: AppSetting.grade_max_iterations,
-          repair: [ :manual_agentic_run ],
+          repair: [ trigger_kind.to_sym ],
           check: [ :grader_fanout, :grader_collect ]
         ),
         "summarize_amend",

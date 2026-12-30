@@ -15,6 +15,7 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
       reason: `The failed workflow contains useful work. ${"Review it carefully. ".repeat(30)}`,
       push: false,
       github_access: true,
+      state_mutations: true,
       destructive_github_operations: false,
       expected_outcomes: { remote_branch: { name: "repair", sha: "a".repeat(40) } }
     },
@@ -61,6 +62,7 @@ describe("manual_agentic_run tool card", () => {
 
     expect(screen.getByText("Authenticated GitHub access").parentElement).toHaveTextContent("true")
     expect(screen.getByText("Destructive operations").parentElement).toHaveTextContent("separately confirmed")
+    expect(screen.getByText(/approve this Job/i)).toHaveTextContent("release locks")
     expect(screen.getByText(/limited to this repository/i)).toBeInTheDocument()
     expect(screen.getByText("Expected remote outcomes")).toBeInTheDocument()
   })
@@ -80,6 +82,7 @@ describe("manual_agentic_run tool card", () => {
     expect(screen.getByText("false")).toBeInTheDocument()
     expect(screen.getByText("Authenticated GitHub access")).toBeInTheDocument()
     expect(screen.getByText("unavailable")).toBeInTheDocument()
+    expect(screen.getByText(/approve this Job/i)).toHaveTextContent("release locks")
     expect(screen.getByText(/limited to this repository/i)).toBeInTheDocument()
     expect(screen.getByText(/temporary workspace is deleted/i)).toHaveTextContent("get_job_diff")
     expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)

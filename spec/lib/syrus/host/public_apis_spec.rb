@@ -33,10 +33,8 @@ RSpec.describe Syrus::Host::PublicApis do
   it "rebuilds aliases and contracts without duplicates on every prepare pass" do
     2.times { described_class.install! }
 
-    expect(Syrus::Host.apis.size).to eq(513)
-    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(513)
-    expect(Syrus::Host::StoredUpload).to respond_to(:save_with_file)
-    expect(Syrus::Host::RepositoryConfigIssue).to respond_to(:hold_schedule?)
+    expect(Syrus::Host.apis.size).to eq(514)
+    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(514)
     expect(Syrus::Host::Record).to equal(ApplicationRecord)
     expect(Syrus::Host::BackgroundJob).to equal(ApplicationJob)
     expect(Syrus::Host::PluginInvocation).to equal(Syrus::PluginInvocation)

@@ -21,6 +21,19 @@ a pure decision made under WorkflowWorkspace's preparation lock.
 namespace SyrusModel
 namespace WorkspaceCheckoutSource
 
+/-- A failed tree is usable only on its owning storage. A failed snapshot
+    must stop the repair. Only absence permits a verified durable retry. -/
+inductive RepairSource where
+  | snapshot | retryFromSource | unavailable
+  deriving DecidableEq, Repr
+
+def repair (blocked localTree snapshotComplete durableAvailable durableMatches : Bool) : RepairSource :=
+  if blocked then .unavailable
+  else if localTree then
+    if snapshotComplete then .snapshot else .unavailable
+  else if durableAvailable && durableMatches then .retryFromSource
+  else .unavailable
+
 inductive Requirement where
   | fresh | followUp | checkpoint | recovery | integration
   deriving DecidableEq, Repr

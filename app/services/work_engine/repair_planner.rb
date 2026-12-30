@@ -56,7 +56,7 @@ module WorkEngine
     end
 
     def call
-      result.issues.map { |issue| policy_for(issue).plan }
+      BreakGlass::Fence.unfenced(result.issues).map { |issue| policy_for(issue).plan }
     end
 
     private

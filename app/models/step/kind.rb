@@ -46,6 +46,8 @@ class Step
     #   role is not the default implementer. Both core and plugin-owned
     #   agentic steps declare specialized roles here.
     #
+    # required_toolchain: worker class retained when retry changes the workflow trigger.
+    #
     # worker_checks: worker environment smoke checks this step needs beyond
     #   the ones every Run needs, as `{ name:, command: [...] }` hashes. Each
     #   command runs at worker boot (WorkerEnvironmentSmoke); a worker whose
@@ -68,7 +70,7 @@ class Step
                         :resource_profile_fallback_step_kinds, :resource_profile_default_overrides, :waits_for_terminal_step_kind,
                         :review_gate, :panel_capable, :reviewer_target_required, :runtime_inserted,
                         :outcome_override_collector_kind, :placement_policy, :worker_checks,
-                        :worker_checks_resolver) do
+                        :worker_checks_resolver, :required_toolchain) do
       def initialize(kind:, handler:, label:, style:, agentic:,
                      required_mcp_tools: [],
                      dynamic_required_mcp_tools: nil,
@@ -91,7 +93,7 @@ class Step
                      outcome_override_collector_kind: nil,
                      placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE,
                      worker_checks: [],
-                     worker_checks_resolver: nil)
+                     worker_checks_resolver: nil, required_toolchain: nil)
         repair_semantics ||= agentic ? :agentic : :operator_review
         worker_checks = Array(worker_checks).map { |check| check.to_h.transform_keys(&:to_s).freeze }.freeze
         resource_profile_step_kinds ||= [ kind ]
@@ -350,6 +352,8 @@ class Step
                 reconcile_strategy: :merge_train_land),
       Entry.new(kind: "manual",             handler: "Manual",             label: "Manual",                     style: "bg-gray-100 text-gray-700",   agentic: true),
       Entry.new(kind: "manual_agentic_run", handler: "ManualAgenticRun",   label: "Manual agentic run",         style: "bg-fuchsia-100 text-fuchsia-700", agentic: true),
+      Entry.new(kind: "break_glass_repair", handler: "ManualAgenticRun", label: "Break-glass repair", style: "bg-fuchsia-100 text-fuchsia-700", agentic: true,
+                required_toolchain: "gh_broker", agent_role: AgentRole::WORKFLOW_BREAK_GLASS_REPAIR, worker_checks: [ { name: "gh" } ]),
       Entry.new(kind: "dependency_audit",   handler: "DependencyAudit",   label: "Dependency audit",           style: "bg-orange-100 text-orange-700", agentic: false,
                 fail_policy: :advance,
                 repair_semantics: :deterministic_idempotent),

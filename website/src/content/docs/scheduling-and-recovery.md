@@ -119,6 +119,8 @@ dependencies. It is unavailable when the Job already has a pull request,
 even if a follow-up produced no changes. In the Job header, choose
 **More actions (⋯)** → **Abandon Job** and confirm to cancel active
 work and close the Job as cancelled. Neither repair is available after landing or deployment.
+Only the current execution owner or an administrator can close a Job.
+Syrus checks this again when you confirm a closure in chat.
 After either closure, reopen the Job before retrying a failed step or resuming a session.
 
 Use **Hold relaunches** to pause scheduled retries, queued relaunches or a
@@ -251,6 +253,59 @@ break-glass GitHub access. This requires a separate confirmation that names the
 repository, GitHub App identity, requested permissions, expected remote
 outcomes, and external-write risk; destructive operations require an additional
 explicit declaration.
+
+Confirmation starts a `break_glass_repair` Workflow. Its repair agent stops
+after 15 minutes or 100 provider-reported tool calls per Run, whichever comes
+first. Exhausting either budget requires operator review.
+
+With `base: failed_workflow_workspace`, Syrus prefers a capable worker with
+access to the failed workspace. The repair gets a writable copy including
+staged, unstaged and untracked files. The original stays untouched.
+Before each step, Syrus replaces local Git settings with a clean configuration
+and disables hooks. The repair stops if Git metadata redirects exclude-file
+writes outside the checkout. The agent must explicitly commit the intended
+repairs in this copy.
+Syrus skips the push if the snapshot HEAD is unchanged. With push enabled,
+a committed revert can still be published even if it removes the entire PR diff.
+If the workspace is gone, Syrus restores a published snapshot, checkpoint
+or recorded PR head and warns the agent that local edits are missing.
+The repair stops if copying fails or no verified source is available.
+
+The repair reserves the Job and the locks held by its waiting work. A running
+unit must finish before the repair can start. While the repair is queued,
+blocked, or running, automatic reconciliation skips the Job and retries wait.
+If a repair with GitHub access fails, start a new repair and confirm its
+permissions again. Retry and Resume cannot reuse the original grant.
+
+To grant the active repair Step state tools for this Job, request
+`state_mutations: true` with `github_access: true` and confirm the listed
+permissions. GitHub access alone leaves state mutations disabled.
+When push is enabled, the confirmation fixes the repository, branch and PR.
+Changing the target stops publication and requires a new confirmation.
+`job_transition` uses the same 13 events as `force_state_transition`.
+`workflow_transition`, `step_transition`, and `run_transition` require an event
+permitted in the current state. The agent can use `release_lock` for a stale
+or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
+for one stale Workflow, and `reenqueue_work` for one queued Run.
+Syrus records the queue job ID before dispatch. If the journal transaction
+rolls back, Syrus discards the request. The ID alone does not confirm delivery.
+`set_column` accepts only the Job's `branch_name` or `pr_number` and requires
+both the expected old value and the new value. Each successful operation
+records one journal entry under the confirming administrator's identity.
+
+Syrus records who confirmed manual and break-glass runs. For break-glass
+writes, it also records how to undo each change. The GitHub broker supports
+issue and PR edits, labels, new comments, branch updates, and Git pushes.
+It refuses writes for which it cannot record an inverse.
+
+Run a separate worker built from your matching worker image with
+`docker build -f Dockerfile.break-glass --build-arg WORKER_IMAGE=<worker-image> -t syrus-worker-break-glass .`.
+This image installs the GitHub CLI and advertises `toolchain:gh_broker`.
+Keep that token if you override `SYRUS_WORKER_CAPABILITIES`. Without a live
+broker worker, the repair waits. A failed `gh` check blocks the repair agent.
+Distributed graders keep their own platform and toolchain requirements. For
+example, a Linux broker can run the repair while a regular macOS worker runs
+a macOS grader.
 
 Syrus mints a short-lived credential for that Run and repository only, exposes
 authenticated repository-scoped `gh api` and Git transport only inside the
