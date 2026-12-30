@@ -53,7 +53,7 @@ function chatUpdates(calls: Parameters<typeof fetch>[], field: string) {
   return calls
     .filter(([path, init]) => String(path) === "/api/v1/app/chats/8" && init?.method === "PATCH")
     .map(([, init]) => JSON.parse(String(init?.body)).chat)
-    .filter(chat => chat && field in chat)
+    .filter((chat) => chat && field in chat)
 }
 
 function mockFetchWithUploads(respond: typeof fetch) {
@@ -61,13 +61,15 @@ function mockFetchWithUploads(respond: typeof fetch) {
     if (String(input) !== "/api/v1/app/chats/8/attachments" || init?.method !== "POST") return respond(input, init)
     const file = init.body instanceof FormData && init.body.get("file")
     if (!(file instanceof File)) return Promise.resolve(jsonResponse({}, 422))
-    return Promise.resolve(jsonResponse({
-      id: 991,
-      name: file.name,
-      mime_type: file.type || "application/octet-stream",
-      size: file.size,
-      url: "/api/v1/app/chats/8/attachments/991/file"
-    }))
+    return Promise.resolve(
+      jsonResponse({
+        id: 991,
+        name: file.name,
+        mime_type: file.type || "application/octet-stream",
+        size: file.size,
+        url: "/api/v1/app/chats/8/attachments/991/file"
+      })
+    )
   })
 }
 
@@ -3509,7 +3511,10 @@ describe("pinned messages bar", () => {
     expect(within(workspace).getByRole("button", { name: "Pinned" })).toHaveClass("border-brand")
     const items = within(workspace).getAllByRole("listitem")
     for (const pin of pins) {
-      expect(items.filter(item => within(item).queryByText(pin.text)), pin.text).toHaveLength(1)
+      expect(
+        items.filter((item) => within(item).queryByText(pin.text)),
+        pin.text
+      ).toHaveLength(1)
     }
   })
 })
@@ -7445,8 +7450,8 @@ describe("scratchpad panel", () => {
     await screen.findByText("Refactor the aqueduct service")
     const sends = screen.getAllByRole("button", { name: "Send message" })
     // The empty composer cannot send, but the saved draft can.
-    expect(sends.filter(button => button.matches(":enabled"))).toHaveLength(1)
-    expect(sends.filter(button => button.matches(":disabled"))).toHaveLength(1)
+    expect(sends.filter((button) => button.matches(":enabled"))).toHaveLength(1)
+    expect(sends.filter((button) => button.matches(":disabled"))).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: /Scratch pad/ }))
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Queue" })).not.toBeInTheDocument()

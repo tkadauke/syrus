@@ -1162,9 +1162,9 @@ describe("App dashboard tables", () => {
     script.textContent = JSON.stringify(bootstrapPayload())
     document.body.appendChild(script)
     const dashboard = dashboardPayload({ subject: "job", view: "list", items: [dashboardJobItem()] })
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async input =>
-      String(input) === "/api/v1/app/setup" ? jsonResponse(setup) : dashboardResponse(dashboard, input)
-    )
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockImplementation(async (input) => (String(input) === "/api/v1/app/setup" ? jsonResponse(setup) : dashboardResponse(dashboard, input)))
 
     renderAppAt("/app-shell/dashboard/jobs?view=list")
 

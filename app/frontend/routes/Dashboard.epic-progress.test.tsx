@@ -75,12 +75,14 @@ describe("EpicProgressBar", () => {
   })
 
   it("renders one colored segment per non-zero state", () => {
-    const counts = { approved: 1, implemented: 2, queued: 0 }
-    const total = 3
+    const counts = { approved: 1, implemented: 3, queued: 0 }
+    const total = 4
     render(<EpicProgressBar epic={epicItem({ jobs_count: total, job_state_counts: counts })} />)
-    const bar = screen.getByLabelText("Approved · 1 of 3, Awaiting review · 2 of 3")
-    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), segment => segment.style.width).filter(Boolean)
-    const expected = Object.values(counts).filter(count => count > 0).map(count => `${count / total * 100}%`)
+    const bar = screen.getByLabelText("Approved · 1 of 4, Awaiting review · 3 of 4")
+    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), (segment) => segment.style.width).filter(Boolean)
+    const expected = Object.values(counts)
+      .filter((count) => count > 0)
+      .map((count) => `${(count / total) * 100}%`)
     expect(widths.sort()).toEqual(expected.sort())
   })
 })

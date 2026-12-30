@@ -92,10 +92,13 @@ describe("Dashboard column visibility menu", () => {
     fireEvent.click(screen.getByLabelText("Move Repository up"))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({
-        method: "PATCH",
-        body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository", "status"] })
-      }))
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository", "status"] })
+        })
+      )
     })
   })
 
@@ -114,10 +117,13 @@ describe("Dashboard column visibility menu", () => {
     fireEvent.drop(repositoryRow, { dataTransfer: transfer })
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({
-        method: "PATCH",
-        body: jsonRequestBody({ subject: "job", visible_columns: ["status", "repository", "priority"] })
-      }))
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["status", "repository", "priority"] })
+        })
+      )
     })
   })
 
@@ -130,10 +136,13 @@ describe("Dashboard column visibility menu", () => {
     fireEvent.click(screen.getByLabelText("Status"))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/dashboard/preferences", expect.objectContaining({
-        method: "PATCH",
-        body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository"] })
-      }))
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/dashboard/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: jsonRequestBody({ subject: "job", visible_columns: ["priority", "repository"] })
+        })
+      )
     })
   })
 })
