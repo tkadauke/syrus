@@ -7,7 +7,12 @@ import OpenWorkspaceButton from "./OpenWorkspaceButton"
 
 function LocationProbe() {
   const location = useLocation()
-  return <output aria-label="Current URL">{location.pathname}{location.search}</output>
+  return (
+    <output aria-label="Current URL">
+      {location.pathname}
+      {location.search}
+    </output>
+  )
 }
 
 describe("OpenWorkspaceButton", () => {
@@ -19,13 +24,23 @@ describe("OpenWorkspaceButton", () => {
   // feature flag; it reaches the job page through the job.workflow.actions
   // slot now.
   it("opens a terminal session for the workflow and navigates to it", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
-      session: { id: 77, name: "WF-4 workspace", working_directory: "/tmp/workflows/4", started_at: "2026-06-27T10:00:00Z", finished_at: null, outcome: null, workflow_id: 4 }
-    }))
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        session: {
+          id: 77,
+          name: "WF-4 workspace",
+          working_directory: "/tmp/workflows/4",
+          started_at: "2026-06-27T10:00:00Z",
+          finished_at: null,
+          outcome: null,
+          workflow_id: 4
+        }
+      })
+    )
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={[ "/app-shell/jobs/1" ]}>
+        <MemoryRouter initialEntries={["/app-shell/jobs/1"]}>
           <OpenWorkspaceButton prefix="/app-shell" workflow={{ id: 4, slug: "WF-4" }} />
           <LocationProbe />
         </MemoryRouter>
@@ -55,13 +70,18 @@ describe("OpenWorkspaceButton", () => {
   })
 
   it("keeps the operator on the job page and shows an inline error when creation fails", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
-      error: { code: "validation_failed", message: "This workflow workspace is not present on this storage root." }
-    }, 422))
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        {
+          error: { code: "validation_failed", message: "This workflow workspace is not present on this storage root." }
+        },
+        422
+      )
+    )
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={[ "/app-shell/jobs/1" ]}>
+        <MemoryRouter initialEntries={["/app-shell/jobs/1"]}>
           <OpenWorkspaceButton prefix="/app-shell" workflow={{ id: 4, slug: "WF-4" }} />
           <LocationProbe />
         </MemoryRouter>
@@ -74,9 +94,11 @@ describe("OpenWorkspaceButton", () => {
     expect(screen.getByRole("status", { name: "Current URL" })).toHaveTextContent("/app-shell/jobs/1")
   })
 
-  it("renders nothing without a workflow" , () => {
+  it("renders nothing without a workflow", () => {
     const { container } = render(
-      <MemoryRouter><OpenWorkspaceButton /></MemoryRouter>
+      <MemoryRouter>
+        <OpenWorkspaceButton />
+      </MemoryRouter>
     )
 
     expect(container).toBeEmptyDOMElement()
