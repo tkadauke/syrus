@@ -454,13 +454,16 @@ RSpec.describe SyrusYml do
   end
 
   it "rejects a malformed grader resource request with the config path attached" do
-    expect { parse(<<~YAML) }.to raise_error(SyrusYml::ParseError)
+    yaml = <<~YAML
       grade:
         - name: backend
           run: bin/rspec
           resources:
             cpus: 4
     YAML
+    expect { parse(yaml) }.to raise_error(SyrusYml::ParseError) { |error|
+      expect(error.message).to include("grade.steps[0].resources", "cpus")
+    }
   end
 
   it "parses an iOS project with Xcode execution details carried by commands" do
@@ -515,7 +518,9 @@ RSpec.describe SyrusYml do
             capabilities:
               os: [windows]
       YAML
-    }.to raise_error(described_class::ParseError)
+    }.to raise_error(described_class::ParseError) { |error|
+      expect(error.message).to include("targets[0].capabilities.os")
+    }
   end
 
   it "rejects unknown capability dimensions" do
@@ -2942,7 +2947,9 @@ RSpec.describe SyrusYml do
 
       it "reports provider validation errors against the type" do
         expect { parse(yaml.sub("scheme: SoundFinder", "scheme: ''")) }
-          .to raise_error(described_class::ParseError)
+          .to raise_error(described_class::ParseError) { |error|
+            expect(error.message).to include("deploy.type", "zealot_ios", "scheme")
+          }
       end
     end
 
