@@ -85,8 +85,9 @@ RSpec.describe RetentionPolicyPruneJob do
 
     error = ActiveRecord::StatementInvalid.new("broken policy")
     allow(Notification).to receive(RetentionPolicyRegistry.fetch(:notification).scope_name).and_raise(error)
-    expect { described_class.perform_now("notification") }.to raise_error(error)
-    expect(Syrus::Metrics.render).to include('syrus_retention_prune_failures_total{retention_key="notification"} 1')
+    failure_series = /^syrus_retention_prune_failures_total\{retention_key="notification"\} (\d+)$/
+    expect { described_class.perform_now("notification") }
+      .to raise_error(error).and change { Syrus::Metrics.render[failure_series, 1].to_i }.by(1)
   end
 
   it "no-ops when a queued plugin policy becomes inactive before execution" do
