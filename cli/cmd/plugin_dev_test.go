@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -127,44 +128,47 @@ func (runtime *recordingPluginDevRuntime) Stop(context.Context, pluginDevInstanc
 
 func TestPluginDevIntegrationWatchesFixtureDebouncesAndPrefersRestart(t *testing.T) {
 	directory := t.TempDir()
-	runtime := &recordingPluginDevRuntime{actions: make(chan string, 4)}
-	previousInterval, previousDebounce := pluginDevScanInterval, pluginDevDebounce
-	pluginDevScanInterval, pluginDevDebounce = 5*time.Millisecond, 25*time.Millisecond
-	t.Cleanup(func() { pluginDevScanInterval, pluginDevDebounce = previousInterval, previousDebounce })
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- watchPluginDev(ctx, directory, runtime, pluginDevInstance{}, filesystemPluginDevScanner{}, io.Discard, io.Discard)
-	}()
-	time.Sleep(12 * time.Millisecond)
-	if err := os.MkdirAll(filepath.Join(directory, "frontend"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "frontend", "entry.tsx"), []byte("one"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(10 * time.Millisecond)
-	if err := os.WriteFile(filepath.Join(directory, "lib.rb"), []byte("one"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case action := <-runtime.actions:
-		if action != "restart" {
-			t.Fatalf("action = %q, want restart", action)
+	synctest.Test(t, func(t *testing.T) {
+		runtime := &recordingPluginDevRuntime{actions: make(chan string, 4)}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- watchPluginDev(ctx, directory, runtime, pluginDevInstance{}, filesystemPluginDevScanner{}, io.Discard, io.Discard)
+		}()
+		synctest.Wait() // Initial snapshot is complete.
+		if err := os.MkdirAll(filepath.Join(directory, "frontend"), 0755); err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for debounced reload")
-	}
-	time.Sleep(40 * time.Millisecond)
-	runtime.mu.Lock()
-	if runtime.restarts != 1 || runtime.builds != 0 {
-		t.Fatalf("restarts=%d builds=%d", runtime.restarts, runtime.builds)
-	}
-	runtime.mu.Unlock()
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+		if err := os.WriteFile(filepath.Join(directory, "frontend", "entry.tsx"), []byte("one"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		// Advance the virtual clock through a scan, still inside the debounce window.
+		<-time.After(pluginDevScanInterval)
+		synctest.Wait()
+		if err := os.WriteFile(filepath.Join(directory, "lib.rb"), []byte("one"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case action := <-runtime.actions:
+			if action != "restart" {
+				t.Fatalf("action = %q, want restart", action)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("timed out waiting for debounced reload")
+		}
+		<-time.After(pluginDevDebounce + pluginDevScanInterval)
+		synctest.Wait()
+		runtime.mu.Lock()
+		if runtime.restarts != 1 || runtime.builds != 0 {
+			t.Fatalf("restarts=%d builds=%d", runtime.restarts, runtime.builds)
+		}
+		runtime.mu.Unlock()
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestPluginDevCommandUsesReleaseSelectionAndKeepData(t *testing.T) {
@@ -178,6 +182,7 @@ func TestPluginDevCommandUsesReleaseSelectionAndKeepData(t *testing.T) {
 		newPluginDevRuntime, resolveConnectedInstanceVersion, cliReleaseVersion = previousRuntime, previousResolver, previousVersion
 	})
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	root := NewRootCommand()
 	root.SetContext(ctx)
 	root.SetOut(&bytes.Buffer{})
@@ -187,7 +192,7 @@ func TestPluginDevCommandUsesReleaseSelectionAndKeepData(t *testing.T) {
 	go func() { done <- root.Execute() }()
 	select {
 	case <-runtime.started:
-	case <-time.After(time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("dev instance did not start")
 	}
 	cancel()
