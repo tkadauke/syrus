@@ -228,8 +228,17 @@ RSpec.describe "Incident work", type: :request do
     Incidents::FollowUpFiling.attach(job_id: job.id)
     expect(Incidents::WorkLink.count).to eq(0)
 
+    stale = Incidents::FollowUp.sole
     filed = ChatProposalFiler.new(user: user, repository: repo).file!([ proposal ]).jobs.sole
     2.times { Incidents::FollowUpFiling.attach(job_id: filed.id) }
+    # A concurrent callback selected the same item before the first attachment committed.
+    pin_plain_reload(stale)
+    candidates = Incidents::FollowUp.where(id: stale.id)
+    allow(candidates).to receive(:find_each).and_yield(stale)
+    allow(Incidents::FollowUp).to receive(:where).and_call_original
+    allow(Incidents::FollowUp).to receive(:where).with(hash_including(work_link_id: nil)).and_return(candidates)
+    Incidents::FollowUpFiling.attach(job_id: filed.id)
+    expect(Incidents::FollowUp.sole.id).to eq(stale.id)
     expect(Incidents::WorkLink.sole).to have_attributes(target_ref: filed.id.to_s, relationship: "prevents")
     expect(outstanding.sole).to include("status" => "pending", "job_id" => filed.id, "owner_user_id" => user.id)
   end
