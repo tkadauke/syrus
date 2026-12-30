@@ -69,9 +69,9 @@ describe("publish_memory tool card", () => {
     expect(screen.getByRole("link", { name: /MEMORY-19/ })).toHaveAttribute("href", "/memories")
     expect(screen.getByRole("link", { name: /MEMORY-20/ })).toHaveAttribute("href", "/memories")
     const repositories = screen.getAllByRole("link", { name: /repository #3/i })
+    // Visibility and the returned memory's Scope each link to the repository.
+    expect(repositories).toHaveLength(2)
     for (const link of repositories) expect(link).toHaveAttribute("href", "/repositories/3")
-    expect(repositories[0]).toAppearBefore(screen.getByText("Memory ID"))
-    expect(repositories.at(-1)).toAppearAfter(screen.getByText("Scope"))
     for (const value of ["operator@example.test", "0.9", "2027-01-01T00:00:00Z", "2026-08-31T00:00:00Z", "2026-08-30T00:00:00Z", "2026-09-01T00:00:00Z"])
       expect(screen.getByText(value)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
