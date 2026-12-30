@@ -7,3 +7,26 @@ en:
     conflict: This request has changed or was already decided. Reload to see the latest decision.
     invalid: Check the proposed change, evidence and reason.
     last_responder: Keep at least one human responder with access to an affected repository.
+    link: Link to incident
+    propose: Propose incident
+    relations:
+      primary: Primary cause
+      introduced: Contributing cause
+      suspected: Suspected
+      confirmed: Confirmed
+      investigated: Investigation
+      mitigated: Mitigation
+      fixed: Fix
+      prevents: Prevention
+      detected: Detection
+      verified_recovery: Verified recovery
+      evidence: Evidence
+      explains: Explanation
+      proposes_prevention: Proposed prevention
+      guides_recovery: Recovery guide
+      affected: Affected
+      implicated: Implicated
+      related_to: Related to
+      duplicate_of: Duplicate of
+      recurred_from: Recurrence of
+      occurred_during: Occurred during

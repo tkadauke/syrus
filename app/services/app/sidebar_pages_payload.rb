@@ -63,6 +63,7 @@ module App
         # Agent Activity's "All") sets this false to avoid a redundant
         # second "All" entry.
         smart_folder_all_link: page[:smart_folder_all_link].nil? ? true : ActiveModel::Type::Boolean.new.cast(page[:smart_folder_all_link]),
+        **page.slice(:backlinks_api_path, :backlink_types),
         order: page[:order].to_i
       }
     end
