@@ -56,7 +56,9 @@ RSpec.describe Monitors::Diff, :monitors do
     end
 
     it "loosens when every assertion is removed" do
-      expect(loosening_kinds(definition(step), definition(step(assertions: [])))).to eq(%i[assertion_removed] * 3)
+      removed = diff(definition(step), definition(step(assertions: []))).loosening_changes
+      expect(removed.map(&:kind)).to all(eq(:assertion_removed))
+      expect(removed.map(&:assertion_id)).to match_array(step.fetch("assertions").pluck("id"))
     end
   end
 

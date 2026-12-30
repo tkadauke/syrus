@@ -46,7 +46,7 @@ describe("FailuresPanel", () => {
   it("shows no deploys list for a failure without deploys", () => {
     renderPanel({ available: true, open: [failureEntry()], past: [] })
 
-    expect(screen.queryByTestId("deploys-list")).not.toBeInTheDocument()
+    expect(screen.queryByRole("list", { name: "Deploys before the first failure" })).not.toBeInTheDocument()
   })
 
   it("lists closed failures without a way to acknowledge them", () => {
@@ -69,10 +69,11 @@ describe("FailuresPanel", () => {
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "known upstream outage" } })
     fireEvent.click(submit)
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(String(url)).toContain("/monitors/1/failures/7/acknowledge")
-    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ reason: "known upstream outage" })
+    await waitFor(() => {
+      const post = fetchSpy.mock.calls.find(([url, init]) => String(url).endsWith("/monitors/1/failures/7/acknowledge") && init?.method === "POST")
+      expect(post).toBeDefined()
+      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ reason: "known upstream outage" })
+    })
   })
 
   it("shows the reason of an acknowledged failure instead of the acknowledge button", () => {

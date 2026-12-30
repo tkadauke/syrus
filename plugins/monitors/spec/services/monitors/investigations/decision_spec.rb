@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../../support/monitor_deploys"
 require_relative "../../../support/monitor_definitions"
 require_relative "../../../support/monitor_runs"
 require_relative "../../../support/monitor_ui"
@@ -6,6 +7,7 @@ require_relative "../../../support/monitor_tools"
 require_relative "../../../support/monitor_investigations"
 
 RSpec.describe Monitors::Investigations::Decision, :monitors do
+  include MonitorDeploys
   let!(:admin) { tool_admin }
   let(:monitor) { investigated_monitor }
   let(:incident) { incident_for(monitor) }
@@ -106,7 +108,7 @@ RSpec.describe Monitors::Investigations::Decision, :monitors do
   end
 
   describe "a rollback" do
-    let!(:deploy) { Monitors::DeployEvent.create!(target: monitor.target, old_revision: "rev-1", new_revision: "rev-2", source: "detected", occurred_at: 1.hour.ago) }
+    let!(:deploy) { record_deploy(monitor.target) }
 
     before { report(investigation, proposal: { "kind" => "rollback", "deploy_event_id" => deploy.id }) }
 

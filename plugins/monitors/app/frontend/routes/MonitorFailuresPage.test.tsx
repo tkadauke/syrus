@@ -36,7 +36,7 @@ describe("MonitorFailuresPage", () => {
     expect(screen.getByRole("heading", { name: "Monitor failures" })).toBeInTheDocument()
 
     const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
-    expect(vi.mocked(window.fetch).mock.calls[0][0]).toBe("/api/v1/app/monitors/failures")
+    expect(vi.mocked(window.fetch).mock.calls.map(([url]) => String(url))).toContain("/api/v1/app/monitors/failures")
     expect(within(open).getByRole("link", { name: "Staging health" })).toHaveAttribute("href", "/monitors/3")
     expect(within(open).getByRole("link", { name: "First failed run" })).toHaveAttribute("href", "/monitors/runs/40")
     expect(within(open).getByRole("link", { name: "Latest failed run" })).toHaveAttribute("href", "/monitors/runs/44")
@@ -56,7 +56,10 @@ describe("MonitorFailuresPage", () => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ ...PAYLOAD, open: [], acknowledged: [], closed: [] })))
     renderPage()
 
-    expect(await screen.findAllByText("None.")).toHaveLength(3)
+    for (const name of ["Open, not acknowledged", "Acknowledged failures", "Closed failures"]) {
+      const section = await screen.findByRole("region", { name })
+      expect(within(section).getByText("None.")).toBeInTheDocument()
+    }
   })
 
   it("acknowledges an open failure of its own monitor with a reason", async () => {
@@ -74,6 +77,7 @@ describe("MonitorFailuresPage", () => {
     await waitFor(() => {
       const post = spy.mock.calls.find(([, init]) => init?.method === "POST")
       expect(post?.[0]).toBe("/api/v1/app/monitors/3/failures/1/acknowledge")
+      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ reason: "On it" })
     })
   })
 

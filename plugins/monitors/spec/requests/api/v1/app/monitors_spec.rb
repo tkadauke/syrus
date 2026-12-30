@@ -132,6 +132,7 @@ RSpec.describe "API: /api/v1/app/monitors", :monitors, type: :request do
 
   describe "GET /in_flight" do
     it "lists runs executing now with their current step and elapsed time against the deadline" do
+      freeze_time
       steps = [
         health_step("id" => "first", "config" => { "method" => "GET", "path" => "/a", "timeout_ms" => 5_000 }),
         health_step("id" => "second", "config" => { "method" => "GET", "path" => "/b", "timeout_ms" => 7_000 })
@@ -148,9 +149,9 @@ RSpec.describe "API: /api/v1/app/monitors", :monitors, type: :request do
       entry = parse_body.fetch("runs").sole
       expect(entry).to include("id" => run.id, "state" => "running", "completed_steps" => 1, "total_steps" => 2, "deadline_ms" => 12_000)
       expect(entry.fetch("monitor")).to eq("id" => monitor.id, "name" => "busy")
-      expect(entry.fetch("elapsed_ms")).to be_between(19_000, 25_000)
+      expect(entry.fetch("elapsed_ms")).to eq(20_000)
       expect(entry.fetch("current_step")).to include("step_id" => "second", "phase" => "steps", "position" => 1, "deadline_ms" => 7_000)
-      expect(entry.fetch("current_step").fetch("elapsed_ms")).to be_between(5_000, 15_000)
+      expect(entry.fetch("current_step").fetch("elapsed_ms")).to eq(11_000)
     end
 
     it "includes queued runs without a current step and leaves finished and dry runs out" do

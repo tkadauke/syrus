@@ -1,6 +1,6 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { diffPayload, historyPayload, historyRun, monitorDetail, versionsPayload } from "../monitorsFixtures"
@@ -53,14 +53,14 @@ describe("MonitorDetailPage", () => {
     expect(screen.getByText("1 version awaiting approval")).toBeInTheDocument()
 
     const steps = screen.getByRole("list", { name: "Steps" })
-    const health = within(steps).getByText("health").closest("li") as HTMLElement
+    const health = within(steps).getAllByRole("listitem").find((item) => within(item).queryByText("health"))!
     const assertions = within(health).getByRole("list", { name: "Assertions of step health" })
     expect(
       within(assertions)
         .getAllByRole("listitem")
         .map((item) => item.getAttribute("data-assertion-id"))
     ).toEqual(["status_ok", "fast"])
-    const login = within(steps).getByText("login").closest("li") as HTMLElement
+    const login = within(steps).getAllByRole("listitem").find((item) => within(item).queryByText("login"))!
     expect(within(login).getByText("disabled: upstream outage")).toBeInTheDocument()
     expect(within(login).getByText("No assertions.")).toBeInTheDocument()
   })
@@ -79,8 +79,10 @@ describe("MonitorDetailPage", () => {
 
     renderAt("/monitors/1")
 
-    expect(await screen.findByTestId("run-timeline")).toBeInTheDocument()
-    expect(within(screen.getByTestId("run-timeline")).getAllByRole("link")).toHaveLength(4)
+    const timeline = await screen.findByRole("list", { name: "Run timeline, oldest first" })
+    expect(within(timeline).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
+      historyPayload().runs.reverse().map((run) => `/monitors/runs/${run.id}`)
+    )
     expect(screen.getByRole("img", { name: "Duration of step health over the last 3 runs" })).toBeInTheDocument()
   })
 
@@ -95,11 +97,14 @@ describe("MonitorDetailPage", () => {
     renderAt("/monitors/1")
 
     fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }))
-    await waitFor(() => expect(within(screen.getByTestId("run-timeline")).getAllByRole("link")).toHaveLength(5))
+    const timeline = screen.getByRole("list", { name: "Run timeline, oldest first" })
+    await within(timeline).findByRole("link", { name: /Run #40:/ })
+    expect(within(timeline).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
+      [...older.runs, ...historyPayload().runs.reverse()].map((run) => `/monitors/runs/${run.id}`)
+    )
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/monitors/1/history?before_id=50"), expect.anything())
-    const dots = Array.from(screen.getByTestId("step-duration-chart").querySelectorAll("circle"))
-    expect(dots.map((dot) => dot.getAttribute("data-outcome"))).toHaveLength(4)
-    expect(dots[0].querySelector("title")).toHaveTextContent("#40")
+    const chart = screen.getByRole("img", { name: "Duration of step health over the last 4 runs" })
+    expect(within(chart).getAllByText(/^#/).map((point) => point.textContent?.split(" ")[0])).toEqual(["#40", "#50", "#51", "#53"])
     expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull()
   })
 

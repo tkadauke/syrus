@@ -79,8 +79,8 @@ RSpec.describe Monitors::RuleService, "checks", :monitors do
   end
 
   it "checks an acknowledgement without recording it" do
-    run = finish_run(monitor, "assertion_failed")
-    incident = Monitors::Incident.create!(monitor: monitor, fingerprint: "health:assertion_failed", step_id: "health", outcome_code: "assertion_failed", first_run: run, last_run: run, opened_at: Time.current, last_failure_at: Time.current)
+    confirm_failure(monitor)
+    incident = monitor.incidents.sole
 
     expect(rules.check_acknowledge_incident(incident, reason: "seen")).to be_ok
     expect(incident.reload.acknowledged?).to be(false)

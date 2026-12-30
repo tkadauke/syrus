@@ -2,6 +2,7 @@ require "rails_helper"
 require_relative "../../../../support/monitor_definitions"
 require_relative "../../../../support/monitor_runs"
 require_relative "../../../../support/monitor_ui"
+require_relative "../../../../support/monitor_tools"
 
 RSpec.describe "API: editing monitors, targets, modules and approvals", :monitors, type: :request do
   include ActiveJob::TestHelper
@@ -18,24 +19,6 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
     public_send(verb, path, params: payload.to_json, headers: { "CONTENT_TYPE" => "application/json" })
   end
 
-  # A definition passes the dry-run rule once a dry run of exactly it passed.
-  # The run is recorded for the definition as the rule service normalizes it,
-  # which is what a real dry run stores.
-  def prove(target, definition)
-    definition = Monitors::DefinitionValidator.new(target: target).call(definition).definition
-    run = Monitors::Run.create!(
-      trigger: "dry_run", target: target, dry_run_definition: definition, definition_digest: Monitors::DefinitionDigest.of(definition),
-      required_capabilities: {}, queued_at: Time.current
-    )
-    %w[steps teardown].each do |phase|
-      definition.fetch(phase, []).select { |step| Monitors::StepState.enabled?(step) }.each_with_index do |step, position|
-        run.step_results.create!(phase: phase, step_id: step.fetch("id"), position: position,
-          outcome: "passed", fields: {}, duration_ms: 1)
-      end
-    end
-    run.update_columns(state: "passed", started_at: Time.current, finished_at: Time.current)
-  end
-
   def loosened(monitor)
     steps = monitor.definition["steps"].map(&:deep_dup)
     steps.first["assertions"].reject! { |assertion| assertion["id"] == "fast" }
@@ -43,10 +26,9 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
   end
 
   def create_shared_module_record(name)
-    shared = Monitors::SharedModule.create!(name: name)
-    version = shared.versions.create!(number: 1, source: "export const value = 1")
-    shared.update!(current_version: version)
-    shared
+    result = service.create_shared_module(name: name, source: "export const value = 1")
+    expect(result).to be_ok
+    result.value.shared_module
   end
 
   def shared_module_version_query_count
@@ -60,14 +42,14 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
   before do
     enable_monitors_plugin
-    CredentialStore::Credential.create!(name: "staging-api-token", credential_type: "api_token", scope_type: "instance", payload: "secret", created_by: admin)
+    store_staging_credential(admin)
   end
 
   describe "access" do
     it "lets a signed-in non-admin use the editor, targets and controls, and stays unavailable while the plugin is off" do
       monitor = create_monitor_with_version(name: "guarded")
       sign_in_as(member)
-      prove(monitor.target, monitor.definition)
+      prove_dry_run(monitor.target, monitor.definition)
 
       get "#{base}/options"
       expect(response).to have_http_status(:ok)
@@ -129,7 +111,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
     let(:target) { create_target(name: "staging-create") }
 
     it "creates a monitor with its first version once the definition has passed a dry run" do
-      prove(target, definition)
+      prove_dry_run(target, definition)
       sign_in_as(admin)
 
       send_json(:post, base, name: "checkout", target_id: target.id, definition: definition, settings: { interval_minutes: 10 })
@@ -200,7 +182,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
     it "makes a harmless change current once it has passed a dry run" do
       changed = definition(health_step("assertions" => health_step["assertions"] + [ { "id" => "extra", "type" => "body_contains", "value" => "ok" } ]))
-      prove(monitor.target, changed)
+      prove_dry_run(monitor.target, changed)
       sign_in_as(admin)
 
       send_json(:patch, "#{base}/#{monitor.id}", definition: changed)
@@ -223,7 +205,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
     it "keeps a loosening edit pending, and the monitor on its old version, until it is approved" do
       loose = loosened(monitor)
-      prove(monitor.target, loose)
+      prove_dry_run(monitor.target, loose)
       sign_in_as(member)
 
       send_json(:patch, "#{base}/#{monitor.id}", definition: loose)
@@ -244,7 +226,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
     it "leaves the monitor on its old version when the held version is rejected, and records the reason" do
       loose = loosened(monitor)
-      prove(monitor.target, loose)
+      prove_dry_run(monitor.target, loose)
       sign_in_as(admin)
       send_json(:patch, "#{base}/#{monitor.id}", definition: loose)
 
@@ -365,7 +347,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
       enabled_definition = monitor.definition.deep_dup
       enabled_definition["steps"].first.merge!("enabled" => true, "disabled_reason" => nil, "disabled_until" => nil)
-      prove(monitor.target, enabled_definition)
+      prove_dry_run(monitor.target, enabled_definition)
       send_json(:post, "#{base}/#{monitor.id}/steps/health/enable")
       expect(parse_body).to include("held_for_approval" => false)
       expect(monitor.reload.definition["steps"].first["enabled"]).to be(true)
@@ -390,7 +372,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
   describe "GET /:id/definition and /options" do
     it "returns the current definition, the settings and the held version" do
       monitor = create_monitor_with_version(name: "editor-state")
-      monitor.versions.create!(number: 2, base_version: monitor.current_version, definition: definition, loosening: true, approval_state: "pending")
+      expect(service.set_monitor_enabled(monitor, enabled: false, reason: "maintenance")).to be_ok
       sign_in_as(admin)
 
       get "#{base}/#{monitor.id}/definition"

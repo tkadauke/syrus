@@ -70,9 +70,16 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
   let(:target) { create_target }
 
   it "covers every combination of the seven classes and every decision sequence" do
-    expect(cases.size).to eq(128 * 7)
-    expect(cases.map { |example| example["loosening"] }.tally).to eq(true => 127 * 7, false => 7)
-    expect(cases.map { |example| example["initial"] }.uniq).to contain_exactly("not_required", "pending")
+    kinds = %w[assertion_relaxed assertion_removed deadline_widened disable_extended disabled latency_widened step_removed]
+    changes = [ true, false ].repeated_permutation(kinds.size).to_a
+    decisions = (0..2).flat_map { |length| %w[approve reject].repeated_permutation(length).to_a }
+    inputs = cases.map do |item|
+      change = item.fetch("change")
+      loosening = change.values.any?
+      expect(item).to include("loosening" => loosening, "initial" => (loosening ? "pending" : "not_required"))
+      [ change.fetch_values(*kinds), item.fetch("decisions") ]
+    end
+    expect(changes.product(decisions) - inputs).to be_empty
   end
 
   it "matches every effective enabled-state branch in Ruby" do
@@ -136,7 +143,6 @@ RSpec.describe "LooseningApproval model conformance through the UI controllers",
 
   before do
     enable_monitors_plugin
-    allow(Monitors::DryRunProof).to receive(:call).and_return(nil)
     sign_in_as(admin)
   end
 
@@ -156,6 +162,7 @@ RSpec.describe "LooseningApproval model conformance through the UI controllers",
       monitor = rules.create_monitor(name: "ui#{index}", target: target, definition: base_definition).value.monitor
       base = "/api/v1/app/monitors/#{monitor.id}"
 
+      prove_dry_run(target, changed_definition(change))
       send_json(:patch, base, definition: changed_definition(change))
       expect(response).to have_http_status(:ok), response.body
       version = monitor.versions.find_by!(number: 2)
@@ -185,7 +192,6 @@ RSpec.describe "LooseningApproval model conformance through the MCP tools", :mon
 
   before do
     enable_monitors_plugin
-    allow(Monitors::DryRunProof).to receive(:call).and_return(nil)
   end
 
   path_cases = FormalConformance.cases("loosening_approval").select do |example|
@@ -199,6 +205,7 @@ RSpec.describe "LooseningApproval model conformance through the MCP tools", :mon
     it "case #{index}: #{kinds.empty? ? 'no loosening kind' : kinds.join(' + ')}, decisions #{example['decisions'].inspect}" do
       monitor = rules.create_monitor(name: "tool#{index}", target: target, definition: base_definition).value.monitor
 
+      prove_dry_run(target, changed_definition(change))
       response, body = call_tool("monitor_update", { monitor_id: monitor.id, definition: changed_definition(change) })
       expect(response.error?).to be(false), body.inspect
       expect(body["held_for_approval"]).to eq(example["initial"] == "pending")

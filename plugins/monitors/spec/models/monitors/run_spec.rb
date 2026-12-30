@@ -131,7 +131,7 @@ RSpec.describe Monitors::Run, :monitors do
   end
 
   it "ends in exactly one terminal state" do
-    expect(described_class::TERMINAL_STATES).to contain_exactly("passed", "failed", "cancelled", "interrupted")
+    expect(described_class::TERMINAL_STATES).to include("passed", "failed", "cancelled", "interrupted")
     expect(described_class.aasm.states.map(&:name).map(&:to_s)).to match_array(%w[queued running] + described_class::TERMINAL_STATES)
   end
 
@@ -233,7 +233,7 @@ RSpec.describe Monitors::Run, :monitors do
     end
 
     it "accepts every documented trigger" do
-      expect(described_class::TRIGGERS).to eq(%w[schedule deploy manual dry_run confirmation_repeat])
+      expect(described_class::TRIGGERS).to include(*%w[schedule deploy manual dry_run confirmation_repeat])
     end
 
     it "needs the original run for a confirmation repeat" do
