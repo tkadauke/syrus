@@ -6,6 +6,7 @@ import {
   ExternalPrBadge,
   MetadataLine,
   DashboardJobStatus,
+  resolveDashboardJobStatus,
   OwnerBadge,
   PendingJobTitle,
   RepositorySlugLink,
@@ -1122,7 +1123,7 @@ function MobileJobRow({
       <Checkbox className="mt-0.5" aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
       <div className="min-w-0 text-gray-700 dark:text-gray-200">
         <div className="dashboard-mobile-badges flex flex-wrap items-center gap-[6px]">
-          {hasLatest && job.summary_state !== job.latest_workflow_state ? (
+          {hasLatest && resolveDashboardJobStatus(job).key !== job.latest_workflow_state ? (
             <WorkflowBadges
               state={job.latest_workflow_state}
               triggerAriaPrefix={t("latest_workflow_trigger_aria")}

@@ -177,13 +177,17 @@ export function NeutralStatePill({ state }: { state: string }) {
   )
 }
 
-export function DashboardJobStatus({ job, striped = false }: { job: JobStatusInput; striped?: boolean }) {
+export function resolveDashboardJobStatus(job: JobStatusInput) {
   // The dashboard already reconciles queue blocks with running work. Keep
   // the reason available for its own badge without reapplying it to the pill.
   const { state, work_status, restricted, summary_state, needs_attention } = job
-  const status = resolveJobStatus(
+  return resolveJobStatus(
     work_status?.effective_state && work_status.state === state ? { state, work_status, restricted, summary_state, needs_attention } : job
   )
+}
+
+export function DashboardJobStatus({ job, striped = false }: { job: JobStatusInput; striped?: boolean }) {
+  const status = resolveDashboardJobStatus(job)
   return (
     <>
       {striped && <WorkStatusStripe status={status} />}

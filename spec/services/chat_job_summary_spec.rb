@@ -127,7 +127,7 @@ RSpec.describe ChatJobSummary do
     result = summary
     expect(result).to include(active_count: 0, outcome: "ready")
     expect(result[:jobs].pluck(:id)).to eq([ ready.id ])
-    expect(result.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "merged" => 1, "closed" => 1 })
+    expect(result.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "merged" => 1, "cancelled" => 1 })
   end
 
   it "keeps a terminal failure running while an automatic retry is pending" do
@@ -190,7 +190,7 @@ RSpec.describe ChatJobSummary do
 
     expect(summary.dig(:epics, epic.id)).to include(
       total: 7,
-      state_counts: { "running" => 1, "merged" => 2, "no_change_needed" => 2, "landing" => 1, "closed" => 1 }
+      state_counts: { "running" => 1, "merged" => 2, "no_change_needed" => 2, "landing" => 1, "cancelled" => 1 }
     )
   end
 
