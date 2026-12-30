@@ -13,6 +13,7 @@ type Outcome = "recorded" | "attached" | "accepted" | "denied" | "withdrawn" | "
 type Attribution = {
   user_id: number
   actor_kind?: string
+  coworker_id?: number | null
   run_id: number | null
   created_at: string
 }
@@ -44,6 +45,7 @@ export function DecisionCard({ row }: { row: Request }) {
     onSettled: () => client.invalidateQueries({ queryKey: ["incidentDecisions"] })
   })
   const actor = (event: Attribution) =>
+    (event.coworker_id ? t("coworker", { user: event.coworker_id }) + " · " : "") +
     t(event.run_id ? "agent" : event.actor_kind === "agent" ? "chatAgent" : "human", { user: event.user_id, run: event.run_id }) +
     " · " +
     new Date(event.created_at).toLocaleString()
