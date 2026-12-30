@@ -49,6 +49,15 @@ module IosSimulatorFakes
 
     def list_devices = @devices
 
+    def create_device(template, name:)
+      template.with(udid: SecureRandom.uuid, name: name, state: "Shutdown").tap { |device| @devices << device }
+    end
+
+    def delete_device(udid)
+      shutdown(udid)
+      @devices.reject! { |device| device.udid == udid }
+    end
+
     def boot(udid)
       @calls << [ :boot, udid ]
       set_state(udid, "Booted")

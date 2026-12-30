@@ -60,6 +60,23 @@ RSpec.describe WorkIntents::Scheduler do
     expect(intent.wait_details).to include("blocked_by_job_ids" => [ blocker.id ])
   end
 
+  it "keeps a queued child eligible on its standalone parent's branch throughout approval and landing" do
+    parent = Factories.job_record(repository:, issue_number: 99, state: "implemented", branch_name: "syrus/parent", pr_number: 99)
+    parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+    JobDependency.create!(job:, depends_on_job: parent, source: "manual")
+
+    %w[implemented approved landing].each do |state|
+      parent.update_column(:state, state)
+      expect(described_class.evaluate!(intent)).to be_pass
+      expect(job.reload).to be_queued
+      expect(job).not_to be_dependencies_satisfied
+      resolution = JobStackResolver.new(job).resolve!(apply: false)
+      expect(resolution).to be_ready
+      expect(resolution.parent).to eq(parent)
+      expect(resolution.artifacts).to include(RebaseTarget::BASE_BRANCH_ARTIFACT => parent.branch_name)
+    end
+  end
+
   it "marks landing intents waiting when approval was withdrawn before launch" do
     landing_intent = WorkIntent.create!(
       kind: "auto_merge",

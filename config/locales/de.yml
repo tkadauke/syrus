@@ -45,6 +45,7 @@ de:
     environment_unavailable: "Die Coworker-Umgebung ist nicht verfügbar oder inkompatibel. Bitte einen Administrator, das Image und seine Runtime-Kompatibilität zu prüfen."
   server:
     runtime_relay:
+      invalid_screenshot: "Der Simulator hat einen ungültigen PNG-Screenshot zurückgegeben"
       lease_required: "%{owner} muss ein aktives Eingabe-Lease halten, bevor Eingabeereignisse gesendet werden"
       liveness:
         never_connected: "Für Worker %{worker} hat sich noch nie ein Runtime-Relay-Daemon verbunden"
@@ -103,6 +104,8 @@ de:
         missing_verified_artifact: "muss ein verifiziertes Artefakt haben"
         revoked_release: "wurde widerrufen"
       plugin_release:
+        in_use: "Diese Version wird verwendet. Schließe offene Änderungen ab und veröffentliche sie vor dem Löschen."
+        unpublished: "Veröffentliche die gespeicherten Plugin-Änderungen vor dem Neustart."
         bundled_archive_present: "muss für gebündelte Veröffentlichungen fehlen"
         artifact_identity_immutable: "Die Artefaktidentität der Plugin-Veröffentlichung ist nach Speicherung oder Auswahl unveränderlich."
       plugin_registry:

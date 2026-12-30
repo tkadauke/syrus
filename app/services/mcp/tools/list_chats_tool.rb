@@ -49,8 +49,10 @@ module Mcp::Tools
           .to_a
         message_counts = message_counts_for(sessions)
 
+        chats = sessions.map { |session| payload_for(session, message_count: message_counts.fetch(session.id, 0)) }
+        McpToolPayloads::JobReferenceStatus.add!(chats.flat_map { |chat| chat[:attached_jobs] }, context: mcp_context)
         Mcp::Tools.success(
-          chats: sessions.map { |session| payload_for(session, message_count: message_counts.fetch(session.id, 0)) },
+          chats: chats,
           pagination: {
             page: page,
             per_page: per_page,

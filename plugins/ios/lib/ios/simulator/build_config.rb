@@ -1,3 +1,4 @@
+require "pathname"
 require "yaml"
 require_relative "errors"
 
@@ -25,6 +26,9 @@ module Ios
           config = config.merge("project" => "Package.swift") if package
           build = XcodebuildGraderType.new(config: config, default_failures: nil).simulator_build
           build = build.with(container_flags: []) if package
+          if build.extra_arguments.any? { |arg| arg.to_s.match?(/\A-(project|workspace)(=|\z)/) }
+            raise InvalidConfiguration, "set project or workspace directly instead of passing a container in args"
+          end
           destination = build.destination
           fields = destination_fields(destination)
 
@@ -99,7 +103,17 @@ module Ios
 
         def absolutize(workspace_path, flags)
           flags.each_slice(2).flat_map do |flag, value|
-            [ flag, value.to_s.start_with?("/") ? value : File.join(workspace_path.to_s, value.to_s) ]
+            path = Pathname.new(value.to_s)
+            message = "Xcode project or workspace must be a relative path inside the delivered workspace"
+            raise InvalidConfiguration, message if path.absolute? || path.each_filename.include?("..")
+
+            root = File.realpath(workspace_path)
+            resolved = File.realpath(path, root)
+            raise InvalidConfiguration, message unless resolved.start_with?("#{root}/")
+
+            [ flag, resolved ]
+          rescue SystemCallError, ArgumentError
+            raise InvalidConfiguration, message
           end
         end
       end

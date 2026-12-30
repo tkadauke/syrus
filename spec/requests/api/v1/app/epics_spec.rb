@@ -206,6 +206,44 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(queries.grep(/FROM [`\"]jobs[`\"]/i)).to be_empty
   end
 
+  it "shares current blockers and multi-Job activity across detail, compact and Epic progress" do
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    paused, waiting, repairing = %w[running queued failed].each_with_index.map do |state, index|
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: state)
+    end
+    review = paused.workflows.create!(trigger_kind: "manual_visual_review", state: "running")
+    attach_work_unit(review, state: "blocked", blocked_reason: "provider_availability")
+    initial = waiting.workflows.create!(trigger_kind: "initial", state: "queued")
+    attach_work_unit(initial, state: "blocked", blocked_reason: "dependency_failed")
+    owner = Factories.job_record(user: user, repository: repository, issue_number: 4, state: "running")
+    repair = owner.workflows.create!(trigger_kind: "ci_failure", state: "running")
+    attach_work_unit(repair, member_jobs: [ owner, repairing ])
+    sign_in_as(user)
+
+    expected = { paused.id => "paused", waiting.id => "dependency_failed", repairing.id => "repairing" }
+    statuses = expected.to_h do |id, stage|
+      get "/api/v1/app/jobs/#{id}"
+      status = parse_body.fetch("job").fetch("work_status")
+      expect(status.fetch("effective_state")).to eq(stage)
+      [ id, status ]
+    end
+
+    compact_path = "/api/v1/app/jobs?include_active_work=true"
+    epic_path = "/api/v1/app/epics/#{epic.id}"
+    [ compact_path, epic_path, "#{epic_path}/preview" ].each do |path|
+      queries = capture_sql { get path }
+      rows = parse_body.fetch("jobs").index_by { |row| row.fetch("id") }
+      statuses.each { |id, status| expect(rows.fetch(id).fetch("work_status")).to eq(status) }
+      if path == compact_path
+        expect(rows.fetch(paused.id).fetch("current_step")).to be_nil
+        expect(rows.fetch(repairing.id).fetch("current_step")).to eq("currently: ci failure")
+      end
+      expect(queries.grep(/FROM ["`]work_unit_members["`].*ORDER BY CASE work_units.state/i).size).to eq(1)
+    end
+    expect(parse_body.fetch("work_status_counts")).to eq(expected.values.tally)
+    expect(parse_body.fetch("state_counts")).to eq("running" => 1, "queued" => 1, "failed" => 1)
+  end
+
   it "returns aggregate progress and attention-prioritized Jobs in the bounded preview" do
     epic = Factories.epic(user: user, repository: repository, title: "Preview me")
     5.times { |index| Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: "closed") }
@@ -217,6 +255,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("epic", "jobs_count")).to eq(6)
     expect(parse_body.fetch("jobs").size).to eq(5)
+    expect(parse_body.dig("jobs", 0, "work_status", "effective_state")).to eq("failed")
+    expect(parse_body.fetch("work_status_counts").values.sum).to eq(6)
     expect(parse_body.fetch("jobs").first).to include("id" => failed.id, "state" => "failed")
     expect(parse_body.fetch("state_counts")).to include("failed" => 1, "closed" => 5)
   end
@@ -294,6 +334,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     body = parse_body
     expect(body.dig("epic", "display_number")).to eq(epic.slug)
     expect(body.dig("epic", "description")).to eq("Build **columns**.")
+    expect(body.dig("epic", "work_status", "effective_state")).to eq("ready")
+    expect(body["jobs"]).to include(include("id" => job.id, "work_status" => include("outcome" => "merged")))
     expect(body.dig("epic", "stuck")).to eq(false)
     expect(body.dig("epic", "owner")).to be_nil
     expect(body.dig("epic", "owned_by_current_user")).to eq(true)
@@ -693,6 +735,21 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(parse_body).to include("message" => "Dependency added.")
     expect(parse_body.keys).to contain_exactly("v", "message", "epic")
     expect(epic.reload.dependencies.pluck(:depends_on_epic_id)).to eq([ blocker.id ])
+  end
+
+  it "reports derived landing in both directions of an Epic dependency" do
+    sign_in_as(user)
+    upstream, downstream = %w[Upstream Downstream].each_with_index.map do |title, index|
+      epic = Factories.epic(user: user, repository: repository, title: title, state: "in_progress")
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: "landing")
+      epic
+    end
+    downstream.dependencies.create!(depends_on_epic: upstream)
+
+    get "/api/v1/app/epics/#{downstream.id}/dependencies"
+    expect(parse_body.dig("dependencies", 0, "work_status", "effective_state")).to eq("landing")
+    get "/api/v1/app/epics/#{upstream.id}/dependencies"
+    expect(parse_body.dig("dependents", 0, "work_status", "effective_state")).to eq("landing")
   end
 
   it "rejects Epic dependencies that would create a cycle" do

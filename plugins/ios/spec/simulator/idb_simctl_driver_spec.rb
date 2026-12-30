@@ -57,6 +57,18 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
     expect(last_argv).to eq(%w[xcrun simctl list -j devices])
   end
 
+  it "creates a blank device of the template type and runtime, then removes only that device" do
+    runner.on("list", stdout: fixture("simctl_list_devices.json"))
+    fresh = "6B1E0C1A-0000-4000-8000-000000000099"
+    runner.on("create", stdout: "#{fresh}\n")
+    device = driver.create_device(driver.list_devices.first, name: "Review")
+    expect(last_argv).to eq(%w[xcrun simctl create Review com.apple.CoreSimulator.SimDeviceType.iPhone-15 com.apple.CoreSimulator.SimRuntime.iOS-17-5])
+    expect(device.udid).to eq(fresh)
+    expect(device).not_to be_booted
+    driver.delete_device(fresh)
+    expect(runner.calls.last(2).map(&:first)).to eq([ %w[xcrun simctl shutdown] << fresh, %w[xcrun simctl delete] << fresh ])
+  end
+
   describe "lifecycle" do
     it "boots, tolerates an already-booted device, and waits with bootstatus" do
       expect(driver.boot(udid)).to be(true)

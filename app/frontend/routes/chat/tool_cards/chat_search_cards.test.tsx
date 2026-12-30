@@ -57,7 +57,7 @@ describe("chat search/history tool cards", () => {
     expect(screen.getAllByRole("link", { name: "acme/widgets" })[0]).toHaveAttribute("href", "/repositories/7")
     expect(screen.getByRole("link", { name: "repair-queue" })).toHaveAttribute("href", "/jobs/101")
     expect(screen.getByText("Repair queue")).toBeInTheDocument()
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
     expect(screen.getByText("coding")).toBeInTheDocument()
     expect(screen.getByText("Mode: coding")).toBeInTheDocument()
     expect(screen.getByText("Job:")).toBeInTheDocument()

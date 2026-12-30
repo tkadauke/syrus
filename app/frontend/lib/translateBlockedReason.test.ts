@@ -1,3 +1,6 @@
+import en from "../i18n/locales/en/common.json"
+import de from "../i18n/locales/de/common.json"
+import la from "../i18n/locales/la/common.json"
 import { describe, expect, it } from "vitest"
 import { translateBlockedReason } from "./translateBlockedReason"
 import type { TFunction } from "i18next"
@@ -37,29 +40,54 @@ describe("translateBlockedReason", () => {
     expect(translateBlockedReason({ key: "waiting_github_mergeability_noop" }, mockT)).toBe("common:blocked_reasons.waiting_github_mergeability_noop")
     expect(translateBlockedReason({ key: "landing_start_blocked_retrying" }, mockT)).toBe("common:blocked_reasons.landing_start_blocked_retrying")
     expect(translateBlockedReason({ key: "rebase_cap_reached" }, mockT)).toBe("common:blocked_reasons.rebase_cap_reached")
-    expect(translateBlockedReason({ key: "waiting_rebase_slot", params: { held: 3, cap: 3 } }, mockT)).toBe("common:blocked_reasons.waiting_rebase_slot(held=3,cap=3)")
+    expect(translateBlockedReason({ key: "waiting_rebase_slot", params: { held: 3, cap: 3 } }, mockT)).toBe(
+      "common:blocked_reasons.waiting_rebase_slot(held=3,cap=3)"
+    )
     expect(translateBlockedReason({ key: "urgent_job_active" }, mockT)).toBe("common:blocked_reasons.urgent_job_active")
   })
 
   it("translates structured reasons with params", () => {
-    expect(translateBlockedReason({ key: "ci_failure_in_progress", params: { slug: "JOB-123" } }, mockT))
-      .toBe("common:blocked_reasons.ci_failure_in_progress(slug=JOB-123)")
-    expect(translateBlockedReason({ key: "ci_repair_no_effective_change", params: { slug: "JOB-123" } }, mockT))
-      .toBe("common:blocked_reasons.ci_repair_no_effective_change(slug=JOB-123)")
-    expect(translateBlockedReason({ key: "pr_checks_failing", params: { slug: "JOB-456" } }, mockT))
-      .toBe("common:blocked_reasons.pr_checks_failing(slug=JOB-456)")
-    expect(translateBlockedReason({ key: "pr_checks_failing_base_unknown", params: { slug: "JOB-456", checks: "rspec" } }, mockT))
-      .toBe("common:blocked_reasons.pr_checks_failing_base_unknown(slug=JOB-456,checks=rspec)")
-    expect(translateBlockedReason({ key: "pr_checks_failing_base_stale", params: { slug: "JOB-456", checks: "rspec" } }, mockT))
-      .toBe("common:blocked_reasons.pr_checks_failing_base_stale(slug=JOB-456,checks=rspec)")
-    expect(translateBlockedReason({ key: "pr_checks_pending", params: { slug: "JOB-789" } }, mockT))
-      .toBe("common:blocked_reasons.pr_checks_pending(slug=JOB-789)")
-    expect(translateBlockedReason({ key: "waiting_to_merge", params: { slug: "JOB-42" } }, mockT))
-      .toBe("common:blocked_reasons.waiting_to_merge(slug=JOB-42)")
-    expect(translateBlockedReason({ key: "waiting_for_deployment_stage", params: { slug: "JOB-42", stage: "production" } }, mockT))
-      .toBe("common:blocked_reasons.waiting_for_deployment_stage(slug=JOB-42,stage=production)")
-    expect(translateBlockedReason({ key: "waiting_epic_to_complete", params: { number: 7 } }, mockT))
-      .toBe("common:blocked_reasons.waiting_epic_to_complete(number=7)")
+    expect(translateBlockedReason({ key: "ci_failure_in_progress", params: { slug: "JOB-123" } }, mockT)).toBe(
+      "common:blocked_reasons.ci_failure_in_progress(slug=JOB-123)"
+    )
+    expect(translateBlockedReason({ key: "ci_repair_no_effective_change", params: { slug: "JOB-123" } }, mockT)).toBe(
+      "common:blocked_reasons.ci_repair_no_effective_change(slug=JOB-123)"
+    )
+    expect(translateBlockedReason({ key: "pr_checks_failing", params: { slug: "JOB-456" } }, mockT)).toBe(
+      "common:blocked_reasons.pr_checks_failing(slug=JOB-456)"
+    )
+    expect(translateBlockedReason({ key: "pr_checks_failing_base_unknown", params: { slug: "JOB-456", checks: "rspec" } }, mockT)).toBe(
+      "common:blocked_reasons.pr_checks_failing_base_unknown(slug=JOB-456,checks=rspec)"
+    )
+    expect(translateBlockedReason({ key: "pr_checks_failing_base_stale", params: { slug: "JOB-456", checks: "rspec" } }, mockT)).toBe(
+      "common:blocked_reasons.pr_checks_failing_base_stale(slug=JOB-456,checks=rspec)"
+    )
+    expect(translateBlockedReason({ key: "pr_checks_pending", params: { slug: "JOB-789" } }, mockT)).toBe(
+      "common:blocked_reasons.pr_checks_pending(slug=JOB-789)"
+    )
+    expect(translateBlockedReason({ key: "waiting_to_merge", params: { slug: "JOB-42" } }, mockT)).toBe("common:blocked_reasons.waiting_to_merge(slug=JOB-42)")
+    expect(translateBlockedReason({ key: "waiting_for_deployment_stage", params: { slug: "JOB-42", stage: "production" } }, mockT)).toBe(
+      "common:blocked_reasons.waiting_for_deployment_stage(slug=JOB-42,stage=production)"
+    )
+    expect(translateBlockedReason({ key: "waiting_epic_to_complete", params: { number: 7 } }, mockT)).toBe(
+      "common:blocked_reasons.waiting_epic_to_complete(number=7)"
+    )
+  })
+
+  it.each([en, de, la])("preserves identifiers in dependency explanations for locale %#", (locale) => {
+    const keys = [
+      "waiting_for_implementation",
+      "prerequisite_failed",
+      "dependency_missing_branch",
+      "dependency_missing_pr",
+      "dependency_missing_head",
+      "waiting_for_approval",
+      "waiting_for_closure",
+      "waiting_for_resolution",
+      "waiting_for_epic_release",
+      "waiting_on_epic"
+    ] as const
+    for (const key of keys) expect(locale.blocked_reasons[key]).toContain("{{slug}}")
   })
 
   it("passes through raw strings as legacy fallback", () => {

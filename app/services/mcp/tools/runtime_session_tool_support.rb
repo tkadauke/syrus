@@ -162,6 +162,10 @@ module Mcp::Tools
 
       # Side effects (artifact persistence) run only for a result that
       # survived the fence, never for a quarantined late one.
+      if runtime_session.run_id && !runtime_session.chat_session_id && %w[snapshot capture_artifact].include?(kind)
+        return workflow_snapshot_response(result, commit)
+      end
+
       commit&.call(result)
       Mcp::Tools.success(result)
     rescue RuntimeSessionProviders::ConfigurationError => e
@@ -169,6 +173,20 @@ module Mcp::Tools
     rescue StandardError => e
       RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: e, use_cache: false)
       Mcp::Tools.invalid("#{e.class}: #{e.message}")
+    end
+
+    def workflow_snapshot_response(result, commit)
+      snapshot = result.to_h.symbolize_keys
+      blocks = Array(snapshot[:content])
+      if snapshot[:error]
+        detail = blocks.filter_map { |block| block.to_h.symbolize_keys[:text] }.first
+        return Mcp::Tools.invalid(snapshot[:message].presence || detail.presence || snapshot[:error].to_s)
+      end
+
+      commit&.call(result)
+      return Mcp::Tools.success(result) unless snapshot[:inline_image]
+
+      MCP::Tool::Response.new(blocks)
     end
 
     # One authoritative explanation for a terminal or superseded session. It

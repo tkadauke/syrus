@@ -46,6 +46,198 @@ RSpec.describe Ios::RuntimeSessionProvider do
     provider.start_session(workspace, relay_worker_key: "mac-1", runtime_session: runtime_session, device_name: "iPhone 16")
   end
 
+  describe "Job visual review" do
+    let(:job) { Factories.job(repository: repository) }
+    let(:workflow) { job.workflows.last }
+    let(:review_run) do
+      step = Step.create!(workflow: workflow, kind: "visual_review", position: 90)
+      Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind)
+    end
+    let(:context) { { run_id: review_run.id } }
+    let(:target) do
+      App::VisualReviewRuntimeTargets.call(workspace_path: workspace, changed_files: [], preview_projects: nil).sole
+    end
+    let(:lifecycle) { VisualReviewRuntimeSession.new(run: review_run, target: target) }
+    let(:runtime_session) { lifecycle.runtime_session }
+    let(:daemon) do
+      RuntimeRelayDaemon.create!(
+        worker_key: "mac-1", connection_id: "connected", last_seen_at: Time.current,
+        capabilities: { "os" => %w[macos], "runtime" => %w[ios_simulator], "toolchain" => %w[idb idb_companion] }
+      )
+    end
+
+    before do
+      File.write(File.join(workspace, ".syrus.yml"), <<~YAML)
+        visual_review:
+          enabled: true
+          targets:
+            - name: App
+              provider: ios_simulator
+              build: { project: App.xcodeproj, scheme: App }
+              launch: { args: ["-ui"] }
+              captures: ["Home"]
+      YAML
+      FileUtils.mkdir_p(File.join(workspace, "App.xcodeproj"))
+      File.write(File.join(workspace, "App.xcodeproj/project.pbxproj"), "// project")
+      runner.on_stream("xcodebuild") do
+        FileUtils.mkdir_p(File.join(worker_tree, ".syrus/DerivedData/ios-runtime-#{runtime_session.id}/Build/Products/Debug-iphonesimulator/App.app"))
+        [ "BUILD SUCCEEDED\n" ]
+      end
+      runner.on_call("plutil", stdout: "com.example.App\n")
+      driver.elements = IosSimulatorFakes.fixture_elements
+      driver.screenshot_bytes = Base64.strict_decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    end
+
+    def capture
+      Mcp::Tools::RuntimeCaptureArtifactTool.call(server_context: context, checkpoint_label: target.captures.sole)
+    end
+
+    it "keeps an unrelated chat and a review on separate devices until cleanup" do
+      daemon
+      chat = relay.call("ios_simulator", "start_session", {}, session: "chat")
+      session = lifecycle.start!
+      private_id = session.metadata.fetch("simulator_udid")
+      expect(private_id).not_to eq(chat.fetch("simulator_udid"))
+      expect { relay.call("ios_simulator", "start_session", { udid: private_id }, session: "other") }
+        .to raise_error(RuntimeRelay::RemoteError, /no available simulator/)
+      expect(relay.call("ios_simulator", "start_session", {}, session: "other")["simulator_udid"]).to eq(udid)
+      expect(capture).not_to be_error
+      expect(driver.calls).to include([ :screenshot, private_id ])
+      lifecycle.stop!
+      expect(driver.list_devices.map(&:udid)).to eq([ udid ])
+      expect(driver.list_devices.first).to be_booted
+    end
+
+    [ [ "project", "../outside.xcodeproj" ], [ "workspace", "/tmp/outside.xcworkspace" ] ].each do |key, path|
+      it "rejects an external #{key} before xcodebuild" do
+        daemon
+        target.build.replace(key => path, "scheme" => "App")
+        expect { lifecycle.start! }.to raise_error(/inside the delivered workspace/)
+        expect(runner.streams.map(&:first).flatten).not_to include("xcodebuild")
+        lifecycle.stop!
+      end
+    end
+
+    it "delivers, builds, launches, inspects and saves a single labeled PNG on the review Run" do
+      daemon
+      expect(Syrus::Host::ChatMediaLibrary).not_to receive(:materialize_captured_image!)
+      session = lifecycle.start!
+      private_id = session.metadata.fetch("simulator_udid")
+      expect(private_id).not_to eq(udid)
+      expect(session.reload).to have_attributes(job: job, run: review_run, chat_session: nil, relay_worker_key: "mac-1")
+      expect(session.metadata).to include("worker_source_path" => worker_tree, "scheme" => "App")
+      expect(File.read(File.join(worker_tree, "App.xcodeproj/project.pbxproj"))).to eq("// project")
+      expect(relay.calls.find { |call| call[:method] == "build" }.fetch(:params)).to include(
+        workspace_path: worker_tree, project: "App.xcodeproj", scheme: "App", simulator_udid: private_id
+      )
+      expect(driver.calls).to include([ :launch, private_id, "com.example.App", [ "-ui" ], {} ])
+      inspection = Mcp::Tools::RuntimeInspectTool.call(server_context: context)
+      expect(JSON.parse(inspection.content.first[:text])).to include("element_count" => 3)
+      expect(Mcp::Tools::RuntimeSnapshotTool.call(server_context: context).content).to include(
+        hash_including(type: "image", mimeType: "image/png", data: Base64.strict_encode64(driver.screenshot_bytes))
+      )
+      expect(capture).not_to be_error
+      expect(Mcp::Tools::SubmitVisualReviewTool.call(server_context: context, critique: "Home loaded", verdict: "approved")).not_to be_error
+      evidence = workflow.reload.artifact("visual_review_iterations").sole.fetch("artifacts").sole
+      expect(evidence).to include(
+        "title" => "Home", "checkpoint_label" => "Home", "content_type" => "image/png",
+        "provider_key" => "ios_simulator", "target_name" => "App"
+      )
+      expect(workflow.artifact("typed_artifacts").sole).to include("run_id" => review_run.id, "type" => evidence.fetch("type"))
+      expect(workflow.visual_artifacts.count).to eq(1)
+      expect(workflow.visual_artifact_for(evidence.fetch("type")).download).to eq(driver.screenshot_bytes)
+
+      lifecycle.stop!
+      expect(session.reload).to be_stopped
+      expect(relay.calls.last(2).pluck(:method)).to eq(%w[stop_session cleanup])
+      expect(File).not_to exist(worker_tree)
+    end
+
+    it "explains why no connected Mac qualifies before sending source" do
+      daemon.update!(capabilities: daemon.capabilities.merge("toolchain" => %w[idb]))
+      expect { lifecycle.start! }.to raise_error(RuntimeSessionProviders::ConfigurationError, /no connected.*idb_companion/)
+      expect(runtime_session.reload).to be_failed
+      expect(relay.calls).to be_empty
+    end
+
+    it "releases the assigned worker after a build failure" do
+      daemon
+      runner.on_stream("xcodebuild") { raise Ios::Simulator::CommandFailed.new("exit", exit_status: 65) }
+      expect { lifecycle.start! }.to raise_error(/runtime build failed/)
+      lifecycle.stop!
+      expect(relay.calls.last(2).pluck(:method)).to eq(%w[stop_session cleanup])
+      expect(File).not_to exist(worker_tree)
+    end
+
+    it "reports storage failure instead of returning the captured image as saved evidence" do
+      daemon
+      lifecycle.start!
+      allow_any_instance_of(Workflow).to receive(:attach_visual_artifact!).and_raise("storage unavailable")
+
+      response = capture
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("storage unavailable")
+      expect(workflow.reload.artifact("typed_artifacts")).to be_blank
+      expect(workflow.visual_artifacts).to be_empty
+      lifecycle.stop!
+    end
+
+    {
+      "a broken signature" => ->(_png) { "broken" },
+      "only the signature and dimensions" => ->(png) { png.byteslice(0, 24) },
+      "corrupt compressed pixels" => ->(png) { png.dup.tap { |data| data.setbyte(data.index("IDAT") + 4, 0) } }
+    }.each do |damage, corrupt|
+      it "rejects a screenshot with #{damage} without filing evidence" do
+        daemon
+        lifecycle.start!
+        driver.screenshot_bytes = corrupt.call(driver.screenshot_bytes)
+        response = capture
+        expect(response).to be_error
+        expect(response.content.first[:text]).to include("invalid PNG")
+        expect(workflow.reload.artifact("typed_artifacts")).to be_blank
+        expect(workflow.visual_artifacts).to be_empty
+        lifecycle.stop!
+      end
+    end
+
+    it "localizes the invalid screenshot message while keeping the provider error code stable" do
+      daemon
+      session = lifecycle.start!
+      driver.screenshot_bytes = "broken"
+      { de: "ungültigen PNG-Screenshot", la: "imaginem PNG invalidam" }.each do |locale, phrase|
+        result = I18n.with_locale(locale) { provider.snapshot(session.id) }
+        expect(result).to include(error: "invalid_screenshot", message: a_string_including(phrase))
+      end
+      lifecycle.stop!
+    end
+
+    it "reports missing image support without filing evidence" do
+      daemon
+      lifecycle.start!
+      allow(described_class).to receive(:new).and_return(provider)
+      allow(provider).to receive(:require).with("vips").and_raise(LoadError, "cannot load vips")
+
+      response = capture
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("requires libvips")
+      expect(workflow.reload.artifact("typed_artifacts")).to be_blank
+      expect(workflow.visual_artifacts).to be_empty
+      lifecycle.stop!
+    end
+
+    it "returns a capture failure without filing evidence" do
+      daemon
+      lifecycle.start!
+      allow(driver).to receive(:screenshot).and_raise(RuntimeRelay::RemoteError.new("simulator unavailable"))
+      response = capture
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("simulator unavailable")
+      expect(workflow.reload.artifact("typed_artifacts")).to be_blank
+      expect(workflow.visual_artifacts).to be_empty
+      lifecycle.stop!
+    end
+  end
+
   describe "identity" do
     it "is the iOS Simulator provider and is registered by the ios plugin" do
       expect(described_class.provider_key).to eq("ios_simulator")
@@ -260,6 +452,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
 
       frame_url = "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{runtime_session.id}/frame"
       expect(result).to include(captured: true, document_id: 321, latest_frame_url: frame_url)
+      expect(result).not_to have_key(:content)
       expect(runtime_session.reload).to have_attributes(latest_frame_url: frame_url)
       expect(runtime_session.latest_frame_at).to be_present
       expect(runtime_session.metadata["latest_frame_document_id"]).to eq(321)

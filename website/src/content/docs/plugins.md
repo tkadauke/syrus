@@ -246,16 +246,28 @@ Plugins** or run `syrus plugin install PATH`. Syrus validates the package,
 checks its publisher signature and revocation status, stores the content by
 digest, and shows the declared routes, credential types, CLI commands,
 extension points, process roles, and requested public host APIs. This first
-step is staging only. The desired plugin set changes only after an explicit
+step is staging only. Installed plugins change only after an explicit
 confirmation (`--yes` provides that confirmation in scripts).
 
 The manifest is disclosure, not an in-process sandbox: installing a plugin
 does not grant its tools authority, and normal permission decisions still
 apply. Updates show additions and removals relative to the active release.
 Removal is staged and confirmed through the same flow. Older stored releases
-remain selectable, so installing a prior version provides rollback. After a
-confirmation, use **Apply changes** to synchronize the active set and restart
-the affected processes.
+remain selectable, so installing a prior version provides rollback.
+
+In **Admin → Plugins → External**, review added and removed access before
+confirming. **Discard** cancels a review. **Uninstall** starts a removal
+review. Under **Uploaded releases**, choose **Install** to reuse a saved
+package or **Delete** to permanently remove an unused copy. An **Unsigned
+local** upload has no publisher signature. Only install code you trust.
+
+If publication fails or the published list has a missing or invalid signature,
+choose **Retry publishing**. Restarting alone cannot load unpublished changes.
+Once published, **Apply changes** restarts all Syrus processes, including
+workers with active runs. If the restart request fails, correct the reported
+problem and choose **Apply changes** again. Check **Convergence** while waiting
+for restart. For degraded plugins, check load errors, dependencies and
+quarantine settings.
 
 `syrus plugin list` prints each external plugin's version, source, trust label,
 and health. `syrus plugin remove NAME` requires confirmation. The admin API can
@@ -263,6 +275,19 @@ also export and import `syrus-plugins.lock.yml`; it records name, version,
 digest, and source while the database remains canonical.
 Registry-sourced entries also record the registry name so imports preserve
 provenance when catalogs collide.
+
+If Syrus saves a plugin change but cannot publish the signed manifest, it
+retries in the background. If the revision stays at zero after installation
+or the manifest remains stale, restore storage access and run this command
+in the affected Syrus application environment.
+
+```sh
+bin/rails plugin_desired_state:publish
+```
+
+The command publishes the current selection and prints its revision. You can
+run it again safely. If the manifest and signature are already current, the
+revision stays the same. Then use **Apply changes** in **Admin → Plugins**.
 
 `syrus plugin install NAME[@VERSION]` uses a matching stored release when one
 is available, or resolves it across the enabled registry catalogs and

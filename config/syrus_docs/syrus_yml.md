@@ -1227,8 +1227,10 @@ repair loop.
 `provider` key and may set a display `name`, provider-specific `launch` and
 `build` option maps, initial `dimensions`, reviewer-facing `review_notes`,
 `when_files_changed` globs, and labeled `captures` expected as durable visual
-evidence. `cli_tui` uses `columns` and `rows`; future Android, iOS, and macOS
-providers use the same contract without new visual-review step kinds. Targets
+evidence. `cli_tui` uses `columns` and `rows`. The iOS plugin’s `ios_simulator`
+target accepts `build.project`, `build.scheme`, and `launch.args`. It requires
+a connected Mac simulator relay. Use `runtime_capture_artifact` with a
+`checkpoint_label` to save a PNG in the Job’s Visual review evidence. Targets
 whose file rules do not match the branch-wide change set are not started. When
 `targets` is omitted, affected `preview:` projects become backward-compatible
 `browser` targets.

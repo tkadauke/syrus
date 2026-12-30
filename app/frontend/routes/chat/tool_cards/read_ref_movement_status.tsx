@@ -1,3 +1,4 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { Badge, CardShell, displayValue, EntityReference, Row, SectionLabel, StatePill } from "../toolCardUi"
@@ -6,7 +7,7 @@ import { parseRefMovementCore, refMovementCollapsedSummary, RefMovementCoreField
 // Core-owned tool card for read_ref_movement_status (the tool-card work).
 // Adds the nested job/workflow/pr_link summaries read_ref_movement_status
 // returns on top of the shared ref-movement core fields.
-type JobSummary = { id: string; slug: string | null; state: string | null }
+type JobSummary = { id: string; slug: string | null; status: ToolStatus | null }
 type WorkflowSummary = { id: string; state: string; triggerKind: string | null }
 type PrLinkSummary = {
   prNumber: string
@@ -20,9 +21,9 @@ function parseJob(value: unknown): JobSummary | null {
   if (!isPlainObject(value)) return null
   const id = displayValue(value.id)
   const slug = displayValue(value.slug)
-  const state = displayValue(value.state)
+  const state = recordedState(value)
   if (!id) return null
-  return { id, slug, state }
+  return { id, slug, status: state ? toolStatus("job", value) : null }
 }
 
 function parseWorkflow(value: unknown): WorkflowSummary | null {
@@ -92,7 +93,7 @@ function renderExpanded(context: ToolCardContext) {
           <SectionLabel>Job</SectionLabel>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <EntityReference id={result.job.id} kind="job" slug={result.job.slug} />
-            {result.job.state ? <StatePill state={result.job.state} /> : null}
+            {result.job.status && <ToolStatusPill status={result.job.status} />}
           </div>
         </div>
       ) : null}

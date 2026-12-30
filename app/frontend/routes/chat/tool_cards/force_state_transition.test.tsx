@@ -90,8 +90,28 @@ describe("force_state_transition tool card", () => {
     render(<>{forceStateTransitionToolCard.renderExpanded(context_)}</>)
 
     expect(screen.getByText("Transition")).toBeInTheDocument()
-    expect(screen.getByText("implemented")).toBeInTheDocument()
-    expect(screen.getByText("failed")).toBeInTheDocument()
+    expect(screen.getByText("Awaiting review")).toBeInTheDocument()
+    expect(screen.getByText("Failed")).toBeInTheDocument()
+  })
+
+  it("keeps closure evidence tied to the matching action, Job and side of the transition", () => {
+    const ctx = toolCardContextForExample("force_state_transition", examples[1])
+    const action = {
+      ...ctx.livePendingAction!,
+      before_snapshot: { jobs: [{ id: 4048, state: "closed" }] },
+      after_snapshot: {
+        jobs: [
+          { id: 1, state: "closed", closure_reason: "pr_merged" },
+          { id: 4048, state: "closed", closure_reason: "repair_exhausted" }
+        ]
+      }
+    }
+    const { rerender } = render(<>{forceStateTransitionToolCard.renderExpanded({ ...ctx, livePendingAction: action })}</>)
+    expect(screen.getByText("Closed").parentElement).toHaveAttribute("data-work-tone", "neutral")
+    expect(screen.getByText("Gave up").parentElement).toHaveAttribute("data-work-tone", "danger")
+    expect(screen.queryByText("Merged")).toBeNull()
+    rerender(<>{forceStateTransitionToolCard.renderExpanded({ ...ctx, livePendingAction: { ...action, id: 999 } })}</>)
+    expect(screen.queryByText("Transition")).toBeNull()
   })
 
   it("omits the job/event header row when the tool call carried no input", () => {

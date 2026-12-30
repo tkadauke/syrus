@@ -521,20 +521,56 @@
     "installer": {
       "aria": "Installer für externe Plugins",
       "heading": "Externe Plugins installieren",
-      "body": "Lade ein geprüftes Paket hoch, prüfe seine Fähigkeiten und bestätige danach die Änderung des Sollzustands.",
+      "body": "Wähle eine Version oder lade ein Paket hoch. Prüfe die Änderungen und installiere, aktualisiere oder entferne das Plugin.",
       "archive": "Plugin-Archiv",
       "stage": "Paket prüfen",
-      "staging": "Wird geprüft...",
-      "error": "Die Plugin-Änderung konnte nicht vorbereitet oder bestätigt werden.",
-      "capabilities": "Änderungen der Fähigkeiten",
-      "disclosure": "Bei In-Process-Plugins dient dieses Manifest der Offenlegung, nicht der Durchsetzung. Für Tools gilt weiterhin das normale Berechtigungssystem.",
-      "confirm": "Sollzustandsänderung bestätigen",
-      "restart_required": "Der Sollzustand wurde geändert. Wende die Änderungen an, um die Flotte zu synchronisieren und neu zu starten.",
+      "error": "Das Ergebnis ließ sich nicht prüfen. Sieh in der aktualisierten Liste nach.",
+      "disclosure": "Plugins laufen in Syrus. Diese Liste zeigt die angegebenen Zugriffe, schränkt den Plugin-Code aber nicht ein. Für Tools gelten die üblichen Berechtigungen.",
+      "restart_required": "Übernimm die Änderungen, um Syrus neu zu starten und die veröffentlichten Plugins zu laden. Alle Prozesse starten neu, auch Worker mit aktiven Läufen.",
       "apply": "Änderungen anwenden",
-      "remove": "Entfernen",
-      "stored_releases": "Gespeicherte Versionen",
-      "restore": "Wiederherstellen",
-      "actions": { "install": "Installieren", "update": "Aktualisieren", "remove": "Entfernen" }
+      "remove": "{{name}} deinstallieren",
+      "sources": { "upload": "Hochgeladen", "registry": "Aus der Registry", "bundled": "Mitgeliefert", "hand_placed": "Lokales Verzeichnis" },
+      "stored_releases": "Hochgeladene Versionen",
+      "restore": "{{name}} {{version}} installieren",
+      "actions": {
+        "install": "{{name}} {{version}} installieren",
+        "update": "{{name}} auf {{version}} aktualisieren",
+        "remove": "{{name}} entfernen"
+      },
+      "trust": "Offiziell, Verifiziert und Gemeinschaft beschreiben den Herausgeber eines signierten Pakets. Lokal unsigniert bedeutet, dass die Signatur des Herausgebers fehlt. Installiere nur vertrauenswürdigen Code.",
+      "saved": {
+        "install": "Die Installation von {{name}} {{version}} wurde gespeichert",
+        "update": "Das Update auf {{name}} {{version}} wurde gespeichert",
+        "remove": "{{name}} wurde entfernt"
+      },
+      "publish_failed": "{{outcome}}, aber die Veröffentlichung ist fehlgeschlagen. {{message}}",
+      "saved_error": "{{outcome}}. Der Server meldet einen Fehler. {{message}}",
+      "unpublished": "Gespeicherte Änderungen sind noch nicht veröffentlicht. Versuche die Veröffentlichung vor dem Neustart erneut.",
+      "publish": "Erneut veröffentlichen",
+      "installed": "Installierte Plugins",
+      "health": {
+        "unpublished": "Noch nicht veröffentlicht",
+        "pending_restart": "Wartet auf Neustart. Prüfe nach dem Übernehmen die Konvergenz.",
+        "healthy": "Geladen und fehlerfrei",
+        "degraded": "Eingeschränkt. Prüfe Plugin-Fehler und Quarantäneeinstellungen.",
+        "disabled": "Synchronisierung deaktiviert",
+        "unknown": "Veröffentlichung nicht prüfbar. Prüfe den Speicher und lade die Seite neu."
+      },
+      "discard": "Änderung für {{name}} verwerfen",
+      "delete": "{{name}} {{version}} löschen",
+      "confirm_delete": "{{name}} {{version}} endgültig löschen",
+      "cancel": "Abbrechen",
+      "added": "Gewährt Zugriff auf",
+      "removed": "Entzieht Zugriff auf",
+      "unchanged": "Keine Änderungen an den angegebenen Zugriffen.",
+      "groups": {
+        "routes": "Routen",
+        "public_host_apis": "Öffentliche Syrus-APIs",
+        "roles": "Prozessrollen",
+        "extension_points": "Erweiterungspunkte",
+        "cli_commands": "CLI-Befehle",
+        "credential_types": "Arten von Zugangsdaten"
+      }
     },
     "trust_labels": {
       "official": "Offiziell",

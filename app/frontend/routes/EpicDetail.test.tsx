@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import type { EpicDetailJob, EpicDetailPayload } from "../api/epics"
-import { EpicDetail, EpicDetailRoute, JobsSection, ProgressBar, StateChips } from "./EpicDetail"
+import { EpicDetail, EpicDetailRoute, JobsSection } from "./EpicDetail"
 
 function job(state: string, overrides: Partial<EpicDetailJob> = {}): EpicDetailJob {
   return {
@@ -215,10 +215,24 @@ describe("EpicDetail", () => {
     expect(await screen.findByText("Old title")).toBeInTheDocument()
   })
 
+  it("shows derived landing on linked Epics and keeps dependency controls", () => {
+    const payload = detailPayload()
+    const linked = { state: "in_progress", work_status: { state: "in_progress", effective_state: "landing", outcome: null } } as const
+    payload.dependencies = [{ ...linked, epic_id: 4, title: "Upstream", url: "/epics/4" }]
+    payload.dependents = [{ ...linked, epic_id: 5, title: "Downstream", url: "/epics/5" }]
+    renderDetail(payload)
+    fireEvent.click(screen.getByRole("button", { name: "Dependencies" }))
+    for (const name of ["Upstream", "Downstream"]) {
+      const row = screen.getByRole("link", { name }).closest("li")!
+      expect(within(row).getByText("Landing").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "info")
+    }
+    expect(screen.getByRole("button", { name: /Remove.*Upstream/i })).toBeEnabled()
+  })
+
   it("shows the Epic's own state when no child Job is landing", () => {
     renderDetail(detailPayload({ state: "in_progress", landing: false }))
 
-    expect(screen.getByText("In Progress")).toBeInTheDocument()
+    expect(screen.getByText("In progress")).toBeInTheDocument()
     expect(screen.queryByText("Landing")).not.toBeInTheDocument()
   })
 
@@ -226,7 +240,7 @@ describe("EpicDetail", () => {
     renderDetail(detailPayload({ state: "in_progress", landing: true }))
 
     expect(screen.getByText("Landing")).toBeInTheDocument()
-    expect(screen.queryByText("In Progress")).not.toBeInTheDocument()
+    expect(screen.queryByText("In progress")).not.toBeInTheDocument()
   })
 
   it("stacks the detail header rows with long metadata and a failed merge-train banner", () => {
@@ -495,74 +509,70 @@ describe("EpicDetail dependency graph", () => {
   })
 })
 
-describe("ProgressBar", () => {
-  it("renders an empty bar when there are no jobs", () => {
-    render(<ProgressBar jobs={[]} totalCount={0} />)
-    const bar = screen.getByRole("progressbar")
-    expect(bar.children).toHaveLength(0)
+describe("Epic progress and member statuses", () => {
+  it("shows an empty summary without segments or count chips", () => {
+    renderDetail(detailPayload())
+    expect(screen.getByText("No Jobs")).toBeInTheDocument()
+    expect(document.querySelector(".work-progress")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Jobs (0)" }))
+    expect(screen.getByText("No Jobs in this Epic.")).toBeInTheDocument()
   })
 
-  it("renders a segment only for states with jobs", () => {
-    const jobs = [job("merged"), job("open"), job("open")]
-    render(<ProgressBar jobs={jobs} totalCount={3} />)
-    const bar = screen.getByRole("progressbar")
-    // Only merged segment rendered; open/approved/implemented/blocked_by_epic have 0 count
-    expect(bar.children).toHaveLength(1)
-    const segment = bar.firstElementChild as HTMLElement
-    expect(segment.style.width).toMatch(/33/)
+  it("uses the same normalized outcomes for member rows, chips and accessible progress", () => {
+    const payload = detailPayload({ state: "in_progress", landing: true })
+    payload.jobs = [
+      job("closed", { work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
+      job("closed", { work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
+      job("closed", { work_status: { state: "closed", effective_state: "closed", outcome: "neutral" } }),
+      job("closed", { work_status: { state: "closed", effective_state: "gave_up", outcome: "gave_up" } }),
+      job("queued"),
+      job("running"),
+      job("approved", { work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null } }),
+      job("blocked_by_epic")
+    ].map((item, index) => ({ ...item, id: index + 1, slug: `JOB-${index + 1}`, title: `Task ${index + 1}` }))
+    payload.epic.jobs_count = 8
+    payload.provider_availability = {}
+    payload.summary.total_jobs_count = 8
+    payload.summary.done_jobs_count = 2
+    renderDetail(payload)
+
+    const progress = screen.getByLabelText(/Merged · 2 of 8/)
+    expect(progress).toHaveAttribute(
+      "aria-label",
+      "Merged · 2 of 8, Closed · 1 of 8, Gave up · 1 of 8, Queued · 1 of 8, Running · 1 of 8, Landing · 1 of 8, Blocked by Epic · 1 of 8"
+    )
+    expect(progress.firstElementChild?.children).toHaveLength(7)
+    expect(progress.firstElementChild?.firstElementChild).toHaveStyle({ width: "25%" })
+    fireEvent.click(progress)
+    expect(progress.closest("details")).toHaveAttribute("open")
+
+    const chips = Array.from(document.querySelectorAll("[data-work-tone]")).filter((pill) => pill.querySelector(".tabular-nums"))
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Merged2", "Closed1", "Gave up1", "Queued1", "Running1", "Landing1", "Blocked by Epic1"])
+    fireEvent.click(screen.getByRole("button", { name: "Jobs (8)" }))
+    const rows = screen.getAllByRole("link", { name: /^Task / }).map((link) => link.closest("li")!)
+    expect(rows.map((row) => row.querySelector("[data-work-tone]")?.textContent)).toEqual([
+      "Merged",
+      "Merged",
+      "Closed",
+      "Gave up",
+      "Queued",
+      "Running",
+      "Landing",
+      "Blocked by Epic"
+    ])
+    expect(rows[4].querySelector("[data-work-motion]")).toBeNull()
+    expect(rows[5].querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
+    expect(rows[6].querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
+    expect(rows[6].querySelector('[data-work-motion="dock"]')).toBeNull()
   })
 
-  it("renders separate segments for each tracked state with jobs", () => {
-    const jobs = [job("merged"), job("approved"), job("implemented"), job("blocked_by_epic")]
-    render(<ProgressBar jobs={jobs} totalCount={4} />)
-    const bar = screen.getByRole("progressbar")
-    expect(bar.children).toHaveLength(4)
-  })
-
-  it("segments are proportional to totalCount including untracked states", () => {
-    // 1 merged out of 4 total = 25%
-    const jobs = [job("merged"), job("open"), job("open"), job("open")]
-    render(<ProgressBar jobs={jobs} totalCount={4} />)
-    const bar = screen.getByRole("progressbar")
-    expect(bar.children).toHaveLength(1)
-    const segment = bar.firstElementChild as HTMLElement
-    expect(segment.style.width).toBe("25%")
-  })
-})
-
-describe("StateChips", () => {
-  it("renders nothing when there are no jobs", () => {
-    const { container } = render(<StateChips jobs={[]} />)
-    expect(container).toBeEmptyDOMElement()
-  })
-
-  it("renders one chip per unique state", () => {
-    const jobs = [job("open"), job("open"), job("approved")]
-    render(<StateChips jobs={jobs} />)
-    expect(screen.getByText("2 Open")).toBeInTheDocument()
-    expect(screen.getByText("1 Approved")).toBeInTheDocument()
-  })
-
-  it("renders chips in a defined state order matching the progress bar", () => {
-    const jobs = [job("merged"), job("open"), job("approved")]
-    const { container } = render(<StateChips jobs={jobs} />)
-    const chips = container.querySelectorAll("span")
-    // merged (as "Landed") comes first, then approved, then open
-    expect(chips[0]).toHaveTextContent("Landed")
-    expect(chips[1]).toHaveTextContent("Approved")
-    expect(chips[2]).toHaveTextContent("Open")
-  })
-
-  it("labels merged jobs as Landed and blocked_by_epic jobs as Blocked", () => {
-    render(<StateChips jobs={[job("merged"), job("blocked_by_epic")]} />)
-    expect(screen.getByText("1 Landed")).toBeInTheDocument()
-    expect(screen.getByText("1 Blocked")).toBeInTheDocument()
-  })
-
-  it("omits zero-count states", () => {
-    render(<StateChips jobs={[job("merged")]} />)
-    expect(screen.queryByText(/open/i)).not.toBeInTheDocument()
-    expect(screen.getByText("1 Landed")).toBeInTheDocument()
+  it("includes unmaterialized Jobs in the progress denominator and pending chip", () => {
+    const payload = detailPayload()
+    payload.jobs = [job("approved")]
+    payload.summary.total_jobs_count = 4
+    renderDetail(payload)
+    expect(screen.getByLabelText("Approved · 1 of 4, Pending · 3 of 4")).toBeInTheDocument()
+    expect(screen.getByText("Pending")).toHaveTextContent("Pending3")
   })
 })
 
@@ -589,13 +599,13 @@ describe("JobsSection", () => {
   })
 
   it("renders a state pill for each job row", () => {
-    const jobs = [job("open"), job("merged"), job("approved")]
+    const jobs = [job("queued"), job("merged"), job("approved")]
     render(
       <MemoryRouter>
         <JobsSection jobs={jobs} newJobPath="/jobs/new" prefix="" />
       </MemoryRouter>
     )
-    expect(screen.getByText("Open")).toBeInTheDocument()
+    expect(screen.getByText("Queued")).toBeInTheDocument()
     expect(screen.getByText("Merged")).toBeInTheDocument()
     expect(screen.getByText("Approved")).toBeInTheDocument()
   })

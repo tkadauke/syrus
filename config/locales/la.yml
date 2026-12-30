@@ -45,6 +45,7 @@ la:
     environment_unavailable: "Environmentum collegae non praesto aut incompatibile est. Administratorem roga ut imaginem et congruentiam runtime inspiciat."
   server:
     runtime_relay:
+      invalid_screenshot: "Simulator imaginem PNG invalidam reddidit"
       lease_required: "%{owner} locationem inputus activam tenere debet antequam eventa inputus mittat"
       liveness:
         never_connected: "Nullus daemon relay runtime umquam cum operario %{worker} coniunctus est"
@@ -103,6 +104,8 @@ la:
         missing_verified_artifact: "artefactum verificatum habere debet"
         revoked_release: "revocata est"
       plugin_release:
+        in_use: "Haec versio in usu est. Mutationes pendentes perfice et publica ante deletionem."
+        unpublished: "Mutationes servatas ante restitutionem publica."
         bundled_archive_present: "abesse debet pro emissionibus inclusis"
         artifact_identity_immutable: "Identitas artefacti emissionis plugin post conservationem vel electionem immutabilis est."
       plugin_registry:

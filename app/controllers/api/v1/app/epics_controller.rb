@@ -67,14 +67,18 @@ module Api
         def preview
           epic = find_epic
           jobs = visible_epic_jobs(epic).with_latest_workflow_snapshot.includes(:deployment_stage_statuses).to_a
-          serialized_jobs = jobs.map { |job| preview_job_json(job) }
+          landing = epic.landing?(jobs: jobs)
+          statuses = ::App::WorkStatus.jobs_by_id(jobs)
+          serialized_jobs = jobs.map { |job| preview_job_json(job, statuses.fetch(job.id)) }
           preview_jobs = serialized_jobs.sort_by { |job| [preview_attention_priority(job[:state]), job[:id]] }.first(5)
           deployment_plan = RepoDeploymentStagesReader.for_repository(epic.repository)
           aggregate_stages = epic_aggregate_deployment_stages(epic, jobs, deployment_plan)
           payload = {
             epic: { id: epic.id, display_number: epic.slug, title: epic.title.to_s, description: epic.description.to_s, state: epic.state,
-                    landing: epic.landing?, jobs_count: jobs.size, epic_path: epic_path(epic) },
+                    landing: landing, work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
+                    jobs_count: jobs.size, epic_path: epic_path(epic) },
             jobs: preview_jobs,
+            work_status_counts: serialized_jobs.map { |job| job.dig(:work_status, :effective_state) }.tally,
             state_counts: serialized_jobs.group_by { |job| job[:state] }.transform_values(&:size)
           }
           payload[:deployment_stages] = aggregate_stages if aggregate_stages
@@ -89,14 +93,18 @@ module Api
         def dependency_detail
           epic = find_epic
           graph = EpicDependencyGraphRenderer.new(epic).render
+          dependencies = EpicDependency.effective(
+            epic.dependencies.where.not(depends_on_epic_id: nil).includes(depends_on_epic: :repository).to_a
+          ).sort_by(&:depends_on_epic_id).map(&:depends_on_epic)
+          dependents = EpicDependency.effective(
+            epic.dependent_links.includes(epic: :repository).to_a
+          ).sort_by(&:epic_id).map(&:epic)
+          ids = (dependencies + dependents).map(&:id)
+          landing_ids = Job.visible_to(Current.user).landing.where(epic_id: ids).distinct.pluck(:epic_id).to_set
           render json: {
             graph: graph_json(graph),
-            dependencies: EpicDependency.effective(
-              epic.dependencies.where.not(depends_on_epic_id: nil).includes(depends_on_epic: :repository).to_a
-            ).sort_by(&:depends_on_epic_id).map { |dependency| dependency_epic_json(dependency.depends_on_epic) },
-            dependents: EpicDependency.effective(
-              epic.dependent_links.includes(epic: :repository).to_a
-            ).sort_by(&:epic_id).map { |dependency| dependency_epic_json(dependency.epic) }
+            dependencies: dependencies.map { |target| dependency_epic_json(target, landing: landing_ids.include?(target.id)) },
+            dependents: dependents.map { |target| dependency_epic_json(target, landing: landing_ids.include?(target.id)) }
           }
         end
 
@@ -362,8 +370,9 @@ module Api
           { id: epic.id, number: epic.number, title: epic.title.to_s, state: epic.state, repository_slug: epic.repository.slug }
         end
 
-        def preview_job_json(job)
-          { id: job.id, title: job.issue_title.to_s, state: job_summary_state(job) }
+        def preview_job_json(job, work_status)
+          { id: job.id, title: job.issue_title.to_s, state: ::App::Presentation.job_summary_state(job),
+            work_status: work_status }
         end
 
         def preview_attention_priority(state)
@@ -443,7 +452,8 @@ module Api
               end
             end,
             jobs: PerformanceLogging.phase("epic_detail.jobs.serialize", epic_id: epic.id, count: jobs.size) do
-              jobs.map { |job| job_json(job) }
+              statuses = ::App::WorkStatus.jobs_by_id(jobs)
+              jobs.map { |job| job_json(job, statuses.fetch(job.id)) }
             end,
             paths: {
               dashboard_epics_path: dashboard_epics_path,
@@ -532,6 +542,7 @@ module Api
         end
 
         def detail_epic_json(epic, jobs:)
+          landing = epic.landing?(jobs: jobs)
           furthest_behind = jobs.select { |j| j.parent_job_id.nil? && j.commits_behind_base.present? }
                                .max_by(&:commits_behind_base)
           {
@@ -541,7 +552,8 @@ module Api
             title: epic.title.to_s,
             description: epic.description.to_s,
             state: epic.state,
-            landing: epic.landing?(jobs: jobs),
+            landing: landing,
+            work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
             stuck: epic.stuck?,
             startable: epic.may_start_implementing?(actor: Current.user),
             can_unland: Unlanding::Eligibility.enabled? && EpicPolicy.new(Current.user, epic).write? && epic.done?,
@@ -629,7 +641,7 @@ module Api
           ordered_ids.map { |id| by_id.fetch(id) }
         end
 
-        def job_json(job)
+        def job_json(job, work_status)
           label = if job.direct?
             "Direct"
           elsif job.issue_number.present?
@@ -644,7 +656,8 @@ module Api
             label: label,
             title: job.issue_title.to_s,
             path: job_path(job),
-            state: job_summary_state(job),
+            state: ::App::Presentation.job_summary_state(job),
+            work_status: work_status,
             agent_provider: job.workflow_agent_provider,
             landed: job.landed_sha.present?,
             pr_number: job.pr_number,
@@ -672,11 +685,12 @@ module Api
           }
         end
 
-        def dependency_epic_json(epic)
+        def dependency_epic_json(epic, landing:)
           {
             epic_id: epic.id,
             title: epic.title.to_s,
             state: epic.state,
+            work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
             url: epic_path(epic)
           }
         end
@@ -835,13 +849,6 @@ module Api
           jobs.count do |job|
             job.closed? && Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason)
           end
-        end
-
-        def job_summary_state(job)
-          return "preempted" if job.closure_reason == "preempted"
-          return "preempted" if job.closure_reason&.start_with?("external_pr_")
-
-          job.state
         end
 
         def epic_origin_chat_json(epic)

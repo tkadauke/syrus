@@ -35,8 +35,11 @@ real outcome), so the class is gone.
 **Invariants.**
 * `never_both`: no dependency is both satisfied and terminally unsuccessful.
 * `closed_decided` (after the fix): once the upstream Job is closed, every mode
-  is decided, either satisfied or terminally unsuccessful. A dependent never
-  waits on a Job that can no longer change.
+  is decided except when a successful closure lacks the required deployment
+  stage or a landed closure lacks its landed SHA.
+
+Each finite search checks four modes against 1,280 Job views (five closure
+options × four open states × 64 combinations of six Boolean flags), or 5,120 pairs.
 
 **Counterexample (before the fix).** `execution_dependency_satisfied?`
 refused whenever the upstream approval was withdrawn, unless the mode was
@@ -73,6 +76,7 @@ structure JobView where
   landedSha : Bool
   approvalWithdrawn : Bool
   sameEpic : Bool
+  sameRepository : Bool
   stageReached : Bool
   deriving DecidableEq, Repr
 
@@ -102,7 +106,9 @@ def succeeded : Mode → JobView → Bool
   | .deploymentStage, j => j.stageReached
 
 def readyForExecution (j : JobView) : Bool :=
-  j.closed.isNone && j.openState == .implemented && j.prReady
+  j.closed.isNone && j.prReady &&
+    (j.openState == .implemented ||
+      (j.sameRepository && (j.openState == .approved || j.openState == .landing)))
 
 /-- `dependency_approval_withdrawn_for_execution?` -/
 def withdrawn (j : JobView) : Bool := j.approvalWithdrawn && !sameEpicApproved j
@@ -137,15 +143,19 @@ def allJobs : List JobView :=
   [none, some Closure.landed, some .notNeeded, some .delivered, some .other].flatMap fun closed =>
   [Open.implemented, .approved, .landing, .elsewhere].flatMap fun openState =>
   bools.flatMap fun prReady => bools.flatMap fun landedSha => bools.flatMap fun approvalWithdrawn =>
-  bools.flatMap fun sameEpic => bools.map fun stageReached =>
-    { closed, openState, prReady, landedSha, approvalWithdrawn, sameEpic, stageReached }
+  bools.flatMap fun sameEpic => bools.flatMap fun sameRepository => bools.map fun stageReached =>
+    { closed, openState, prReady, landedSha, approvalWithdrawn, sameEpic, sameRepository, stageReached }
+
+#guard allJobs.length == 1280
 
 def allModes : List Mode := [.success, .landed, .closed, .deploymentStage]
+
+#guard allModes.length == 4
 
 /-- Counterexample: a withdrawn Job whose PR was merged on GitHub. -/
 def mergedAfterWithdrawal : JobView :=
   { closed := some .landed, openState := .elsewhere, prReady := true, landedSha := true,
-    approvalWithdrawn := true, sameEpic := false, stageReached := false }
+    approvalWithdrawn := true, sameEpic := false, sameRepository := true, stageReached := false }
 
 theorem closed_undecided_before :
     satisfiedBefore .success mergedAfterWithdrawal = false ∧ terminal .success mergedAfterWithdrawal = false := by

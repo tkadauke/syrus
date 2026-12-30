@@ -12,24 +12,26 @@ models:
       example starts two callers together with run_concurrent_writers and proves selection,
       boot and claim creation serialize: both callers receive the same device, exactly
       one boot occurs and exactly one caller reports booting it. Relay-local claims
-      protect runtime sessions sharing a companion. Session stop never shuts a simulator
+      protect runtime sessions sharing a companion. Session stop never shuts a shared simulator
       down, because only the host-idle reaper can also observe separate grader Runs;
-      after a daemon restart an unknown stop is likewise conservative. Driver failures,
+      after a daemon restart an unknown stop is likewise conservative. Reviews
+      allocate fresh devices excluded from shared selection, with deletion
+      restricted to a matching session name and device ID. Driver failures,
       daemon process death, and simulator use outside Syrus-tracked Runs or sessions
       are outside the model. The Lean proofs cover arbitrary finite claim lists.'
   mirrors:
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: handle_start_session
-    sha: 975c518913128757
+    sha: 929c9de9d13d2b0d
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: pick_device
-    sha: 3123917f6deeba75
+    sha: 4b9ea2cdb483e7e2
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: handle_stop_session
-    sha: ab8283069ea0c05a
+    sha: 964b88917aa5396e
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: claim_device
@@ -41,8 +43,8 @@ models:
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: start_session
-    sha: e11d3e81520ba9c3
+    sha: 1b90d188cbf8be5b
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: stop_session
-    sha: b034853311015ae2
+    sha: 3a3618522e17f016

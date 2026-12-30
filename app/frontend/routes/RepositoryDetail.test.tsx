@@ -541,6 +541,34 @@ describe("RepositoryDetailRoute recent jobs configurable columns", () => {
     }
   }
 
+  it("uses shared outcomes and activity for recent Jobs independently of priority", async () => {
+    const payload = recentJobsPayload()
+    const statuses = [
+      { state: "closed", effective_state: "merged", outcome: "merged" },
+      { state: "closed", effective_state: "closed", outcome: "neutral" },
+      { state: "closed", effective_state: "gave_up", outcome: "gave_up" },
+      { state: "queued", effective_state: "paused", blocker: "paused" },
+      { state: "failed", effective_state: "repairing", active_work: "repairing" },
+      { state: "approved", effective_state: "landing", active_work: "landing" }
+    ]
+    renderRoute({
+      ...payload,
+      jobs: statuses.map((work_status, id) => ({ ...payload.jobs[0], id, state: work_status.state, work_status, priority: "high" }))
+    })
+    await screen.findByText("Merged")
+    const pills = Array.from(document.querySelectorAll("td [data-work-tone]"))
+    expect(pills.map((pill) => [pill.textContent, pill.getAttribute("data-work-tone")])).toEqual([
+      ["Merged", "success"],
+      ["Closed", "neutral"],
+      ["Gave up", "danger"],
+      ["Paused", "warning"],
+      ["Repairing", "info"],
+      ["Landing", "info"]
+    ])
+    expect(pills[5].querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
+    expect(screen.getAllByText("high")).toHaveLength(6)
+  })
+
   it("hides the optional Runs column through the column picker and persists it", async () => {
     renderRoute(recentJobsPayload())
 

@@ -1,4 +1,5 @@
 require "rails_helper"
+require "rake"
 
 RSpec.describe PluginDesiredState::Publisher do
   class RecordingPluginManifestStorage
@@ -33,6 +34,7 @@ RSpec.describe PluginDesiredState::Publisher do
   end
 
   it "increments the revision and publishes a signed manifest last" do
+    hide_const("ActiveStorage::Service::DiskService")
     first = JSON.parse(described_class.publish!(service:))
     second = JSON.parse(described_class.publish!(service:))
 
@@ -45,6 +47,37 @@ RSpec.describe PluginDesiredState::Publisher do
       PluginDesiredState::Publisher::SIGNATURE_KEY,
       PluginDesiredState::Publisher::MANIFEST_KEY
     ])
+  end
+
+  it "recovers revision zero once and repairs a missing signature on disk" do
+    tasks = Rake.with_application { load Rails.root.join("lib/tasks/plugin_manifest.rake") }
+    task = tasks["plugin_desired_state:publish"]
+    Dir.mktmpdir do |root|
+      disk = ActiveStorage::Service::DiskService.new(root:)
+      allow(ActiveStorage::Blob).to receive(:service).and_return(disk)
+      expect(PluginDesiredState.current.revision).to eq(0)
+      expect { task.execute }.to output(/revision 1/).to_stdout
+      manifest = disk.download(described_class::MANIFEST_KEY)
+      expect(JSON.parse(manifest).fetch("plugins").sole.fetch("name")).to eq("weather")
+      expect { task.execute }.to output(/revision 1/).to_stdout
+      disk.delete(described_class::SIGNATURE_KEY)
+      expect { task.execute }.to output(/revision 2/).to_stdout
+      expect(disk.exist?(described_class::SIGNATURE_KEY)).to be(true)
+      expect(Dir.glob("#{root}/**/*.tmp-*")).to be_empty
+    end
+  end
+
+  it "lets a newer publication supersede a queued retry" do
+    allow(ActiveStorage::Blob).to receive(:service).and_return(service)
+    allow(service).to receive(:upload).and_raise(IOError)
+    expect { release.update!(trust_label: "verified") }.to have_enqueued_job(PublishPluginDesiredStateJob)
+    expect(PluginDesiredState.current.revision).to eq(0)
+
+    allow(service).to receive(:upload).and_call_original
+    PluginInstallation.find_by!(plugin_name: "weather").update!(roles: %w[worker])
+    PublishPluginDesiredStateJob.perform_now
+    expect(PluginDesiredState.current.revision).to eq(1)
+    expect(JSON.parse(service.download(described_class::MANIFEST_KEY)).fetch("plugins").sole.fetch("roles")).to eq(%w[worker])
   end
 
   it "excludes bundled and disabled releases while retaining enabled external ones" do

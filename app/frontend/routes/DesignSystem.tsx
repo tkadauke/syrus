@@ -1,3 +1,5 @@
+import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../components/WorkStatus"
+import { resolveEpicStatus, resolveJobStatus } from "../lib/workStatus"
 import { useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -154,6 +156,7 @@ export function DesignSystemRoute() {
       <CardsSection />
       <ModalSection onClose={() => setModalOpen(false)} onOpen={() => setModalOpen(true)} open={modalOpen} />
       <StatusPillsSection />
+      <WorkStatusSection />
       <HeadingsSection />
       <SemanticPrimitivesSection />
     </Page.Root>
@@ -388,6 +391,39 @@ function ModalSection({ open, onOpen, onClose }: { open: boolean; onOpen: () => 
           </Button>
         </div>
       </Modal>
+    </section>
+  )
+}
+
+function WorkStatusSection() {
+  const { t } = useT("common")
+  const counts = { queued: 1, running: 1, landing: 1, merged: 1 }
+  return (
+    <section>
+      <SectionHeading>{t("work_status.heading")}</SectionHeading>
+      <div className="mt-3 max-w-xl overflow-hidden rounded-[var(--radius-panel)] border border-border bg-surface">
+        <div className="flex items-center gap-4 px-4 py-3">
+          <WorkStatusPill status={resolveEpicStatus({ state: "in_progress" })} />
+          <div className="min-w-0 flex-1">
+            <WorkStatusProgress counts={counts} total={4} />
+          </div>
+        </div>
+        {Object.keys(counts).map((state) => {
+          const status = resolveJobStatus({ state })
+          return (
+            <div key={state} className="relative flex items-center justify-between gap-3 border-t border-border py-3 pe-4 ps-5">
+              <WorkStatusStripe status={status} />
+              <code className="text-xs text-text-secondary">job.{state}</code>
+              <WorkStatusPill status={status} striped />
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {["triaging", "coding", "repairing", "landing", "implemented", "approved", "failed", "paused", "restricted"].map((state) => (
+          <WorkStatusPill key={state} status={resolveJobStatus({ state })} compact />
+        ))}
+      </div>
     </section>
   )
 }

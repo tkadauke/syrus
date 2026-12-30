@@ -45,6 +45,7 @@ module Ios
     class << self
       def provider_key = "ios_simulator"
       def display_name = "iOS Simulator"
+      def visual_review_start_required? = true
 
       def detect(_repository, config)
         config = (config || {}).to_h.symbolize_keys
@@ -82,7 +83,10 @@ module Ios
       params = config.slice(:device_name, :os_version, :udid, :scheme, :workspace, :project, :destination).compact_blank
         .merge(workspace_path: delivery.local_path)
       sweep_orphaned_sources(worker_key)
-      result = relay(worker_key).call(HANDLER_KEY, "start_session", params, session: runtime_session.id, deadline: START_DEADLINE)
+      # A distinct RPC makes older relays fail closed instead of silently
+      # ignoring an isolation option and returning a shared device.
+      method = runtime_session.run_id && !runtime_session.chat_session_id ? "start_review_session" : "start_session"
+      result = relay(worker_key).call(HANDLER_KEY, method, params, session: runtime_session.id, deadline: START_DEADLINE)
       device = result.to_h
       facts = {
         "simulator_udid" => device["simulator_udid"], "simulator_name" => device["device_name"],
@@ -139,6 +143,16 @@ module Ios
       result = call_handler(runtime_session, "snapshot", {}, deadline: CALL_DEADLINE)
       bytes = Base64.strict_decode64(result.fetch("png_base64"))
       content_type = result["content_type"].presence || "image/png"
+      # Run evidence is committed by runtime_capture_artifact after the
+      # result fence. A plain runtime_snapshot only lets the reviewer see it.
+      if runtime_session.run_id && !runtime_session.chat_session_id
+        unless content_type == "image/png" && decodable_png?(bytes)
+          return { error: "invalid_screenshot", message: I18n.t("server.runtime_relay.invalid_screenshot") }
+        end
+
+        return { inline_image: true, content: [ { type: "image", data: result.fetch("png_base64"), mimeType: content_type } ] }
+      end
+
       document = Ios::ArtifactSinks::ChatMedia.new(runtime_session.chat_session, runtime_session: runtime_session)
         .capture(bytes: bytes, content_type: content_type, title: "ios_simulator screenshot")
 
@@ -247,6 +261,7 @@ module Ios
       return true if runtime_session.relay_worker_key.blank?
 
       params = { simulator_udid: runtime_session.metadata["simulator_udid"] }.compact
+      params[:review] = true if runtime_session.run_id && !runtime_session.chat_session_id
       begin
         call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
       ensure
@@ -262,6 +277,19 @@ module Ios
     end
 
     private
+
+    def decodable_png?(bytes)
+      require "vips"
+
+      # libvips loads lazily. Reading the average visits every scanline
+      # without keeping a second, uncompressed screenshot in memory.
+      Vips::Image.pngload_buffer(bytes, access: :sequential, fail_on: :error).avg
+      true
+    rescue LoadError => e
+      raise Syrus::Host::RuntimeSessionRegistry::ConfigurationError, "Simulator screenshot validation requires libvips: #{e.message}"
+    rescue Vips::Error
+      false
+    end
 
     def record_video_state!(runtime_session, status)
       video = status.slice(*VIDEO_METADATA_KEYS)

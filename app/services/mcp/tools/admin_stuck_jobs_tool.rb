@@ -72,6 +72,7 @@ module Mcp::Tools
           id: job&.id,
           title: job&.issue_title,
           state: job&.state,
+          work_status: job && App::WorkStatus.job(job),
           force_fail_path: nil,
           last_heartbeat_at: run&.last_heartbeat_at&.iso8601,
           workflow_state: workflow&.state,

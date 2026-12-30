@@ -36,7 +36,7 @@ describe("ingest_pull_request tool card", () => {
     expect(screen.getByRole("link", { name: "EPIC-12" })).toHaveAttribute("href", "/epics/12")
     expect(screen.getByText("Auto-detected classification")).toBeInTheDocument()
     expect(screen.getByText("external_unknown")).toBeInTheDocument()
-    expect(screen.getByText("queued")).toBeInTheDocument()
+    expect(screen.getByText("Queued")).toBeInTheDocument()
     expect(screen.getByText("external_pr")).toBeInTheDocument()
   })
 
