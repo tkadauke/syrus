@@ -9,11 +9,13 @@ models:
       stages an independent response and dispatches one RunJob or fails before
       another worker claims that response. After successful dispatch,
       any number of duplicate RunJob deliveries may compete to claim the same
-      continuation. The orphan classifier may observe any unresolved checkpoint
+      continuation. Claim availability abstracts a staged response or a confirmed
+      or confirming call with its own stored result. Missing evidence makes the
+      checkpoint retryable without consuming it. The orphan classifier may observe any unresolved checkpoint
       state. The model assumes database row-lock serialization and eventual
       delivery of one successfully enqueued RunJob. Provider execution after
       handler invocation, worker death after the claim, cancellation, origin
-      invalidation, formatting of combined prompts, legacy unstaged responses, asynchronous
+      invalidation, formatting of combined prompts, payload decoding, asynchronous
       queue loss after perform_later returns, and failures while restoring the
       database row are outside the model.
   mirrors:
@@ -32,7 +34,7 @@ models:
   - path: app/services/authorization_continuations/run_origin.rb
     owner: RunOrigin
     method: self.claim!
-    sha: 92bf11761e0b3f4a
+    sha: 56906307385b5212
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     constant: CHECKPOINT_STATES
