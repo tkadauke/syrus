@@ -23,6 +23,16 @@ RSpec.describe "Bundled invariant releases" do
     end
   end
 
+  class InvalidRuleColumn < StandardError
+    attr_reader :ref, :sql
+
+    def initialize(ref, sql, error)
+      @ref = ref
+      @sql = sql
+      super("#{ref}: #{error.message}")
+    end
+  end
+
   # Prepare against the test schema on a separate connection so the scalar
   # placeholders cannot replace functions used by the conformance examples.
   def check_columns(rules)
@@ -37,7 +47,7 @@ RSpec.describe "Bundled invariant releases" do
         end
         db.prepare("EXPLAIN #{sql}") { |_| }
       rescue SQLite3::SQLException => error
-        raise "#{ref}: #{error.message}"
+        raise InvalidRuleColumn.new(ref, sql, error)
       end
     end
   end
@@ -52,7 +62,11 @@ RSpec.describe "Bundled invariant releases" do
       file.write(JSON.generate(pack))
       File.write("#{file}.sha256", Digest::SHA256.file(file).hexdigest)
 
-      expect { check_columns(releases(Pathname(dir))) }.to raise_error(/syrus_smoke\/v2.*removed_column/)
+      expect { check_columns(releases(Pathname(dir))) }.to raise_error(InvalidRuleColumn) do |error|
+        expect(error.ref).to eq("syrus_smoke/v2/#{pack.fetch('rules').first.fetch('id')}")
+        expect(error.sql).to eq(pack.fetch("rules").first.fetch("sql"))
+        expect(error.cause).to be_a(SQLite3::SQLException)
+      end
     end
   end
 

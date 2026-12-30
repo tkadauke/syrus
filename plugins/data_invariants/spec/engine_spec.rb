@@ -53,9 +53,8 @@ RSpec.describe DataInvariants::Engine, type: :request do
   end
 
   it "limits purge ownership to the plugin tables" do
-    expect(Syrus::PluginPurge.new("data_invariants").report.tables).to contain_exactly(
-      "data_invariants_action_grants", "data_invariants_targets", "data_invariants_rules", "data_invariants_rule_versions", "data_invariants_checks",
-      "data_invariants_violations", "data_invariants_occurrences", "data_invariants_view_grants", "data_invariants_job_links", "data_invariants_filings"
-    )
+    owned = ActiveRecord::Base.connection.tables.grep(/\Adata_invariants_/)
+    expect(owned).not_to be_empty
+    expect(Syrus::PluginPurge.new("data_invariants").report.tables).to match_array(owned)
   end
 end

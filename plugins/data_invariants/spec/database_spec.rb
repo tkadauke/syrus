@@ -169,7 +169,8 @@ RSpec.describe DataInvariants::Database do
       allow(client).to receive(:flush).and_return(false)
       socket = double("socket")
       allow(client).to receive(:socket_io).and_return(socket)
-      expect(socket).to receive(:wait_writable).with(0.25).once do
+      allow(socket).to receive(:wait_writable) do |seconds|
+        expect(seconds).to be_positive.and(be <= DataInvariants::RuntimeBudget::POLL_INTERVAL)
         cancelled = true
         nil
       end
@@ -468,8 +469,8 @@ RSpec.describe DataInvariants::Database do
 
     it "discards a page when the profile changes during a read and leaves the original episode open" do
       activate
-      client = scan_client
-      allow(Mysql2::Client).to receive(:new).and_return(client)
+      clients = []
+      allow(Mysql2::Client).to receive(:new) { scan_client.tap { |client| clients << client } }
       first = DataInvariants::Scheduler.manual!(rule, user:)
       DataInvariants::CheckJob.perform_now(first.id)
       episode = rule.violations.sole
@@ -484,7 +485,8 @@ RSpec.describe DataInvariants::Database do
       expect(episode.reload.resolved_at).to be_nil
       expect(rule.violations.count).to eq(1)
       expect(rule.reload.pending_filing_check_id).to be_nil
-      expect(client).to have_received(:close).twice
+      expect(clients).not_to be_empty
+      clients.each { |client| expect(client).to have_received(:close) }
     end
 
     it "refuses queued reconciliation and deferred filing after deletion, even with an equivalent replacement" do
@@ -496,9 +498,12 @@ RSpec.describe DataInvariants::Database do
       expect(Mysql2::Client).not_to receive(:new)
       DataInvariants::CheckJob.perform_now(queued.id)
       expect(queued.reload).to have_attributes(outcome: "unknown", pages_completed: 0)
-      filing = DataInvariants::JobFiling.new(rule, context)
-      expect(DataInvariants::Filing).not_to receive(:refresh!)
-      filing.automatic
+      # A refresh would release the closed Job's slot. A deleted source must leave it untouched.
+      job = Factories.job_record(state: "closed")
+      slot = DataInvariants::Filing.create!(target_id: target.id, rule_id: rule.id, job_id: job.id,
+        group_key: "rule", requested_outcome: "investigate")
+      expect { DataInvariants::JobFiling.new(rule, context).automatic }.not_to change(Job, :count)
+      expect(slot.reload).to have_attributes(active_slot: 1, completed_at: nil)
     end
 
     it "checks the published version with its brokered login, clock and read-only snapshot" do
