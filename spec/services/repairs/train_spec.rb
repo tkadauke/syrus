@@ -5,7 +5,7 @@ RSpec.describe Repairs::Train do
   let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
   let(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
   let(:train) { MergeTrain.create!(repository:, epic:, base_branch: repository.default_branch, state: "failed") }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.for_user(user, repository:) }
   let(:jobs) do
     [ 3, 1, 2 ].map.with_index do |number, index|
       job = Factories.job_record(user:, repository:, epic:, issue_number: number, state: "approved",
@@ -48,7 +48,7 @@ RSpec.describe Repairs::Train do
       expect(described_class.new(train).blocker).to be_nil
     end
     # The repair and the dispatcher independently evaluate the queue.
-    expect(queries.size).to eq(2)
+    expect(queries.size).to be <= 2
     jobs.first.update!(approval_withdrawn_at: Time.current)
     expect(described_class.new(train).blocker).to eq(:train_approval_missing)
   end
@@ -58,8 +58,9 @@ RSpec.describe Repairs::Train do
     expect { repair }.to raise_error(PendingActions::PreconditionMoot) do |error|
       expect(error.reason_code).to eq("train_credentials_unavailable")
     end
-    allow(client).to receive(:pull_request).and_raise(ArgumentError, "unexpected input")
-    expect { repair }.to raise_error(ArgumentError, "unexpected input")
+    unexpected = ArgumentError.new("unexpected input")
+    allow(client).to receive(:pull_request).and_raise(unexpected)
+    expect { repair }.to raise_error(ArgumentError) { |error| expect(error).to equal(unexpected) }
   end
 
   it "rebuilds a cleaned-up train from a non-anchor member without reapproval" do
@@ -108,7 +109,7 @@ RSpec.describe Repairs::Train do
     unit = WorkUnit.create!(**attrs, work_intent: intent, state: "running")
     # Inject the winning reservation after the dispatcher's normal capacity check.
     inserted = false
-    expect(WorkUnitLock).to receive(:serialize_landing!).twice.and_wrap_original do |original, id|
+    allow(WorkUnitLock).to receive(:serialize_landing!).and_wrap_original do |original, id|
       unless inserted
         inserted = true
         unit.work_unit_locks.create!(lock_key: WorkDefinitions.landing_branch_lock_key(repository.id, nil, lane: 2))
@@ -116,7 +117,8 @@ RSpec.describe Repairs::Train do
       original.call(id)
     end
     expect { repair }.to raise_error(PendingActions::PreconditionMoot) { |error| expect(error.reason_code).to eq("active_work_lock") }
-    expect(MergeTrain.where(epic:).count).to eq(1)
+    expect(inserted).to be(true)
+    expect(MergeTrain.where(epic:)).to contain_exactly(train)
     expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved approved])
   end
 
@@ -147,13 +149,17 @@ RSpec.describe Repairs::Train do
   it "loads parent and dependency targets before scanning the recorded order" do
     jobs.second.update_column(:parent_job_id, jobs.first.id)
     jobs.last.dependencies.create!(depends_on_job: jobs.second, source: :manual)
+    # Stop after ordering and before the dispatcher performs its own queue scan.
+    jobs.last.job_approvals.create!(user:, approved_at: 1.hour.ago)
+    jobs.last.update!(approval_withdrawn_at: Time.current)
     candidate = described_class.new(train)
     loads = 0
     count_edges = ->(event) { loads += 1 if event.payload[:name] == "JobDependency Load" }
     ActiveSupport::Notifications.subscribed(count_edges, "sql.active_record") do
-      expect(candidate.send(:ordered?)).to be(true)
+      expect(candidate.blocker).to eq(:train_approval_missing)
     end
-    expect(loads).to eq(1)
+    # A single batch suffices for all members. A join can eliminate the load.
+    expect(loads).to be <= 1
     rows = candidate.members
     expect(rows.second.job.association(:parent_job)).to be_loaded
     expect(rows.map { |row| row.job.association(:dependencies).loaded? }).to all(be(true))

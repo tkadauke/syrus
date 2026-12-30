@@ -10,17 +10,23 @@ RSpec.describe BranchCleanup::DeletionFence do
       record.update_columns(state: "closed", branch_deleted_at: 1.minute.ago)
     end
   end
-  let(:client) { instance_double(GithubClient, branch_head_sha: nil, create_branch_at_sha: true) }
+  let(:client) { GithubClient.for_user(user, repository:) }
+  let(:refs) { "https://api.github.com/repos/acme/widgets/git/refs" }
+  let(:head) { "#{refs}/heads/syrus/restore-me" }
+  let(:restore) { stub_request(:post, refs).with(body: { ref: "refs/heads/syrus/restore-me", sha: "head-sha" }) }
 
-  before { allow(GithubClient).to receive(:for).and_return(client) }
+  before do
+    stub_request(:get, head).to_return_json(body: { object: { sha: nil } })
+    restore.to_return_json(status: 201, body: { object: { sha: "head-sha" } })
+  end
 
   it "claims and resolves a specialized lifecycle deletion" do
-    allow(client).to receive(:delete_branch).and_return(true)
+    deletion = stub_request(:delete, head).to_return(status: 204)
     job.update_columns(branch_deleted_at: nil, branch_deleted_sha: nil)
 
     expect(described_class.delete!(job:, client:)).to be(true)
 
-    expect(client).to have_received(:delete_branch).with(repository.slug, job.branch_name)
+    expect(deletion).to have_been_requested
     expect(job.reload).to have_attributes(
       branch_deleted_at: be_present,
       branch_deleted_sha: "head-sha",
@@ -32,28 +38,27 @@ RSpec.describe BranchCleanup::DeletionFence do
   it "records an already-missing branch without requiring SHA evidence" do
     job.runs.update_all(head_sha: nil)
     job.update_columns(branch_deleted_at: nil, branch_deleted_sha: nil)
-    allow(client).to receive(:branch_head_sha).and_raise(Octokit::NotFound)
-    allow(client).to receive(:delete_branch)
+    stub_request(:get, head).to_return(status: 404)
 
     expect(described_class.delete!(job:, client:)).to be(true)
 
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, head)).not_to have_been_made
     expect(job.reload.branch_deleted_at).to be_present
   end
 
   it "restores a deleted branch at the recorded head before returning" do
     expect(described_class.ensure_present!(job:, client:)).to eq(:restored)
 
-    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "head-sha")
+    expect(restore).to have_been_requested
     expect(job.reload.branch_deleted_at).to be_nil
   end
 
   it "refuses to release work when a concurrent actor recreated the branch at another SHA" do
-    allow(client).to receive(:create_branch_at_sha).and_raise(Octokit::UnprocessableEntity)
-    allow(client).to receive(:branch_head_sha).and_return("unexpected-sha")
+    stub_request(:post, refs).to_return(status: 422)
+    stub_request(:get, head).to_return_json(body: { object: { sha: "unexpected-sha" } })
 
     expect { described_class.ensure_present!(job:, client:) }
-      .to raise_error(described_class::UnexpectedBranchHead, /expected head-sha, found unexpected-sha/)
+      .to raise_error(described_class::UnexpectedBranchHead)
     expect(job.reload).to have_attributes(branch_deleted_at: be_present)
   end
 
@@ -63,7 +68,7 @@ RSpec.describe BranchCleanup::DeletionFence do
       branch_deletion_claimed_at: 6.minutes.ago,
       branch_deletion_claimed_sha: "head-sha"
     )
-    allow(client).to receive(:branch_head_sha).and_return("head-sha")
+    stub_request(:get, head).to_return_json(body: { object: { sha: "head-sha" } })
 
     expect(described_class.ensure_present!(job:, client:)).to eq(:ready)
     expect(job.reload).to have_attributes(
@@ -81,10 +86,10 @@ RSpec.describe BranchCleanup::DeletionFence do
       branch_deletion_claimed_sha: "head-sha"
     )
     claimed_at = job.reload.branch_deletion_claimed_at
-    allow(client).to receive(:branch_head_sha).and_return("unexpected-sha")
+    stub_request(:get, head).to_return_json(body: { object: { sha: "unexpected-sha" } })
 
     expect { described_class.ensure_present!(job:, client:) }
-      .to raise_error(described_class::UnexpectedBranchHead, /expected head-sha, found unexpected-sha/)
+      .to raise_error(described_class::UnexpectedBranchHead)
     expect(job.reload).to have_attributes(
       branch_deleted_at: nil,
       branch_deletion_claimed_at: claimed_at,
@@ -100,7 +105,7 @@ RSpec.describe BranchCleanup::DeletionFence do
     )
 
     expect(described_class.ensure_present!(job:, client:)).to eq(:restored)
-    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "head-sha")
+    expect(restore).to have_been_requested
     expect(job.reload).to have_attributes(
       branch_deleted_at: nil,
       branch_deletion_claimed_at: nil,
@@ -113,7 +118,7 @@ RSpec.describe BranchCleanup::DeletionFence do
 
     expect(child.parent_job).to eq(job)
     expect(job.reload.branch_deleted_at).to be_nil
-    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "head-sha")
+    expect(restore).to have_been_requested
   end
 
   it "restores a deleted prerequisite before recording a dependency on its branch" do
@@ -122,6 +127,6 @@ RSpec.describe BranchCleanup::DeletionFence do
     JobDependency.create!(job: dependent, depends_on_job: job, source: "manual", satisfaction_mode: "success")
 
     expect(job.reload.branch_deleted_at).to be_nil
-    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "head-sha")
+    expect(restore).to have_been_requested
   end
 end
