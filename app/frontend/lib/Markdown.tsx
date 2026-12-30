@@ -9,6 +9,7 @@ type InlineToken = string | ReactNode
 export type MarkdownLinkHandler = (href: string, event: MouseEvent<HTMLAnchorElement>) => void
 export type SlugTone = "default" | "inverted"
 type RenderInlineOptions = {
+  highlightCode?: boolean
   highlightTerms?: string[]
   linkifySlugs?: boolean
   linkifyUrls?: boolean
@@ -22,6 +23,7 @@ type InlineMatch = { index: number; token: string }
 type ListMarker = { indent: number; ordered: boolean; value?: number; content: string }
 type ListItem = { content: string; nested: ReactNode[]; value?: number }
 type MarkdownProps = {
+  highlightCode?: boolean
   className?: string
   highlightTerms?: string[]
   text: string
@@ -61,6 +63,7 @@ export function Markdown({
   className,
   highlightTerms,
   text,
+  highlightCode = true,
   linkifySlugs = true,
   linkifyUrls = false,
   onLinkClick,
@@ -72,7 +75,7 @@ export function Markdown({
 
   return (
     <div className={["chat-prose", className].filter(Boolean).join(" ")}>
-      {renderBlocks(preview, { highlightTerms, linkifySlugs, linkifyUrls, onLinkClick, slugHrefFallbacks, slugHrefOverrides, slugTone })}
+      {renderBlocks(preview, { highlightCode, highlightTerms, linkifySlugs, linkifyUrls, onLinkClick, slugHrefFallbacks, slugHrefOverrides, slugTone })}
     </div>
   )
 }
@@ -157,7 +160,7 @@ function renderBlocks(text: string, options: RenderInlineOptions = {}): ReactNod
         index += 1
       }
       if (index < lines.length) index += 1
-      const lang = fence.languageHint ? detectFenceLanguage(fence.languageHint) : null
+      const lang = options.highlightCode !== false && fence.languageHint ? detectFenceLanguage(fence.languageHint) : null
       blocks.push(
         <div className="overflow-x-auto" key={`block-${key++}`}>
           <CodeBlock code={code.join("\n")} lang={lang} />
