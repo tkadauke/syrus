@@ -222,14 +222,14 @@ export function Timeline({ reference }: { reference: string }) {
                     {t("reply")}
                   </Button>
                   {item.editable && (
-                    <Button variant="secondary" onClick={() => compose({ operation: "edit", entry_id, version })}>
+                    <Button variant="secondary" disabled={change.isPending} onClick={() => compose({ operation: "edit", entry_id, version })}>
                       {t("edit")}
                     </Button>
                   )}
                   {data.responding && item.body && (
                     <Button
                       variant="secondary"
-                      disabled={change.isPending}
+                      disabled={change.isPending || (draft.operation === "edit" && draft.entry_id === entry_id)}
                       onClick={() => change.mutate({ operation: item.highlighted ? "unhighlight" : "highlight", entry_id, version })}
                     >
                       {t(item.highlighted ? "unhighlight" : "highlight")}
