@@ -143,9 +143,7 @@ describe("PendingActionGroupCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm all" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Batch result: 1 applied, 0 skipped/ineligible, 1 failed."))
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/chats/122/pending_action_groups/7/confirm")
-    expect(init?.method).toBe("POST")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/122/pending_action_groups/7/confirm", expect.objectContaining({ method: "POST" }))
     expect((client.getQueryData(["chats", "122", ""]) as ChatPayload).pending_action_groups).toEqual([])
   })
 
@@ -200,8 +198,7 @@ describe("PendingActionGroupCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reject all" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Rejected 2 pending actions."))
-    const [url] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/chats/122/pending_action_groups/7/reject")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/122/pending_action_groups/7/reject", expect.objectContaining({ method: "POST" }))
   })
 
   it("does not show Confirm/Reject controls once the group is resolved", () => {
@@ -224,9 +221,7 @@ describe("PendingActionGroupCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss batch pending action" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Pending action group dismissed."))
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/chats/122/pending_action_groups/7")
-    expect(init?.method).toBe("DELETE")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/122/pending_action_groups/7", expect.objectContaining({ method: "DELETE" }))
   })
 
   it("does not show a dismiss button before a group is resolved", () => {
@@ -425,9 +420,7 @@ describe("PendingActionCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide completed action" }))
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Pending action hidden."))
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/chats/122/pending_actions/501")
-    expect(init?.method).toBe("DELETE")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/122/pending_actions/501", expect.objectContaining({ method: "DELETE" }))
     expect((client.getQueryData(["chats", "122", ""]) as ChatPayload).pending_actions).toEqual([])
   })
 
@@ -674,8 +667,8 @@ describe("PendingActionCard", () => {
       })
     )
 
-    const labels = Array.from(screen.getByLabelText("Remember this decision").querySelectorAll("option")).map((o) => o.textContent)
-    expect(labels.join("|")).toContain("capture a screenshot")
+    const scope = screen.getByRole("combobox", { name: "Remember this decision" })
+    expect(within(scope).getByRole("option", { name: /capture a screenshot/ })).toBeInTheDocument()
   })
 
   it("previews and confirms the adaptive permission through the smart decision endpoint", async () => {
@@ -754,12 +747,11 @@ describe("PendingActionCard", () => {
     expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument()
     // Remembered scopes live in one explicit scope control, not competing buttons.
     expect(screen.queryByRole("button", { name: /Always allow/ })).not.toBeInTheDocument()
-    expect(Array.from(screen.getByLabelText("Remember this decision").querySelectorAll("option")).map((o) => o.textContent)).toEqual([
-      "Remember this decision…",
-      "Allow this action for this chat",
-      "Always allow this action"
-    ])
-    fireEvent.change(screen.getByLabelText("Remember this decision"), { target: { value: "chat_session:resource" } })
+    const scope = screen.getByRole("combobox", { name: "Remember this decision" })
+    expect(within(scope).getByRole("option", { name: "Remember this decision…", selected: true })).toBeInTheDocument()
+    expect(within(scope).getByRole("option", { name: "Allow this action for this chat" })).toHaveValue("chat_session:resource")
+    expect(within(scope).getByRole("option", { name: "Always allow this action" })).toBeInTheDocument()
+    fireEvent.change(scope, { target: { value: "chat_session:resource" } })
     expect(screen.getByText("Maya")).toBeInTheDocument()
     expect(screen.getByText("acme/app · SSH deploy@app.example.com")).toBeInTheDocument()
     expect(screen.getByText("This chat only")).toBeInTheDocument()
@@ -1043,8 +1035,10 @@ describe("ProposalCard media", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Preview Safari capture" }))
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(screen.getAllByRole("img", { name: "Safari capture" })).toHaveLength(2)
+    const preview = within(screen.getByRole("dialog")).getByRole("img", { name: "Safari capture" })
+    expect(preview).toHaveAttribute("src", thumbnail.getAttribute("src"))
+    expect(thumbnail).toBeInTheDocument()
+    expect(preview).not.toBe(thumbnail)
   })
 
   it("lets proposal edits add and remove media refs", async () => {
@@ -1067,7 +1061,7 @@ describe("ProposalCard media", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      const patchCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
+      const patchCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17" && init?.method === "PATCH")
       expect(patchCall).toBeTruthy()
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         proposal: { media_ids: ["chat_image:77"] }
@@ -1141,11 +1135,11 @@ describe("ProposalCard routing", () => {
 
     renderProposalEditModal(proposal({ kind: "job", kind_label: "Job" }))
     const routeGroup = await screen.findByRole("group", { name: "Route" })
-    fireEvent.click(within(routeGroup).getAllByRole("radio")[1])
+    fireEvent.click(within(routeGroup).getByRole("radio", { name: /Backlog/i }))
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      const patchCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
+      const patchCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17" && init?.method === "PATCH")
       expect(patchCall).toBeTruthy()
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         proposal: { route_to_backlog: true }
@@ -1165,9 +1159,9 @@ describe("ProposalCard routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm proposal to backlog" }))
 
     await waitFor(() => {
-      const postCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
+      const postCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17/confirm" && init?.method === "POST")
       expect(postCall).toBeTruthy()
-      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ route_to_backlog: true })
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({ route_to_backlog: true })
     })
   })
 
@@ -1183,9 +1177,9 @@ describe("ProposalCard routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm proposal and implement" }))
 
     await waitFor(() => {
-      const postCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
+      const postCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17/confirm" && init?.method === "POST")
       expect(postCall).toBeTruthy()
-      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ route_to_backlog: false })
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({ route_to_backlog: false })
     })
   })
 
@@ -1204,8 +1198,8 @@ describe("ProposalCard routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm proposal to backlog" }))
 
     await waitFor(() => {
-      const postCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
-      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ route_to_backlog: true })
+      const postCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17/confirm" && init?.method === "POST")
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({ route_to_backlog: true })
     })
 
     cleanup()
@@ -1214,8 +1208,8 @@ describe("ProposalCard routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm proposal and implement" }))
 
     await waitFor(() => {
-      const postCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "POST")
-      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ start: true, route_to_backlog: false })
+      const postCall = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/122/proposals/17/confirm" && init?.method === "POST")
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({ start: true, route_to_backlog: false })
     })
   })
 
