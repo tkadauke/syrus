@@ -75,6 +75,14 @@ RSpec.describe RunPreAdmissionSkip do
     expect(described_class.call(run: run)).not_to be_skip
   end
 
+  it "skips a docs-only child when only its parent changed the frontend" do
+    allow(WorkflowWorkspace).to receive(:base_ref_for).and_call_original
+    allow(WorkflowWorkspace).to receive(:base_ref_for).with(job, workflow: workflow).and_return("origin/parent-branch")
+    commit_review_files({ "docs/readme.md" => "docs" }, base: "origin/parent-branch", parent_path: "app/frontend/routes/Search.tsx")
+
+    expect(described_class.call(run: run)).to have_attributes(skip?: true, reason: "visual_review_when_files_changed_no_match")
+  end
+
   it "skips when the cumulative branch diff has no matching files" do
     commit_review_files({ "docs/readme.md" => "docs" })
 
