@@ -575,11 +575,13 @@ before posting. Select a post number to follow replies, or mention a reader
 with `@user-42` using their user number. Responders can record an earlier
 event and see both its occurrence and recording times. **Digest** brings
 together significant events and highlighted posts. Agents can suggest a
-highlight for a human responder to apply.
+highlight for a human responder to apply. Adding or removing a highlight
+keeps your draft and your place in the timeline.
 
 In a summary update, enter `timeline:42` as evidence to link to entry 42.
 Authors can edit their posts. A human responder with write access to an
-affected repository can redact a post and its earlier versions. The timeline
+affected repository can redact a post and its earlier versions. Check the
+entry number and occurrence time before confirming. The timeline
 keeps the reason, actor and time. Redaction cannot recall independent copies.
 
 Agents receive timeline content during a live call. Syrus omits timeline tool
