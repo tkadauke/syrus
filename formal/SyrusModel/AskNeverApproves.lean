@@ -33,6 +33,14 @@ acts on the decision on four paths:
   explanation (a missing Job, a mode the tool needs); the model's `deny` is
   the rule-decided one.
 
+The paths here are first submissions. Scheduled replay under an already
+claimed invocation is a confirmed effect, outside this ask decision.
+It requires the descriptor, claim state, Run, claimant, key, tool and
+fingerprint to match or raises before dispatch. Claim-time revalidation
+owns the policy check, so replay does not consume another lease use.
+Workflow descriptor lookup and argument-derived resource scope feed the
+policy input. Missing descriptors are outside the gated domain.
+
 Bug history: the pending-action path used to return before evaluating the
 policy, so a deny rule on such a tool still produced a card the user could
 confirm (`runsBefore`, `chat_pending_action_ignores_deny`).

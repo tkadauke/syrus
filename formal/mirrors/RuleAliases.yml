@@ -4,7 +4,7 @@ models:
   - path: app/services/permissions/policy_rule.rb
     owner: PolicyRule
     method: match_status
-    sha: 1afad3d2dbd26d51
+    sha: ee71fc315deaad34
   - path: app/services/permissions/policy_rule.rb
     owner: PolicyRule
     method: names?
