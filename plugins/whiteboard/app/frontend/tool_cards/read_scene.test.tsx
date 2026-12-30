@@ -55,9 +55,10 @@ describe("read_scene tool card", () => {
     expect(convert.mock.calls).not.toHaveLength(0)
     for (const [preview] of convert.mock.calls) {
       expect(preview?.length).toBeLessThanOrEqual(500)
-      expect(preview?.map((element) => element.id), "The thumbnail must preserve the visible layers in order").toEqual(
-        elements.slice(0, 500).map((element) => element.id)
-      )
+      expect(
+        preview?.map((element) => element.id),
+        "The thumbnail must preserve the visible layers in order"
+      ).toEqual(elements.slice(0, 500).map((element) => element.id))
     }
   })
 
