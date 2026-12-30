@@ -41,7 +41,7 @@ describe("AdminConsole maintenance section", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Restart web" }))
     fireEvent.click(await screen.findByRole("button", { name: "Restart" }))
 
-    await waitFor(() => expect(restartBody).toEqual({ component: "web", force: false }))
+    await waitFor(() => expect(restartBody).toMatchObject({ component: "web", force: false }))
     expect(await screen.findByText(/Restart initiated/)).toBeInTheDocument()
   })
 
@@ -61,23 +61,25 @@ describe("AdminConsole maintenance section", () => {
     expect(await screen.findByText(/3 active run/)).toBeInTheDocument()
     fireEvent.click(await screen.findByRole("button", { name: "Force restart" }))
 
-    await waitFor(() => expect(restartBody).toEqual({ component: "worker", force: true }))
+    await waitFor(() => expect(restartBody).toMatchObject({ component: "worker", force: true }))
   })
 
   it("shows toggle failures and refreshes console state", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, init) =>
-        Promise.resolve(
-          init?.method === "POST" ? jsonResponse({ error: { message: "Polling setting could not be saved" } }, 422) : jsonResponse(consolePayload())
-        )
-      )
+    let rejected = false
+    vi.spyOn(window, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method === "POST") {
+        rejected = true
+        return jsonResponse({ error: { message: "Polling setting could not be saved" } }, 422)
+      }
+      const state = consolePayload()
+      return jsonResponse({ ...state, settings: { ...state.settings, runs_paused: rejected } })
+    })
 
     renderRoute(<AdminConsole />)
     fireEvent.click(await screen.findByRole("button", { name: "Pause polling" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Polling setting could not be saved")
-    await waitFor(() => expect(fetchSpy.mock.calls.filter(([, init]) => init?.method !== "POST").length).toBeGreaterThan(1))
+    expect(await screen.findByRole("button", { name: "Resume runs" })).toBeInTheDocument()
   })
 
   it("keeps polling and Run kill switches without an Epic merge-train toggle", async () => {

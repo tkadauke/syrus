@@ -585,7 +585,7 @@ describe("App admin pages", () => {
     expect(screen.getByRole("button", { name: /Refresh/ })).toHaveClass("shrink-0")
     expect(await screen.findByText("Run #4 silent for 10m")).toBeInTheDocument()
     expect(screen.getByText("Showing 1-50 of 51")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Next" })[0]).toBeEnabled()
+    for (const next of screen.getAllByRole("button", { name: "Next" })) expect(next).toBeEnabled()
     expect(screen.getByText("stale_heartbeat")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "WF-2" })).toHaveAttribute("href", "/app-shell/jobs/1?tab=workflows#workflow-2")
     expect(screen.getByRole("link", { name: "Job" })).toHaveAttribute("href", "/app-shell/jobs/1")

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
@@ -35,7 +35,7 @@ describe("App public and auth routes", () => {
     // Theme-aware mark: an inline SVG painted from semantic color tokens
     // rather than the static /icon.png artwork, so it follows the active
     // color theme instead of needing its own cache-busted asset URL.
-    const mark = welcome.querySelector('[data-testid="syrus-mark"]')
+    const mark = within(welcome).getByTestId("syrus-mark")
     expect(mark).not.toBeNull()
     expect(mark?.tagName.toLowerCase()).toBe("svg")
     expect(mark).toHaveAttribute("aria-hidden", "true")
@@ -43,7 +43,7 @@ describe("App public and auth routes", () => {
     // The actual theme-driven behavior: backdrop and glyph are painted from
     // the semantic color tokens, not literal colors, so switching themes
     // (built-in or custom) recolors the mark via these CSS custom properties.
-    expect(mark?.querySelector('g > rect[width="512"]')).toHaveAttribute("fill", "var(--color-brand)")
+    expect(mark?.querySelector('rect[width="512"][fill]')).toHaveAttribute("fill", "var(--color-brand)")
     const glyph = mark?.querySelector("path")
     expect(glyph).toHaveAttribute("fill", "var(--color-on-brand)")
     expect(glyph).toHaveAttribute("fill-rule", "evenodd")

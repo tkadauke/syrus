@@ -107,7 +107,9 @@ describe("AdminWorkUnits", () => {
     renderRoute()
 
     expect(await screen.findByRole("heading", { name: "Work Units" })).toBeInTheDocument()
-    expect((await screen.findAllByRole("link", { name: "JOB-478" }))[0]).toHaveAttribute("href", "/jobs/3578")
+    for (const link of await screen.findAllByRole("link", { name: "JOB-478" })) {
+      expect(link).toHaveAttribute("href", "/jobs/3578")
+    }
     expect(screen.getByRole("link", { name: "WF-141" })).toHaveAttribute("href", "/jobs/3578?tab=workflows#workflow-20041")
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
@@ -164,16 +166,17 @@ describe("AdminWorkUnits", () => {
   })
 
   it("shows debug visibility update failures", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse(payload()))
-      .mockResolvedValueOnce(jsonResponse({ error: { message: "Debug setting rejected" } }, 422))
-      .mockResolvedValue(jsonResponse(payload()))
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
+        return jsonResponse({ error: { message: "Debug setting rejected" } }, 422)
+      }
+      return jsonResponse(payload())
+    })
 
     renderRoute()
     await screen.findByText("Showing 1-1 of 1 intents")
     fireEvent.click(screen.getByRole("button", { name: "Show on job pages" }))
 
-    await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(1))
     expect(await screen.findByRole("alert")).toHaveTextContent("Debug setting rejected")
   })
 })

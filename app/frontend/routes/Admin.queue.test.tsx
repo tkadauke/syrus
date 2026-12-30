@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
-import { adminQueuePayloadFromSearch, adminQueuePayloadWithSavedFolder, currentAdminQueueFilter } from "../test/app/adminPayloads"
+import { adminQueuePayloadFromSearch, adminQueuePayloadWithSavedFolder, currentAdminQueueFilter, filterFromSearch } from "../test/app/adminPayloads"
 import { mobileFiltersSummary } from "../test/app/dashboardPayloads"
 import { renderAppAt } from "../test/app/render"
 import { mockMediaQuery } from "../test/app/viewport"
@@ -171,8 +171,11 @@ describe("App admin queue", () => {
       fireEvent.keyDown(valueInput, { key: "Enter" })
 
       await waitFor(() => {
-        const queueCalls = fetchSpy.mock.calls.filter((call) => String(call[0]).startsWith("/api/v1/app/admin/queue"))
-        expect(queueCalls).toHaveLength(2)
+        const filters = fetchSpy.mock.calls
+          .map(([input]) => new URL(String(input), window.location.origin))
+          .filter((url) => url.pathname === "/api/v1/app/admin/queue/active")
+          .map((url) => filterFromSearch(url.searchParams, {}))
+        expect(filters).toContainEqual(queuePayload("RunJ").filter)
       })
       expect(screen.getByRole("dialog", { name: "Job class filter settings" })).toBeInTheDocument()
       expect(screen.getByLabelText("Value")).toHaveValue("RunJ")
@@ -615,7 +618,9 @@ describe("App admin queue", () => {
 
     expect(screen.getByRole("main", { name: "Admin queue" })).toBeInTheDocument()
     expect(await screen.findByText("Worker health")).toBeInTheDocument()
-    expect(screen.getAllByText("worker-a")).toHaveLength(3)
+    expect(screen.getByRole("row", { name: /worker-a.*runs/ })).toBeInTheDocument()
+    expect(screen.getByRole("row", { name: /Worker.*worker-a/ })).toBeInTheDocument()
+    expect(screen.getByText("worker-a", { selector: "summary *" })).toBeInTheDocument()
     expect(screen.getByText("runs")).toBeInTheDocument()
     expect(screen.getAllByText("healthy").length).toBeGreaterThan(0)
     expect(screen.getAllByText("CPU pressure").length).toBeGreaterThan(0)
