@@ -43,6 +43,12 @@ RSpec.describe "Incident group chats", type: :request do
     RepositoryMembership.create!(user: member, repository: repo, role: "read")
   end
 
+  it "localizes the linked incidents tab for the viewer" do
+    I18n.with_locale(:de) do
+      expect(Incidents::WorkspaceTabs.workspace_tabs.sole).to include(label: "Vorfälle", label_key: "incidents:title")
+    end
+  end
+
   it "creates one empty group with the selected reader and preserves mention gating on both delivery paths" do
     fields = { member_id: member.id, idempotency_key: "create" }
     submit(fields.merge(member_id: outsider.id), status: 422)
