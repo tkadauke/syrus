@@ -222,6 +222,17 @@ retry selection, and the usual conflict, passing-PR, duplicate-retry, and
 landing-recovery safety checks still apply. The confirmation and new workflow
 retain the requested mode and source failure context in their audit data.
 
+When a provider reaches a usage, rate, turn, or context limit, Syrus can
+retry the failed agent step on a healthy alternate allowed by its routing
+rules. For a transient provider failure, Syrus first tries to resume the
+session and then tries a fresh session. A switch starts a fresh session
+in the same Workflow and never raises the turn budget.
+
+For a recognized Syrus code defect, automatic recovery waits until Syrus
+runs a different revision from the one that failed. It retries the step
+once. If the defect recurs, another deployment does not grant another
+automatic retry. Unclassified application errors require operator review.
+
 Automatic retries stop early for a failure that keeps coming back unchanged.
 A rerun of a step that fails with exactly the same error as the run before
 it is not rerun again in place; Syrus moves on to a fresh attempt instead.

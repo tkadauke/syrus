@@ -1,6 +1,6 @@
 module WorkUnits
   class AutoRetryBackoff
-    SAME_ATTEMPT_RETRY_KINDS = %w[failed_step resume_failed_step fresh_session].freeze
+    SAME_ATTEMPT_RETRY_KINDS = %w[failed_step resume_failed_step fresh_session switch_provider_step deploy_fix].freeze
 
     def self.same_attempt?(kind) = kind.in?(SAME_ATTEMPT_RETRY_KINDS)
 

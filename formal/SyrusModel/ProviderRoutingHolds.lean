@@ -302,6 +302,19 @@ theorem alternate_requires_route (s : State) (i j : Nat) (ready configured diffe
   simp [startRetry, variantAllows] at h
   exact ⟨h.1.1.1.1, h.1.1.2, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
 
+/-- Between planning and the locked switch, any admission, release or
+    reevaluation may run. The selected provider must still be the routed
+    alternate at claim time and the source must still own the failure. -/
+theorem switch_after_run_safe (s : State) (schedule : List Action) (safe : Safe s)
+    (planned routed : Nat) (current configured different allowed closed : Bool)
+    (h : startRetry (run s schedule) planned routed current configured
+      (.alternate different allowed closed)) :
+    Safe (run s schedule) ∧ current ∧ (run s schedule).active = none ∧ configured ∧
+      planned = routed ∧ different ∧ allowed ∧ closed := by
+  refine ⟨run_safe s schedule safe, ?_, alternate_requires_route _ _ _ _ _ _ _ _ h⟩
+  simp [startRetry] at h
+  exact h.1.1.1.2
+
 theorem budget_increases (old limit : Nat) (h : variantAllows (.budget old limit)) :
     old < limit ∧ limit ≤ 1000 := by
   simp [variantAllows] at h

@@ -69,6 +69,8 @@ class AutoRetryJob < ApplicationJob
     "retry_from_source" => :execute_recovery_mode,
     "rerun_graders" => :execute_recovery_mode,
     "switch_provider" => :retry_on_alternate,
+    "switch_provider_step" => :retry_ladder_step,
+    "deploy_fix" => :retry_ladder_step,
     "rebuild_train" => :rebuild_train,
     "fresh_session" => :retry_fresh_session
   }.freeze
@@ -165,7 +167,12 @@ class AutoRetryJob < ApplicationJob
   end
 
   def provider_circuit(attempt)
-    account = attempt.workflow.provider_account if attempt.workflow.agent_provider == attempt.agent_provider
+    if attempt.retry_kind == "switch_provider_step"
+      choice = Repairs::AgentRetry.new(attempt.run.step).automatic_switch(attempt.run)
+      account = choice.account if choice&.provider == attempt.agent_provider
+    elsif attempt.workflow.agent_provider == attempt.agent_provider
+      account = attempt.workflow.provider_account
+    end
     account ||= attempt.job&.user&.default_provider_account(attempt.agent_provider)
     ProviderCircuitBreaker.call(
       attempt.agent_provider,
@@ -301,7 +308,7 @@ class AutoRetryJob < ApplicationJob
   end
 
   def skip_if_default_provider_changed(attempt)
-    return false if attempt.retry_kind == "switch_provider"
+    return false if attempt.retry_kind.in?(%w[switch_provider switch_provider_step])
     return false unless attempt.failure_classification == ProviderUsageLimit::CLASSIFICATION
     return false unless attempt.job&.job_provider_setting_default?
 
@@ -423,6 +430,13 @@ class AutoRetryJob < ApplicationJob
   def execute_recovery_mode(attempt)
     mode = RetryJobs::Mode.for(attempt.retry_kind).new(job: attempt.job, source_workflow_id: attempt.workflow_id)
     record_automatic_intervention(attempt, mode.recovery_action) { |plan| mode.execute(plan:) }
+  end
+
+  def retry_ladder_step(attempt)
+    record_automatic_intervention(attempt, attempt.retry_kind) do
+      RetryFailedStepEnqueuer.call(workflow: attempt.workflow, failed_step: attempt.run.step,
+        ladder_attempt: attempt, agent_provider: attempt.agent_provider, disable_session_resume: true, restart_grade_loop: false)
+    end
   end
 
   def retry_on_alternate(attempt)
