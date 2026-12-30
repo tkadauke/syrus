@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BootstrapPayload } from "../api/bootstrap"
+import i18n from "../i18n"
 import * as useTourModule from "../hooks/useTour"
 import type { JobDetailPayload, JobRun, JobSourceDiffPayload, JobSourcePayload, JobStep, JobWorkflow } from "../api/jobs"
 import type { TypedArtifact } from "../api/artifacts"
@@ -5432,12 +5433,12 @@ describe("Job detail navigation", () => {
   })
 
   it.each([
-    ["pr_merged", "Merged", "success"],
-    ["external_pr_merged", "Merged", "success"],
-    ["cancelled", "Closed", "neutral"],
-    ["no_changes", "No change needed", "success"],
-    ["too_many_failures", "Gave up", "danger"]
-  ])("keeps %s consistent in the header, summary and jump list", (reason, label, tone) => {
+    ["pr_merged", "merged", "success"],
+    ["external_pr_merged", "merged", "success"],
+    ["cancelled", "cancelled", "neutral"],
+    ["no_changes", "no_change_needed", "success"],
+    ["too_many_failures", "gave_up", "danger"]
+  ])("keeps %s consistent in the header, summary and jump list", (reason, status, tone) => {
     storeJobNavigationContext(jobNavigationContext({ currentJobId: 2 }))
     renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, state: "closed", summary_state: "closed", closure_reason: reason } }), {
       initialEntry: "/app-shell/jobs/2?job_nav=nav-token"
@@ -5445,6 +5446,7 @@ describe("Job detail navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Jump to Job" }))
     const details = screen.getByRole("heading", { name: "Details" }).closest("section")!
     const option = screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })
+    const label = i18n.t(`common:work_status.${status}`)
     for (const region of [screen.getByTestId("job-header-metadata"), details, option]) {
       expect(within(region).getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
     }
