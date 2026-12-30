@@ -311,7 +311,13 @@ external_prs:
       }
     )
 
-    queued_default = Factories.job_record(**attrs.merge(
+    # Snapshot existing work before adding one approved job per track. The
+    # expected increase must still hold if the queue stops including approvals.
+    baseline = Job.visible_to(user, scope: repository.jobs).landing_queue.group(:delivery_track).count
+    hotfix_before = baseline.fetch("hotfix", 0)
+    default_before = baseline.values.sum - hotfix_before
+
+    Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: queued develop track",
       issue_body: "E2E fixture: default delivery queue length.",
@@ -322,7 +328,7 @@ external_prs:
       approved_via: "operator",
       approved_by_user: user
     ))
-    queued_hotfix = Factories.job_record(**attrs.merge(
+    Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: queued hotfix track",
       issue_body: "E2E fixture: hotfix delivery queue length.",
@@ -335,12 +341,9 @@ external_prs:
       approved_by_user: user
     ))
 
-    # The seeded repository can already have work waiting to land.
-    queued = Job.visible_to(user, scope: repository.jobs).landing_queue
-    hotfix_count = queued.where(delivery_track: "hotfix").count
     puts JSON.generate({
-      defaultQueue: queued.count - hotfix_count,
-      hotfixQueue: hotfix_count,
+      defaultQueue: default_before + 1,
+      hotfixQueue: hotfix_before + 1,
       stamp: stamp,
       repositoryId: repository.id,
       forkRepositoryId: fork_repository.id,
