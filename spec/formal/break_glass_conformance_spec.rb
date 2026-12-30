@@ -183,7 +183,7 @@ RSpec.describe "Break-glass state effect conformance" do
         args[:old_value] = row.fetch("ready") ? target[field] : "stale"
         args[:new_value] = "repair/branch" if field == "branch_name"
       end
-      before = target.attributes
+      before = target.reload.attributes.deep_dup
       result = nil
       expect { result = invoke(name, **args, key => target.id) }
         .to change(BreakGlassEffect, :count).by(row.fetch("entries"))
@@ -193,6 +193,13 @@ RSpec.describe "Break-glass state effect conformance" do
       else
         expect(BreakGlassEffect.find(result.fetch("effect_id"))).to have_attributes(tool: name, subject: target)
         expect(target.reload).to have_attributes(approved_via: "operator", approved_by_user: operator) if field == "approve"
+        if args.key?(:event)
+          revision = target.reload.entity_revision
+          expect(BreakGlass::Revert.new(repair).call).to be_empty
+          expect(target.reload.entity_revision).to be > revision
+          audit = %w[updated_at entity_revision]
+          expect(target.attributes.except(*audit)).to eq(before.except(*audit))
+        end
       end
     end
   end
