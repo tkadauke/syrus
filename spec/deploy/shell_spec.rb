@@ -60,7 +60,10 @@ RSpec.describe Deploy::Shell do
 
     # Global flags take values, so the verb is not the first bare argument.
     it "finds the verb past leading flags and their values" do
-      expect { shell(dry_run: true).read([ @kubectl, *%w[-n syrus --context prod patch cronjob x] ]) }
+      command = [ @kubectl, *%w[-n syrus --context prod] ]
+      dry = shell(dry_run: true)
+      expect(dry.read([ *command, "get", "cronjob", "x" ]).out.split).to include("get")
+      expect { dry.read([ *command, "patch", "cronjob", "x" ]) }
         .to raise_error(Deploy::Failure) { |error| expect(error.detail.split).to include(@kubectl, "syrus", "patch") }
     end
 
