@@ -136,7 +136,9 @@ describe("pluginToolCards", () => {
     it("discovers every reviewable state for the run visual review card", () => {
       const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "run_visual_review")
 
-      expect(entry?.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["pending", "missing_input", "validation_error", "completed_with_media"]))
+      expect(entry?.examples.map((example) => example.id)).toEqual(
+        expect.arrayContaining(["pending", "missing_input", "validation_error", "completed_with_media"])
+      )
     })
 
     it("discovers examples exported alongside a plugin card module, purely by directory convention", () => {

@@ -40,10 +40,10 @@ describe("plugin sidebar page registry", () => {
   // A cold worker may need to transform the entire lazy plugin before the page appears.
   it("keeps hard-loaded plugin paths out of the generic shell while declarations load", { timeout: 60_000 }, async () => {
     let resolvePages!: (response: Response) => void
-    const declarations = new Promise<Response>((resolve) => { resolvePages = resolve })
-    vi.spyOn(window, "fetch").mockImplementation(async (url) =>
-      String(url).endsWith("/api/v1/app/sidebar_pages") ? declarations : jsonResponse({})
-    )
+    const declarations = new Promise<Response>((resolve) => {
+      resolvePages = resolve
+    })
+    vi.spyOn(window, "fetch").mockImplementation(async (url) => (String(url).endsWith("/api/v1/app/sidebar_pages") ? declarations : jsonResponse({})))
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -58,25 +58,27 @@ describe("plugin sidebar page registry", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument()
     expect(screen.queryByText("Generic shell")).not.toBeInTheDocument()
 
-    resolvePages(jsonResponse({
-      pages: [
-        {
-          id: "coworkers.index",
-          label: "Coworkers",
-          label_key: "coworkers:nav",
-          path: "/coworkers",
-          paths: ["/coworkers", "/coworkers/new", "/coworkers/:id"],
-          component: "coworkers/Coworkers",
-          section: "primary",
-          icon: "team",
-          badge_api_path: null,
-          smart_folder_api_path: null,
-          smart_folder_subject: null,
-          smart_folder_all_link: true,
-          order: 45
-        }
-      ]
-    }))
+    resolvePages(
+      jsonResponse({
+        pages: [
+          {
+            id: "coworkers.index",
+            label: "Coworkers",
+            label_key: "coworkers:nav",
+            path: "/coworkers",
+            paths: ["/coworkers", "/coworkers/new", "/coworkers/:id"],
+            component: "coworkers/Coworkers",
+            section: "primary",
+            icon: "team",
+            badge_api_path: null,
+            smart_folder_api_path: null,
+            smart_folder_subject: null,
+            smart_folder_all_link: true,
+            order: 45
+          }
+        ]
+      })
+    )
 
     expect(await screen.findByRole("heading", { name: "New coworker" }, { timeout: 55_000 })).toBeInTheDocument()
     expect(screen.queryByText("Generic shell")).not.toBeInTheDocument()

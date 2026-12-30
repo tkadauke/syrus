@@ -22,7 +22,9 @@ describe("toolPresentationRegistry", () => {
       expect(entry.ownerType).toBe("core")
       expect(entry.sourceType).toBe("mcp_tool")
       expect(entry.renderer?.toolName).toBe("add_job_dependency")
-      expect(entry.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["job_and_epic_dependencies", "validation_error", "empty_dependencies", "hold_requested"]))
+      expect(entry.examples.map((example) => example.id)).toEqual(
+        expect.arrayContaining(["job_and_epic_dependencies", "validation_error", "empty_dependencies", "hold_requested"])
+      )
     })
 
     it("resolves a plugin-owned MCP tool card (with its own example fixtures) without any core file naming that plugin", () => {
@@ -52,7 +54,9 @@ describe("toolPresentationRegistry", () => {
     it("registers visually reviewable force landing recheck states", () => {
       const entry = toolPresentationEntryFor("force_landing_recheck")
 
-      expect(entry.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["bulk_pending", "bulk_confirmed", "error_with_reason", "missing_input"]))
+      expect(entry.examples.map((example) => example.id)).toEqual(
+        expect.arrayContaining(["bulk_pending", "bulk_confirmed", "error_with_reason", "missing_input"])
+      )
     })
 
     it("resolves a provider built-in tool with no MCP card", () => {

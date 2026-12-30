@@ -28,9 +28,7 @@ afterEach(() => {
 
 describe("linkifySlugs", () => {
   it("opens the registered preview with the slug's numeric id", async () => {
-    setSlugReferenceRegistryForTests([
-      registryEntry({ prefix: "TASK", type: "task", pluginPreviewComponent: ({ id }) => <p>Task preview {id}</p> })
-    ])
+    setSlugReferenceRegistryForTests([registryEntry({ prefix: "TASK", type: "task", pluginPreviewComponent: ({ id }) => <p>Task preview {id}</p> })])
 
     const { container } = render(<MemoryRouter>{linkifySlugs("Submit feedback on TASK-42")}</MemoryRouter>)
     expect(container).toHaveTextContent("Submit feedback on TASK-42")

@@ -48,29 +48,37 @@ afterEach(() => {
 describe("queryKeysFor", () => {
   it("maps resource events to the query keys they invalidate", () => {
     expect(queryKeysFor(event("user", null))).toEqual(expect.arrayContaining([["me"]]))
-    expect(queryKeysFor(event("job", 42))).toEqual(expect.arrayContaining([["dashboard"], ["jobs"], ["jobs", "42"], ["jobs", "42", "detail"], ["job_run_artifacts", "42"]]))
+    expect(queryKeysFor(event("job", 42))).toEqual(
+      expect.arrayContaining([["dashboard"], ["jobs"], ["jobs", "42"], ["jobs", "42", "detail"], ["job_run_artifacts", "42"]])
+    )
     expect(queryKeysFor(event("workflow", 7))).toEqual(expect.arrayContaining([["dashboard"], ["workflows"], ["workflows", "7"]]))
     expect(queryKeysFor(event("epic", 5))).toEqual(expect.arrayContaining([["dashboard"], ["epics"], ["epics", "5"]]))
-    expect(queryKeysFor(event("repository", 3))).toEqual(expect.arrayContaining([
-      ["dashboard"],
-      ["repositories"],
-      ["repositories", "3", "detail"],
-      ["repositories", "3", "jobs"],
-      ["repositories", "3", "health_history"],
-      ["repositories", "3", "delivery"],
-      ["repositories", "3", "syrus_yml"]
-    ]))
+    expect(queryKeysFor(event("repository", 3))).toEqual(
+      expect.arrayContaining([
+        ["dashboard"],
+        ["repositories"],
+        ["repositories", "3", "detail"],
+        ["repositories", "3", "jobs"],
+        ["repositories", "3", "health_history"],
+        ["repositories", "3", "delivery"],
+        ["repositories", "3", "syrus_yml"]
+      ])
+    )
     expect(queryKeysFor(event("landing_lanes", 3))).toEqual(expect.arrayContaining([["landing_lanes"]]))
     expect(queryKeysFor(event("design_doc", 19))).toEqual(expect.arrayContaining([["design_docs"], ["design_docs", "detail", "19"]]))
     expect(queryKeysFor(event("operator_briefing", 2))).toEqual(expect.arrayContaining([["operator_briefing"]]))
     expect(queryKeysFor(event("chat", 5))).toEqual(expect.arrayContaining([["chats"], ["chats", "5"]]))
     expect(queryKeysFor({ ...event("chat", 5), changed: ["messages"] })).toEqual([["chats", "5"]])
-    expect(queryKeysFor({ ...event("chat", 5), changed: ["media"] })).toEqual(expect.arrayContaining([["chats"], ["chats", "5"], ["chat_media", "5"], ["whiteboard_snapshots", "5"]]))
+    expect(queryKeysFor({ ...event("chat", 5), changed: ["media"] })).toEqual(
+      expect.arrayContaining([["chats"], ["chats", "5"], ["chat_media", "5"], ["whiteboard_snapshots", "5"]])
+    )
     expect(queryKeysFor(event("provider_availability", "codex"))).toEqual(expect.arrayContaining([["dashboard"], ["chats"]]))
-    expect(queryKeysFor(event("admin_overview", null))).toEqual(expect.arrayContaining([
-      ["admin", "overview"],
-      ["admin", "stuck"]
-    ]))
+    expect(queryKeysFor(event("admin_overview", null))).toEqual(
+      expect.arrayContaining([
+        ["admin", "overview"],
+        ["admin", "stuck"]
+      ])
+    )
     expect(queryKeysFor(event("unknown", 1))).toEqual([])
   })
 
@@ -526,7 +534,11 @@ describe("applyAppEvent", () => {
   it("targets repository index list queries without invalidating repository detail or plugin tab queries", () => {
     const queryClient = new QueryClient()
     const lists = [["repositories"], ["repositories", ""], ["repositories", "?archived=true"]]
-    const unrelated = [["repositories", "3"], ["repositories", "3", "tests", ""], ["repositories", "owners"]]
+    const unrelated = [
+      ["repositories", "3"],
+      ["repositories", "3", "tests", ""],
+      ["repositories", "owners"]
+    ]
     for (const key of [...lists, ...unrelated]) queryClient.setQueryData(key, {})
 
     applyAppEvent(queryClient, event("repository", 3))

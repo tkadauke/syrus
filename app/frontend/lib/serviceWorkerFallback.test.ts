@@ -19,7 +19,7 @@ type StartupAssetProgress = {
 const ORIGIN = "https://syrus.test"
 
 function loadWorker(options: { fetch?: typeof fetch; clients?: FakeClient[]; caches?: Record<string, unknown> } = {}) {
-  const source = template.replace(/<%=.*?%>/g, (tag) => tag.includes("pwa_unavailable_path") ? `${ORIGIN}/unavailable` : "stub")
+  const source = template.replace(/<%=.*?%>/g, (tag) => (tag.includes("pwa_unavailable_path") ? `${ORIGIN}/unavailable` : "stub"))
   const scope: Record<string, unknown> = {}
   const listeners: Record<string, (event: unknown) => void> = {}
   const clients = options.clients ?? []
@@ -32,7 +32,10 @@ function loadWorker(options: { fetch?: typeof fetch; clients?: FakeClient[]; cac
   // stubbing that plus `caches` is enough to evaluate it safely here.
   const self = new Proxy(scope, {
     get(target, prop) {
-      if (prop === "addEventListener") return (type: string, listener: (event: unknown) => void) => { listeners[type] = listener }
+      if (prop === "addEventListener")
+        return (type: string, listener: (event: unknown) => void) => {
+          listeners[type] = listener
+        }
       return target[prop as string]
     },
     set(target, prop, value) {
@@ -229,7 +232,12 @@ describe("service worker startup asset progress", () => {
 
       const messages = page.postMessage.mock.calls.map(([message]) => message)
       expect(messages[0]).toEqual({ type: "syrus:startup-asset-progress", path: "/assets/spa-entry-AbC_12-x.digested.js", loaded: 0, done: false })
-      expect(messages[messages.length - 1]).toEqual({ type: "syrus:startup-asset-progress", path: "/assets/spa-entry-AbC_12-x.digested.js", loaded: 16, done: true })
+      expect(messages[messages.length - 1]).toEqual({
+        type: "syrus:startup-asset-progress",
+        path: "/assets/spa-entry-AbC_12-x.digested.js",
+        loaded: 16,
+        done: true
+      })
       expect(other.postMessage).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
@@ -267,7 +275,9 @@ describe("service worker startup asset progress", () => {
     const fetchImpl = vi.fn(() => Promise.resolve(original))
     const worker = loadWorker({ fetch: fetchImpl as unknown as typeof fetch })
     const OriginalTransformStream = globalThis.TransformStream
-    globalThis.TransformStream = function broken() { throw new Error("no streams here") } as unknown as typeof TransformStream
+    globalThis.TransformStream = function broken() {
+      throw new Error("no streams here")
+    } as unknown as typeof TransformStream
     try {
       const response = await progress(worker).countAssetFetch({ request: new Request(ENTRY) })
       expect(response).toBe(original)
@@ -285,7 +295,9 @@ describe("service worker startup asset progress", () => {
     const worker = loadWorker({ fetch: fetchImpl as unknown as typeof fetch })
     const OriginalResponse = globalThis.Response
     // Wrapping the counted stream fails after pipeThrough has locked the body.
-    globalThis.Response = function broken() { throw new Error("cannot construct") } as unknown as typeof Response
+    globalThis.Response = function broken() {
+      throw new Error("cannot construct")
+    } as unknown as typeof Response
     try {
       const response = await progress(worker).countAssetFetch({ request: new Request(ENTRY) })
       expect(response).toBe(second)
@@ -297,7 +309,12 @@ describe("service worker startup asset progress", () => {
 
   it("falls back to a plain fetch when the counting path throws before fetching", async () => {
     const plain = new Response("abc", { status: 200 })
-    const fetchImpl = vi.fn().mockImplementationOnce(() => { throw new Error("boom") }).mockResolvedValueOnce(plain)
+    const fetchImpl = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error("boom")
+      })
+      .mockResolvedValueOnce(plain)
     const worker = loadWorker({ fetch: fetchImpl as unknown as typeof fetch })
     const { event, respondWith } = fetchEvent(new Request(ENTRY))
 
