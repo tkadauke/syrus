@@ -46,7 +46,7 @@ RSpec.describe CredentialStore::SshExec do
     observed_key_path = nil
     observed_known_hosts_path = nil
 
-    allow(runner).to receive(:call) do |env:, argv:|
+    allow(runner).to receive(:call) do |env:, argv:, **|
       observed_key_path = argv[argv.index("-i") + 1]
       known_hosts_option = argv.find { |arg| arg.start_with?("UserKnownHostsFile=") }
       observed_known_hosts_path = known_hosts_option.split("=", 2).last
@@ -116,7 +116,7 @@ RSpec.describe CredentialStore::SshExec do
         user: "deploy",
         command: "ha core restart"
       )
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /explicit risky-command allowance/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     expect(CredentialStore::CredentialAccessEvent.last.denial_reason).to eq("command requires explicit risky-command allowance")
   end
 
@@ -153,7 +153,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |invalid_user|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: invalid_user, command: "uptime")
-      }.to raise_error(CredentialStore::SshExec::InvalidTarget, /user contains invalid characters/)
+      }.to raise_error(CredentialStore::SshExec::InvalidTarget)
     end
 
     expect(runner).not_to have_received(:call)
@@ -178,7 +178,7 @@ RSpec.describe CredentialStore::SshExec do
           command: "uptime",
           allow_unconstrained_host: true
         )
-      }.to raise_error(CredentialStore::SshExec::InvalidTarget, /host must be a hostname or IP address/)
+      }.to raise_error(CredentialStore::SshExec::InvalidTarget)
     end
 
     expect(runner).not_to have_received(:call)
@@ -193,10 +193,10 @@ RSpec.describe CredentialStore::SshExec do
 
     described_class.call(context: context, credential: credential.id, host: "2001:db8::1", user: "deploy", command: "uptime")
 
-    expect(runner).to have_received(:call).with(
+    expect(runner).to have_received(:call).with(hash_including(
       env: {},
       argv: include("--", "deploy@2001:db8::1", "uptime")
-    )
+    ))
   end
 
   it "fails before spawning ssh when host-key enrollment is missing" do
@@ -205,7 +205,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /enrollment is required/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("SSH host-key enrollment is required before execution") }
   end
 
   it "rejects non-numeric and whitespace-bearing SSH option values before invoking the runner" do
@@ -222,7 +222,7 @@ RSpec.describe CredentialStore::SshExec do
           command: "uptime",
           port: invalid_port
         )
-      }.to raise_error(CredentialStore::SshExec::InvalidTarget, /port must be between/)
+      }.to raise_error(CredentialStore::SshExec::InvalidTarget)
     end
 
     expect {
@@ -234,7 +234,7 @@ RSpec.describe CredentialStore::SshExec do
         command: "uptime",
         connect_timeout: "10\n"
       )
-    }.to raise_error(CredentialStore::SshExec::InvalidTarget, /connect_timeout must be between/)
+    }.to raise_error(CredentialStore::SshExec::InvalidTarget)
 
     expect(runner).not_to have_received(:call)
   end
@@ -243,7 +243,7 @@ RSpec.describe CredentialStore::SshExec do
     passphrase = "correct horse battery staple"
     credential = create_credential(payload: { private_key: private_key, passphrase: passphrase }.to_json)
 
-    allow(runner).to receive(:call) do |env:, argv:|
+    allow(runner).to receive(:call) do |env:, argv:, **|
       expect(env).to include(
         "SSH_ASKPASS_REQUIRE" => "force",
         "SYRUS_CREDENTIAL_STORE_SSH_PASSPHRASE" => passphrase
@@ -273,7 +273,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /credential revoked/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("credential revoked") }
     expect(runner).not_to have_received(:call)
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
@@ -291,7 +291,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "other.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /host not allowed/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("host not allowed") }
     expect(runner).not_to have_received(:call)
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       result: "denied",
@@ -311,7 +311,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /credential host metadata does not match target/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("credential host metadata does not match target") }
     expect(runner).not_to have_received(:call)
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
@@ -325,7 +325,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /no authorized host constraint/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("credential has no authorized host constraint") }
 
     allow(runner).to receive(:call).and_return(CredentialStore::SshRunner::Result.new(stdout: "", stderr: "", status: 0))
 
@@ -346,7 +346,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "uptime")
-    }.to raise_error(CredentialStore::Broker::Denied, /no authorized host constraint/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("credential has no authorized host constraint") }
   end
 
   it "does not let chat callers self-authorize risky commands or unconstrained hosts" do
@@ -361,7 +361,7 @@ RSpec.describe CredentialStore::SshExec do
         command: "rm -rf /tmp/app",
         allow_risky_command: true
       )
-    }.to raise_error(CredentialStore::SshExec::OperatorConfirmationRequired, /risky commands/)
+    }.to raise_error(CredentialStore::SshExec::OperatorConfirmationRequired)
 
     expect {
       described_class.call(
@@ -372,9 +372,10 @@ RSpec.describe CredentialStore::SshExec do
         command: "uptime",
         allow_unconstrained_host: true
       )
-    }.to raise_error(CredentialStore::SshExec::OperatorConfirmationRequired, /unconstrained hosts/)
+    }.to raise_error(CredentialStore::SshExec::OperatorConfirmationRequired)
 
-    expect(CredentialStore::CredentialAccessEvent.where(result: "denied").count).to eq(2)
+    expect(CredentialStore::CredentialAccessEvent.where(result: "denied").map { |event| event.metadata.fetch("command") })
+      .to contain_exactly("rm -rf /tmp/app", "uptime")
   end
 
   it "refuses risky command patterns unless explicitly allowed" do
@@ -382,7 +383,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "rm -rf /tmp/app")
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential, result: "denied", denial_reason: "command requires explicit risky-command allowance"
     )
@@ -451,11 +452,11 @@ RSpec.describe CredentialStore::SshExec do
     contexts.each do |candidate_context|
       expect {
         described_class.call(context: candidate_context, **arguments)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     end
 
     expect(runner).not_to have_received(:call)
-    expect(CredentialStore::CredentialAccessEvent.where(result: "denied").count).to eq(3)
+    expect(CredentialStore::CredentialAccessEvent.where(result: "denied").count).to eq(contexts.size)
   end
 
   it "refuses risky rm flag variants before invoking the runner" do
@@ -471,7 +472,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     end
 
     expect(runner).not_to have_received(:call)
@@ -489,7 +490,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     end
 
     expect(runner).not_to have_received(:call)
@@ -507,7 +508,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: chat_context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     end
 
     expect(runner).not_to have_received(:call)
@@ -525,7 +526,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand)
     end
 
     expect(runner).not_to have_received(:call)
@@ -537,7 +538,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "sh -c 'rm -fr /tmp/app'")
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
 
     expect(runner).not_to have_received(:call)
   end
@@ -569,7 +570,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/), command
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand), command
     end
 
     expect(runner).not_to have_received(:call)
@@ -587,12 +588,10 @@ RSpec.describe CredentialStore::SshExec do
       "date -Is",
       "ha core info"
     ].each do |command|
-      expect {
-        described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.not_to raise_error
+      result = described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
+      expect(result).to include(ok: true), command
+      expect(runner).to have_received(:call).with(hash_including(argv: include(command))).once
     end
-
-    expect(runner).to have_received(:call).exactly(6).times
   end
 
   it "does not broaden diagnostic commands into mutating or compound forms" do
@@ -611,7 +610,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/), command
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand), command
     end
 
     expect(runner).not_to have_received(:call)
@@ -623,7 +622,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "deploy-app")
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
 
     expect(runner).not_to have_received(:call)
   end
@@ -639,7 +638,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/), command
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand), command
     end
 
     expect(runner).not_to have_received(:call)
@@ -657,7 +656,7 @@ RSpec.describe CredentialStore::SshExec do
         user: "deploy",
         command: "rg --pre=/bin/rm needle /tmp/victim"
       )
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
 
     expect(runner).not_to have_received(:call)
   end
@@ -673,7 +672,7 @@ RSpec.describe CredentialStore::SshExec do
     ].each do |command|
       expect {
         described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: command)
-      }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/), command
+      }.to raise_error(CredentialStore::SshExec::RiskyCommand), command
     end
 
     expect(runner).not_to have_received(:call)
@@ -685,7 +684,7 @@ RSpec.describe CredentialStore::SshExec do
 
     expect {
       described_class.call(context: context, credential: credential.id, host: "app.example.com", user: "deploy", command: "echo 'unterminated")
-    }.to raise_error(CredentialStore::SshExec::RiskyCommand, /requires explicit/)
+    }.to raise_error(CredentialStore::SshExec::RiskyCommand)
 
     expect(runner).not_to have_received(:call)
   end

@@ -28,24 +28,24 @@ RSpec.describe "operator approval for a risky SSH command" do
     )
   end
 
-  def requests = ChatPendingAction.where(action: "authorized_tool_call").count
+  def requests = chat_session.pending_actions.where(action: "authorized_tool_call")
 
   it "asks the operator to approve a risky command instead of refusing it" do
     response = nil
 
     expect {
       response = call_ssh(command: 'sqlite3 -readonly /config/home-assistant_v2.db "select 1"')
-    }.to change { requests }.by(1)
+    }.to change { requests.count }.by(1)
 
-    text = response.content.first[:text]
-    expect(text).to include("waiting")
-    # The old dead end. The broker never got the chance to raise it.
-    expect(text).not_to include("risky-command allowance")
+    expect(response).not_to be_error
+    expect(JSON.parse(response.content.first.fetch(:text))).to include(
+      "authorization_status" => "waiting", "pending_action_id" => requests.sole.id
+    )
   end
 
   it "binds the request to this exact invocation" do
     call_ssh(command: 'sqlite3 -readonly /config/home-assistant_v2.db "select 1"')
-    request = ChatPendingAction.where(action: "authorized_tool_call").sole
+    request = requests.sole
     descriptor = CredentialStore::PermissionProvider.capability_descriptor("ssh.execute/risky@v1")
 
     expect(request.payload).to include("tool_name" => "credential_store_ssh_exec")
@@ -63,7 +63,7 @@ RSpec.describe "operator approval for a risky SSH command" do
   end
 
   it "asks for a read-only command too, because the capability declares ask for both" do
-    expect { call_ssh(command: "ha core info") }.to change { requests }.by(1)
+    expect { call_ssh(command: "ha core info") }.to change { requests.count }.by(1)
 
     # Not a side effect of routing through the gate: both SSH operations are
     # registered with an ask default, so this is the declared policy being
@@ -77,13 +77,12 @@ RSpec.describe "operator approval for a risky SSH command" do
 
   it "records which operation the command classified as, not just the capability" do
     call_ssh(command: "ha core info")
-    read_item = ChatPendingAction.where(action: "authorized_tool_call").sole.authorization_items.first
+    read_item = requests.sole.authorization_items.first
 
     expect(read_item.operation).to eq("ssh.execute/read")
 
-    ChatPendingAction.delete_all
     call_ssh(command: "rm -rf /tmp/whatever")
-    risky_item = ChatPendingAction.where(action: "authorized_tool_call").sole.authorization_items.first
+    risky_item = requests.where.not(id: read_item.chat_pending_action_id).sole.authorization_items.first
 
     expect(risky_item.operation).to eq("ssh.execute/risky")
   end

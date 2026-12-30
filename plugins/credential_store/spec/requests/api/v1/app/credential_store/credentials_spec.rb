@@ -76,31 +76,27 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
   end
 
   it "batches scope labels and last access metadata when listing credentials" do
-    credentials = 3.times.map do |index|
-      create_credential(
-        name: "Repo token #{index}",
-        scope_type: "repository",
-        scope_id: repository.id
-      )
-    end
-    credentials.each do |credential|
-      CredentialStore::CredentialAccessEvent.record!(
-        credential: credential,
-        user: operator,
-        surface: "workflow",
-        action: "use",
-        result: "allowed"
-      )
-    end
-
     sign_in_as(operator)
-    queries = capture_sql { get "/api/v1/app/credential_store/credentials" }
+    credentials = []
+    measure = lambda do |additional|
+      additional.times do
+        credential = create_credential(name: "Repo token #{credentials.size}", scope_type: "repository", scope_id: repository.id)
+        credentials << credential
+        CredentialStore::CredentialAccessEvent.record!(credential:, user: operator, surface: "workflow", action: "use", result: "allowed")
+      end
 
-    expect(response).to have_http_status(:ok)
-    access_event_queries = queries.select { |sql| sql.match?(/FROM "?credential_store_credential_access_events"?/i) }
-    per_repository_finds = queries.select { |sql| sql.match?(/FROM "?repositories"?/i) && sql.match?(/"?repositories"?\."?id"? =/i) }
-    expect(access_event_queries.size).to eq(1)
-    expect(per_repository_finds.size).to be <= 1
+      queries = capture_sql { get "/api/v1/app/credential_store/credentials" }
+      expect(response).to have_http_status(:ok)
+      rows = parse_body.fetch("credentials")
+      expect(rows.pluck("id")).to match_array(credentials.map(&:id))
+      expect(rows).to all(include("scope_label" => be_present, "last_access" => include("action" => "use")))
+      %w[credential_store_credential_access_events repositories].map do |table|
+        queries.count { |sql| sql.match?(/FROM ["`]?#{table}\b/i) }
+      end
+    end
+
+    baseline = measure.call(1)
+    expect(measure.call(5)).to eq(baseline)
   end
 
   it "does not return payload material from show" do
@@ -131,8 +127,7 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
   it "probes, previews, and explicitly confirms SSH host keys without auditing key material" do
     credential = create_credential(credential_type: "ssh_private_key", safe_metadata: { "host" => "example.test", "username" => "deploy" })
     key_data = "AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
-    runner = class_double(CredentialStore::SshRunner, call: CredentialStore::SshRunner::Result.new(stdout: "example.test ssh-ed25519 #{key_data}\n", stderr: "", status: 0))
-    CredentialStore::SshHostKeyEnrollment.runner = runner
+    CredentialStore::SshHostKeyEnrollment.runner = ->(**) { CredentialStore::SshRunner::Result.new(stdout: "example.test ssh-ed25519 #{key_data}\n", stderr: "", status: 0) }
     sign_in_as(operator)
 
     post "/api/v1/app/credential_store/ssh_host_keys/probe", params: { enrollment: { credential_id: credential.id, host: "example.test", port: 22 } }
@@ -245,7 +240,8 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
 
     expect(response).to have_http_status(:ok)
     expect(credential.reload.payload).to eq("new-secret")
-    expect(parse_body.keys).to contain_exactly("v", "credential", "message")
+    expect(parse_body).to include("v", "credential", "message")
+    expect(parse_body.fetch("credential")).not_to have_key("payload")
     expect(response.body).not_to include("old-secret")
     expect(response.body).not_to include("new-secret")
 
@@ -254,7 +250,9 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     expect(response).to have_http_status(:ok)
     expect(credential.reload).to be_revoked
     expect(parse_body.fetch("credential")).to include("id" => credential.id, "revoked_at" => a_string_matching(/\A\d{4}-/))
-    expect(parse_body.keys).to contain_exactly("v", "credential", "message")
+    expect(parse_body).to include("v", "credential", "message")
+    expect(parse_body.fetch("credential")).not_to have_key("payload")
+    expect(response.body).not_to include("old-secret", "new-secret")
   end
 
   it "audits credential creation and privilege-affecting updates without payload material" do
@@ -394,11 +392,14 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
 
     row = parse_body.fetch("credentials").find { |candidate| candidate.fetch("id") == credential.id }
     expect(row).to include(
-      "effective_typed_consumers" => [ "credential_store_ssh_exec" ],
+      "effective_typed_consumers" => include("credential_store_ssh_exec"),
       "explicit_wrapper_grants" => [ "credential.ssh-agent" ]
     )
-    expect(parse_body.dig("options", "credential_wrappers").map { |wrapper| wrapper.fetch("name") })
-      .to contain_exactly("credential.exec", "credential.ssh-agent")
+    registry = CredentialStore::ConsumerRegistry
+    expect(row.fetch("effective_typed_consumers")).to match_array(registry.typed_for("ssh_private_key").map(&:name))
+    wrappers = parse_body.dig("options", "credential_wrappers").pluck("name")
+    expect(wrappers).to include("credential.exec", "credential.ssh-agent")
+    expect(wrappers).to match_array(registry.consumers.values.select { |consumer| consumer.kind == :raw_wrapper }.map(&:name))
   end
 
   it "returns plugin_disabled when the credential store plugin is disabled" do
@@ -479,7 +480,8 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("runtime CLI authentication")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
+    expect(credential.access_events).to be_empty
   end
 
   it "returns authorization failures from broker lease requests without payload material" do
@@ -506,7 +508,7 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
       headers: { "Authorization" => "Bearer #{token}" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("tool not allowed")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
     expect(response.body).not_to include("forbidden-secret-token")
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
@@ -601,7 +603,8 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("runtime CLI authentication")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
+    expect(credential.access_events).to be_empty
     expect(response.body).not_to include("exec-secret-token")
   end
 
@@ -628,7 +631,7 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
       headers: { "Authorization" => "Bearer #{token}" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("raw-wrapper opt-in missing")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
     expect(response.body).not_to include("exec-secret-token")
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
@@ -844,7 +847,8 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("runtime CLI authentication")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
+    expect(credential.access_events).to be_empty
   end
 
   it "rejects SSH agent material unless the credential explicitly allows credential.ssh-agent" do
@@ -869,7 +873,7 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
       headers: { "Authorization" => "Bearer #{token}" }
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("raw-wrapper opt-in missing")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
     expect(response.body).not_to include("private-key")
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,

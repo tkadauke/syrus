@@ -9,7 +9,7 @@ RSpec.describe "deploy credentials through the credential store" do
   let(:job) { Factories.job(user: user, repository: repository) }
   let(:workflow) { Workflows::Deploy.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "deploy") }
-  let(:run) { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
+  let(:run) { step.runs.first || Factories.run(step:, job:, trigger_kind: workflow.trigger_kind) }
   let(:handler) { Steps::Deploy.new(run) }
   let(:token) { "asc-api-token-0123456789" }
   let(:key_file) { "-----key-file-material-987654-----" }
@@ -22,7 +22,11 @@ RSpec.describe "deploy credentials through the credential store" do
   end
 
   before do
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, path: @ws_path))
+    # Use the temporary checkout in place of a remote clone.
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive_messages(setup: nil, path: @ws_path)
+    allow(StepWorkspace).to receive(:for).and_call_original
+    allow(StepWorkspace).to receive(:for).with(step, any_args).and_return(workspace)
   end
 
   def create_credential(name:, payload:, **attrs)
@@ -33,14 +37,19 @@ RSpec.describe "deploy credentials through the credential store" do
     }.merge(attrs))
   end
 
+  def expect_denial(reason)
+    event = CredentialStore::CredentialAccessEvent.where(run_id: run.id, result: "denied").sole
+    expect(event).to have_attributes(denial_reason: reason, tool_name: "credential.exec")
+  end
+
   def write_config(run_command, credentials)
     yaml = { "deploy" => { "run" => run_command, "credentials" => credentials } }.to_yaml
     File.write(@ws_path.join(".syrus.yml"), yaml)
   end
 
   it "exposes a leased env var and a leased file to the deploy command only, and audits the leases" do
-    create_credential(name: "asc-token", payload: token)
-    create_credential(name: "asc-key", payload: key_file)
+    env_credential = create_credential(name: "asc-token", payload: token)
+    file_credential = create_credential(name: "asc-key", payload: key_file)
     write_config(
       'test "$ASC_TOKEN" = "' + token + '" && cat "$ASC_KEY_FILE" > "$PWD/seen-key" && echo "len=${#ASC_TOKEN}"',
       [
@@ -54,8 +63,8 @@ RSpec.describe "deploy credentials through the credential store" do
     expect(File.read(@ws_path.join("seen-key"))).to eq(key_file)
     expect(run.reload.job_logs.pluck(:chunk).join("\n")).to include("len=#{token.length}")
     events = CredentialStore::CredentialAccessEvent.where(run_id: run.id, action: "lease", result: "allowed")
-    expect(events.count).to eq(2)
-    expect(events.pluck(:purpose).uniq).to eq([ "workflow step command" ])
+    expect(events.pluck(:credential_id)).to contain_exactly(env_credential.id, file_credential.id)
+    expect(events).to all(have_attributes(purpose: "workflow step command"))
   end
 
   it "fails the step with a clear message when the credential is out of scope" do
@@ -63,18 +72,19 @@ RSpec.describe "deploy credentials through the credential store" do
     create_credential(name: "other-token", payload: token, scope_id: other_repository.id)
     write_config("echo should-not-run", [ { "credential" => "other-token", "type" => "credential_store.generic", "env" => "ASC_TOKEN" } ])
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /deploy credential lease failed: credential credential \(other-token\) could not be leased: credential not found/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.message).to include("other-token")
+    }
     expect(run.reload.job_logs.pluck(:chunk).join("\n")).not_to include("should-not-run\n")
-    expect(CredentialStore::CredentialAccessEvent.where(result: "denied").count).to eq(1)
+    expect_denial("credential not found")
   end
 
   it "fails the step when the credential has not opted in to the raw wrapper" do
     create_credential(name: "asc-token", payload: token, allowed_tools: [ "deploy.push" ])
     write_config("true", [ { "credential" => "asc-token", "type" => "credential_store.generic", "env" => "ASC_TOKEN" } ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /raw-wrapper opt-in missing/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect_denial("raw-wrapper opt-in missing")
   end
 
   it "rejects a repository-supplied tool so it cannot impersonate a typed consumer" do
@@ -84,7 +94,10 @@ RSpec.describe "deploy credentials through the credential store" do
       [ { "credential" => "asc-token", "type" => "credential_store.generic", "env" => "ASC_TOKEN", "tool" => "credential_store_ssh_exec" } ]
     )
 
-    expect { handler.call }.to raise_error(StandardError, /tool: not supported/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to be_a(SyrusYml::ParseError)
+    }
+    expect(CredentialStore::CredentialAccessEvent.where(run_id: run.id)).to be_empty
   end
 
   it "always leases as the raw credential.exec consumer, whatever the requirement names" do
@@ -96,21 +109,24 @@ RSpec.describe "deploy credentials through the credential store" do
 
     expect {
       CredentialStore::StepCredentials.with_credentials(requirements: [ requirement ], run: run) { |_env, _secrets| raise "leased" }
-    }.to raise_error(Syrus::Plugin::StepEnvironment::CredentialError, /raw-wrapper opt-in missing/)
+    }.to raise_error(Syrus::Plugin::StepEnvironment::CredentialError)
+    expect_denial("raw-wrapper opt-in missing")
   end
 
   it "fails the step when the credential type does not match" do
     create_credential(name: "asc-token", payload: token)
     write_config("true", [ { "credential" => "asc-token", "type" => "token", "env" => "ASC_TOKEN" } ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /incompatible credential type/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect_denial("incompatible credential type")
   end
 
   it "fails the step when the credential does not allow the workflow surface" do
     create_credential(name: "asc-token", payload: token, allowed_surfaces: [ "chat" ])
     write_config("true", [ { "credential" => "asc-token", "type" => "credential_store.generic", "env" => "ASC_TOKEN" } ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /surface not allowed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect_denial("surface not allowed")
   end
 
   it "keeps secret values out of the Job log, the failure artifact and the output tail" do
@@ -125,12 +141,12 @@ RSpec.describe "deploy credentials through the credential store" do
     )
 
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
-      expect(error.message).to include("exit 7")
       expect(error.message).not_to include(token)
       expect(error.message).not_to include(key_file)
     }
 
     failure = step.reload.details["deploy_failure"]
+    expect(failure.fetch("exit_status")).to eq(7)
     expect(failure["output_tail"]).to include("[credential redacted]")
     expect(failure.to_json).not_to include(token)
     expect(failure.to_json).not_to include(key_file)
@@ -156,14 +172,20 @@ RSpec.describe "deploy credentials through the credential store" do
 
   it "does not leak a secret split across a size-triggered log flush" do
     secret = "SPLIT-SECRET-VALUE-123"
-    redactor = ->(text) { text.gsub(secret, Steps::Deploy::REDACTION) }
-    hold = secret.length - 1
-    buffer = handler.send(:new_log_buffer)
-    filler = "x" * (Steps::Deploy::LOG_FLUSH_MAX_BUF - 5)
-
-    handler.send(:stream_buffered_chunk, buffer, filler + secret[0, 6], redactor, hold: hold)
-    handler.send(:stream_buffered_chunk, buffer, secret[6..] + "\ndone\n", redactor, hold: hold)
-    handler.send(:flush_log_buffer, buffer, redactor)
+    create_credential(name: "split", payload: secret)
+    write_config('printf %s "$SPLIT"', [ { "credential" => "split", "type" => "credential_store.generic", "env" => "SPLIT" } ])
+    # Control the process output boundary so OS pipe buffering cannot coalesce the two chunks.
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+      if options[:kind] == "deploy"
+        emit = options.fetch(:on_output_chunk)
+        options[:on_output_chunk] = lambda do |chunk|
+          emit.call("x" * Steps::Deploy::LOG_FLUSH_MAX_BUF + chunk[0, 6])
+          emit.call(chunk[6..] + "\ndone\n")
+        end
+      end
+      original.call(**options)
+    end
+    handler.call
 
     logs = run.reload.job_logs.pluck(:chunk).join("\n")
     expect(logs).not_to include(secret)

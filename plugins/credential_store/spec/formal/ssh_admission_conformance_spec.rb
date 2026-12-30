@@ -61,10 +61,12 @@ RSpec.describe "SSH admission model conformance" do
   end
 
   it "covers every security-boundary combination and each ordinary guard" do
-    security = cases.group_by { |c| c.values_at("chat", "allow_risky", "allow_unconstrained", "risky", "permission_authorized") }
-    expect(security.keys.size).to eq(32)
-    expect(cases.count { |c| c["admitted"] }).to be > 0
-    expect(cases.count { |c| !c["admitted"] }).to be > 0
+    fields = %w[chat allow_risky allow_unconstrained risky permission_authorized]
+    combinations = cases.map { |example| example.fetch_values(*fields) }.to_set
+    [ true, false ].repeated_permutation(fields.size) do |values|
+      expect(combinations).to include(values), "Missing SSH admission inputs #{fields.zip(values).to_h}"
+    end
+    expect(cases.pluck("admitted")).to include(true, false)
   end
 
   cases.each do |example|

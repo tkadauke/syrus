@@ -86,11 +86,13 @@ RSpec.describe CredentialStore::CredentialDiscovery do
   it "returns explicit empty guidance without creating an access event" do
     run = Factories.job_with_run(user: user, repository: repository).runs.first
 
-    payload = described_class.call(context: McpToolContext.from_run(run), query: "missing")
+    payload = nil
+    expect {
+      payload = described_class.call(context: McpToolContext.from_run(run), query: "missing")
+    }.not_to change(CredentialStore::CredentialAccessEvent, :count)
 
     expect(payload).to include(credentials: [], count: 0)
     expect(payload.fetch(:guidance)).to include("Open Credential Store")
-    expect(CredentialStore::CredentialAccessEvent.count).to eq(0)
   end
 
   it "reports inferred typed consumers separately from explicit raw wrapper grants" do
@@ -104,9 +106,10 @@ RSpec.describe CredentialStore::CredentialDiscovery do
     row = described_class.call(context: McpToolContext.from_run(run)).fetch(:credentials).sole
 
     expect(row).to include(
-      effective_typed_consumers: [ "credential_store_ssh_exec" ],
+      effective_typed_consumers: include("credential_store_ssh_exec"),
       explicit_wrapper_grants: [ "credential.ssh-agent" ]
     )
+    expect(row.fetch(:effective_typed_consumers)).to match_array(CredentialStore::ConsumerRegistry.typed_for("ssh_private_key").map(&:name))
     expect(row.to_json).not_to include(secret)
   end
 
@@ -140,7 +143,7 @@ RSpec.describe CredentialStore::CredentialDiscovery do
   end
 
   it "pages past surface-ineligible credentials without loading an unbounded relation" do
-    50.times do |index|
+    described_class::MAX_LIMIT.times do |index|
       create_credential(name: "a chat credential #{index}", allowed_surfaces: [ "chat" ])
     end
     create_credential(name: "z workflow credential", allowed_surfaces: [ "workflow" ])
@@ -165,9 +168,9 @@ RSpec.describe CredentialStore::CredentialDiscovery do
 
     expect(combined_text).not_to include(secret)
     expect(combined_text).not_to match(/\"payload\"|encrypted_payload/i)
-    discovery_select = sql.find { |statement| statement.match?(/SELECT.+FROM [`\"]?credential_store_credentials/i) }
-    expect(discovery_select).to be_present
-    expect(discovery_select).not_to match(/[`\"]payload[`\"]/i)
+    discovery_selects = sql.select { |statement| statement.match?(/SELECT.+FROM [`\"]?credential_store_credentials/i) }
+    expect(discovery_selects).to be_present
+    expect(discovery_selects).to all(satisfy { |query| !query.match?(/\bpayload\b|SELECT\s+(?:\S+\.)?\*/i) })
     expect(CredentialStore::CredentialAccessEvent.where(credential: credential)).to be_empty
   end
 end

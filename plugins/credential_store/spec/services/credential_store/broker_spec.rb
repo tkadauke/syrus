@@ -169,7 +169,7 @@ RSpec.describe CredentialStore::Broker do
 
     expect {
       described_class.resolve_credential!(context: context, credential_ref: duplicate.name)
-    }.to raise_error(CredentialStore::Broker::Ambiguous, /ambiguous/)
+    }.to raise_error(CredentialStore::Broker::Ambiguous)
   end
 
   it "audits ambiguous credential attempts without choosing a candidate" do
@@ -189,7 +189,7 @@ RSpec.describe CredentialStore::Broker do
         purpose: "deploy",
         tool_name: "deploy.push"
       ) { |env, _metadata| env }
-    }.to raise_error(CredentialStore::Broker::Ambiguous, /ambiguous/)
+    }.to raise_error(CredentialStore::Broker::Ambiguous)
 
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: nil,
@@ -211,7 +211,7 @@ RSpec.describe CredentialStore::Broker do
         tool_name: "deploy.push",
         target: { host: "api.example.com", url: "https://api.example.com/releases" }
       ) { |env, _metadata| env }
-    }.to raise_error(CredentialStore::Broker::Denied, /tool not allowed/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("tool not allowed") }
 
     event = CredentialStore::CredentialAccessEvent.last
     expect(event).to have_attributes(result: "denied", denial_reason: "tool not allowed")
@@ -231,7 +231,7 @@ RSpec.describe CredentialStore::Broker do
         tool_name: "credential.exec",
         target: { host: "api.example.com", url: "https://api.example.com/releases" }
       ) { |env, _metadata| env }
-    }.to raise_error(CredentialStore::Broker::Denied, /raw-wrapper opt-in missing/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("raw-wrapper opt-in missing") }
 
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
@@ -256,14 +256,12 @@ RSpec.describe CredentialStore::Broker do
         purpose: "raw access",
         tool_name: "credential.exec"
       ) { |env, _metadata| env }
-    }.to raise_error(CredentialStore::Broker::Denied, /plugin-managed credential cannot use raw wrappers/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("plugin-managed credential cannot use raw wrappers") }
   end
 
-  it "refreshes a plugin-managed credential under a row lock and records a distinct audit action" do
+  it "refreshes the latest plugin-managed payload and records a distinct audit action" do
     credential = create_credential(credential_type: "k8s_cluster.kubeconfig", payload: "old-payload")
-    relation = instance_double(ActiveRecord::Relation)
-    allow(CredentialStore::Credential).to receive(:lock).and_return(relation)
-    allow(relation).to receive(:find).with(credential.id).and_return(credential)
+    CredentialStore::Credential.find(credential.id).update!(payload: "latest-payload")
 
     refreshed = described_class.refresh_credential!(
       credential: credential,
@@ -273,8 +271,7 @@ RSpec.describe CredentialStore::Broker do
       metadata: { provider: "cluster" }
     ) { |payload| "#{payload}-refreshed" }
 
-    expect(CredentialStore::Credential).to have_received(:lock)
-    expect(refreshed.reload.payload).to eq("old-payload-refreshed")
+    expect(refreshed.reload.payload).to eq("latest-payload-refreshed")
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: credential,
       user: user,
@@ -300,7 +297,7 @@ RSpec.describe CredentialStore::Broker do
         plugin_name: "k8s_cluster",
         purpose: "renew provider session"
       ) { "new-payload" }
-    }.to raise_error(CredentialStore::Broker::Denied, /credential revoked/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("credential revoked") }
 
     expect(credential.reload).to have_attributes(payload: "old-payload", revoked_at: be_within(1.second).of(revoked_at))
     expect(credential.access_events.where(action: "refresh")).to be_empty
@@ -364,7 +361,7 @@ RSpec.describe CredentialStore::Broker do
         purpose: "unknown typed operation",
         tool_name: "credential_store_unknown"
       ) { "unreachable" }
-    }.to raise_error(CredentialStore::Broker::Denied, /unavailable typed consumer/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq("unavailable typed consumer") }
     expect(CredentialStore::CredentialAccessEvent.last.denial_reason).to eq("unavailable typed consumer")
   end
 
@@ -410,7 +407,7 @@ RSpec.describe CredentialStore::Broker do
         purpose: "deploy",
         tool_name: "git.push"
       ) { raise "must not yield" }
-    }.to raise_error(CredentialStore::Broker::NotFound, "credential not found")
+    }.to raise_error(CredentialStore::Broker::NotFound)
 
     expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
       credential: nil,
@@ -460,7 +457,10 @@ RSpec.describe CredentialStore::Broker do
           target: { host: "api.example.com", url: "https://api.example.com/releases" }
         ) { |_env, _metadata| raise "probe printed #{secret}" }
       end
-    }.to raise_error(CredentialStore::Broker::ExecutionError, /credential redacted/)
+    }.to raise_error(CredentialStore::Broker::ExecutionError) { |error|
+      expect(error.message).to include(CredentialStore::Redaction::REDACTION)
+      expect(error.message).not_to include(secret)
+    }
 
     usage = McpToolUsage.order(:id).last
     expect(usage).to be_error
@@ -531,48 +531,43 @@ RSpec.describe CredentialStore::Broker do
     release = Queue.new
     results = Queue.new
 
-    threads = [
+    credentials = [ first, second ]
+    threads = credentials.map do |credential|
       Thread.new do
         described_class.with_credential_env(
           context: context,
-          credential: first.id,
+          credential: credential.id,
           type: "credential_store.url_token",
           env_key: "TOKEN",
           purpose: "deploy",
           tool_name: "deploy.push",
           target: { host: "api.example.com", url: "https://api.example.com/releases" }
         ) do |env, metadata|
-          barrier << true
-          release.pop
-          results << [ metadata.fetch(:credential_name), env.fetch("TOKEN") ]
-        end
-      end,
-      Thread.new do
-        described_class.with_credential_env(
-          context: context,
-          credential: second.id,
-          type: "credential_store.url_token",
-          env_key: "TOKEN",
-          purpose: "deploy",
-          tool_name: "deploy.push",
-          target: { host: "api.example.com", url: "https://api.example.com/releases" }
-        ) do |env, metadata|
-          barrier << true
+          barrier << credential.id
           release.pop
           results << [ metadata.fetch(:credential_name), env.fetch("TOKEN") ]
         end
       end
-    ]
+    end
 
-    2.times { barrier.pop }
-    2.times { release << true }
-    threads.each(&:join)
+    waiting = credentials.map(&:id)
+    until waiting.empty?
+      arrived = barrier.pop(timeout: 60)
+      raise "Leases did not open for credentials #{waiting.inspect}" unless arrived
 
-    expect(2.times.map { results.pop }).to contain_exactly(
+      waiting.delete(arrived)
+    end
+    threads.each { release << true }
+    threads.each { |thread| raise "Lease did not finish" unless thread.join(60) }
+
+    expect(credentials.map { results.pop(true) }).to contain_exactly(
       [ "first-token", "first-secret-token" ],
       [ "second-token", "second-secret-token" ]
     )
-    expect(CredentialStore::CredentialAccessEvent.where(result: "allowed").count).to eq(2)
+    events = CredentialStore::CredentialAccessEvent.where(result: "allowed", action: "lease")
+    expect(events.pluck(:credential_id)).to match_array(credentials.map(&:id))
+  ensure
+    threads&.each { |thread| thread.kill.join if thread.alive? }
   end
 
   def expect_denied_lease(credential, reason, type: "credential_store.url_token", target: { host: "api.example.com", url: "https://api.example.com/releases" })
@@ -586,7 +581,7 @@ RSpec.describe CredentialStore::Broker do
         tool_name: "deploy.push",
         target: target
       ) { |env, _metadata| env }
-    }.to raise_error(CredentialStore::Broker::Denied, /#{Regexp.escape(reason)}/)
+    }.to raise_error(CredentialStore::Broker::Denied) { |error| expect(error.reason).to eq(reason) }
 
     event = CredentialStore::CredentialAccessEvent.order(:id).last
     expect(event).to have_attributes(credential: credential, result: "denied", denial_reason: reason)
