@@ -331,8 +331,8 @@ describe("RepositoryPipelineRoute", () => {
     const pipelineRequests = () =>
       fetchSpy.mock.calls.map(([url]) => new URL(String(url), window.location.origin)).filter((url) => url.pathname.endsWith("/sdlc_pipeline"))
     await waitFor(() => {
-      const ranged = pipelineRequests().filter(({ searchParams }) =>
-        searchParams.get("q") === "associated-chat" && searchParams.has("range_start") && searchParams.has("range_end")
+      const ranged = pipelineRequests().filter(
+        ({ searchParams }) => searchParams.get("q") === "associated-chat" && searchParams.has("range_start") && searchParams.has("range_end")
       )
       expect(ranged.map(({ searchParams }) => searchParams.get("history"))).toEqual(expect.arrayContaining(["0", "1"]))
     })
