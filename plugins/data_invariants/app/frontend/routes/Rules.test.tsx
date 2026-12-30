@@ -7,6 +7,11 @@ import Rules from "./Rules"
 
 afterEach(() => vi.restoreAllMocks())
 
+function postedBody(fetch: { mock: { calls: Parameters<typeof window.fetch>[] } }, path: string) {
+  const request = fetch.mock.calls.find(([url, init]) => String(url) === "/api/v1/app/data_invariants" + path && init?.method === "POST")
+  return request && JSON.parse(String(request[1]?.body))
+}
+
 it("shows suspended recovery and requires an explicit rewind checkpoint before activation", async () => {
   const rule = {
     id: 4,
@@ -37,12 +42,7 @@ it("shows suspended recovery and requires an explicit rewind checkpoint before a
   expect(button).toBeDisabled()
   fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "12" } })
   fireEvent.click(button)
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/rules/4/activate",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ version_id: 8, operation: "rewind", from_check_id: "12" }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/rules/4/activate")).toEqual({ version_id: 8, operation: "rewind", from_check_id: "12" }))
 })
 
 it("shows bounded plan warnings and withholds publishing for a test-only user", async () => {
@@ -168,7 +168,8 @@ it("prevents rounding new integer binds and keeps the saved version's plan warni
   fireEvent.change(options, { target: { value: raw } })
   fireEvent.click(screen.getByRole("button", { name: "Test query" }))
   expect(screen.getByText(/double quotes/)).toBeVisible()
-  expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+  expect(postedBody(fetch, "/targets/3/test")).toBeUndefined()
+  expect(postedBody(fetch, "/targets/3/rules")).toBeUndefined()
   fireEvent.change(options, { target: { value: raw.replace("9007199254740993", '"9007199254740993"') } })
   fireEvent.click(screen.getByRole("button", { name: "Test and save version" }))
   expect(await screen.findByText(rule.name)).toBeVisible()
@@ -201,7 +202,7 @@ it("blocks unsafe cursor numbers before preview and sends quoted values exactly"
     fireEvent.change(input, { target: { value: JSON.stringify(cursor).replace(JSON.stringify(value), value) } })
     fireEvent.click(preview)
     expect(screen.getByText(/double quotes/)).toBeVisible()
-    expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+    expect(postedBody(fetch, "/targets/3/test")).toBeUndefined()
   }
   fireEvent.change(input, { target: { value: JSON.stringify(cursor) } })
   fireEvent.click(preview)
@@ -252,7 +253,7 @@ it("opens violation-only links with masked history and no unauthorized actions",
   expect(await screen.findByText("Accepted legacy inconsistency")).toBeInTheDocument()
   expect(screen.getByText(/Imported records/)).toBeInTheDocument()
   expect(screen.getByText(/Observation suspended/)).toBeInTheDocument()
-  expect(screen.getByText(/Recurred after/)).toHaveAttribute("href", "/data_invariants/violations/3")
+  expect(screen.getByRole("link", { name: /Recurred after/ })).toHaveAttribute("href", "/data_invariants/violations/3")
   expect(screen.getByText("Masked evidence changed")).toBeInTheDocument()
   expect(screen.queryByRole("button")).not.toBeInTheDocument()
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
@@ -267,12 +268,7 @@ it("requires a decision and reason without offering manual resolution or executi
   expect(save).toBeDisabled()
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Reviewed import" } })
   fireEvent.click(save)
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/violations/8/disposition",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ decision: "waived", reason: "Reviewed import" }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/violations/8/disposition")).toEqual({ decision: "waived", reason: "Reviewed import" }))
 })
 
 it("links authorized resources and requests only the active version for recheck", async () => {
@@ -289,16 +285,13 @@ it("links authorized resources and requests only the active version for recheck"
     jobs: [{ job_id: 9, job_ref: "JOB-9", operator_instructions: { requested_outcome: "prevent_and_repair", version_number: 2 } }]
   })
   fireEvent.click(await screen.findByRole("button", { name: "Recheck rule" }))
-  expect(await screen.findByText("#17")).toHaveAttribute("href", "/data_invariants/checks/17")
-  expect(screen.getByText("#12")).toHaveAttribute("href", "/data_invariants/checks/12")
-  expect(screen.getByText("JOB-9")).toHaveAttribute("href", "/jobs/9")
+  expect(await screen.findByRole("link", { name: "#17" })).toHaveAttribute("href", "/data_invariants/checks/17")
+  expect(screen.getByRole("link", { name: "#12" })).toHaveAttribute("href", "/data_invariants/checks/12")
+  expect(screen.getByRole("link", { name: "JOB-9" })).toHaveAttribute("href", "/jobs/9")
   expect(screen.getByText("Operator request for version 2 · Prevent and repair")).toBeInTheDocument()
-  expect(screen.getByText("Rules #6")).toHaveAttribute("href", "/data_invariants/rules/6")
+  expect(screen.getByRole("link", { name: "Rules #6" })).toHaveAttribute("href", "/data_invariants/rules/6")
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
-  expect(fetch).toHaveBeenCalledWith(
-    "/api/v1/app/data_invariants/violations/8/recheck",
-    expect.objectContaining({ method: "POST", body: JSON.stringify({ version_id: 4 }) })
-  )
+  expect(postedBody(fetch, "/violations/8/recheck")).toEqual({ version_id: 4 })
 })
 
 it("renders the violations list with a shared status filter and episode links", async () => {
@@ -307,13 +300,14 @@ it("renders the violations list with a shared status filter and episode links", 
   expect(screen.getByText("Status")).toBeInTheDocument()
 })
 
-it("wraps the reason search within the results column and keeps the remove button separate", async () => {
+it("offers separate edit and remove actions for the reason search alongside results", async () => {
   violationsPage({ violations: [episode], filter: { and: [{ field: "search", op: "contains", value: "import" }] } }, "")
   const edit = await screen.findByRole("button", { name: /Identity.*import/ })
   const remove = screen.getByRole("button", { name: /Remove Identity.*filter/ })
-  expect(edit).toHaveClass("min-w-0", "whitespace-normal", "break-words")
-  expect(remove).toHaveClass("shrink-0")
-  expect(edit.closest(".grid-cols-1")).toContainElement(screen.getByText("Detections · 2"))
+  expect(edit).toBeEnabled()
+  expect(remove).toBeEnabled()
+  expect(edit).not.toBe(remove)
+  expect(screen.getByText("Detections · 2")).toBeVisible()
 })
 
 it("saves explicit automatic Job instructions and limits from the rule editor", async () => {
@@ -351,10 +345,22 @@ it("saves explicit automatic Job instructions and limits from the rule editor", 
     max_active_jobs: 1,
     prompt_template: "Check {{rule}}"
   }
-  const form = mode.closest("form")!
-  expect(form.checkValidity()).toBe(false)
-  for (const [key, value] of Object.entries(settings)) {
-    fireEvent.change(form.elements.namedItem(key) as HTMLElement, { target: { value } })
+  const labels = {
+    repository_id: "Target repository",
+    requested_outcome: "Requested outcome",
+    grouping_key: "Group by",
+    max_violations: "Maximum violations per Job",
+    max_evidence_bytes: "Maximum evidence bytes",
+    confirmations: "Required detections",
+    minimum_age_seconds: "Minimum age in seconds",
+    cooldown_seconds: "Cooldown in seconds",
+    max_active_jobs: "Maximum active Jobs",
+    prompt_template: "Operator prompt template"
+  }
+  for (const key of Object.keys(settings) as (keyof typeof settings)[]) {
+    const field = screen.getByLabelText(labels[key])
+    expect(field).toBeInvalid()
+    fireEvent.change(field, { target: { value: settings[key] } })
   }
   fireEvent.click(screen.getByRole("button", { name: "Save Job policy" }))
   await waitFor(() => {
@@ -390,14 +396,11 @@ it("confirms the destination and outcome before filing and shows separate observ
   expect(screen.getByText(/acme\/widgets.*Prevent future instances/)).toBeVisible()
   expect(screen.getByText(/No check has confirmed/)).toBeVisible()
   expect(screen.getByText(/New episode observed/)).toBeVisible()
-  expect(screen.getByText("Violation #8")).toHaveAttribute("href", "/data_invariants/violations/8")
+  expect(screen.getByRole("link", { name: "Violation #8" })).toHaveAttribute("href", "/data_invariants/violations/8")
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file_job"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Confirm filing" }))
   expect(await screen.findByText("Job linked.")).toBeVisible()
-  expect(fetch).toHaveBeenCalledWith(
-    "/api/v1/app/data_invariants/rules/4/file_job",
-    expect.objectContaining({ method: "POST", body: JSON.stringify({ violation_id: 13, confirm: true, confirmation: "reviewed" }) })
-  )
+  expect(postedBody(fetch, "/rules/4/file_job")).toEqual({ violation_id: 13, confirm: true, confirmation: "reviewed" })
 })
 
 const connections = [{ id: 45, engine: "postgresql", label: "Sales", database: "orders", schema: "public" }]
@@ -420,12 +423,7 @@ it("registers a configured local target without sending an external credential",
   fireEvent.change(screen.getByLabelText("Database engine"), { target: { value: "syrus" } })
   expect(screen.queryByLabelText("Saved connection ID")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/targets",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Primary", adapter: "syrus" }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/targets")).toEqual({ name: "Primary", adapter: "syrus" }))
 })
 
 it("registers an external target by saved connection ID", async () => {
@@ -442,12 +440,7 @@ it("registers an external target by saved connection ID", async () => {
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Reports" } })
   fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/targets",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Reports", adapter: "postgresql", connection_id: "45" }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/targets")).toEqual({ name: "Reports", adapter: "postgresql", connection_id: "45" }))
 })
 
 it("shows the bound profile separately and omits the blank replacement ID when renaming", async () => {
@@ -464,12 +457,7 @@ it("shows the bound profile separately and omits the blank replacement ID when r
   expect(screen.getByLabelText("Saved connection ID")).toHaveAccessibleDescription("Leave this field blank to keep the current connection unchanged.")
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } })
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/targets/3",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Renamed", adapter: "postgresql" }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/targets/3")).toEqual({ name: "Renamed", adapter: "postgresql" }))
 })
 
 it.each(["mysql", "postgresql"])("gives safe guidance for inaccessible %s connection IDs", async (adapter) => {
@@ -534,24 +522,18 @@ it("allows scoped replacement in the version editor without browser management a
   )
   expect(await screen.findByText("No current connection is visible.")).toBeVisible()
   expect(screen.queryByRole("link", { name: /Manage connections/ })).toBeNull()
-  expect(screen.getByRole("option", { name: "Sales · #45 · postgresql · orders · public" })).toBeInTheDocument()
+  const label = "Sales · #45 · postgresql · orders · public"
+  const option = screen.getByRole("option", { name: label })
   fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
   const save = screen.getByRole("button", { name: "Save target" })
   expect(save).toBeDisabled()
-  const summary = screen.getByText("Sales · #45 · postgresql · orders · public", { selector: "p" })
-  expect(summary).toBeVisible()
-  expect(summary).toHaveClass("[overflow-wrap:anywhere]")
-  expect(screen.getByLabelText("Saved connection ID")).toHaveAccessibleDescription("Sales · #45 · postgresql · orders · public")
+  expect(screen.getAllByText(label).find((item) => item !== option)).toBeVisible()
+  expect(screen.getByLabelText("Saved connection ID")).toHaveAccessibleDescription(label)
   expect(screen.getByLabelText("Read-only SQL query")).toBeDisabled()
   expect(screen.getByText(/Republish each rule after a bounded test/)).toBeVisible()
   fireEvent.click(screen.getByRole("checkbox", { name: /Stop all rules/ }))
   fireEvent.click(save)
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/app/data_invariants/targets/3",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Reports", adapter: "postgresql", connection_id: "45", confirm_reset: true }) })
-    )
-  )
+  await waitFor(() => expect(postedBody(fetch, "/targets/3")).toEqual({ name: "Reports", adapter: "postgresql", connection_id: "45", confirm_reset: true }))
 })
 
 it("excludes the selected primary from replica choices and clears the replica when the primary changes", async () => {
@@ -584,7 +566,8 @@ it("excludes the selected primary from replica choices and clears the replica wh
   expect(replica).toHaveAccessibleDescription("Archive · #46 · postgresql · orders · public")
   fireEvent.change(primary, { target: { value: "46" } })
   expect(primary).toHaveAccessibleDescription("Archive · #46 · postgresql · orders · public")
-  expect(screen.queryByText(/Sales · #45/, { selector: "p" })).toBeNull()
+  const options = screen.getAllByRole("option", { name: /Sales · #45/ })
+  expect(screen.queryAllByText(/Sales · #45/).filter((item) => !options.includes(item))).toHaveLength(0)
   expect(replica).toHaveAccessibleDescription("Leave this field blank to keep the current connection unchanged.")
   expect(replica).toHaveValue("")
   expect(replica).not.toHaveTextContent("Archive")

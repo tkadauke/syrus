@@ -69,13 +69,14 @@ RSpec.describe "Violation history", type: :request do
     grant
     chip = { field: "status", op: "is", value: "resolved" }
     exclusion = { not: chip }
-    expect(Filters::Compiler).not_to receive(:call)
     [
       { and: [ exclusion ] * 5 },
       { and: [ { or: [ exclusion ] * 3 }, { and: [ exclusion ] * 2 } ] },
       { or: [ chip ] * 32 }
     ].each do |tree|
-      get api, params: { q: Filters::QueryParam.encode(tree) }
+      encoded = Filters::QueryParam.encode(tree)
+      expect { DataInvariants::ViolationFilter.new(encoded, user) }.to raise_error(ActiveRecord::RecordNotFound)
+      get api, params: { q: encoded }
       expect(response).to have_http_status(:not_found)
     end
   end

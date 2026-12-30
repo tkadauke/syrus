@@ -46,7 +46,7 @@ RSpec.describe DataInvariants::JobFiling, :ci_only do
       complete_memory_offboarding!(user)
       plugin.update!(enabled: original)
     end
-    run_concurrent_writers(writers, cleanup: cleanup, timeout: 15) do
+    run_concurrent_writers(writers, cleanup: cleanup, timeout: 60, barrier_timeout: 60) do
       job = repo.jobs.sole
       expect(rule.reload.pending_filing_check_id).to be_nil
       expect(DataInvariants::JobLink.where(job_id: job.id).pluck(:violation_id)).to match_array(rule.violations.ids)

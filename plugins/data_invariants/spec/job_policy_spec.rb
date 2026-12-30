@@ -355,10 +355,18 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       grant("file_job")
       get url
       args = response.parsed_body.fetch("filing").slice("violation_id", "confirmation").merge(confirm: true)
-      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_return(double(call: double(success?: false)))
-      post endpoint, params: args, as: :json
+      # Force a real validation refusal at the host boundary for this destination only.
+      creator = Syrus::Host::DirectJobCreator.new(user: user)
+      allow(creator).to receive(:call).and_wrap_original do |create, **attributes|
+        attributes[:priority] = "invalid" if attributes[:repository] == repo
+        create.call(**attributes)
+      end
+      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_call_original
+      allow(Syrus::Host::DirectJobCreator).to receive(:new).with(hash_including(user: user)).and_return(creator)
+      expect { post endpoint, params: args, as: :json }.not_to change(Job, :count)
       expect(response.parsed_body["status"]).to eq("filing_failed")
       expect(episode.job_links).to be_empty
+      expect(DataInvariants::Filing.where(rule_id: rule.id)).to be_empty
       allow(Syrus::Host::DirectJobCreator).to receive(:new).and_call_original
       expect { post endpoint, params: args, as: :json }.to change(Job, :count).by(1)
       expect(response.parsed_body["status"]).to eq("filed")

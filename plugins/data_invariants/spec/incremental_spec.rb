@@ -26,6 +26,7 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     { adapter: engine, sql: "SELECT id FROM accounts", identity_columns: [ "id" ],
       pagination: pagination, cursor: cursor }
   end
+  let(:statements) { [] }
   let(:after_read) { ->(_) { } }
 
   around do |example|
@@ -39,7 +40,8 @@ RSpec.describe DataInvariants::Incremental, type: :request do
 
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
-    allow(DataInvariants::Database).to receive(:for).and_return(database)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(DataInvariants::Database).to receive(:for).with(target, any_args).and_return(database)
     # Reuse the driver's two-pass fixture for the activation preview.
     allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
       database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
@@ -58,6 +60,7 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   # Execute the generated predicates and driver binds locally. Advance the
   # source between reads to exercise bounds independently of snapshot isolation.
   def execute(sql, values)
+    statements << [ sql, values ]
     fields, *data = @db.execute2(sql, values)
     result = double("result", fields: fields, check: true, clear: nil)
     allow(result).to receive(:each) do |&block|
@@ -264,15 +267,18 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     @db.execute("UPDATE accounts SET label = ?", [ "private'key" ])
     publish
     run_check
-    statements = []
-    allow(self).to receive(:execute).and_wrap_original do |method, sql, values|
-      statements << [ sql, values ]
-      method.call(sql, values)
-    end
-    expect(run_check.state).to eq("completed")
-    expect(statements.map(&:first)).to match([ /MAX/, /known_rows.label = .*known_rows.id = .*LIMIT/, /cursor_rows/ ])
-    expect(statements[1].first).not_to include("private")
-    expect(statements[1].last).to eq([ 0, "private'key", 1, "private'key", 4, "private'key", 6, "private'key", 8, 5 ])
+    statements.clear
+    check = run_check
+    expect(check).to have_attributes(state: "completed", cursor_lower: [ 6 ], cursor_upper: [ 8 ])
+    statements.each { |sql, _| expect(sql).not_to include("private") }
+    probe = statements.index { |_, binds| binds.include?("private'key") }
+    expect(probe).to be_present
+    sql, values = statements.fetch(probe)
+    expect(sql).to match(/label\s*=.*id\s*=.*LIMIT/i)
+    expect(values).to eq([ 0, "private'key", 1, "private'key", 4, "private'key", 6, "private'key", 8, 5 ])
+    expect(statements.take(probe).map(&:first)).to include(a_string_matching(/MAX/i))
+    candidates = statements.index { |_, binds| binds == [ 0, *check.cursor_lower, *check.cursor_upper ] }
+    expect(candidates).to be > probe
   end
 
   it "discards targeted absence when a later statement fails, the source changes or the check stops" do
