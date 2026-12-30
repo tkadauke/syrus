@@ -279,7 +279,7 @@ describe("Job and Epic maintenance tool cards", () => {
     expect(screen.getByText(state)).toBeInTheDocument()
     if (subjectState) {
       expect(screen.getByText("Job state")).toBeInTheDocument()
-      expect(screen.getByText(subjectState)).toBeInTheDocument()
+      expect(screen.getByText(i18n.t(`common:work_status.${subjectState}`)).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "neutral")
     } else {
       expect(screen.queryByText("Job state")).not.toBeInTheDocument()
     }
