@@ -21,7 +21,7 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
   const file = { id: 5, filename: "trace".repeat(32) + ".log", byte_size: 200, content_type: "text/plain" }
   const item = { entry_id: 12, user_id: 4, recorded_at: "2026-01-01T12:00:00Z", actor_kind: "human" }
   const caption = "Error-" + "a".repeat(150)
-  const incident = { display_id: "INC-7", title: "Outage", level: "L2", impact: "Slow", repositories: [] }
+  const incident = { display_id: "INC-7", title: "Outage", level: "L2", impact: "Slow requests\n".repeat(45), repositories: [] }
   await page.route("**/api/v1/app/incidents/INC-7**", (route) => {
     const path = new URL(route.request().url()).pathname
     if (path.endsWith("/media")) return route.fulfill({ json: { readers: 3, items: [{ ...item, ...file, caption }] } })
@@ -38,4 +38,11 @@ test("incident media fits a narrow phone and jumps to the original comment", asy
   await panel.getByRole("link", { name: "View source entry" }).click()
   await expect(page).toHaveURL(/entry=12#timeline$/)
   await expect(panel.getByRole("button", { name: "Reply" })).toBeVisible()
+  await expect(panel.getByText(caption)).toBeInViewport()
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto("/incidents/INC-7?media=1")
+  await panel.getByRole("link", { name: "View source entry" }).click()
+  await expect(page).toHaveURL(/entry=12#timeline$/)
+  await expect(panel.getByText(caption)).toBeInViewport()
 })
