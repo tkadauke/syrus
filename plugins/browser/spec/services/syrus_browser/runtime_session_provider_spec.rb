@@ -220,11 +220,25 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       expect { provider.inspect }.to raise_error(NotImplementedError)
     end
 
-    it "returns the browser accessibility tree when given a session_id" do
-      allow(client).to receive(:call_tool).with(name: "browser_snapshot", arguments: {})
-        .and_return("result" => { "content" => [ { "type" => "text", "text" => "tree" } ] })
+    it "returns the accessibility tree of the requested browser session" do
+      other = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: "/workspace/chat-2",
+        provider_key: "browser", display_name: "Other browser", state: "running"
+      )
+      trees = { runtime_session => "Dashboard", other => "Settings" }
+      responses = trees.transform_keys { |session| "runtime_session:#{session.id}" }
+      SyrusBrowser::SessionRegistry.session_factory = lambda do |key|
+        browser = instance_spy(MCP::Client)
+        connection = instance_spy(MCP::Client::Stdio)
+        allow(MCP::Client).to receive(:new).with(transport: connection).and_return(browser)
+        allow(browser).to receive(:call_tool).with(name: "browser_snapshot", arguments: {})
+          .and_return("result" => { "content" => [ { "type" => "text", "text" => responses.fetch(key) } ] })
+        SyrusBrowser::Session.new(key, transport: connection)
+      end
 
-      expect(provider.inspect(runtime_session.id)).to include(error: false, content: [ { type: "text", text: "tree" } ])
+      trees.each do |session, tree|
+        expect(provider.inspect(session.id)).to include(error: false, content: [ { type: "text", text: tree } ])
+      end
     end
   end
 
