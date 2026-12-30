@@ -1,8 +1,11 @@
 require "rails_helper"
+require_relative "../../../../support/muse_spec_support"
 
 RSpec.describe Filters::Chips::AdminUsers::HasMuseToken do
+  include MuseSpecSupport
+
   before do
-    PluginRecord.find_or_create_by!(name: "muse_agent").update!(enabled: true, default_enabled: false, disableable: true)
+    muse_plugin.update!(enabled: true)
   end
 
   let!(:without_token) { Factories.user(email_address: "plain@example.com", muse_api_key: nil) }

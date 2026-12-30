@@ -1,8 +1,11 @@
 require "rails_helper"
+require_relative "support/muse_spec_support"
 
 RSpec.describe SyrusMuseAgent::Engine do
+  include MuseSpecSupport
+
   it "is a Rails::Engine" do
-    expect(described_class.superclass).to eq(Rails::Engine)
+    expect(described_class).to be < Rails::Engine
   end
 
   it "registers a manifest named 'muse_agent' with workflow and chat provider execution" do
@@ -15,8 +18,8 @@ RSpec.describe SyrusMuseAgent::Engine do
   end
 
   it "withholds Muse providers until the rollout plugin is enabled" do
-    record = PluginRecord.find_or_create_by!(name: "muse_agent")
-    record.update!(enabled: false, default_enabled: false, disableable: true)
+    record = muse_plugin
+    record.update!(enabled: false)
 
     expect(Syrus::PluginRegistry.providers_for(:agent_provider).map(&:provider_key)).not_to include("muse")
     expect(Syrus::PluginRegistry.providers_for(:chat_provider).map(&:provider_key)).not_to include("muse")
@@ -26,16 +29,12 @@ RSpec.describe SyrusMuseAgent::Engine do
     expect(Syrus::PluginRegistry.providers_for(:agent_provider).map(&:provider_key)).to include("muse")
     expect(Syrus::PluginRegistry.providers_for(:chat_provider).map(&:provider_key)).to include("muse")
   ensure
-    record&.update!(enabled: false, default_enabled: false, disableable: true)
+    record&.update!(enabled: false)
   end
 
   it "keeps Muse credential probes available while provider execution is disabled" do
-    record = PluginRecord.find_or_create_by!(name: "muse_agent") do |plugin|
-      plugin.enabled = true
-      plugin.default_enabled = false
-      plugin.disableable = true
-    end
-    record.update!(enabled: true, default_enabled: false)
+    record = muse_plugin
+    record.update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     expect(CredentialProbe.probe_handler_for("muse_api_key")).to eq(MuseCredentialProbe)
     expect(ChatSessionRehydrator.for("muse")).to eq(ChatSessionRehydrator::Muse)
@@ -45,6 +44,6 @@ RSpec.describe SyrusMuseAgent::Engine do
     expect(CredentialProbe.probe_handler_for("muse_api_key")).to eq(MuseCredentialProbe)
     expect(ChatSessionRehydrator.for("muse")).to be_nil
   ensure
-    record&.update!(enabled: false, default_enabled: false, disableable: true)
+    record&.update!(enabled: false)
   end
 end

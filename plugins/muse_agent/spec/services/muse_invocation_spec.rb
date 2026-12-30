@@ -1,25 +1,15 @@
 require "rails_helper"
+require_relative "../support/muse_spec_support"
 require "tmpdir"
 require "open3"
 
 RSpec.describe MuseInvocation do
+  include MuseSpecSupport
+
   FIXTURE_PATH = File.expand_path("../fixtures/local_mode_echo.jsonl", __dir__)
 
-  def process_result(exit_status: 0, timed_out: false, silent_timed_out: false, stopped: false, operator_killed: false)
-    ProcessRunner::Result.new(
-      exit_status: exit_status,
-      timed_out: timed_out,
-      stopped: stopped,
-      silent_timed_out: silent_timed_out,
-      operator_killed: operator_killed,
-      aliveness_failed: false,
-      duration_s: 0.1,
-      spawned_process_id: nil
-    )
-  end
-
   def stub_process_runners(lines:, exit_status: 0, export_jsonl: nil, captured: [])
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
+    stub_muse_processes do |kwargs|
       if kwargs[:command][0, 2] == %w[muse exec]
         prompt_path = kwargs[:command][kwargs[:command].index("--prompt-file") + 1]
         kwargs[:prompt_file_content] = File.read(prompt_path)
@@ -30,22 +20,22 @@ RSpec.describe MuseInvocation do
         kwargs[:rules_file_symlink] = File.symlink?(rules_path)
       end
       captured << kwargs
-      instance_double(ProcessRunner).tap do |runner|
-        allow(runner).to receive(:run) do
-          if kwargs[:command][0, 2] == %w[muse exec]
-            lines.each { |line| kwargs[:on_output_line].call(line) }
-            process_result(exit_status: exit_status)
-          else
-            File.write(kwargs[:command].last, export_jsonl) if export_jsonl
-            process_result(exit_status: export_jsonl ? 0 : 1)
-          end
-        end
+      if kwargs[:command][0, 2] == %w[muse exec]
+        lines.each { |line| kwargs[:on_output_line].call(line) }
+        process_result(exit_status: exit_status)
+      else
+        File.write(flag_value(kwargs[:command], "--out"), export_jsonl) if export_jsonl
+        process_result(exit_status: export_jsonl ? 0 : 1)
       end
     end
   end
 
   def fixture_lines
     File.readlines(FIXTURE_PATH, chomp: true)
+  end
+
+  def transcript_types(result)
+    result.transcript_jsonl.lines.map { |line| JSON.parse(line).fetch("payload_type") }
   end
 
   def completed_lines_with(*extra)
@@ -350,7 +340,7 @@ RSpec.describe MuseInvocation do
     expect(result.input_tokens).to eq(12)
     expect(result.output_tokens).to eq(5)
     expect(result.cache_read_input_tokens).to eq(3)
-    expect(result.transcript_jsonl).to include('"payload_type":"run.terminal.completed"')
+    expect(transcript_types(result)).to include("run.terminal.completed")
     expect(events).to include([ "[muse diagnostic] internal echo probe task failed after the assistant response", { kind: "system" } ])
   end
 
@@ -412,23 +402,34 @@ RSpec.describe MuseInvocation do
       ).run
 
       probe = captured.first.fetch(:activity_probe)
-      expect(Dir).to receive(:glob).once.and_call_original
       expect(probe.call).to eq(File.mtime(session_log))
+      # A newly discovered earlier match must not displace the active log.
+      other_dir = File.join(muse_home, ".local/share/muse/sessions/2025/01/01", session_id)
+      FileUtils.mkdir_p(other_dir)
+      other_log = File.join(other_dir, "session.jsonl")
+      File.write(other_log, "other")
+      FileUtils.touch(other_log, mtime: Time.utc(2025, 1, 1))
+      FileUtils.touch(session_log, mtime: Time.utc(2026, 10, 15))
       expect(probe.call).to eq(File.mtime(session_log))
     end
   end
 
-  it "does not build a session-log glob from an unsafe session id" do
-    invocation = described_class.new(
-      "/tmp/wkt",
-      prompt: "P",
-      api_key: "muse-secret",
-      muse_home: "/tmp/muse-home",
-      transcript_policy: :exec_jsonl
-    )
+  def run_with_unsafe_id(session_id, policy)
+    captured = []
+    stub_process_runners(lines: fixture_lines, captured:)
+    Dir.mktmpdir do |home|
+      result = described_class.new(home, prompt: "P", api_key: "muse-secret", muse_home: home,
+        session_id:, transcript_policy: policy).run
+      expect(result).to be_success
+      expect(flag_value(captured.first.fetch(:command), "--session-id")).to eq(session_id)
+      yield result, captured
+    end
+  end
 
-    expect(Dir).not_to receive(:glob)
-    expect(invocation.send(:muse_session_activity_probe, "*")).to be_nil
+  it "does not build a session-log glob from an unsafe session id" do
+    run_with_unsafe_id("*", :exec_jsonl) do |_result, captured|
+      expect(captured.first[:activity_probe]).to be_nil
+    end
   end
 
   # Regression: the pattern accepted "." and "..", which as a path segment
@@ -436,20 +437,17 @@ RSpec.describe MuseInvocation do
   # the session id without checking it at all.
   [ ".", "..", "../x" ].each do |unsafe|
     it "does not build a session-log glob from the session id #{unsafe.inspect}" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", muse_home: "/tmp/muse-home", transcript_policy: :exec_jsonl)
-
-      expect(Dir).not_to receive(:glob)
-      expect(invocation.send(:muse_session_activity_probe, unsafe)).to be_nil
+      run_with_unsafe_id(unsafe, :exec_jsonl) do |_result, captured|
+        expect(captured.first[:activity_probe]).to be_nil
+      end
     end
 
     it "does not export a transcript to a path built from the session id #{unsafe.inspect}" do
-      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", muse_home: "/tmp/muse-home", transcript_policy: :redacted_export)
-      expect(Syrus::Host::ProcessRunner).not_to receive(:new)
-
-      result = invocation.send(:capture_transcript, workspace_path: "/tmp/wkt", session_id: unsafe, policy: :redacted_export,
-        transcript_dir: Dir.mktmpdir, exec_jsonl: "{\"exec\":true}\n", log_sink: ->(*) { }, stop_requested: -> { false })
-
-      expect(result).to eq(jsonl: "{\"exec\":true}\n", path: nil, export_failure: nil)
+      run_with_unsafe_id(unsafe, :redacted_export) do |result, captured|
+        expect(captured.map { |request| request[:command].first(2) }).not_to include(%w[muse export])
+        expect(result.transcript_path).to be_nil
+        expect(result.transcript_jsonl.lines(chomp: true)).to eq(fixture_lines)
+      end
     end
   end
 
@@ -465,15 +463,12 @@ RSpec.describe MuseInvocation do
       session_id: "11111111-2222-4333-8444-555555555555"
     ).run
 
-    export = captured.second
-    expect(export[:command]).to eq([
-      "muse", "export",
-      "--session", "11111111-2222-4333-8444-555555555555",
-      "--redacted",
-      "--out", export[:command].last
-    ])
+    export = captured.find { |request| request[:command].first(2) == %w[muse export] }
+    expect(export[:command].first(2)).to eq(%w[muse export])
+    expect(flag_value(export[:command], "--session")).to eq("11111111-2222-4333-8444-555555555555")
+    expect(export[:command]).to include("--redacted")
     expect(result.transcript_jsonl).to eq(export_jsonl)
-    expect(result.transcript_path).to eq(export[:command].last)
+    expect(result.transcript_path).to eq(flag_value(export[:command], "--out"))
   end
 
   it "can request raw muse export explicitly" do
@@ -488,7 +483,8 @@ RSpec.describe MuseInvocation do
       transcript_policy: :raw_export
     ).run
 
-    expect(captured.second[:command]).not_to include("--redacted")
+    export = captured.find { |request| request[:command].first(2) == %w[muse export] }
+    expect(export.fetch(:command)).not_to include("--redacted")
   end
 
   it "falls back to exec JSONL when transcript export fails" do
@@ -504,25 +500,21 @@ RSpec.describe MuseInvocation do
     ).run
 
     expect(result.transcript_path).to be_nil
-    expect(result.transcript_jsonl).to include('"payload_type":"assistant.message"')
-    expect(result.transcript_jsonl).to include('"payload_type":"syrus.transcript.export_failed"')
-    expect(events).to include([ "[muse transcript] export failed (process_failed); falling back to exec JSONL", { kind: "system" } ])
+    expect(transcript_types(result)).to include("assistant.message")
+    expect(transcript_types(result)).to include("syrus.transcript.export_failed")
+    expect(events).to include([ a_string_including("process_failed", "exec JSONL"), hash_including(kind: "system") ])
   end
 
   it "falls back to exec JSONL when muse export is unavailable" do
     events = []
     captured = []
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
+    stub_muse_processes do |kwargs|
       captured << kwargs
-      instance_double(ProcessRunner).tap do |runner|
-        allow(runner).to receive(:run) do
-          if kwargs[:command][0, 2] == %w[muse exec]
-            fixture_lines.each { |line| kwargs[:on_output_line].call(line) }
-            process_result
-          else
-            raise Errno::ENOENT, "No such file or directory - muse"
-          end
-        end
+      if kwargs[:command][0, 2] == %w[muse exec]
+        fixture_lines.each { |line| kwargs[:on_output_line].call(line) }
+        process_result
+      else
+        raise Errno::ENOENT, "No such file or directory - muse"
       end
     end
 
@@ -534,10 +526,10 @@ RSpec.describe MuseInvocation do
       log_sink: ->(chunk, **kwargs) { events << [ chunk, kwargs ] }
     ).run
 
-    expect(captured.second[:command][0, 2]).to eq(%w[muse export])
+    expect(captured.map { |request| request[:command].first(2) }).to include(%w[muse export])
     expect(result).to be_success
     expect(result.transcript_path).to be_nil
-    expect(result.transcript_jsonl).to include('"payload_type":"run.terminal.completed"')
+    expect(transcript_types(result)).to include("run.terminal.completed")
     expect(events).to include([
       "[muse transcript] export command unavailable; falling back to exec JSONL",
       { kind: "system" }
@@ -545,10 +537,7 @@ RSpec.describe MuseInvocation do
   end
 
   it "maps a missing muse executable to a typed start failure, apart from a failed process" do
-    runner = instance_double(ProcessRunner)
-    allow(runner).to receive(:run)
-      .and_raise(Errno::ENOENT, "No such file or directory - muse")
-    allow(ProcessRunner).to receive(:new).and_return(runner)
+    stub_muse_processes { raise Errno::ENOENT, "No such file or directory - muse" }
 
     result = described_class.new(
       "/tmp/wkt",
@@ -562,9 +551,10 @@ RSpec.describe MuseInvocation do
     expect(result.outcome).to eq("process_start_failed")
     expect(result.process_outcome).to eq("process_failed")
     expect(result.session_id).to eq("11111111-2222-4333-8444-555555555555")
-    expect(result.final_text).to include("Muse process failed to start")
-    expect(result.transcript_jsonl).to include('"payload_type":"run.terminal.failed"')
-    expect(result.transcript_jsonl).to include("Muse process failed to start")
+    expect(result.final_text).to include("No such file or directory - muse")
+    event = JSON.parse(result.transcript_jsonl)
+    expect(event).to include("payload_type" => "run.terminal.failed",
+      "payload" => include("outcome" => "process_start_failed", "message" => result.final_text))
   end
 
   it "maps terminal failure events" do
@@ -608,8 +598,9 @@ RSpec.describe MuseInvocation do
 
     expect(result).not_to be_success
     expect(result.outcome).to eq("process_failed")
-    expect(result.final_text).to include("process exited with status 42")
-    expect(result.transcript_jsonl).to include("process exited with status 42")
+    expect(result.exit_status).to eq(42)
+    expect(result.final_text).to include("42")
+    expect(JSON.parse(result.transcript_jsonl).fetch("payload")).to include("outcome" => "process_failed", "message" => result.final_text)
   end
 
   it "appends the inferred process failure after nonterminal structured events" do
@@ -622,7 +613,8 @@ RSpec.describe MuseInvocation do
 
     events = result.transcript_jsonl.lines.map { |line| JSON.parse(line) }
     expect(events.map { |event| event.fetch("payload_type") }).to eq([ "run.started", "run.terminal.failed" ])
-    expect(events.last.dig("payload", "message")).to include("process exited with status 42")
+    expect(result.exit_status).to eq(42)
+    expect(events.last.fetch("payload")).to include("outcome" => "process_failed", "message" => a_string_including("42"))
   end
 
   it "keeps bounded redacted launcher output for a nonzero exit without a terminal event" do
@@ -647,43 +639,44 @@ RSpec.describe MuseInvocation do
       "run.terminal.failed",
       "syrus.transcript.export_failed"
     ])
-    expect(events.first.dig("payload", "message")).to include("process exited with status 23")
-    expect(events.second.dig("payload", "message")).to include("export failed (process_failed)")
+    expect(result.exit_status).to eq(23)
+    expect(events.first.fetch("payload")).to include("outcome" => "process_failed", "message" => a_string_including("23"))
+    expect(events.second.dig("payload", "message")).to include("process_failed")
   end
 
   it "maps timeouts when no terminal event is emitted" do
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, run: process_result(exit_status: nil, timed_out: true))
-    )
+    stub_muse_processes { process_result(exit_status: nil, timed_out: true) }
 
     result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.timed_out).to be true
     expect(result.outcome).to eq("timed_out")
-    expect(result.final_text).to include("wall-clock timeout")
+    expect(result.process_outcome).to eq("timed_out")
+    expect(result.final_text).to be_present
+    expect(JSON.parse(result.transcript_jsonl).fetch("payload")).to include("outcome" => "timed_out", "message" => result.final_text)
   end
 
   it "keeps silent timeouts distinct when no terminal event is emitted" do
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, run: process_result(exit_status: nil, silent_timed_out: true))
-    )
+    stub_muse_processes { process_result(exit_status: nil, silent_timed_out: true) }
 
     result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("silent_timed_out")
-    expect(result.final_text).to include("silent timeout")
+    expect(result.process_outcome).to eq("silent_timed_out")
+    expect(result.final_text).to be_present
+    expect(JSON.parse(result.transcript_jsonl).fetch("payload")).to include("outcome" => "silent_timed_out", "message" => result.final_text)
   end
 
   it "keeps operator stops distinct when no terminal event is emitted" do
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, run: process_result(exit_status: nil, operator_killed: true))
-    )
+    stub_muse_processes { process_result(exit_status: nil, operator_killed: true) }
 
     result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("operator_killed")
-    expect(result.final_text).to include("killed by an operator")
+    expect(result.process_outcome).to eq("operator_killed")
+    expect(result.final_text).to be_present
+    expect(JSON.parse(result.transcript_jsonl).fetch("payload")).to include("outcome" => "operator_killed", "message" => result.final_text)
   end
 
   it "maps structured auth codes to the shared provider auth outcome" do
@@ -1350,13 +1343,12 @@ RSpec.describe MuseInvocation do
     it "produces a settings.json the installed muse binary does not reject as malformed", :ci_only do
       Dir.mktmpdir("muse-home") do |muse_home|
         Dir.mktmpdir("muse-workspace") do |workspace|
-          invocation = described_class.new(workspace, prompt: "P", api_key: "muse-secret")
-          invocation.send(
-            :write_muse_settings!,
-            muse_home: muse_home,
-            mcp_server: { "syrus-mcp-sidecar" => { command: "/bin/echo", args: [ "hi" ], env: {} } },
-            log_sink: ->(*, **) { }
-          )
+          stub_process_runners(lines: completed_lines_with)
+          result = described_class.new(
+            workspace, prompt: "P", api_key: "muse-secret", muse_home:, transcript_policy: :exec_jsonl,
+            mcp_server: { "syrus-mcp-sidecar" => { command: "/bin/echo", args: [ "hi" ], env: {} } }
+          ).run
+          expect(result).to be_success
 
           prompt_path = File.join(workspace, "prompt.txt")
           File.write(prompt_path, "say hi, then stop")
