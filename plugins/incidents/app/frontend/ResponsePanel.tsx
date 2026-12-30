@@ -55,13 +55,22 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
     onSuccess: () => setDraft(undefined),
     onSettled: () => Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
   })
+  const defaults: Record<string, string> = { ...live.fields, impact: record.impact ?? "", level: record.level }
+  function inputValue(name: string) {
+    if (operation !== "update" || !fields.includes(name)) return ""
+    const value = defaults[name] ?? ""
+    return times.includes(name) ? localTime(value).replace(/:00$/, "") : value.replace(/\r\n?/g, "\n")
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!draft || draft.revision !== live.revision) return
     const data = new FormData(event.currentTarget)
     const proposal: Record<string, string> = {}
     for (const name of fields) {
-      const value = String(data.get(name) ?? "").trim()
+      const raw = String(data.get(name) ?? "")
+      if (operation === "update" && raw === inputValue(name)) continue
+      const value = raw.trim()
       if (!value && name === "started_at") continue
       proposal[name] = times.includes(name) && value ? new Date(value).toISOString() : value
     }
@@ -74,8 +83,7 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
       rationale: data.get("rationale")
     })
   }
-  const defaults: Record<string, string> = { ...live.fields, impact: record.impact ?? "", level: record.level }
-  const format = (time?: string) => (time ? new Date(time).toLocaleString() : t("unknownTime"))
+  const format = (time?: string) => (time && Number.isFinite(Date.parse(time)) ? new Date(time).toLocaleString() : t("unknownTime"))
   return (
     <Card>
       <div className="flex flex-wrap justify-between gap-2">
@@ -129,7 +137,7 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
           {fields.some((name) => times.includes(name)) && <p className="text-sm">{t("responseTimes")}</p>}
           <fieldset disabled={change.isPending || draft.revision !== live.revision || !live.responding} className="min-w-0 space-y-2">
             {[...fields, "rationale", "evidence"].map((name) => {
-              const value = operation === "update" && fields.includes(name) ? (defaults[name] ?? "") : ""
+              const value = inputValue(name)
               return (
                 <label className="block" key={name}>
                   {t("fields." + name)}
@@ -142,7 +150,7 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
                       ))}
                     </Select>
                   ) : times.includes(name) ? (
-                    <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={localTime(value)} />
+                    <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
                   ) : (
                     <Textarea name={name} rows={2} required={!summary.includes(name)} defaultValue={value} />
                   )}

@@ -238,3 +238,34 @@ it("pins findings separately from hypotheses and requests resolution against the
   })
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
 })
+
+it("edits findings without resending long mitigated impact or an invalid stored next update", async () => {
+  const live = {
+    state: "mitigated",
+    peak_level: "L2",
+    version: 2,
+    revision: "seen",
+    readers: 3,
+    responding: true,
+    fields: { next_update: "   " },
+    intervals: []
+  }
+  const impact = "x".repeat(16001)
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url) =>
+      jsonResponse(String(url).includes("incident_decisions") ? { decisions: [] } : { incident: { ...incident, impact, repositories: [], response: live } })
+    )
+  visit("/incidents/INC-7")
+  fireEvent.click(await screen.findByRole("button", { name: "Update response" }))
+  expect(screen.getByLabelText("Next update")).toHaveValue("")
+  expect(screen.getByLabelText("Impact")).toHaveValue(impact)
+  fireEvent.change(screen.getByLabelText("Verified findings and current work"), { target: { value: "Recovery confirmed" } })
+  fireEvent.change(screen.getByLabelText("Rationale"), { target: { value: "New results" } })
+  fireEvent.change(screen.getByLabelText("Evidence"), { target: { value: "Trace" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save response" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/response"))
+    expect(JSON.parse(String(call?.[1]?.body)).proposal).toEqual({ summary: "Recovery confirmed" })
+  })
+})
