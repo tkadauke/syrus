@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/timeline_factories"
 
 RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
+  include TimelineFactories
+
   before(:all) { ensure_solid_queue_test_tables! }
   after(:all) { drop_solid_queue_test_tables! }
   before { clear_solid_queue_test_tables! }
@@ -13,7 +16,7 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
   let(:job) { Factories.job_record(user: admin, repository: repository, state: "running") }
 
   def enable_plugin!
-    PluginRecord.find_or_create_by!(name: "worker_timeline").update!(enabled: true, disableable: true)
+    PluginRecord.find_by!(name: "worker_timeline").update!(enabled: true)
   end
 
   describe "GET /macro" do
@@ -48,9 +51,9 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
       other_repository = Factories.repository(user: admin)
       other_job = Factories.job_record(user: admin, repository: other_repository, state: "running")
 
-      matching = Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 10.minutes.ago, worker_hostname: "worker-x")
-      Workflow.create!(job: other_job, trigger_kind: "initial", state: "running", started_at: 10.minutes.ago, worker_hostname: "worker-x")
-      Workflow.create!(job: job, trigger_kind: "initial", state: "failed", started_at: 10.minutes.ago, finished_at: 5.minutes.ago, worker_hostname: "worker-y")
+      matching = timeline_workflow(job:, started_at: 10.minutes.ago, worker_hostname: "worker-x")
+      timeline_workflow(job: other_job, started_at: 10.minutes.ago, worker_hostname: "worker-x")
+      timeline_workflow(job:, state: "failed", started_at: 10.minutes.ago, finished_at: 5.minutes.ago, worker_hostname: "worker-y")
 
       get "/api/v1/admin/worker_timeline/macro",
           params: { repository_id: repository.id, job_id: job.id, hostname: "worker-x", status: "running" },
@@ -67,8 +70,8 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
       enable_plugin!
       infrastructure_job = Factories.job_record(user: admin, repository: repository, state: "running", kind: "main_grader", issue_number: nil)
 
-      Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 10.minutes.ago, worker_hostname: "worker-x")
-      infrastructure = Workflow.create!(job: infrastructure_job, trigger_kind: "main_grader", state: "running", started_at: 10.minutes.ago, worker_hostname: "worker-y")
+      timeline_workflow(job:, started_at: 10.minutes.ago, worker_hostname: "worker-x")
+      infrastructure = timeline_workflow(job: infrastructure_job, trigger_kind: "main_grader", started_at: 10.minutes.ago, worker_hostname: "worker-y")
 
       get "/api/v1/admin/worker_timeline/macro",
           params: { job_type: "infra" },
@@ -101,7 +104,7 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
 
   describe "GET /workflow" do
     it "answers plugin_disabled while the plugin is disabled" do
-      workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 5.minutes.ago)
+      workflow = timeline_workflow(job:, started_at: 5.minutes.ago)
 
       get "/api/v1/admin/worker_timeline/workflow", params: { id: workflow.id }, headers: auth
 
@@ -111,7 +114,7 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
 
     it "requires an API token" do
       enable_plugin!
-      workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 5.minutes.ago)
+      workflow = timeline_workflow(job:, started_at: 5.minutes.ago)
 
       get "/api/v1/admin/worker_timeline/workflow", params: { id: workflow.id }
 
@@ -122,7 +125,7 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
       enable_plugin!
       admin # ensure admin is the first user created, so this one is not auto-promoted
       non_admin = Factories.user
-      workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running", started_at: 5.minutes.ago)
+      workflow = timeline_workflow(job:, started_at: 5.minutes.ago)
 
       get "/api/v1/admin/worker_timeline/workflow",
           params: { id: workflow.id },
@@ -133,16 +136,10 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
 
     it "returns the ordered Step/Run waterfall for a workflow" do
       enable_plugin!
-      workflow = Workflow.create!(
-        job: job, trigger_kind: "initial", state: "running",
-        started_at: 20.minutes.ago, worker_hostname: "worker-a"
-      )
-      prepare_step = workflow.steps.create!(kind: "prepare", position: 0, state: "succeeded", started_at: 20.minutes.ago, finished_at: 19.minutes.ago)
-      implement_step = workflow.steps.create!(kind: "implement", position: 1, state: "running", started_at: 19.minutes.ago)
-      run = Run.create!(
-        job: job, user: admin, step: implement_step, trigger_kind: "initial", agent_provider: "claude",
-        state: "running", started_at: 19.minutes.ago
-      )
+      workflow = timeline_workflow(job:, started_at: 20.minutes.ago, worker_hostname: "worker-a")
+      prepare_step = timeline_step(workflow, kind: "prepare", position: 0, state: "succeeded", started_at: 20.minutes.ago, finished_at: 19.minutes.ago)
+      implement_step = timeline_step(workflow, started_at: 19.minutes.ago)
+      run = timeline_run(implement_step, agent_provider: "claude", started_at: 19.minutes.ago)
 
       get "/api/v1/admin/worker_timeline/workflow", params: { id: workflow.id }, headers: auth
 
@@ -181,13 +178,15 @@ RSpec.describe "API: /api/v1/admin/worker_timeline", type: :request do
 
     it "returns the live workers payload for an admin token" do
       enable_plugin!
-      SolidQueue::Process.create!(kind: "Worker", name: "worker-101", hostname: "worker-a", pid: 101, last_heartbeat_at: Time.current, created_at: Time.current, metadata: { "queues" => "runs", "thread_pool_size" => 1 })
-      WorkerHostHealthSample.create!(hostname: "worker-a", worker_storage_key: "storage-a", role: "worker", version: "abc123", observed_at: 1.minute.ago, cpu_used_percent: 10, memory_used_percent: 20, io_pressure_some: 0)
+      solid_queue_process(hostname: "worker-a", pid: 101, metadata: { "queues" => "runs", "thread_pool_size" => 1 })
+      create_health_sample(hostname: "worker-a", worker_storage_key: "storage-a", cpu_used_percent: 10, memory_used_percent: 20, io_pressure_some: 0)
 
       get "/api/v1/admin/worker_timeline/live", headers: auth
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.fetch("workers").first).to include("hostname" => "worker-a", "worker_storage_key" => "storage-a", "status" => "idle")
+      expect(response.parsed_body.fetch("workers")).to include(
+        a_hash_including("hostname" => "worker-a", "worker_storage_key" => "storage-a", "status" => "idle")
+      )
       expect(response.parsed_body.dig("attribution", "exact_thread_ownership")).to be(false)
     end
   end

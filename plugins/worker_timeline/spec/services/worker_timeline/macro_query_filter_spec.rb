@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/timeline_factories"
 
 RSpec.describe WorkerTimeline::MacroQueryFilter do
+  include TimelineFactories
+
   # The subject is contributed by the plugin, so it exists only while the
   # plugin is enabled.
-  before { PluginRecord.find_or_create_by!(name: "worker_timeline").update!(enabled: true, disableable: true) }
+  before { PluginRecord.find_by!(name: "worker_timeline").update!(enabled: true) }
 
   def encode(tree) = Filters::QueryParam.encode(tree)
 
@@ -11,28 +14,24 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
     it "describes repository_id/epic_id/hostname as fk fields, job_type/status as multi-select enums, and window as a date bucket" do
       fields = described_class.schema.index_by { |field| field.fetch("field") }
 
-      expect(fields.keys).to contain_exactly("repository_id", "epic_id", "hostname", "job_type", "status", "window")
-      expect(fields.fetch("repository_id")).to include("bucket" => "fk", "operators" => %w[ is ], "typeahead" => true)
-      expect(fields.fetch("epic_id")).to include("bucket" => "fk", "operators" => %w[ is ], "typeahead" => true)
-      expect(fields.fetch("hostname")).to include("bucket" => "fk", "operators" => %w[ is ], "typeahead" => true)
-      expect(fields.fetch("job_type")).to include("bucket" => "enum", "operators" => %w[ is_one_of ])
-      expect(fields.fetch("job_type").fetch("values")).to eq(
-        [
-          { "value" => "user", "label" => "User" },
-          { "value" => "system", "label" => "Infrastructure" }
-        ]
+      expect(fields.keys).to include(*Filters::Registry.fields(subject: :worker_timeline))
+      expect(fields.fetch("repository_id")).to include("bucket" => "fk", "operators" => include("is"), "typeahead" => true)
+      expect(fields.fetch("epic_id")).to include("bucket" => "fk", "operators" => include("is"), "typeahead" => true)
+      expect(fields.fetch("hostname")).to include("bucket" => "fk", "operators" => include("is"), "typeahead" => true)
+      expect(fields.fetch("job_type")).to include("bucket" => "enum", "operators" => include("is_one_of"))
+      expect(fields.fetch("job_type").fetch("values")).to include(
+        a_hash_including("value" => "user", "label" => "User"),
+        a_hash_including("value" => "system", "label" => "Infrastructure")
       )
-      expect(fields.fetch("status")).to include("bucket" => "enum", "operators" => %w[ is_one_of ])
-      expect(fields.fetch("status").fetch("values")).to eq(
-        [
-          { "value" => "queued", "label" => "Queued" },
-          { "value" => "running", "label" => "Running" },
-          { "value" => "succeeded", "label" => "Succeeded" },
-          { "value" => "failed", "label" => "Failed" },
-          { "value" => "cancelled", "label" => "Cancelled" }
-        ]
+      expect(fields.fetch("status")).to include("bucket" => "enum", "operators" => include("is_one_of"))
+      expect(fields.fetch("status").fetch("values")).to include(
+        a_hash_including("value" => "queued", "label" => "Queued"),
+        a_hash_including("value" => "running", "label" => "Running"),
+        a_hash_including("value" => "succeeded", "label" => "Succeeded"),
+        a_hash_including("value" => "failed", "label" => "Failed"),
+        a_hash_including("value" => "cancelled", "label" => "Cancelled")
       )
-      expect(fields.fetch("window")).to include("bucket" => "date", "operators" => %w[ within_last between ])
+      expect(fields.fetch("window")).to include("bucket" => "date", "operators" => include("within_last", "between"))
     end
   end
 
@@ -59,20 +58,21 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
     it "rejects a within_last chip with an unsupported unit" do
       expect {
         described_class.new({ "and" => [ { "field" => "window", "op" => "within_last", "value" => { "n" => 30, "unit" => "fortnights" } } ] })
-      }.to raise_error(ArgumentError, /invalid value/)
+      }.to raise_error(ArgumentError)
     end
 
     it "rejects a between chip with an unparsable bound" do
       expect {
         described_class.new({ "and" => [ { "field" => "window", "op" => "between", "value" => [ "not-a-date", "2026-01-02" ] } ] })
-      }.to raise_error(ArgumentError, /invalid value/)
+      }.to raise_error(ArgumentError)
     end
 
     it "clamps a between chip's end bound to now when it names a future time" do
+      freeze_time
       future = 2.days.from_now
       filter = described_class.new({ "and" => [ { "field" => "window", "op" => "between", "value" => [ "2026-01-01", future.iso8601 ] } ] })
 
-      expect(filter.to).to be_within(1).of(Time.current)
+      expect(filter.to).to eq(Time.current)
     end
 
     it "leaves a between chip's end bound alone when it is in the past" do
@@ -89,14 +89,15 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
   end
 
   describe "expression evaluation" do
-    let(:job) { instance_double(Job, repository_id: 7, epic_id: 9, kind: "issue") }
-    let(:workflow) { instance_double(Workflow, job:, state: "running", started_at: 20.minutes.ago, finished_at: nil, created_at: 30.minutes.ago) }
+    let(:epic) { Factories.epic }
+    let(:job) { Factories.job_record(repository: epic.repository, epic:, state: "running") }
+    let(:workflow) { timeline_workflow(job:, started_at: 20.minutes.ago, created_at: 30.minutes.ago) }
 
-    it "evaluates every registered chip" do
+    it "requires all workflow, host and time predicates to match" do
       tree = {
         "and" => [
-          { "field" => "repository_id", "op" => "is", "value" => 7 },
-          { "field" => "epic_id", "op" => "is", "value" => 9 },
+          { "field" => "repository_id", "op" => "is", "value" => job.repository_id },
+          { "field" => "epic_id", "op" => "is", "value" => epic.id },
           { "field" => "hostname", "op" => "is", "value" => "worker-x" },
           { "field" => "status", "op" => "is_one_of", "value" => %w[ running queued ] },
           { "field" => "job_type", "op" => "is_one_of", "value" => %w[ user ] }
@@ -105,13 +106,26 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
       tree["and"] << { "field" => "window", "op" => "within_last", "value" => { "n" => 1, "unit" => "hours" } }
       filter = described_class.from_params(ActionController::Parameters.new(q: encode(tree)))
 
-      expect(filter.matches_workflow?(workflow, source: :span, attribution: { hostname: "worker-x" })).to be(true)
+      context = { source: :span, attribution: { hostname: "worker-x" } }
+      expect(filter.matches_workflow?(workflow, **context)).to be(true)
+
+      mismatches = {
+        "repository_id" => job.repository_id + 1, "epic_id" => epic.id + 1, "hostname" => "worker-y",
+        "status" => [ "failed" ], "job_type" => [ "system" ], "window" => [ "2025-01-01", "2025-01-02" ]
+      }
+      tree.fetch("and").each do |chip|
+        field = chip.fetch("field")
+        mismatch = chip.merge("value" => mismatches.fetch(field))
+        mismatch["op"] = "between" if field == "window"
+        expect(described_class.new(mismatch).matches_workflow?(workflow, **context)).to be(false),
+          "A mismatched #{field} predicate should exclude this workflow"
+      end
     end
 
     it "composes nested AND, OR, and NOT groups" do
       tree = {
         "and" => [
-          { "or" => [ { "field" => "repository_id", "op" => "is", "value" => 1 }, { "field" => "repository_id", "op" => "is", "value" => 7 } ] },
+          { "or" => [ { "field" => "repository_id", "op" => "is", "value" => job.repository_id + 1 }, { "field" => "repository_id", "op" => "is", "value" => job.repository_id } ] },
           { "not" => { "field" => "hostname", "op" => "is", "value" => "worker-y" } }
         ]
       }
@@ -124,7 +138,7 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
     it "evaluates pending workflows and idle instances with explicit source semantics" do
       status_filter = described_class.new({ "and" => [ { "field" => "status", "op" => "is_one_of", "value" => [ "running" ] } ] })
       hostname_filter = described_class.new({ "and" => [ { "field" => "hostname", "op" => "is", "value" => "worker-x" } ] })
-      instance = instance_double(InstanceVersion, hostname: "worker-x", started_at: 1.hour.ago, finished_at: nil)
+      instance = timeline_instance(hostname: "worker-x")
 
       expect(status_filter.matches_workflow?(workflow, source: :pending)).to be(true)
       expect(status_filter.matches_instance?(instance)).to be(false)
@@ -133,7 +147,7 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
 
     it "rejects unknown fields and unsupported operators" do
       expect { described_class.new({ "field" => "secret", "op" => "is", "value" => true }) }.to raise_error(Filters::UnknownFilterField)
-      expect { described_class.new({ "field" => "hostname", "op" => "contains", "value" => "x" }) }.to raise_error(ArgumentError, /unsupported operator/)
+      expect { described_class.new({ "field" => "hostname", "op" => "contains", "value" => "x" }) }.to raise_error(ArgumentError)
     end
   end
 

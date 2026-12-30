@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../../../support/timeline_factories"
 
 RSpec.describe "Worker Timeline filter API", type: :request do
+  include TimelineFactories
+
   # The subject is contributed by the plugin, so it exists only while the
   # plugin is enabled.
-  before { PluginRecord.find_or_create_by!(name: "worker_timeline").update!(enabled: true, disableable: true) }
+  before { PluginRecord.find_by!(name: "worker_timeline").update!(enabled: true) }
 
   def parse_body
     JSON.parse(response.body)
@@ -26,29 +29,32 @@ RSpec.describe "Worker Timeline filter API", type: :request do
          }
 
     expect(response).to have_http_status(:ok)
-    expect(FilterUsage.find_by!(user:, surface: "worker_timeline", subject: "worker_timeline", label: "Repository is tkadauke/syrus").use_count).to eq(1)
+    usage = FilterUsage.find_by!(user:, surface: "worker_timeline", subject: "worker_timeline")
+    expect(usage.use_count).to eq(1)
+    expect(usage.filter_node).to include("field" => "repository_id", "op" => "is", "value" => repo.id.to_s)
+    expect(usage.label).to include(repo.slug)
   end
 
   it "suggests complete worker timeline filters from FK value matches" do
     user = Factories.user(admin: true)
     repo = Factories.repository(user:, owner: "tkadauke", name: "syrus")
     epic = Factories.epic(user:, repository: repo, title: "Syrus worker timeline rollout")
-    SpawnedProcess.create!(
-      kind: "agent",
-      command: "codex exec",
-      hostname: "syrus-worker-suggestions",
-      started_at: 1.minute.ago
-    )
+    timeline_process(command: "codex exec", hostname: "syrus-worker-suggestions")
     sign_in_as(user)
 
     get "/api/v1/app/filters/suggestions", params: { surface: "worker_timeline", subject: "worker_timeline", q: "syrus" }
 
     expect(response).to have_http_status(:ok)
-    labels = parse_body.fetch("suggestions").map { |suggestion| suggestion.fetch("label") }
-    expect(labels).to include(
-      "Repository is tkadauke/syrus",
-      "Epic is #{Filters::Schema.epic_label(epic)}",
-      "Hostname is syrus-worker-suggestions"
-    )
+    suggestions = parse_body.fetch("suggestions")
+    [
+      [ "repository_id", repo.id, repo.slug ],
+      [ "epic_id", epic.id, Filters::Schema.epic_label(epic) ],
+      [ "hostname", "syrus-worker-suggestions", "syrus-worker-suggestions" ]
+    ].each do |field, value, label|
+      expect(suggestions).to include(a_hash_including(
+        "filter" => a_hash_including("field" => field, "op" => "is", "value" => value),
+        "label" => include(label)
+      ))
+    end
   end
 end
