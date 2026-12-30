@@ -23,11 +23,11 @@ describe("clampToViewport", () => {
     expect(position.top).toBe(780 - 12 - 80)
   })
 
-  it("clamps to a small edge margin near a corner where flipping would also overflow", () => {
-    const position = clampToViewport({ x: 4, y: 4 }, { width: 200, height: 80 }, { width: 1200, height: 800 })
+  it("clamps to a small edge margin when neither side of the cursor has room", () => {
+    const position = clampToViewport({ x: 180, y: 70 }, { width: 200, height: 80 }, { width: 240, height: 100 })
 
-    expect(position.left).toBeGreaterThanOrEqual(8)
-    expect(position.top).toBeGreaterThanOrEqual(8)
+    expect(position.left).toBe(8)
+    expect(position.top).toBe(8)
   })
 
   it("clamps into the viewport when the tooltip is wider than the viewport itself", () => {
@@ -40,6 +40,7 @@ describe("clampToViewport", () => {
 describe("TooltipCard", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   function mockSize(width: number, height: number) {
@@ -49,8 +50,8 @@ describe("TooltipCard", () => {
   }
 
   it("keeps the tooltip fully within the viewport when hovering near the right edge", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 })
+    vi.stubGlobal("innerWidth", 1024)
+    vi.stubGlobal("innerHeight", 768)
     mockSize(320, 96)
 
     render(<TooltipCard x={1000} y={100}>content</TooltipCard>)
@@ -61,8 +62,8 @@ describe("TooltipCard", () => {
   })
 
   it("keeps the tooltip fully within the viewport when hovering near the bottom-right corner", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 })
+    vi.stubGlobal("innerWidth", 1024)
+    vi.stubGlobal("innerHeight", 768)
     mockSize(320, 96)
 
     render(<TooltipCard x={1010} y={750}>content</TooltipCard>)
@@ -75,8 +76,8 @@ describe("TooltipCard", () => {
   })
 
   it("places the tooltip at the default cursor offset away from any edge", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 })
+    vi.stubGlobal("innerWidth", 1024)
+    vi.stubGlobal("innerHeight", 768)
     mockSize(320, 96)
 
     render(<TooltipCard x={100} y={100}>content</TooltipCard>)

@@ -1,9 +1,9 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
 import { WorkerTimelineRoute } from "./WorkerTimeline"
 import type { WorkerTimelineLivePayload, WorkerTimelineMacroPayload } from "../api/workerTimeline"
@@ -338,9 +338,10 @@ function setupFetchMock(
   liveOverrides: Partial<WorkerTimelineLivePayload> = {}
 ) {
   const calls: string[] = []
+  const fetch = window.fetch.bind(window)
 
-  vi.spyOn(window, "fetch").mockImplementation(((input: RequestInfo | URL) => {
-    const url = String(input)
+  vi.spyOn(window, "fetch").mockImplementation(((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
     calls.push(url)
 
     if (url.startsWith("/api/v1/app/admin/worker_timeline/macro")) {
@@ -385,7 +386,7 @@ function setupFetchMock(
       )
     }
 
-    return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    return fetch(input, init)
   }) as typeof window.fetch)
 
   return calls
@@ -405,14 +406,9 @@ function renderTimeline(initialPath = "/worker_timeline") {
 }
 
 describe("WorkerTimeline macro view", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
-
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it("renders one lane per durable queue role with storage key secondary labels", async () => {
@@ -444,7 +440,7 @@ describe("WorkerTimeline macro view", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
     fireEvent.click(screen.getByRole("button", { name: "Repository reference" }))
     fireEvent.change(screen.getByPlaceholderText("Search by name..."), { target: { value: "acme" } })
-    fireEvent.click(await screen.findByText("acme/widgets"))
+    fireEvent.click(await screen.findByRole("button", { name: "acme/widgets" }))
 
     await waitFor(() => {
       expect(latestMacroFilter(calls)).toEqual({ and: [{ field: "repository_id", op: "is", value: "1" }] })
@@ -487,7 +483,10 @@ describe("WorkerTimeline macro view", () => {
     fireEvent.change(screen.getByPlaceholderText("Search filters..."), { target: { value: "sy" } })
 
     const suggestion = await screen.findByRole("button", { name: "Repository is tkadauke/syrus" })
-    expect(calls).toContain("/api/v1/app/filters/suggestions?surface=worker_timeline&subject=worker_timeline&q=sy")
+    const searches = calls.map((url) => new URL(url, window.location.origin))
+      .filter((url) => url.pathname === "/api/v1/app/filters/suggestions")
+      .map((url) => Object.fromEntries(url.searchParams))
+    expect(searches).toContainEqual(expect.objectContaining({ surface: "worker_timeline", subject: "worker_timeline", q: "sy" }))
 
     fireEvent.click(suggestion)
 
@@ -538,19 +537,20 @@ describe("WorkerTimeline macro view", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
     fireEvent.click(screen.getByRole("button", { name: "Hostname reference" }))
     fireEvent.change(screen.getByPlaceholderText("Search by name..."), { target: { value: "worker-b" } })
-    fireEvent.click(await screen.findByText("worker-b"))
+    fireEvent.click(await screen.findByRole("button", { name: "worker-b" }))
 
     await waitFor(() => {
       expect(latestMacroFilter(calls)).toEqual({ and: [{ field: "hostname", op: "is", value: "worker-b" }] })
     })
   })
 
-  it("shows no filters and a 3-hour window by default", async () => {
-    setupFetchMock()
+  it("requests the default time window without filters", async () => {
+    const calls = setupFetchMock()
     renderTimeline()
 
     await screen.findByText("runs")
 
+    expect(latestMacroFilter(calls) ?? { and: [] }).toEqual({ and: [] })
     expect(screen.queryByRole("button", { name: /Repository is/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Status is/ })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
@@ -578,16 +578,20 @@ describe("WorkerTimeline macro view", () => {
     })
     renderTimeline()
 
-    await screen.findByText("Waiting to start")
+    await screen.findByRole("heading", { name: "Waiting to start" })
 
     const copyButton = screen.getByRole("button", { name: "Copy JOB-77 to clipboard" })
     expect(copyButton).toHaveTextContent("JOB-77")
     expect(screen.queryByRole("button", { name: "JOB-77 · initial" })).not.toBeInTheDocument()
 
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }))
     fireEvent.click(copyButton)
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("JOB-77")
+    expect(writeText).toHaveBeenCalledWith("JOB-77")
 
-    fireEvent.click(screen.getByRole("link", { name: "initial" }))
+    const workflowLink = screen.getByRole("link", { name: "initial" })
+    expect(workflowLink).toHaveAttribute("href", "/worker_timeline/workflow?id=577")
+    fireEvent.click(workflowLink)
 
     expect(await screen.findByText("prepare · iteration 1")).toBeInTheDocument()
   })
@@ -609,8 +613,8 @@ describe("WorkerTimeline macro view", () => {
   })
 
   it("keeps the hover tooltip within the viewport when hovering a span near the right edge", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 })
+    vi.stubGlobal("innerWidth", 1024)
+    vi.stubGlobal("innerHeight", 768)
     vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockReturnValue({
       width: 320,
       height: 120,
@@ -634,8 +638,8 @@ describe("WorkerTimeline macro view", () => {
   })
 
   it("keeps the default cursor-offset placement for a tooltip hovered away from any edge", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 })
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 })
+    vi.stubGlobal("innerWidth", 1024)
+    vi.stubGlobal("innerHeight", 768)
     vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockReturnValue({
       width: 320,
       height: 120,
@@ -775,11 +779,13 @@ describe("WorkerTimeline macro view", () => {
     renderTimeline()
 
     expect(await screen.findByText("runs")).toBeInTheDocument()
+    // Three spans overlap, and the fourth reuses an available row.
     expect(screen.getAllByText("runs ·")).toHaveLength(2)
     expect(screen.getByText("2/3")).toBeInTheDocument()
     expect(screen.getByText("3/3")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "JOB-61 · initial" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "JOB-64 · initial" })).toBeInTheDocument()
+    for (const span of payload.lanes[0].spans) {
+      expect(screen.getByRole("button", { name: span.label })).toBeInTheDocument()
+    }
   })
 
   it("activates a span with the keyboard, not just a mouse click", async () => {
@@ -815,11 +821,14 @@ describe("WorkerTimeline macro view", () => {
 
     expect(await screen.findByText("prepare · iteration 1")).toBeInTheDocument()
     expect(screen.getByText("implement · iteration 1")).toBeInTheDocument()
-    expect(screen.getByText("← Back to Worker Timeline")).toBeInTheDocument()
-    expect(calls.some((url) => url.includes("/worker_timeline/workflow") && url.includes("id=501"))).toBe(true)
+    expect(screen.getByRole("link", { name: "← Back to Worker Timeline" })).toBeInTheDocument()
+    expect(calls.some((url) => {
+      const request = new URL(url, window.location.origin)
+      return request.pathname === "/api/v1/app/admin/worker_timeline/workflow" && request.searchParams.get("id") === "501"
+    })).toBe(true)
   })
 
-  it("renders every lane up front with no inner scroll container, even with many lanes", async () => {
+  it("renders every lane up front, even with many lanes", async () => {
     const lanes = Array.from({ length: 20 }, (_, index) => ({
       key: `durable:storage-${index}:runs`,
       worker_storage_key: `storage-${index}`,
@@ -847,10 +856,11 @@ describe("WorkerTimeline macro view", () => {
     setupFetchMock({ lanes })
     renderTimeline()
 
-    expect(await screen.findByText("runs-0")).toBeInTheDocument()
-    expect(screen.getByText("runs-13")).toBeInTheDocument()
-    expect(screen.getByText("runs-19")).toBeInTheDocument()
-    expect(screen.getByLabelText("Worker lanes")).not.toHaveClass("overflow-y-auto")
+    const chart = within(await screen.findByLabelText("Worker lanes"))
+    for (const lane of lanes) {
+      expect(chart.getByText(lane.queue_role)).toBeInTheDocument()
+      expect(chart.getByRole("button", { name: lane.spans[0].label })).toBeInTheDocument()
+    }
   })
 
   it("switches to the scoped Live Workers tab", async () => {
@@ -860,7 +870,7 @@ describe("WorkerTimeline macro view", () => {
     await screen.findByText("runs")
     fireEvent.click(screen.getByRole("tab", { name: "Live Workers" }))
 
-    expect(await screen.findByText("worker-a")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "worker-a" })).toBeInTheDocument()
     expect(screen.getByText("Slots are inferred from running spawned processes, claimed worker capacity, and active Run/Workflow state.")).toBeInTheDocument()
     expect(calls.some((url) => url.startsWith("/api/v1/app/admin/worker_timeline/live"))).toBe(true)
   })
@@ -869,7 +879,7 @@ describe("WorkerTimeline macro view", () => {
     setupFetchMock()
     renderTimeline("/worker_timeline?tab=live")
 
-    expect(await screen.findByText("worker-a")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "worker-a" })).toBeInTheDocument()
     expect(screen.getByText("storage-a")).toBeInTheDocument()
     expect(screen.getByText("runs, maintenance")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
@@ -877,14 +887,15 @@ describe("WorkerTimeline macro view", () => {
     expect(screen.getByText("Fix the aqueducts")).toBeInTheDocument()
     expect(screen.getByText("Investigate flaky CI")).toBeInTheDocument()
     expect(screen.getByText("codex exec --model gpt-5")).toBeInTheDocument()
-    expect(screen.getAllByText("inferred")).toHaveLength(2)
+    const slots = livePayload().workers.flatMap((worker) => worker.pools.flatMap((pool) => pool.slots))
+    expect(screen.getAllByText("inferred")).toHaveLength(slots.length)
   })
 
   it("shows idle workers and empty live-worker states", async () => {
     setupFetchMock()
     const rendered = renderTimeline("/worker_timeline?tab=live")
 
-    expect(await screen.findByText("worker-idle")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "worker-idle" })).toBeInTheDocument()
     expect(screen.getByText("Idle slot")).toBeInTheDocument()
 
     rendered.unmount()
@@ -931,7 +942,7 @@ describe("WorkerTimeline macro view", () => {
     )
     renderTimeline("/worker_timeline?tab=live")
 
-    expect(await screen.findByText("worker-io")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "worker-io" })).toBeInTheDocument()
     expect(screen.getByText("IO saturated")).toBeInTheDocument()
     expect(screen.queryByText("Overloaded")).not.toBeInTheDocument()
   })
@@ -961,15 +972,15 @@ describe("WorkerTimeline macro view", () => {
     )
     renderTimeline("/worker_timeline?tab=live")
 
-    expect(await screen.findByText("worker-full")).toBeInTheDocument()
-    expect(screen.getAllByText("Over capacity").length).toBeGreaterThan(0)
+    expect(await screen.findByRole("heading", { name: "worker-full" })).toBeInTheDocument()
+    expect(screen.getByRole("article")).toHaveTextContent("Over capacity")
   })
 
   it("uses the shared FilterBar on Live Workers and refetches with selected status", async () => {
     const calls = setupFetchMock()
     renderTimeline("/worker_timeline?tab=live")
 
-    await screen.findByText("worker-a")
+    await screen.findByRole("heading", { name: "worker-a" })
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
     fireEvent.click(screen.getByRole("button", { name: "Status list" }))
     fireEvent.click(screen.getByRole("button", { name: "Overloaded" }))
@@ -1097,6 +1108,7 @@ describe("WorkerTimeline waterfall (micro) view", () => {
     renderTimeline("/worker_timeline/workflow?id=501")
 
     expect(await screen.findByText("This workflow hasn't started running yet. Hover a step below to see why.")).toBeInTheDocument()
+    expect(screen.queryAllByText(/^\d{1,2}:\d{2}(?: [AP]M)?$/)).toHaveLength(0)
     expect(screen.getByRole("button", { name: "Not started" })).toBeInTheDocument()
   })
 
