@@ -252,6 +252,22 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     end.not_to change(AutoRetryAttempt, :count)
   end
 
+  it "waits on the grader rung until it can dispatch the grader executor" do
+    run = fail_run("initial", "grader_collect", "grader_infra")
+    availability = instance_double(Repairs::Availability)
+    allow(Repairs::Availability).to receive(:new).and_return(availability)
+    blocked = Repairs::Availability::Entry.new("rerun_graders", "disabled", "active_work_lock", "Busy")
+    allow(availability).to receive(:rerun_graders).and_return(blocked)
+
+    waiting = plan_for(run)
+    expect(waiting.action).to eq("wait_for_repair")
+    expect(waiting.preconditions).to include("operation" => "rerun_graders", "rung_index" => 0)
+    expect(waiting.preconditions).not_to have_key("operator_rung")
+
+    allow(availability).to receive(:rerun_graders).and_return(blocked.with(status: "available", reason_code: nil, message: nil))
+    expect(plan_for(run)).to have_attributes(action: "rerun_graders", auto_executable: true)
+  end
+
   it "surfaces the operator only after automatic repair and skips repeated scheduling" do
     run = fail_run("initial", "implement", "timeout")
     allow(File).to receive(:directory?).and_call_original
@@ -268,6 +284,7 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     entry = Repairs::Availability::Entry.new("retry_from_source", "available", nil, nil)
     allow(availability).to receive(:retry_from_source).and_return(entry)
     second = plan_for(run)
+    expect(second.action).to eq("retry_from_source")
     expect(second.preconditions).to include("operation" => "retry_from_source", "rung_index" => 1)
     expect(second.preconditions).not_to have_key("operator_rung")
     expect { WorkEngine::RepairExecutor::Policies::RetryFromSource.new(plan: second, now: Time.current).execute }

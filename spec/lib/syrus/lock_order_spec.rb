@@ -84,6 +84,25 @@ RSpec.describe Syrus::LockOrder::Checker do
     }.not_to raise_error
   end
 
+  it "accepts a batch containing only a held row and a newly inserted row" do
+    ActiveRecord::Base.transaction do
+      created = Factories.job_record(repository: job.repository, issue_number: 97)
+      job.lock!
+      workflow.lock!
+      expect { Job.where(id: [ job.id, created.id ]).lock.load }.not_to raise_error
+    end
+  end
+
+  it "rejects a new lower-ranked lock even when the batch includes a self-created row" do
+    other = Factories.job_record(repository: job.repository, issue_number: 96)
+    ActiveRecord::Base.transaction do
+      created = Factories.job_record(repository: job.repository, issue_number: 97)
+      job.lock!
+      workflow.lock!
+      expect { Job.where(id: [ job.id, created.id, other.id ]).lock.load }.to raise_error(Syrus::LockOrder::Error, /took Job/)
+    end
+  end
+
   it "still rejects another row of a lower-ranked model after a higher-ranked lock" do
     other = Factories.job(repository: job.repository, issue_number: 98)
 
