@@ -40,7 +40,10 @@ RSpec.describe TableSizeEstimator do
     end
 
     context "when the adapter is SQLite" do
-      before { allow(connection).to receive(:adapter_name).and_return("SQLite") }
+      before do
+        allow(connection).to receive(:adapter_name).and_return("SQLite")
+        allow(connection).to receive(:select_value).and_call_original
+      end
 
       it "estimates row count via MAX(rowid) and byte size via dbstat when dbstat is available" do
         allow(connection).to receive(:select_value).with("SELECT 1 FROM dbstat LIMIT 1").and_return(1)

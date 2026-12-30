@@ -25,16 +25,12 @@ RSpec.describe WorkflowAdmissionControlWakeup do
   end
 
   it "enqueues landing admission workflows that use the landing start-block reason" do
-    job = Factories.job_record(user: user, repository: repository, state: "landing")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "auto_merge",
-      state: "queued",
-      artifacts: {
+    job = Factories.job_with_run(user: user, repository: repository, state: "landing",
+      workflow_attrs: { trigger_kind: "auto_merge", artifacts: {
         "start_blocked_reason" => "landing start blocked: workflow admission budget",
         "start_blocked_details" => { "action" => "delay_until" }
-      }
-    )
+      } })
+    workflow = job.latest_workflow
     attach_work_unit(workflow, state: "blocked", blocked_reason: "admission_control", blocked_details: { "action" => "delay_until" })
 
     expect {
@@ -95,7 +91,7 @@ RSpec.describe WorkflowAdmissionControlWakeup do
       run_id: nil
     )
 
-    expect(attempt.reload.skipped_reason).to eq("workflow admission control changed; reconciler will retry immediately")
+    expect(attempt.reload.skipped_reason_code).to eq("workflow_admission_changed")
     expect(attempt.performed_at).to be_nil
   end
 end

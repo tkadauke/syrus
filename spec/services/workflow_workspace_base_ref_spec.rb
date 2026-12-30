@@ -25,12 +25,9 @@ RSpec.describe WorkflowWorkspace do
     end
 
     it "uses a workflow base artifact over the default branch" do
-      job = Factories.job_record(user: user, repository: repository)
-      workflow = Workflow.create!(
-        job: job,
-        trigger_kind: "initial",
-        artifacts: { RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/prepared-base" }
-      )
+      job = Factories.job_with_run(user: user, repository: repository)
+      workflow = job.latest_workflow
+      workflow.set_artifact!(RebaseTarget::BASE_BRANCH_ARTIFACT, "syrus/prepared-base")
 
       expect(described_class.base_ref_for(job, workflow: workflow)).to eq("origin/syrus/prepared-base")
     end

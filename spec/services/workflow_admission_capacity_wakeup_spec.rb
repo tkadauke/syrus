@@ -43,15 +43,9 @@ RSpec.describe WorkflowAdmissionCapacityWakeup do
   end
 
   it "ignores artifact-only admission sleepers without WorkUnit block state" do
-    job = Factories.job_record(user: user, repository: repository, state: "queued")
-    workflow = Workflow.create!(
-      job: job,
-      user: user,
-      trigger_kind: "replay",
-      agent_provider: "codex",
-      state: "queued",
-      artifacts: { "start_blocked_reason" => StepDispatcher::ADMISSION_BLOCK_REASON }
-    )
+    job = Factories.job_with_run(user: user, repository: repository, agent_provider: "codex",
+      workflow_attrs: { trigger_kind: "replay", artifacts: { "start_blocked_reason" => StepDispatcher::ADMISSION_BLOCK_REASON } })
+    workflow = job.latest_workflow
 
     expect {
       result = described_class.call

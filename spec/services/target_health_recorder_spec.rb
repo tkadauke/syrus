@@ -55,9 +55,11 @@ RSpec.describe TargetHealthRecorder do
     updated = record_target(status: "failed", artifacts: { "attempt" => 2 })
 
     expect(updated.id).to eq(first.id)
-    expect(TargetHealthRecord.count).to eq(1)
+    expect(TargetHealthRecord.where(workflow: workflow, target_label: first.target_label).sole).to eq(updated)
     expect(updated.reload).to have_attributes(status: "failed", artifacts: { "attempt" => 2 })
-    expect(workflow.reload.artifact(TargetHealthRecorder::WORKFLOW_ARTIFACT_KEY).size).to eq(1)
+    expect(workflow.reload.artifact(TargetHealthRecorder::WORKFLOW_ARTIFACT_KEY)).to contain_exactly(
+      include("target_health_record_id" => updated.id, "status" => "failed")
+    )
   end
 
   private

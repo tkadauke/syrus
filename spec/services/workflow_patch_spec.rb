@@ -11,6 +11,16 @@ RSpec.describe WorkflowPatch do
     described_class.apply!(**{ workflow: workflow, operation: "insert_after", author: "agent" }.merge(overrides))
   end
 
+  def expect_rejection(**options)
+    graph = workflow.chain_template.deep_dup
+    steps = workflow.steps.order(:position).ids
+    result = patch(**options)
+
+    expect(result).to have_attributes(applied: false, reason: be_present, graph: graph)
+    expect(workflow.reload.chain_template).to eq(graph)
+    expect(workflow.steps.order(:position).ids).to eq(steps)
+  end
+
   it "inserts a step after a named anchor" do
     implement_step = workflow.steps.find_by!(kind: "implement")
     original_continuation = implement_step.next_step
@@ -68,8 +78,7 @@ RSpec.describe WorkflowPatch do
 
     expect(result).to be_applied
     inserted = workflow.steps.find_by!(kind: "adversarial_review")
-    expect(inserted.runs.count).to eq(1)
-    expect(inserted.runs.last).to be_queued
+    expect(inserted.runs.sole).to be_queued
   end
 
   it "reports not applied when inserting after a terminal anchor whose continuation already started" do
@@ -86,7 +95,8 @@ RSpec.describe WorkflowPatch do
     result = patch(nodes: [ "adversarial_review" ], after_kind: "implement")
 
     expect(result).not_to be_applied
-    expect(result.reason).to match(/continuation already started/)
+    expect(result.reason).to be_present
+    expect(result.graph).to eq(workflow.reload.chain_template)
     expect(workflow.steps.where(kind: "adversarial_review")).to be_empty
   end
 
@@ -114,7 +124,9 @@ RSpec.describe WorkflowPatch do
       expect(result).to be_applied
       kinds = WorkflowTemplates.step_kinds_in(workflow.reload.chain_template)
       expect(kinds).to include("adversarial_review", "security_review")
-      expect(workflow.artifacts.fetch("workflow_patches").size).to eq(2)
+      expect(workflow.artifacts.fetch("workflow_patches").pluck("added_kinds")).to eq(
+        [ [ "adversarial_review" ], [ "security_review" ] ]
+      )
     end
 
     it "refuses once the Workflow is no longer active" do
@@ -124,7 +136,8 @@ RSpec.describe WorkflowPatch do
       result = described_class.apply!(workflow: stale, operation: "insert_after", author: "agent", nodes: [ "security_review" ])
 
       expect(result).not_to be_applied
-      expect(result.reason).to eq("workflow is not active")
+      expect(result.reason).to be_present
+      expect(result.graph).to eq(workflow.reload.chain_template)
       expect(workflow.steps.where(kind: "security_review")).not_to exist
     end
   end
@@ -133,33 +146,27 @@ RSpec.describe WorkflowPatch do
     # The checks a workflow exists to satisfy cannot be patched away by the
     # thing being checked.
     it "refuses to add a step that publishes" do
-      result = patch(nodes: [ "auto_merge" ])
-
-      expect(result).not_to be_applied
-      expect(result.reason).to match(/may not add publication step/)
+      expect_rejection(nodes: [ "auto_merge" ])
     end
 
     it "refuses a step kind that does not exist" do
-      expect(patch(nodes: [ "summon_daemon" ]).reason).to match(/unknown step kind/)
+      expect_rejection(nodes: [ "summon_daemon" ])
     end
 
     it "refuses an unknown operation" do
-      expect(patch(operation: "delete_step", nodes: [ "implement" ]).reason).to match(/unknown operation/)
+      expect_rejection(operation: "delete_step", nodes: [ "implement" ])
     end
 
     it "reports not applied for operations that do not affect live steps" do
-      result = described_class.apply!(workflow: workflow, operation: "mark_optional_done", author: "agent")
-
-      expect(result).not_to be_applied
-      expect(result.reason).to match(/does not change the live workflow graph/)
+      expect_rejection(operation: "mark_optional_done")
     end
 
     it "refuses an unattributed patch" do
-      expect(patch(author: "anonymous", nodes: [ "implement" ]).reason).to match(/unknown author/)
+      expect_rejection(author: "anonymous", nodes: [ "implement" ])
     end
 
     it "refuses to insert after a step the workflow does not have" do
-      expect(patch(nodes: [ "implement" ], after_kind: "nope").reason).to match(/no step "nope"/)
+      expect_rejection(nodes: [ "implement" ], after_kind: "nope")
     end
 
     it "leaves the graph untouched when it refuses" do
