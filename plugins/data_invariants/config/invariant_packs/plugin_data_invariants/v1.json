@@ -1,0 +1,208 @@
+{
+  "format": 1,
+  "id": "plugin_data_invariants",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "data_invariants_action_grants",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_action_grants x LEFT JOIN data_invariants_targets p ON p.id = x.target_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_checks",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_checks x LEFT JOIN data_invariants_rule_versions p ON p.id = x.rule_version_id WHERE p.id IS NULL OR p.rule_id <> x.rule_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_filings",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_filings x LEFT JOIN data_invariants_targets p ON p.id = x.target_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_job_links",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_job_links x LEFT JOIN data_invariants_violations p ON p.id = x.violation_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_occurrences",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_occurrences x LEFT JOIN data_invariants_violations p ON p.id = x.violation_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_rule_versions",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_rule_versions x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_rules",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_rules x WHERE x.enabled = 1 AND x.active_version_id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_targets",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_targets x WHERE x.max_concurrent_checks < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_view_grants",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_view_grants x LEFT JOIN data_invariants_rules p ON p.id = x.rule_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "data_invariants_violations",
+      "sql": "SELECT x.id AS row_id FROM data_invariants_violations x WHERE x.first_detected_at > x.last_detected_at",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

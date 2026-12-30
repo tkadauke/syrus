@@ -1,0 +1,192 @@
+{
+  "format": 1,
+  "id": "syrus_operational_postgresql",
+  "version": 1,
+  "adapter": "postgresql",
+  "rules": [
+    {
+      "id": "wait_cycles",
+      "identity_columns": [
+        "cycle"
+      ],
+      "sql": "WITH RECURSIVE blocked AS (\n  SELECT u.id, u.workflow_id,\n    CASE WHEN u.blocked_reason = 'active_work_lock' THEN JSON_EXTRACT_PATH_TEXT(CAST(u.blocked_details AS JSON), 'workflow_id')\n    ELSE COALESCE(NULLIF(TRIM(JSON_EXTRACT_PATH_TEXT(CAST(u.blocked_details AS JSON), 'blocking_workflow_id')), ''),\n      JSON_EXTRACT_PATH_TEXT(CAST(a.value AS JSON), 'blocking_workflow_id')) END AS waits_on\n  FROM work_units u JOIN workflows w ON w.id = u.workflow_id\n  LEFT JOIN workflow_artifact_values a ON a.workflow_id = w.id AND a.key = 'start_blocked_details'\n  WHERE u.state = 'blocked' AND COALESCE(u.blocked_at,u.updated_at) <= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second'\n), edges AS (\n  SELECT b.id AS src, t.id AS dst FROM blocked b JOIN blocked t\n    ON CAST(t.workflow_id AS TEXT) = b.waits_on AND b.id <> t.id\n), reach AS (\n  SELECT src, dst FROM edges\n  UNION\n  SELECT r.src, e.dst FROM reach r JOIN edges e ON e.src = r.dst\n), members AS (\n  SELECT r.src AS member_id, MIN(r.dst) AS root_id FROM reach r\n  JOIN reach back_path ON back_path.src = r.dst AND back_path.dst = r.src\n  GROUP BY r.src\n), ordered_members AS (\n  SELECT root_id, member_id, LEAD(member_id) OVER (PARTITION BY root_id ORDER BY member_id) AS next_id\n  FROM members\n), paths AS (\n  SELECT root_id, next_id, CAST(CONCAT('cycle:',member_id) AS TEXT) AS cycle, 1 AS member_count\n  FROM ordered_members WHERE member_id = root_id\n  UNION ALL\n  SELECT p.root_id, m.next_id, CONCAT(p.cycle,'-',m.member_id), p.member_count + 1\n  FROM paths p JOIN ordered_members m ON m.member_id = p.next_id\n)\nSELECT cycle, root_id AS work_unit_id, member_count FROM paths WHERE next_id IS NULL",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "grace_seconds",
+          "type": "integer",
+          "value": 900
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "work_unit_id",
+          "member_count"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "retry_storms",
+      "identity_columns": [
+        "job_id",
+        "step_kind",
+        "fingerprint"
+      ],
+      "sql": "WITH failures AS (\n  SELECT r.job_id, s.kind AS step_kind, s.workflow_id, s.id AS step_id, r.finished_at,\n    CASE WHEN d.id IS NOT NULL THEN d.failure_fingerprint_v1\n         WHEN c.id IS NOT NULL THEN c.failure_fingerprint_v1 ELSE 'c5f9c53cd9ca43f5' END AS fingerprint,\n    CASE WHEN c.classification IN ('github_api_transient','provider_transient','prepare_network_transient') THEN 1 ELSE 0 END AS outage,\n    CASE WHEN r.finished_at >= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second' THEN 1 ELSE 0 END AS recent\n  FROM runs r JOIN steps s ON s.id = r.step_id JOIN jobs j ON j.id = r.job_id\n  LEFT JOIN run_diagnostics d ON d.run_id = r.id\n  LEFT JOIN run_failure_classifications c ON c.run_id = r.id\n  WHERE r.state = 'failed' AND r.finished_at BETWEEN TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second' AND TIMEZONE('UTC', NOW())\n), shards AS (\n  SELECT job_id, step_kind, fingerprint, workflow_id, step_id, SUM(recent) AS attempts,\n    MIN(CASE WHEN recent = 1 THEN finished_at END) AS first_failure,\n    MAX(CASE WHEN recent = 1 THEN finished_at END) AS last_failure,\n    MIN(CASE WHEN recent = 1 THEN outage END) AS outage,\n    MAX(CASE WHEN finished_at <= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second' THEN 1 ELSE 0 END) AS earlier\n  FROM failures WHERE fingerprint IS NOT NULL GROUP BY job_id, step_kind, fingerprint, workflow_id, step_id\n), rounds AS (\n  SELECT job_id, step_kind, fingerprint, workflow_id, MAX(attempts) AS attempts,\n    MIN(first_failure) AS first_failure, MAX(last_failure) AS last_failure, MIN(outage) AS outage, MAX(earlier) AS earlier\n  FROM shards GROUP BY job_id, step_kind, fingerprint, workflow_id\n)\nSELECT job_id, step_kind, fingerprint, SUM(attempts) AS attempts,\n  MIN(first_failure) AS first_failure, MAX(last_failure) AS last_failure\nFROM rounds GROUP BY job_id, step_kind, fingerprint\nHAVING SUM(attempts) > ? AND (MIN(outage) = 0 OR MAX(earlier) = 1 OR SUM(attempts) > ?)",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "window_seconds",
+          "type": "integer",
+          "value": 3600
+        },
+        {
+          "name": "lookback_seconds",
+          "type": "integer",
+          "value": 10800
+        },
+        {
+          "name": "horizon_seconds",
+          "type": "integer",
+          "value": 7200
+        },
+        {
+          "name": "max_failures",
+          "type": "integer",
+          "value": 5
+        },
+        {
+          "name": "outage_max_failures",
+          "type": "integer",
+          "value": 30
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "attempts",
+          "first_failure",
+          "last_failure"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "provider_outages",
+      "identity_columns": [
+        "agent_provider"
+      ],
+      "sql": "WITH outcomes AS (\n  SELECT r.id, r.agent_provider, r.state, r.finished_at,\n    MAX(CASE WHEN r.state = 'succeeded' THEN r.finished_at END) OVER (PARTITION BY r.agent_provider) AS last_success\n  FROM runs r JOIN steps s ON s.id = r.step_id\n  JOIN agentic_step_kinds k ON k.version = 1 AND k.kind = s.kind\n  WHERE r.finished_at BETWEEN TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second' AND TIMEZONE('UTC', NOW()) AND r.state IN ('failed','succeeded')\n    AND r.agent_provider <> ''\n), failures AS (\n  SELECT o.agent_provider, o.finished_at, COALESCE(NULLIF(TRIM(d.problem_code),''),c.classification,'') AS code\n  FROM outcomes o LEFT JOIN run_diagnostics d ON d.run_id = o.id\n  LEFT JOIN run_failure_classifications c ON c.run_id = o.id\n  WHERE o.state = 'failed' AND (o.last_success IS NULL OR o.finished_at > o.last_success)\n)\nSELECT agent_provider, COUNT(*) AS failures, SUM(CASE WHEN code = 'agent_start_failed' THEN 1 ELSE 0 END) AS start_failures,\n  MIN(finished_at) AS first_failure\nFROM failures WHERE code NOT IN ('provider_usage_limit','rate_limited') GROUP BY agent_provider\nHAVING (COUNT(*) >= ? AND MIN(finished_at) <= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second') OR SUM(CASE WHEN code = 'agent_start_failed' THEN 1 ELSE 0 END) >= ?",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "window_seconds",
+          "type": "integer",
+          "value": 2592000
+        },
+        {
+          "name": "max_failures",
+          "type": "integer",
+          "value": 5
+        },
+        {
+          "name": "duration_seconds",
+          "type": "integer",
+          "value": 3600
+        },
+        {
+          "name": "max_start_failures",
+          "type": "integer",
+          "value": 2
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "failures",
+          "start_failures",
+          "first_failure"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "landing_progress",
+      "identity_columns": [
+        "job_id"
+      ],
+      "sql": "WITH candidates AS (\n  SELECT j.id, j.state, j.approved_at FROM jobs j JOIN repositories repo ON repo.id = j.repository_id\n  WHERE j.state IN ('approved','landing') AND NOT j.manual_paused\n    AND COALESCE(j.needs_attention_reason,'') NOT IN ('upstream_pr_changes_requested','unapplied_chat_feedback')\n    AND COALESCE(CAST(j.landing_queue_blocked_reason AS TEXT),'') IN ('','{}','[]','null','\"\"','false')\n    AND COALESCE(CAST(j.landing_queue_blocker_job_ids AS TEXT),'[]') IN ('[]','null')\n    AND COALESCE(CAST(j.landing_queue_waiting_job_ids AS TEXT),'[]') IN ('[]','null')\n    AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.job_id = j.id AND r.state IN ('queued','running'))\n    AND NOT EXISTS (SELECT 1 FROM work_intents i WHERE i.scope_type = 'job' AND i.scope_id = j.id\n      AND i.state = 'waiting' AND i.wait_reason IS NOT NULL)\n    AND NOT EXISTS (SELECT 1 FROM work_units u WHERE u.state IN ('queued','running','blocked')\n      AND ((u.scope_type = 'epic' AND u.scope_id = j.epic_id) OR EXISTS\n        (SELECT 1 FROM work_unit_members m WHERE m.work_unit_id = u.id AND m.job_id = j.id)))\n    AND (j.state <> 'approved' OR (SELECT COUNT(DISTINCT l.lock_key)\n      FROM work_unit_locks l JOIN work_units u ON u.id = l.work_unit_id\n      WHERE l.released_at IS NULL AND u.state IN ('queued','running','blocked')\n        AND u.kind IN ('job_bundle_validation','merge_train_validation','job_bundle','merge_train','external_pr_merge','landing_validation','auto_merge') AND l.lock_key IN (COALESCE(j.landing_queue_lock_key,CONCAT('landing:repository:',j.repository_id)), CONCAT(CONCAT('landing:repository:',j.repository_id),':lane:2',COALESCE(SUBSTRING(j.landing_queue_lock_key, CHAR_LENGTH(CONCAT('landing:repository:',j.repository_id)) + 1),'')), CONCAT(CONCAT('landing:repository:',j.repository_id),':lane:3',COALESCE(SUBSTRING(j.landing_queue_lock_key, CHAR_LENGTH(CONCAT('landing:repository:',j.repository_id)) + 1),'')), CONCAT(CONCAT('landing:repository:',j.repository_id),':lane:4',COALESCE(SUBSTRING(j.landing_queue_lock_key, CHAR_LENGTH(CONCAT('landing:repository:',j.repository_id)) + 1),'')), CONCAT(CONCAT('landing:repository:',j.repository_id),':lane:5',COALESCE(SUBSTRING(j.landing_queue_lock_key, CHAR_LENGTH(CONCAT('landing:repository:',j.repository_id)) + 1),'')))\n    ) < repo.landing_concurrency)\n), progress AS (\n  SELECT id AS job_id, approved_at AS stamp FROM candidates\n  UNION ALL SELECT c.id, r.updated_at FROM candidates c JOIN runs r ON r.job_id = c.id\n  UNION ALL SELECT c.id, w.updated_at FROM candidates c JOIN workflows w ON w.job_id = c.id\n  UNION ALL SELECT c.id, u.updated_at FROM candidates c JOIN work_unit_members m ON m.job_id = c.id\n    JOIN work_units u ON u.id = m.work_unit_id\n)\nSELECT c.id AS job_id, c.state, MAX(p.stamp) AS last_progress FROM candidates c JOIN progress p ON p.job_id = c.id\nGROUP BY c.id, c.state HAVING MAX(p.stamp) <= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second'",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "idle_seconds",
+          "type": "integer",
+          "value": 7200
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "last_progress"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "paused_rebase_holds",
+      "identity_columns": [
+        "work_unit_id"
+      ],
+      "sql": "WITH RECURSIVE paused AS (\n  SELECT u.id, w.job_id FROM work_units u JOIN workflows w ON w.id = u.workflow_id\n  WHERE u.state = 'blocked' AND u.blocked_reason = 'manual_pause' AND u.kind IN ('rebase','stack_rebase')\n    AND COALESCE(u.blocked_at,u.updated_at) <= TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second'\n), seeds AS (\n  SELECT id AS unit_id, job_id FROM paused\n  UNION SELECT p.id, m.job_id FROM paused p JOIN work_unit_members m ON m.work_unit_id = p.id\n), links AS (\n  SELECT c.id AS child_id, p.id AS parent_id FROM jobs c JOIN jobs p ON p.id = c.parent_job_id\n  WHERE c.epic_id = p.epic_id OR (c.epic_id IS NULL AND p.epic_id IS NULL)\n    OR (c.repository_id = p.repository_id AND EXISTS (\n      SELECT 1 FROM epic_dependencies d JOIN epics a ON a.id = d.epic_id JOIN epics b ON b.id = d.depends_on_epic_id\n      WHERE a.id = c.epic_id AND b.id = p.epic_id AND b.state <> 'done'\n        AND a.epic_dependency_policy = 'linear' AND b.epic_dependency_policy = 'linear')\n      AND EXISTS (SELECT 1 FROM features f WHERE f.slug = 'early_epic_dependency_execution' AND f.enabled\n        AND (NOT f.experimental OR EXISTS (SELECT 1 FROM app_settings WHERE singleton_key = 1 AND beta_mode_enabled))))\n), ancestors AS (\n  SELECT unit_id, job_id FROM seeds\n  UNION SELECT a.unit_id, l.parent_id FROM ancestors a JOIN links l ON l.child_id = a.job_id\n), stack_jobs AS (\n  SELECT a.unit_id, a.job_id FROM ancestors a LEFT JOIN links l ON l.child_id = a.job_id WHERE l.child_id IS NULL\n  UNION SELECT s.unit_id, c.id FROM stack_jobs s JOIN links l ON l.parent_id = s.job_id JOIN jobs c ON c.id = l.child_id\n    WHERE c.state <> 'closed' AND TRIM(c.branch_name) <> '' AND (c.pr_number IS NOT NULL OR c.external_pr_number IS NOT NULL)\n)\nSELECT s.unit_id AS work_unit_id, COUNT(*) AS held_count, MIN(j.id) AS held_job_id\nFROM stack_jobs s JOIN jobs j ON j.id = s.job_id WHERE j.state IN ('approved','landing') GROUP BY s.unit_id",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "min_age_seconds",
+          "type": "integer",
+          "value": 3600
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "held_count",
+          "held_job_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "proved_unreachable",
+      "identity_columns": [
+        "item_id",
+        "issue_kind"
+      ],
+      "sql": "WITH watched AS (\n  SELECT 'active_work_unit_terminal_workflow_locks' AS issue_kind, 'active-unit-terminal-workflow-locks' AS item_id\n  UNION ALL SELECT 'active_work_unit_without_workflow' AS issue_kind, 'active-unit-without-workflow' AS item_id\n  UNION ALL SELECT 'closed_job_requested_work_intent' AS issue_kind, 'closed-job-open-intent' AS item_id\n  UNION ALL SELECT 'terminal_work_unit_active_children' AS issue_kind, 'terminal-parent-active-children' AS item_id\n  UNION ALL SELECT 'terminal_work_unit_active_locks' AS issue_kind, 'terminal-unit-holds-locks' AS item_id\n  UNION ALL SELECT 'urgent_blocked_landing_slot' AS issue_kind, 'urgent-blocked-landing-slot' AS item_id\n)\nSELECT w.item_id, w.issue_kind, COUNT(*) AS sightings, MAX(e.occurred_at) AS last_seen\nFROM watched w JOIN work_engine_reconciler_activity_events e ON e.issue_kind = w.issue_kind\nWHERE e.occurred_at BETWEEN TIMEZONE('UTC', NOW()) - ? * INTERVAL '1 second' AND TIMEZONE('UTC', NOW()) GROUP BY w.item_id, w.issue_kind",
+      "consistency": "snapshot",
+      "parameters": [
+        {
+          "name": "window_seconds",
+          "type": "integer",
+          "value": 86400
+        }
+      ],
+      "settings": {
+        "evidence_columns": [
+          "sightings",
+          "last_seen"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

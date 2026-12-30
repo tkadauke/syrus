@@ -52,7 +52,7 @@ models:
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: try_dispatch!
-    sha: 2a37fc567e200500
+    sha: e3a8f86dfb7e7a6e
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: blocker_reason
@@ -64,7 +64,7 @@ models:
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: try_dispatch!
-    sha: b8e6cd76e3a90fbd
+    sha: 5632f56ac03e9202
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: blocker_reason

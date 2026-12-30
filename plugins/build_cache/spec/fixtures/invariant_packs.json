@@ -1,0 +1,20 @@
+{
+  "build_cache_clear_requests": {
+    "valid": {
+      "confirmed_at": 1,
+      "cancelled_at": null
+    },
+    "invalid": {
+      "confirmed_at": 1,
+      "cancelled_at": 2
+    }
+  },
+  "build_cache_repository_settings": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  }
+}

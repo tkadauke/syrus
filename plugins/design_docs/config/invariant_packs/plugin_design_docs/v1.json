@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "id": "plugin_design_docs",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "design_doc_agent_runs",
+      "sql": "SELECT x.id AS row_id FROM design_doc_agent_runs x WHERE x.started_at > x.finished_at",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_anchors",
+      "sql": "SELECT x.id AS row_id FROM design_doc_anchors x WHERE x.start_offset > x.end_offset",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_collaborators",
+      "sql": "SELECT x.id AS row_id FROM design_doc_collaborators x LEFT JOIN design_docs p ON p.id = x.design_doc_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_comments",
+      "sql": "SELECT x.id AS row_id FROM design_doc_comments x LEFT JOIN design_doc_threads p ON p.id = x.design_doc_thread_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_repositories",
+      "sql": "SELECT x.id AS row_id FROM design_doc_repositories x LEFT JOIN design_docs p ON p.id = x.design_doc_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_suggestions",
+      "sql": "SELECT x.id AS row_id FROM design_doc_suggestions x LEFT JOIN design_docs p ON p.id = x.design_doc_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_threads",
+      "sql": "SELECT x.id AS row_id FROM design_doc_threads x LEFT JOIN design_docs p ON p.id = x.design_doc_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_doc_versions",
+      "sql": "SELECT x.id AS row_id FROM design_doc_versions x WHERE x.version_number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "design_docs",
+      "sql": "SELECT x.id AS row_id FROM design_docs x WHERE x.owner_user_id IS NULL OR x.owner_user_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

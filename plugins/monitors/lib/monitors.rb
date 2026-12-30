@@ -7,7 +7,10 @@ module Monitors
     "alert_policy" => "Filters::Chips::Monitors::AlertPolicy"
   }.freeze
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "monitors" do
+    provides "data_invariants:rule_pack" => "Monitors"
     requires_syrus nil
     experimental true
     display_name "Monitors"

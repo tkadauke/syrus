@@ -44,6 +44,7 @@ module SystemAlerts
     out.concat(provider_auth_alerts(user, provider_availability)) if user
     out << codex_usage(user, availability: provider_availability["codex"]) if user
     out.concat(admin_alerts) if include_admin_alerts
+    out.concat(Invariants::MonitorBridge.alerts(user)) if include_admin_alerts
     sort_alerts(out)
   end
   private_class_method :alerts_for

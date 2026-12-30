@@ -1,7 +1,7 @@
 # Data Invariants
 
 Data Invariants stores rules for finding inconsistent records. Each row returned
-by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against external targets.
+by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against the local MySQL primary or external targets.
 Enabled rules run on a schedule. Checks use saved SQL. Job filing is opt-in.
 
 ## Enable and inspect
@@ -292,10 +292,99 @@ A waiver or acceptance of legacy data requires a reason. Further detections
 still count and preserve that decision. Only verified absence ends the episode.
 If the same violation returns, a new episode starts without the earlier waiver or acceptance.
 
+## Register the local database after deployment
+
+Deployment registers no target and starts no checks. The local adapter supports
+a Rails MySQL primary over TCP. SQLite and socket-only configurations cannot
+use this adapter.
+
+1. Enable MySQL DB Browser alongside Credential Store and Data Invariants.
+   Create a dedicated MySQL account with SELECT only on the columns the rules
+   require. Use a different username from the Rails application. Check its
+   effective grants, including roles.
+2. Save one MySQL DB Browser connection for that reader. Match the Rails
+   primary host, port (default 3306) and default database exactly. Leave writes
+   disabled. Store the password in Credential Store and allow the registering
+   administrator to use it through the admin surface.
+3. Set `SYRUS_INVARIANTS_READER_CREDENTIAL_ID` to the numeric Credential Store
+   ID on the web, worker and console processes and restart them. Keep the
+   password out of this setting. The browser connection ID is a different number.
+4. As that administrator, open **Data Invariants → Database targets**. Choose
+   **Syrus**, enter a name and select **Save target**. If the option is absent,
+   check the adapter, reader configuration, plugin states and credential access.
+   No credential override is accepted on the target.
+5. Open the target to test a query. The reader is checked again when queries
+   run. A missing or mismatched reader blocks execution. Rails write credentials
+   are never a fallback.
+
+Bundled rule packs are opt-in. Each release has a positive version and a SHA-256
+checksum. Loading a release checks its file and definitions. Installing it
+samples the queries and stages saved versions as one transaction. A rule keeps
+its target-scoped name `pack_id/rule_id` across releases. Repeating the same
+release is safe. A changed checksum at the same version, a downgrade, removed
+rule, conflicting manual edit or failed sample prevents installation. Review
+the staged versions before activating each one. Existing active versions
+continue running until explicitly replaced.
+
+Each enabled plugin that owns database tables can contribute a versioned
+MySQL pack named `plugin_<plugin name>`. For example, `plugin_monitors`
+version 1 checks monitor runs and deployment events. Disabling or removing
+the contributor blocks installation, activation and execution of its rules.
+You can still inspect saved versions, checks and violations in Data Invariants.
+Previously enabled rules can run again when the contributor returns.
+The separate SQLite search indexes have offline checks only.
+
+The optional compatibility bridge is off by default. To show existing
+Data Invariants findings alongside the legacy monitor, set
+`SYRUS_INVARIANT_MONITOR_BRIDGE=1` on the web processes and restart them.
+It requires the enabled plugin and administrator access to violations.
+The admin banner links to [Data Invariants](/data_invariants/violations).
+The unfiltered `GET /api/v1/admin/invariants` includes a `data_invariants`
+summary and up to 100 newest open episodes from enabled, valid rules on
+the local Syrus target. The count covers all matching episodes. Waived
+and accepted legacy findings are omitted. The compatibility API reports
+informational findings as warnings. Use each episode's `details.path` to
+inspect it with normal Data Invariants permissions.
+
+The bridge reads stored results. It does not register a target, activate
+checks, enable automatic Job filing or replace the legacy monitor. The
+`only` and `job_id` filters continue to query legacy checks, and
+`include_resolved=true` still returns legacy history. During comparison
+both monitors may report the same problem. Review overlap, missed findings,
+false positives and query load before deciding whether to change production
+monitoring. To roll back, unset the variable and restart the web processes.
+Both histories and the independent rule schedules remain intact.
+
+The optional MySQL pack `syrus_relational` version 1 checks approval records,
+unreleased locks, active work under terminal parents, idle Workflows,
+running Jobs without active Workflows, failed or abandoned dependencies
+and stranded landing ownership. Lock leaks and stalled landing lanes have
+a 15-minute grace period. Blockers get one hour and idle work gets two
+hours, extended to three days for a running Job whose last Workflow is
+blocked. Terminal WorkUnit lock ownership is also reported immediately,
+once per owner. Each rule requests a full scan every hour to catch changes
+to related records.
+
+Version 1 of `syrus_operational` for MySQL and
+`syrus_operational_postgresql` for PostgreSQL checks for circular waits
+lasting 15 minutes, repeated failures within an hour, provider outages
+over the last 30 days, two hours without landing progress, and paused
+rebases holding approved or landing Jobs for an hour. It also reports
+reconciler events from the last 24 hours that formal proofs say should
+never occur. Each successful complete scan can resolve missing identities.
+
+Provider outages count failures and successes from the agentic steps
+currently available on the target. Enabling or disabling a plugin can
+change which runs count across the full 30-day window.
+
+Use a database with the current Syrus schema. Refresh the landing queue
+snapshot before checking branch capacity. Retry checks need three hours
+of failure history written by upgraded workers to cover the full lookback.
+
 ## Definitions
 
-Choose the adapter explicitly. Use `syrus` for the local database without a
-credential. For `mysql` or `postgresql`, reference an active Credential Store
+Choose the adapter explicitly. Use `syrus` for the local MySQL primary with the
+instance reader described above. For `mysql` or `postgresql`, reference an active Credential Store
 record by numeric ID. Keep connection strings, usernames and passwords in
 Credential Store. Never put secrets in SQL or names.
 
@@ -307,7 +396,7 @@ The inventory endpoints remain read-only.
 ### Query contract
 
 Publication requires a working read-only adapter. MySQL and PostgreSQL support
-validation. A local target can be inventoried but cannot yet validate a query.
+validation, including the local MySQL reader.
 Use a unique output alias for each declared column. Return exactly the declared
 identity, evidence and cursor columns, including when no rows match.
 

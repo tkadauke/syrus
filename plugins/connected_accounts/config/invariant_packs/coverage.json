@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "owner": "connected_accounts",
+  "tables": {
+    "connected_accounts_accounts": "plugin_connected_accounts/v1/connected_accounts_accounts",
+    "connected_accounts_oauth_states": "plugin_connected_accounts/v1/connected_accounts_oauth_states",
+    "connected_accounts_provider_configs": "plugin_connected_accounts/v1/connected_accounts_provider_configs"
+  }
+}

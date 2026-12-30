@@ -1,0 +1,819 @@
+---
+question_owner:
+  valid:
+  - chat_session_id: 7
+  - run_id: 8
+    response_chat_session_id: 7
+  invalid:
+  - response_chat_session_id: 7
+  - chat_session_id: 7
+    run_id: 8
+loop_owner:
+  valid:
+  - chat_session_id: 7
+    user_id: 8
+  invalid:
+  - chat_session_id: 7
+    user_id: 6
+  related:
+    chat_sessions:
+    - id: 7
+      user_id: 8
+goal_slot:
+  valid:
+  - status: paused
+    active_slot: active
+  - status: completed
+  invalid:
+  - status: active
+  - status: completed
+    active_slot: active
+loop_slot:
+  valid:
+  - status: paused
+    active_slot: active
+  - status: completed
+  invalid:
+  - status: active
+  - status: completed
+    active_slot: active
+build_request:
+  valid:
+  - runtime_image_build_request_id: 7
+    runtime_image_build_attempt_id: 8
+  invalid:
+  - runtime_image_build_request_id: 6
+    runtime_image_build_attempt_id: 8
+  related:
+    runtime_image_build_attempts:
+    - id: 8
+      runtime_image_build_request_id: 7
+duration_percentiles:
+  valid:
+  - sample_count: 0
+  - sample_count: 5
+    p50_duration_seconds: 2
+    p90_duration_seconds: 2
+    p99_duration_seconds: 4
+  invalid:
+  - p50_duration_seconds: 5
+    p90_duration_seconds: 4
+  - p90_duration_seconds: 3
+    p99_duration_seconds: 1
+  - sample_count: -1
+retention_window:
+  valid:
+  - retention_key: example
+  - retention_seconds: 1
+  invalid:
+  - retention_seconds: 0
+  - retention_seconds: -1
+bridge_identity:
+  valid:
+  - user_id: 5
+  - user_id: 5
+    chat_session_id: 7
+  invalid:
+  - user_id: 6
+    chat_session_id: 7
+  related:
+    chat_sessions:
+    - id: 7
+      user_id: 5
+job_lifecycle:
+  valid:
+  - state: closed
+    finished_at: '2026-01-01 00:00:00'
+  - state: queued
+  invalid:
+  - state: closed
+  - state: running
+    parent_job_id: 2
+approval_pair:
+  valid:
+  - state: queued
+  - approved_at: '2026-01-01 00:00:00'
+    approved_via: operator
+  invalid:
+  - approved_at: '2026-01-01 00:00:00'
+  - approved_via: operator
+landing_cache:
+  valid:
+  - landing_queue_entry_position: 2
+  - landing_queue_position: 1
+    landing_queue_entry_position: 2
+    landing_queue_cached_at: '2026-01-01 00:00:00'
+    landing_queue_entry_key: job
+  invalid:
+  - landing_queue_position: 1
+epic_completion:
+  valid:
+  - state: archived
+  - state: done
+    done_at: '2026-01-01 00:00:00'
+  invalid:
+  - state: done
+job_target:
+  valid:
+  - depends_on_job_id: 9
+  - depends_on_epic_id: 9
+  - unresolved_chat_proposal_id: 9
+  - unresolved_owner: a
+    unresolved_repo: b
+    unresolved_number: 1
+  invalid:
+  - job_id: 8
+  - depends_on_job_id: 8
+    job_id: 8
+  - depends_on_job_id: 8
+    depends_on_epic_id: 7
+  - unresolved_number: 1
+epic_target:
+  valid:
+  - depends_on_job_id: 9
+  - depends_on_epic_id: 9
+  - unresolved_chat_proposal_id: 9
+  invalid:
+  - epic_id: 8
+  - depends_on_epic_id: 8
+    epic_id: 8
+  - depends_on_job_id: 8
+    depends_on_epic_id: 7
+intent_completion:
+  valid:
+  - state: waiting
+  - state: cancelled
+    cancelled_at: '2026-01-01 00:00:00'
+  invalid:
+  - state: satisfied
+  - state: cancelled
+attempt_owner:
+  valid:
+  - work_intent_id: 8
+    kind: initial
+  invalid:
+  - work_intent_id: 8
+    kind: rebase
+  - work_intent_id: 8
+    kind: initial
+    parent_work_unit_id: 2
+  related:
+    work_intents:
+    - id: 8
+      kind: initial
+workflow_scope:
+  valid:
+  - scope_type: job
+    scope_id: 8
+  - scope_type: epic
+    scope_id: 7
+    workflow_id: 9
+  invalid:
+  - scope_type: job
+    scope_id: 7
+    workflow_id: 9
+  related:
+    workflows:
+    - id: 9
+      job_id: 8
+primary_member:
+  valid:
+  - work_unit_id: 9
+    job_id: 6
+    role: member
+  invalid:
+  - work_unit_id: 9
+    job_id: 7
+    role: primary
+  related:
+    work_unit_members:
+    - id: 0
+      work_unit_id: 9
+      job_id: 5
+      role: primary
+mutex_projection:
+  valid:
+  - lock_key: a
+    active_lock_key: a
+  - lock_key: b
+    released_at: '2026-01-01 00:00:00'
+  invalid:
+  - lock_key: a
+  - lock_key: b
+    active_lock_key: c
+  - released_at: '2026-01-01 00:00:00'
+    active_lock_key: d
+workflow_completion:
+  valid:
+  - state: blocked
+  - state: failed
+    finished_at: '2026-01-01 00:00:00'
+  invalid:
+  - state: succeeded
+step_successor:
+  valid:
+  - workflow_id: 8
+    next_step_id: 9
+  - workflow_id: 8
+  invalid:
+  - workflow_id: 7
+    next_step_id: 9
+  - workflow_id: 8
+    next_step_id: 2
+  related:
+    steps:
+    - id: 9
+      workflow_id: 8
+run_owner:
+  valid:
+  - {step_id: 8, job_id: 5, user_id: 2}
+  invalid:
+  - {step_id: 8, job_id: 4, user_id: 2}
+  - {step_id: 8, job_id: 5, user_id: 3}
+  related:
+    steps:
+    - {id: 8, workflow_id: 9}
+    workflows:
+    - {id: 9, job_id: 5, user_id: 2}
+run_account:
+  valid:
+  - {user_id: 2, agent_provider: codex}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 7}
+  invalid:
+  - {user_id: 3, agent_provider: codex, provider_account_id: 7}
+  - {user_id: 2, agent_provider: claude, provider_account_id: 7}
+  - {user_id: 2, agent_provider: CODEX, provider_account_id: 7}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 8}
+  related:
+    provider_accounts:
+    - {id: 7, user_id: 2, provider_key: codex}
+workflow_account:
+  valid:
+  - {user_id: 2, agent_provider: codex}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 7}
+  invalid:
+  - {user_id: 3, agent_provider: codex, provider_account_id: 7}
+  - {user_id: 2, agent_provider: claude, provider_account_id: 7}
+  - {user_id: 2, agent_provider: CODEX, provider_account_id: 7}
+  - {user_id: 2, agent_provider: codex, provider_account_id: 8}
+  related:
+    provider_accounts:
+    - {id: 7, user_id: 2, provider_key: codex}
+queue_reachability:
+  valid:
+  - step_id: 8
+    state: queued
+  - step_id: 7
+    state: cancelled
+  invalid:
+  - step_id: 7
+    state: queued
+  - step_id: 6
+    state: queued
+  related:
+    steps:
+    - id: 8
+      state: queued
+      workflow_id: 9
+    - id: 7
+      state: queued
+      workflow_id: 10
+    - id: 6
+      state: skipped
+      workflow_id: 9
+    workflows:
+    - id: 9
+      state: running
+    - id: 10
+      state: failed
+train_backing:
+  valid:
+  - epic_id: 5
+  - priority: medium
+  invalid:
+  - state: building
+  - epic_id: 5
+    priority: medium
+train_repository:
+  valid:
+  - job_id: 8
+    merge_train_id: 7
+  - job_id: 10
+    merge_train_id: 7
+  invalid:
+  - job_id: 9
+    merge_train_id: 7
+  related:
+    repositories:
+    - id: 5
+    - id: 6
+    - id: 4
+      upstream_repository_id: 5
+    jobs:
+    - id: 10
+      repository_id: 4
+    - id: 8
+      repository_id: 5
+    - id: 9
+      repository_id: 6
+    merge_trains:
+    - id: 7
+      repository_id: 5
+landing_capacity:
+  valid:
+  - landing_concurrency: 1
+  - landing_concurrency: 5
+  invalid:
+  - landing_concurrency: 0
+  - landing_concurrency: 6
+turn_budget:
+  valid:
+  - agent_max_turns: 0
+  - agent_max_turns: 1000
+  invalid:
+  - agent_max_turns: -1
+  - agent_max_turns: 1001
+folder_ownership:
+  valid:
+  - kind: builtin
+  - kind: user_defined
+    user_id: 8
+  invalid:
+  - kind: builtin
+    user_id: 8
+  - kind: user_defined
+probe_slot:
+  valid:
+  - status: queued
+    in_flight: 1
+  - status: blocked
+  invalid:
+  - status: running
+  - status: failed
+    in_flight: 1
+review_lineage:
+  valid:
+  - run_id: 7
+    step_id: 8
+    workflow_id: 9
+  invalid:
+  - run_id: 7
+    step_id: 5
+    workflow_id: 9
+  - run_id: 7
+    step_id: 8
+    workflow_id: 4
+  related:
+    runs:
+    - id: 7
+      step_id: 8
+      job_id: 6
+    steps:
+    - id: 8
+      workflow_id: 9
+capture_lineage:
+  valid:
+  - run_id: 7
+    step_id: 8
+    workflow_id: 9
+  invalid:
+  - run_id: 7
+    step_id: 5
+    workflow_id: 9
+  - run_id: 7
+    step_id: 8
+    workflow_id: 4
+  related:
+    runs:
+    - id: 7
+      step_id: 8
+      job_id: 6
+    steps:
+    - id: 8
+      workflow_id: 9
+checkpoint_lineage:
+  valid:
+  - run_id: 7
+    step_id: 8
+    workflow_id: 9
+    job_id: 6
+  invalid:
+  - run_id: 7
+    step_id: 5
+    workflow_id: 9
+    job_id: 6
+  - run_id: 7
+    step_id: 8
+    workflow_id: 4
+    job_id: 6
+  - run_id: 7
+    step_id: 8
+    workflow_id: 9
+    job_id: 4
+  related:
+    runs:
+    - id: 7
+      step_id: 8
+      job_id: 6
+    steps:
+    - id: 8
+      workflow_id: 9
+override_binding:
+  valid:
+  - job_id: 8
+    workflow_id: 7
+    step_id: 6
+    evidence_digest: abc
+    candidate_head_sha: def
+    plan_version: v1
+  - job_id: 8
+    workflow_id: 7
+    step_id:
+    evidence_digest: abc
+    candidate_head_sha: def
+    plan_version: v1
+  invalid:
+  - job_id: 9
+    workflow_id: 7
+    step_id: 6
+    evidence_digest: abc
+    candidate_head_sha: def
+    plan_version: v1
+  - job_id: 8
+    workflow_id:
+    step_id: 6
+    evidence_digest: abc
+    candidate_head_sha: def
+    plan_version: v1
+  - job_id: 8
+    workflow_id: 7
+    step_id: 6
+    evidence_digest: abc
+    candidate_head_sha: def
+    plan_version:
+  - job_id: 8
+    workflow_id: 7
+    step_id: 6
+    evidence_digest: ''
+    candidate_head_sha: def
+    plan_version: v1
+  related:
+    workflows:
+    - id: 7
+      job_id: 8
+    steps:
+    - id: 6
+      workflow_id: 7
+snapshot_creator:
+  valid:
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, tree_sha: def}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, fingerprint: xyz}
+  invalid:
+  - {workflow_id: 6, creator_step_id: 8, source_sha: abc, tree_sha: def}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: abc, tree_sha: ' ', fingerprint: ''}
+  - {workflow_id: 7, creator_step_id: 8, source_sha: ' ', tree_sha: def}
+  related:
+    steps:
+    - {id: 8, workflow_id: 7}
+grader_origin:
+  valid:
+  - run_id: 7
+    step_id: 8
+    workflow_id: 5
+  - workflow_id: 5
+  invalid:
+  - run_id: 7
+    step_id: 4
+  - step_id: 8
+    workflow_id: 6
+  related:
+    runs:
+    - id: 7
+      step_id: 8
+    steps:
+    - id: 8
+      workflow_id: 5
+workflow_key:
+  valid:
+  - key: result
+  invalid:
+  - key: "  "
+step_key:
+  valid:
+  - key: result
+  invalid:
+  - key: "  "
+turn_anchor:
+  valid:
+  - turn_in_flight: 1
+    current_turn_message_id: 8
+  - turn_in_flight: 1
+  invalid:
+  - turn_in_flight: 1
+    current_turn_message_id: 8
+  - turn_in_flight: 0
+    current_turn_message_id: 9
+  - turn_in_flight: 1
+    current_turn_message_id: 7
+  related:
+    chat_messages:
+    - id: 8
+      chat_session_id: 101
+    - id: 9
+      chat_session_id: 2
+turn_message:
+  valid:
+  - chat_session_id: 7
+    chat_turn_message_id: 8
+  invalid:
+  - chat_session_id: 6
+    chat_turn_message_id: 8
+  - chat_session_id: 7
+    chat_turn_message_id: 2
+  related:
+    chat_messages:
+    - id: 8
+      chat_session_id: 7
+retry_messages:
+  valid:
+  - chat_session_id: 7
+    root_user_message_id: 8
+    user_message_id: 8
+  invalid:
+  - chat_session_id: 7
+    root_user_message_id: 9
+    user_message_id: 8
+  - chat_session_id: 7
+    root_user_message_id: 8
+    user_message_id: 9
+  - chat_session_id: 7
+    root_user_message_id: 8
+    user_message_id: 8
+    retry_message_id: 9
+  related:
+    chat_messages:
+    - id: 8
+      chat_session_id: 7
+    - id: 9
+      chat_session_id: 6
+goal_owner:
+  valid:
+  - chat_session_id: 7
+    user_id: 8
+  invalid:
+  - chat_session_id: 7
+    user_id: 6
+  related:
+    chat_sessions:
+    - id: 7
+      user_id: 8
+bridge_owner:
+  valid:
+  - origin_chat_session_id: 7
+    target_chat_session_id: 8
+  invalid:
+  - origin_chat_session_id: 7
+    target_chat_session_id: 9
+  related:
+    chat_sessions:
+    - id: 7
+      user_id: 5
+    - id: 8
+      user_id: 5
+    - id: 9
+      user_id: 6
+compaction_boundary:
+  valid:
+  - chat_session_id: 7
+    compacted_through_message_id: 8
+  invalid:
+  - chat_session_id: 6
+    compacted_through_message_id: 8
+  related:
+    chat_messages:
+    - id: 8
+      chat_session_id: 7
+credential_generation:
+  valid:
+  - credential_generation: 1
+    recovered_credential_generation: 0
+  - credential_generation: 2
+    recovered_credential_generation: 2
+  invalid:
+  - credential_generation: 1
+    recovered_credential_generation: 2
+connection_port:
+  valid:
+  - port: 1
+  - port: 65535
+  invalid:
+  - port: 0
+  - port: 65536
+cluster_endpoint:
+  valid:
+  - label: test
+    api_server_url: https://example.org
+  invalid:
+  - label: test
+    api_server_url: " "
+lease_budget:
+  valid:
+  - used_count: 2
+    max_uses: 2
+  - used_count: 9
+  invalid:
+  - used_count: 2
+    max_uses: 1
+  - used_count: -1
+  - used_count: 0
+    max_uses: 0
+permission_leases_revocation:
+  valid:
+  - revoked_at: '2026-01-01 00:00:00'
+    revoked_by_user_id: 7
+  - owner_user_id: 8
+  invalid:
+  - revoked_at: '2026-01-01 00:00:00'
+  - revoked_by_user_id: 7
+approval_provider_delegations_revocation:
+  valid:
+  - revoked_at: '2026-01-01 00:00:00'
+    revoked_by_user_id: 7
+  - owner_user_id: 8
+  invalid:
+  - revoked_at: '2026-01-01 00:00:00'
+  - revoked_by_user_id: 7
+control_slot:
+  valid:
+  - {runtime_session_id: 1, state: active, mode: input, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: build, active_group_key: '1:build_lifecycle'}
+  - {runtime_session_id: 2, state: active, mode: lifecycle, active_group_key: '2:build_lifecycle'}
+  - {runtime_session_id: 1, state: active, mode: observe_only}
+  - {runtime_session_id: 1, state: expired, mode: build}
+  invalid:
+  - {runtime_session_id: 1, state: active, mode: build}
+  - {runtime_session_id: 1, state: active, mode: build, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: lifecycle, active_group_key: '2:build_lifecycle'}
+  - {runtime_session_id: 1, state: active, mode: input, active_group_key: '1:INPUT'}
+  - {runtime_session_id: 1, state: released, mode: input, active_group_key: '1:input'}
+  - {runtime_session_id: 1, state: active, mode: observe_only, active_group_key: '1:input'}
+invocation_result:
+  valid:
+  - state: issued
+  - state: failed
+    result_status: failed
+    executed_at: '2026-01-01 00:00:00'
+  invalid:
+  - state: succeeded
+    result_status: failed
+    executed_at: '2026-01-01 00:00:00'
+  - state: failed
+    result_status: failed
+action_history:
+  valid:
+  - chat_pending_action_id: 7
+  - chat_pending_action_id: 7
+    pending_action_item_id: 8
+  invalid:
+  - chat_pending_action_id: 6
+    pending_action_item_id: 8
+  related:
+    pending_action_items:
+    - id: 8
+      chat_pending_action_id: 7
+recovery_history:
+  valid:
+  - source_step_id: 7
+    source_workflow_id: 8
+  - source_workflow_id: 8
+  invalid:
+  - source_step_id: 7
+    source_workflow_id: 9
+  - resulting_step_id: 7
+    resulting_workflow_id: 9
+  related:
+    steps:
+    - id: 7
+      workflow_id: 8
+archive_totals:
+  valid:
+  - row_count: 0
+    byte_size: 0
+  invalid:
+  - row_count: -1
+  - byte_size: -1
+query_counts:
+  valid:
+  - sql_count: 0
+  - slow_sql_count: 2
+  invalid:
+  - sql_count: -1
+  - slow_sql_count: -1
+epic_scope:
+  valid:
+  - epic_id: 7
+    user_id: 5
+    repository_id: 8
+  - epic_id: 7
+    user_id: 5
+    repository_id: 9
+  invalid:
+  - epic_id: 7
+    user_id: 6
+    repository_id: 8
+  - epic_id: 7
+    user_id: 5
+    repository_id: 4
+  related:
+    epics:
+    - id: 7
+      user_id: 5
+      repository_id: 8
+    repositories:
+    - id: 8
+    - id: 9
+      upstream_repository_id: 8
+    - id: 4
+deployment_gate:
+  valid:
+  - satisfaction_mode: success
+  - satisfaction_mode: deployment_stage
+    depends_on_job_id: 5
+    required_deployment_stage_name: test
+  invalid:
+  - satisfaction_mode: deployment_stage
+    depends_on_job_id: 5
+  - satisfaction_mode: deployment_stage
+    required_deployment_stage_name: test
+  - satisfaction_mode: landed
+    required_deployment_stage_name: test
+train_completion:
+  valid:
+  - state: building
+  - state: failed
+    finished_at: '2026-01-01 00:00:00'
+  - state: landing
+    integration_sha: abc
+  invalid:
+  - state: succeeded
+  - state: landing
+review_binding:
+  valid:
+  - state: pending
+    reviewed_head_sha: abc
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+  - state: stale
+    reviewed_head_sha: abc
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+    submitted_at: '2026-01-01 00:00:00'
+    stale_at: '2026-01-01 00:00:00'
+  invalid:
+  - state: submitted
+    reviewed_head_sha: abc
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+  - state: failed
+    reviewed_head_sha: abc
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+  - state: stale
+    reviewed_head_sha: abc
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+  - state: pending
+    reviewed_head_sha: ''
+    reviewed_base_sha: def
+    canonical_diff_sha256: '123'
+activity_lineage:
+  valid:
+  - job_id: 5
+    workflow_id: 6
+    step_id: 7
+    run_id: 8
+  - job_id: 5
+  invalid:
+  - job_id: 9
+    workflow_id: 6
+    step_id: 7
+    run_id: 8
+  - job_id: 5
+    workflow_id: 9
+    step_id: 7
+    run_id: 8
+  - job_id: 5
+    workflow_id: 6
+    step_id: 9
+    run_id: 8
+  related:
+    runs:
+    - id: 8
+      step_id: 7
+    steps:
+    - id: 7
+      workflow_id: 6
+    workflows:
+    - id: 6
+      job_id: 5

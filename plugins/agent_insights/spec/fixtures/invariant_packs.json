@@ -1,0 +1,41 @@
+{
+  "agent_insight_audit_events": {
+    "valid": {
+      "insight_suggestion_id": 2
+    },
+    "invalid": {
+      "insight_suggestion_id": 3
+    },
+    "related": {
+      "agent_insight_suggestions": {
+        "id": 2
+      }
+    }
+  },
+  "agent_insight_schedule_configs": {
+    "valid": {
+      "min_jobs_since_last_run": 1,
+      "max_jobs_since_last_run": 2
+    },
+    "invalid": {
+      "min_jobs_since_last_run": 2,
+      "max_jobs_since_last_run": 1
+    },
+    "additional_invalid": [
+      {
+        "min_jobs_since_last_run": 2,
+        "max_jobs_since_last_run": 2
+      }
+    ]
+  },
+  "agent_insight_suggestions": {
+    "valid": {
+      "accepted_at": 1,
+      "dismissed_at": null
+    },
+    "invalid": {
+      "accepted_at": 1,
+      "dismissed_at": 2
+    }
+  }
+}

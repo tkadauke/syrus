@@ -332,8 +332,9 @@ class LandingQueueProcessor
         "landing_queue_dependency_edges" => entry.dependency_edges
       }
       snapshot_changed = landing_queue_snapshot_changed?(before_snapshot, after_snapshot)
+      lock_key = landing_lane_keys_for(entry.job).first
 
-      if snapshot_changed || entry.job.landing_queue_cached_at.blank?
+      if snapshot_changed || entry.job.landing_queue_cached_at.blank? || entry.job.landing_queue_lock_key != lock_key
         entry.job.update_columns(
           landing_queue_position: after_snapshot.fetch("landing_queue_position"),
           landing_queue_entry_position: after_snapshot.fetch("landing_queue_entry_position"),
@@ -342,6 +343,7 @@ class LandingQueueProcessor
           landing_queue_blocker_job_ids: after_snapshot.fetch("landing_queue_blocker_job_ids"),
           landing_queue_waiting_job_ids: after_snapshot.fetch("landing_queue_waiting_job_ids"),
           landing_queue_dependency_edges: after_snapshot.fetch("landing_queue_dependency_edges"),
+          landing_queue_lock_key: lock_key,
           landing_queue_cached_at: now
         )
       end
@@ -382,6 +384,7 @@ class LandingQueueProcessor
       landing_queue_blocker_job_ids: nil,
       landing_queue_waiting_job_ids: nil,
       landing_queue_dependency_edges: nil,
+      landing_queue_lock_key: nil,
       landing_queue_cached_at: nil
     }
 
