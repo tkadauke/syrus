@@ -950,6 +950,12 @@ class ChatTurnJob < ApplicationJob
     @last_stop_request_polled_at = nil
     return if stop_requested?(force: true)
 
+    @transcript_filter ||= ToolTranscriptFilter.new
+    if @transcript_filter.omit?(tool_name, tool_use_id)
+      tool_input = {}
+      tool_result_content = ToolPayloadRedactor::REDACTED
+    end
+
     case kind.to_s
     when "thinking"
       block = { "type" => "thinking", "thinking" => thinking.to_s }

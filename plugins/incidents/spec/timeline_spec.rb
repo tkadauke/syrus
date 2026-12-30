@@ -91,6 +91,49 @@ RSpec.describe "Incident timeline", type: :request do
     publish("highlight", 409, **edited)
   end
 
+  it "keeps write arguments and read revisions out of reopened chat previews and full content" do
+    original = publish("comment", body: "Earlier personal detail")
+    edited = publish("edit", **original, body: "Current personal detail")
+    tools = Incidents::ChatToolSet.new
+    result = tools.handle("read_incident_timeline", { incident: incident.display_id }, { chat_session: chat })
+    payload = result.content.first.fetch(:text)
+    expect(payload).to include("Earlier personal detail", "Current personal detail")
+
+    turn = ChatTurnJob.new
+    turn.instance_variable_set(:@chat, chat)
+    sink = turn.method(:record_agent_event)
+    sink.call("read", kind: "tool_call", tool_name: "mcp__syrus-chat-sidecar__read_incident_timeline", tool_use_id: "read")
+    sink.call("write", kind: "tool_call", tool_name: "syrus-chat-sidecar.write_incident_timeline",
+      tool_use_id: "write", tool_input: { "body" => "Draft personal detail" })
+    # Some providers emit only the correlation ID on results.
+    sink.call("result", kind: "tool_result", tool_use_id: "read", tool_result_content: payload)
+    sink.call("other", kind: "tool_result", tool_name: "other", tool_use_id: "other", tool_result_content: "public")
+    publish("redact", **edited, reason: "personal")
+
+    messages = chat.messages.order(:id).to_a
+    expect(messages.size).to eq(4)
+    expect(messages.last.content.fetch("content")).to eq("public")
+    expect(messages.map(&:content).to_json).not_to include("personal detail")
+    expect(App::ChatMessagePayload.messages(messages, repository: repo).to_json).not_to include("personal detail")
+    messages.first(3).each do |message|
+      get "/api/v1/app/chats/#{chat.id}/messages/#{message.id}/content"
+      expect(response.status).to eq(200)
+      expect(response.body).not_to include("personal detail")
+    end
+  end
+
+  it "omits private workflow log excerpts and structured payloads, including unnamed results" do
+    run = Factories.job.initial_run
+    sink, flush = Steps::Base.new(run).send(:buffered_log_sink)
+    sink.call("private input", kind: "tool_call", tool_name: "syrus-mcp-sidecar.write_incident_timeline",
+      tool_input: { body: "private draft" }, tool_use_id: "write")
+    sink.call("private output", kind: "tool_result", tool_result_content: "private output", tool_use_id: "write")
+    sink.call("private read", kind: "tool_result", tool_name: "read_incident_timeline", tool_result_content: "private text")
+    flush.call
+    expect(run.job_logs.count).to eq(3)
+    expect(run.job_logs.pluck(:chunk, :tool_metadata).to_json).not_to include("private")
+  end
+
   it "masks secrets before publishing, rejects future events and removes mentions on revocation" do
     publish("event", 422, body: "Scheduled", occurred_at: 1.day.from_now.iso8601)
     publish("comment", body: "access_token=synthetic123 @user-#{peer.id}")
