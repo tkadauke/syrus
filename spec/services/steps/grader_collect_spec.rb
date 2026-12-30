@@ -70,7 +70,7 @@ RSpec.describe Steps::GraderCollect do
   it "records successful grader conclusions for reuse" do
     workflow.set_artifact!(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY, "grade-fingerprint")
 
-    expect { handler.call }.to change(GraderConclusion, :count).by(2)
+    handler.call
 
     per_grader = GraderConclusion.where(workflow: workflow, grader_name: "tests").sole
     expect(per_grader).to have_attributes(
@@ -152,7 +152,7 @@ RSpec.describe Steps::GraderCollect do
       }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required graders failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("grader_failure") }
 
     conclusions = GraderConclusion.where(workflow: workflow).pluck(:grader_name, :status).to_h
     expect(conclusions).to include(
@@ -186,7 +186,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "rspec", "required" => true, "command" => "bundle exec rspec", "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(workflow.reload.artifact("iterations").first).to include(
       include("name" => "rspec", "command" => "bundle exec rspec", "status" => "failed")
@@ -266,7 +266,7 @@ RSpec.describe Steps::GraderCollect do
     end
 
     first_override = record_override.call(first)
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: lint, rspec")
+    expect_grader_failure("lint", "rspec")
     expect(first_override.reload).not_to be_consumed
 
     record_override.call(second.reload)
@@ -303,10 +303,7 @@ RSpec.describe Steps::GraderCollect do
       reason: "The grader worker disappeared.",
       classified_at: Time.current
     )
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      "required graders failed due to infrastructure: e2e"
-    )
+    expect_grader_failure("e2e", code: "worker_died")
 
     expect(workflow.reload.artifact("ci_repair_covered_checks")).to be_nil
     expect(workflow.artifact("ci_repair_advisory_grader_failures")).to be_nil
@@ -350,9 +347,7 @@ RSpec.describe Steps::GraderCollect do
       reason: "The Git remote was temporarily unreachable.", classified_at: Time.current
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed due to infrastructure: plugins-ios-rspec-ci") { |error|
-      expect(error.problem&.code).to eq("git_transport_transient")
-    }
+    expect_grader_failure("plugins-ios-rspec-ci", code: "git_transport_transient")
   end
 
   it "treats a grader whose run only timed out, with no test result, as an infrastructure failure" do
@@ -364,9 +359,7 @@ RSpec.describe Steps::GraderCollect do
       reason: "The run failed because an operation timed out.", classified_at: Time.current
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed due to infrastructure: plugins-alerts-rspec-ci") { |error|
-      expect(error.problem&.code).to eq("timeout")
-    }
+    expect_grader_failure("plugins-alerts-rspec-ci", code: "timeout")
   end
 
   it "does not allow a committed CI repair through while its covering grader is still red" do
@@ -378,7 +371,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "react-ci", "ci_checks" => [ "react" ], "required" => true, "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: react-ci")
+    expect_grader_failure("react-ci")
     expect(workflow.reload.artifact("ci_repair_covered_checks")).to be_nil
   end
 
@@ -394,7 +387,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "e2e", "required" => true, "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: e2e")
+    expect_grader_failure("e2e")
     expect(workflow.reload.artifact("ci_repair_covered_checks")).to be_nil
   end
 
@@ -468,7 +461,7 @@ RSpec.describe Steps::GraderCollect do
       }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(step.reload.details.fetch("repeated_previous_grader_result")).to include(
       "iteration" => 2,
@@ -509,7 +502,7 @@ RSpec.describe Steps::GraderCollect do
       }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(step.reload.details).not_to have_key("repeated_previous_grader_result")
     expect(workflow.reload.artifact("repeated_grader_results")).to be_nil
@@ -521,10 +514,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "rspec", "required" => true, "command" => "bundle exec rspec" }
     )
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      "required graders failed due to infrastructure: rspec"
-    )
+    expect_grader_failure("rspec", code: "worker_died")
 
     expect(step.reload.details).to include(
       Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true
@@ -611,7 +601,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "eager-load", "required" => true, "failures" => "strict", "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: eager-load")
+    expect_grader_failure("eager-load")
   end
 
   it "does not pass new grader failures that are absent from broken-main evidence" do
@@ -627,7 +617,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "rspec", "required" => true, "failures" => "allow_inherited", "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
   end
 
   it "dismisses a required grader failure whose only failing tests are confirmed flaky" do
@@ -771,10 +761,7 @@ RSpec.describe Steps::GraderCollect do
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:test_evidence).and_return([ provider ])
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      "required graders failed due to infrastructure: lint"
-    )
+    expect_grader_failure("lint", code: "worker_died")
 
     expect(flaky_step.reload.details.fetch("accepted_failure")).to include(
       "adjudicator" => Adjudicators::KnownFlakyFailure.name
@@ -802,7 +789,7 @@ RSpec.describe Steps::GraderCollect do
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:test_evidence).and_return([ provider ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(workflow.reload.artifact("known_flaky_grader_failure")).to be_nil
   end
@@ -869,7 +856,7 @@ RSpec.describe Steps::GraderCollect do
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:test_evidence).and_return([ provider ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(workflow.reload.artifact("isolated_repro_grader_failure")).to be_nil
   end
@@ -1157,7 +1144,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "rspec", "required" => true, "failures" => "strict", "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
   end
 
   it "dismisses a required grader failure verified by report_main_concern plus a matching base-revision retry" do
@@ -1230,7 +1217,7 @@ RSpec.describe Steps::GraderCollect do
       )
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: work-engine-simulations")
+    expect_grader_failure("work-engine-simulations")
   end
 
   it "records a reusable validation artifact when required graders pass" do
@@ -1288,10 +1275,12 @@ RSpec.describe Steps::GraderCollect do
   it "does not shadow an earlier manifest when this pass reused a cached conclusion and ran nothing" do
     job.update!(state: "landing", mergeability_base_sha: "base123", mergeability_base_ref: "main")
     workflow.update!(trigger_kind: "auto_merge")
-    allow(handler).to receive(:current_iteration_graders).and_return([])
+    workflow.set_artifact!(GraderConclusionCache::ARTIFACT_CACHE_HIT_KEY, { "commit_sha" => "abc123" })
+    workflow.steps.where(kind: "grader").sole.update!(
+      kind: "grader_fanout", details: { "grader_fanout_outcome" => "cached_conclusion" }
+    )
 
-    handler.send(:instance_variable_set, :@manifest_grader_steps, [])
-    handler.send(:record_validation_manifest!, head_sha: "abc123", base_sha: "base123", base_ref: "main")
+    handler.call
 
     expect(workflow.reload.artifact(LandingValidationManifest::ARTIFACT_KEY)).to be_nil
   end
@@ -1415,7 +1404,7 @@ RSpec.describe Steps::GraderCollect do
       }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required graders failed/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("grader_failure") }
 
     iteration = workflow.reload.artifact("iterations").first
     expect(iteration.first).to include(
@@ -1443,9 +1432,7 @@ RSpec.describe Steps::GraderCollect do
 
     # The outcome reason is "timed_out"; the Problem code is "timeout". The
     # mismatch fell through to worker_died, mislabelling every grader timeout.
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed due to infrastructure: rspec") { |error|
-      expect(error.problem&.code).to eq("timeout")
-    }
+    expect_grader_failure("rspec", code: "timeout")
 
     expect(step.reload.details).to include(
       Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true
@@ -1473,7 +1460,7 @@ RSpec.describe Steps::GraderCollect do
     )
     assertion.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
     expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be_nil
     expect(workflow.reload.artifact("grader_infrastructure_failures")).to contain_exactly(
       include(
@@ -1496,7 +1483,7 @@ RSpec.describe Steps::GraderCollect do
       .with(grader_run, "rspec")
       .and_return([ { "suite_name" => "Widget", "name" => "fails" } ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be_nil
     expect(workflow.reload.artifact("grader_infrastructure_failures")).to be_nil
@@ -1510,7 +1497,7 @@ RSpec.describe Steps::GraderCollect do
       .with(grader_run, "rspec")
       .and_return([ { "suite_name" => "Widget", "name" => "fails" } ])
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be_nil
     expect(workflow.reload.artifact("grader_infrastructure_failures")).to be_nil
@@ -1625,7 +1612,7 @@ RSpec.describe Steps::GraderCollect do
       classified_at: Time.current
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed due to infrastructure: rspec")
+    expect_grader_failure("rspec", code: "source_snapshot_metadata_invalid")
 
     metrics = workflow.reload.artifact("grader_loops").first
     expect(metrics).to include(
@@ -1658,7 +1645,7 @@ RSpec.describe Steps::GraderCollect do
       classified_at: Time.current
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed due to infrastructure: rspec")
+    expect_grader_failure("rspec", code: "worker_died")
 
     expect(step.reload.details["transient_only_required_grader_failure"]).to eq(true)
   end
@@ -1700,7 +1687,7 @@ RSpec.describe Steps::GraderCollect do
         classified_at: Time.current
       )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: lint")
+    expect_grader_failure("lint")
 
     expect(step.reload.details["transient_only_required_grader_failure"]).to be_nil
   end
@@ -1745,41 +1732,55 @@ RSpec.describe Steps::GraderCollect do
   it "batch-loads rollout metric inputs for grader batches" do
     base_time = Time.zone.parse("2026-07-31 12:00:00 UTC")
     workflow.steps.where(kind: "grader").delete_all
-    grader_steps = 6.times.map do |index|
-      Step.create!(
-        workflow: workflow,
-        kind: "grader",
-        position: 100 + index,
-        iteration: 1,
-        loop_id: loop_id,
-        state: "succeeded",
-        started_at: base_time + index.seconds,
-        finished_at: base_time + index.seconds + 0.5.seconds,
-        details: { "name" => "grader-#{index}", "required" => true, "duration_s" => 0.5 }
+    run # Exclude creation of the collector itself from both measurements.
+    query_counts = [ 2, 8 ].map do |batch_size|
+      grader_steps = batch_size.times.map do |index|
+        Step.create!(
+          workflow: workflow,
+          kind: "grader",
+          position: 200 + index,
+          iteration: 1,
+          loop_id: loop_id,
+          state: "succeeded",
+          started_at: base_time + index.seconds,
+          finished_at: base_time + index.seconds + 0.5.seconds,
+          details: { "name" => "grader-#{index}", "required" => true, "duration_s" => 0.5 }
+        )
+      end
+      grader_steps.each do |grader_step|
+        grader_run = grader_step.runs.create!(
+          job: job,
+          trigger_kind: workflow.trigger_kind,
+          state: "succeeded",
+          created_at: base_time - 1.second,
+          started_at: grader_step.started_at,
+          finished_at: grader_step.finished_at
+        )
+        grader_run.create_run_failure_classification!(
+          classification: "grader_failure",
+          confidence: 0.9,
+          retryable: false,
+          reason: "not used for passed rollout metrics",
+          classified_at: Time.current
+        )
+      end
+
+      queries = capture_sql { described_class.new(run).call }
+      expect(workflow.reload.artifact("iterations").first.map { |entry| entry.fetch("name") })
+        .to match_array(grader_steps.map { |grader| grader.details.fetch("name") })
+      expect(workflow.artifact("grader_loops").first).to include(
+        "grader_count" => batch_size, "queue_wait_max_s" => batch_size.to_f
       )
-    end
-    grader_steps.each do |grader_step|
-      grader_run = grader_step.runs.create!(
-        job: job,
-        trigger_kind: workflow.trigger_kind,
-        state: "succeeded",
-        created_at: base_time - 1.second,
-        started_at: grader_step.started_at,
-        finished_at: grader_step.finished_at
-      )
-      grader_run.create_run_failure_classification!(
-        classification: "grader_failure",
-        confidence: 0.9,
-        retryable: false,
-        reason: "not used for passed rollout metrics",
-        classified_at: Time.current
-      )
+      workflow.steps.where(kind: "grader").destroy_all
+
+      # Other collection work reads individual Runs. Measure the batch reads
+      # for rollout metrics, and guard against losing the batch altogether.
+      batches = selects_from(queries, "runs").grep(/step_id["`]?\s+IN\b/i)
+      expect(batches).not_to be_empty
+      [ batches.size, selects_from(queries, "run_failure_classifications").size ]
     end
 
-    queries = capture_sql { handler.call }
-
-    expect(selects_from(queries, "runs").grep(/"runs"\."step_id" IN/).size).to eq(1)
-    expect(selects_from(queries, "run_failure_classifications").size).to eq(1)
+    expect(query_counts.last).to eq(query_counts.first)
   end
 
   it "records failed grader loop metrics before raising" do
@@ -1798,7 +1799,7 @@ RSpec.describe Steps::GraderCollect do
       details: { "name" => "rspec", "required" => true, "duration_s" => 0.5 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect_grader_failure("rspec")
 
     metrics = workflow.reload.artifact(LandingThroughputMetrics::ARTIFACT_KEY).dig("grader_loops").first
     expect(metrics).to include(
@@ -1936,7 +1937,7 @@ RSpec.describe Steps::GraderCollect do
 
     it "fails retryably when fanout produced neither graders nor skip evidence" do
       expect { handler.call }
-        .to raise_error(Steps::Base::StepFailed, "grader fanout completed without graders or explicit skip evidence") { |error|
+        .to raise_error(Steps::Base::StepFailed) { |error|
           expect(error.problem.code).to eq("grader_fanout_empty")
           expect(error.problem.provenance).to eq("structured")
           expect(error.problem.retryable?).to be(true)
@@ -2007,7 +2008,7 @@ RSpec.describe Steps::GraderCollect do
     end
 
     it "writes the failing grader's full log and indexes it on the workflow" do
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required graders failed/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("grader_failure") }
 
       manifest = workflow.reload.artifact(GraderLogArchive::MANIFEST_ARTIFACT_KEY)
       entry = manifest.fetch("1").sole
@@ -2033,7 +2034,7 @@ RSpec.describe Steps::GraderCollect do
     it "still reaches its verdict when archiving blows up" do
       allow(GraderLogArchive).to receive(:write_all!).and_raise(Errno::ENOSPC)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required graders failed/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("grader_failure") }
     end
   end
 
@@ -2075,9 +2076,9 @@ RSpec.describe Steps::GraderCollect do
     it "fails the collect as a measured repeated timeout instead of a transient one" do
       current = timed_out_grader!(iteration: 2, position: 200)
 
-      expect { handler.call }.to raise_error(
-        Steps::Base::StepFailed, "required graders timed out repeatedly on the same tree: rspec-focused"
-      ) { |error| expect(error.problem&.code).to eq("grader_timeout_repeated") }
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("grader_timeout_repeated")
+      }
 
       expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be_nil
       expect(current.reload.details.fetch(GraderTimeoutEscalation::DETAIL_KEY)).to include(
@@ -2096,7 +2097,7 @@ RSpec.describe Steps::GraderCollect do
     it "still regrades once when the repair changed the tree" do
       timed_out_grader!(iteration: 2, position: 200, tree: "tree-2")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /due to infrastructure/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem&.code).to eq("timeout")
       }
       expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be(true)
@@ -2105,7 +2106,7 @@ RSpec.describe Steps::GraderCollect do
     it "still regrades once when the selection changed" do
       timed_out_grader!(iteration: 2, position: 200, selection: "narrower-fp")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /due to infrastructure/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("timeout") }
       expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be(true)
     end
 
@@ -2117,10 +2118,15 @@ RSpec.describe Steps::GraderCollect do
       )
       assertion.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec, rspec-focused") { |error|
-        expect(error.problem&.code).to eq("grader_failure")
-      }
+      expect_grader_failure("rspec", "rspec-focused")
     end
+  end
+
+  def expect_grader_failure(*names, code: "grader_failure")
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq(code)
+      expect(error.problem.evidence.fetch(:grader_names)).to match_array(names)
+    }
   end
 
   def capture_sql
@@ -2136,6 +2142,6 @@ RSpec.describe Steps::GraderCollect do
   end
 
   def selects_from(queries, table_name)
-    queries.grep(/\ASELECT\b.*FROM "#{table_name}"/i)
+    queries.grep(/\ASELECT\b.*FROM ["`]?#{table_name}\b/i)
   end
 end

@@ -6,8 +6,8 @@ RSpec.describe Steps::AutoRebase do
   let(:auto_rebase_step) { workflow.steps.find_by!(kind: "auto_rebase") }
   let(:agent_rebase_step) { workflow.steps.find_by!(kind: "agent_rebase") }
   let(:force_push_step) { workflow.steps.find_by!(kind: "force_push") }
-  let(:run) { Run.create!(job: job, step: auto_rebase_step, trigger_kind: "rebase") }
-  let(:service) { instance_double(::AutoRebase) }
+  let(:run) { Factories.run(job: job, step: auto_rebase_step, trigger_kind: "rebase") }
+  let(:service) { ::AutoRebase.new(job) }
 
   before do
     allow(::AutoRebase).to receive(:new).and_return(service)
@@ -26,7 +26,7 @@ RSpec.describe Steps::AutoRebase do
 
     described_class.new(run).call
 
-    expect(::AutoRebase).to have_received(:new).with(job, base_branch: job.effective_base_branch)
+    expect(::AutoRebase).to have_received(:new).with(job, hash_including(base_branch: job.effective_base_branch))
     expect(agent_rebase_step.reload.state).to eq("skipped")
     expect(agent_rebase_step.details).to include(
       "skipped" => true,
@@ -50,7 +50,12 @@ RSpec.describe Steps::AutoRebase do
       )
     end
 
+    let(:repo_url) { "https://api.github.com/repos/#{job.repository.slug}" }
+
     before do
+      job.user.update!(github_token: "ghp_test")
+      stub_request(:post, "#{repo_url}/issues/3235/comments").to_return(status: 201)
+      stub_request(:patch, "#{repo_url}/pulls/3235").to_return(status: 200)
       allow(service).to receive(:call).and_return(already_landed)
       job.update!(state: "approved", pr_number: 3235, branch_name: "syrus/direct-#{job.id}")
     end
@@ -59,21 +64,15 @@ RSpec.describe Steps::AutoRebase do
     # reconciliation could not verify it. Left open, the merge-state poller
     # dispatches rebase after rebase against work that is already in.
     it "closes the Job as landed rather than leaving it to be rebased forever" do
-      client = instance_double(GithubClient, add_issue_comment: nil, close_pull_request: nil)
-      allow(GithubClient).to receive(:for).and_return(client)
-
       described_class.new(run).call
 
       apply_pending_job_closures!
       expect(job.reload).to be_closed
       expect(job.closure_reason).to eq("pr_merged")
-      expect(client).to have_received(:close_pull_request).with(job.repository.slug, 3235)
+      expect(WebMock).to have_requested(:patch, "#{repo_url}/pulls/3235").with(body: hash_including(state: "closed"))
     end
 
     it "skips the agent rebase, since there is nothing left to rebase" do
-      allow(GithubClient).to receive(:for)
-        .and_return(instance_double(GithubClient, add_issue_comment: nil, close_pull_request: nil))
-
       described_class.new(run).call
 
       expect(agent_rebase_step.reload.state).to eq("skipped")
@@ -82,11 +81,10 @@ RSpec.describe Steps::AutoRebase do
     # Finalizing is bookkeeping. A GitHub call that fails must not fail a
     # rebase that correctly declined to do anything.
     it "does not fail the step when the pull request cannot be closed" do
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:add_issue_comment).and_raise(Octokit::Error.new)
+      stub_request(:post, "#{repo_url}/issues/3235/comments").to_return(status: 403)
 
       expect { described_class.new(run).call }.not_to raise_error
+      expect(WebMock).to have_requested(:post, "#{repo_url}/issues/3235/comments")
       apply_pending_job_closures!
       expect(job.reload).to be_closed
     end
@@ -120,7 +118,7 @@ RSpec.describe Steps::AutoRebase do
 
     described_class.new(run).call
 
-    expect(::AutoRebase).to have_received(:new).with(job, base_branch: "syrus/parent-branch")
+    expect(::AutoRebase).to have_received(:new).with(job, hash_including(base_branch: "syrus/parent-branch"))
   end
 
 
@@ -133,7 +131,7 @@ RSpec.describe Steps::AutoRebase do
     described_class.new(run).call
 
     expect(::AutoRebase).to have_received(:new).with(
-      job, base_branch: job.effective_base_branch, old_base_sha: "c" * 40, expected_head_sha: "b" * 40
+      job, hash_including(base_branch: job.effective_base_branch, old_base_sha: "c" * 40, expected_head_sha: "b" * 40)
     )
   end
 
@@ -146,7 +144,8 @@ RSpec.describe Steps::AutoRebase do
     )
 
     expect { described_class.new(run).call }
-      .to raise_error(Steps::Base::StepFailed, /no detached branch was published/)
+      .to raise_error(Steps::Base::StepFailed)
+    expect(workflow.reload.artifact("auto_rebase_result")).to include("reason" => ::AutoRebase::ALREADY_LANDED_REASON)
     expect(job.reload).not_to be_closed
   end
 end

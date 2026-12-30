@@ -1,28 +1,40 @@
 require "rails_helper"
-require "ostruct"
 
-# Steps::Grader hands a grader's runtime-profile destinations to the grader
-# input materializers from its Step details; fan-out builds those details from
-# an allowlist of plugin metadata, so a key left off it is silently dropped.
+# A dropped destination silently disables runtime-based test grouping.
 RSpec.describe Steps::GraderFanout, "runtime profile details" do
   it "carries the runtime profile destinations into the grader Step details" do
-    grader = OpenStruct.new(
-      name: "rspec-ci-2-of-4", display_name: "RSpec (CI) 2/4", command: "bin/rspec", resources: nil,
-      description: nil, required: true, timeout_minutes: 150, when_files_changed: [], junit_output: nil,
-      failures: "strict", base_retry: nil,
-      metadata: {
-        "grader_framework" => "rspec",
-        "runtime_profile_destination" => ".syrus/parallel_runtime_rspec-ci-2-of-4.log",
-        "shard_runtime_profile_destination" => ".syrus/shard_runtime_rspec-ci.log",
-        "shard_runtime_profile_key" => "rspec-ci"
-      }
-    )
-    handler = described_class.allocate
-    allow(handler).to receive_messages(target_label_for: "//:grade/rspec-ci-2-of-4", ci_checks_for: [], target_capabilities_for: {})
+    job = Factories.job
+    workflow = job.workflows.last
+    loop_id = SecureRandom.uuid
+    collect = workflow.steps.create!(kind: "grader_collect", position: 102, iteration: 1, loop_id: loop_id)
+    fanout = workflow.steps.create!(kind: "grader_fanout", position: 101, iteration: 1, loop_id: loop_id, next_step: collect)
+    run = Factories.run(job: job, step: fanout, trigger_kind: workflow.trigger_kind, state: "running")
+    handler = described_class.new(run)
 
-    details = handler.send(:grader_details, grader, prepare_targets: [], target_fingerprints: OpenStruct.new(to_h: {}))
+    Dir.mktmpdir do |dir|
+      path = Pathname.new(dir)
+      path.join(".syrus.yml").write(<<~YAML)
+        grade:
+          - name: rspec-ci-2-of-4
+            run: bin/rspec
+            metadata:
+              grader_framework: rspec
+              runtime_profile_destination: .syrus/parallel_runtime_rspec-ci-2-of-4.log
+              shard_runtime_profile_destination: .syrus/shard_runtime_rspec-ci.log
+              shard_runtime_profile_key: rspec-ci
+      YAML
+      git = GitRunner.new
+      git.run("init", "-q", chdir: dir)
+      git.run("add", ".syrus.yml", chdir: dir)
+      git.run("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "initial", chdir: dir)
+      workspace = WorkflowWorkspace.new(workflow)
+      allow(workspace).to receive_messages(setup: nil, path: path, base_ref: "HEAD")
+      allow(handler).to receive(:workspace).and_return(workspace)
 
-    expect(details).to include(
+      handler.call
+    end
+
+    expect(workflow.steps.where(loop_id: loop_id, kind: "grader").sole.details).to include(
       "runtime_profile_destination" => ".syrus/parallel_runtime_rspec-ci-2-of-4.log",
       "shard_runtime_profile_destination" => ".syrus/shard_runtime_rspec-ci.log",
       "shard_runtime_profile_key" => "rspec-ci"

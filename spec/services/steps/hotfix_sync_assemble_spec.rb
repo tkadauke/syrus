@@ -4,7 +4,7 @@ RSpec.describe Steps::HotfixSyncAssemble do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:job) do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -20,7 +20,7 @@ RSpec.describe Steps::HotfixSyncAssemble do
   end
   let(:step) { workflow.steps.find_by!(kind: "hotfix_sync_assemble") }
   let(:repair_step) { workflow.steps.where(kind: "hotfix_sync_repair", loop_id: nil).first! }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "hotfix_sync") }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "hotfix_sync") }
   let(:handler) { described_class.new(run) }
   let(:branch_name) { "syrus/hotfix-sync-main-develop-#{job.id}" }
   let(:workspace) do
@@ -31,8 +31,7 @@ RSpec.describe Steps::HotfixSyncAssemble do
   before do
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(GitRunner).to receive(:new).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run).with(
       "fetch", "https://push.example/repo.git",
       "+refs/heads/main:refs/remotes/origin/main",
@@ -77,9 +76,9 @@ RSpec.describe Steps::HotfixSyncAssemble do
       %w[merge --no-ff origin/main], 128, "fatal: refusing to merge unrelated histories"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /fatal: refusing to merge unrelated histories/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to have_attributes(output: "fatal: refusing to merge unrelated histories")
+    }
     expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
     expect(run.job_logs.pluck(:chunk).join("\n")).to include("fatal: refusing to merge unrelated histories")
   end
@@ -91,9 +90,9 @@ RSpec.describe Steps::HotfixSyncAssemble do
       %w[merge --no-ff origin/main], 1, "pre-merge-commit hook declined"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /pre-merge-commit hook declined/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to have_attributes(output: "pre-merge-commit hook declined")
+    }
     expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
   end
 
@@ -104,9 +103,9 @@ RSpec.describe Steps::HotfixSyncAssemble do
       %w[merge --no-ff origin/main], 1, "CONFLICT (content): echoed by a hook"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /CONFLICT \(content\): echoed by a hook/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to have_attributes(output: "CONFLICT (content): echoed by a hook")
+    }
     expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
   end
 
@@ -120,9 +119,9 @@ RSpec.describe Steps::HotfixSyncAssemble do
       GitRunner::GitError.new(%w[merge --abort], 128, "fatal: There is no merge to abort")
     )
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /fatal: There is no merge to abort/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to have_attributes(output: "fatal: There is no merge to abort")
+    }
     expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
   end
 

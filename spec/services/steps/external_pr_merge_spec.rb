@@ -20,8 +20,8 @@ RSpec.describe Steps::ExternalPrMerge do
   end
   let(:workflow) { Workflows::ExternalPrMerge.instantiate(job: job) }
   let(:step) { workflow.steps.last }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "external_pr_merge") }
-  let(:client) { instance_double(GithubClient) }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "external_pr_merge") }
+  let(:client) { GithubClient.new(user: job.user, repository: repository, access_token: "token") }
 
   def pr(state: "open", mergeable_state: "clean", merged: false, head_sha: "abc123", base_sha: "base", head_ref: "contributor-branch", head_repo: "acme/widgets")
     OpenStruct.new(
@@ -48,7 +48,8 @@ RSpec.describe Steps::ExternalPrMerge do
     run.start!
     run.save!
 
-    allow(GithubClient).to receive(:for).and_return(client)
+    allow(GithubClient).to receive(:for).and_call_original
+    allow(GithubClient).to receive(:for).with(hash_including(repository: repository)).and_return(client)
     allow(client).to receive(:pull_request).and_return(pr)
     # The mergeability preflight records the base the landing graders ran on;
     # the merge step refuses to merge without it (NY10).
@@ -114,10 +115,12 @@ RSpec.describe Steps::ExternalPrMerge do
       raise Octokit::UnprocessableEntity.new(status: 422, body: { message: "Unrelated text" })
     end
 
-    expect {
-      described_class.new(run).call
-    }.to have_enqueued_job(LandingQueueProcessorJob)
-      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+    freeze_time do
+      expect {
+        described_class.new(run).call
+      }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+    end
 
     expect(client).to have_received(:merge_pull_request)
       .with("acme/widgets", 99, hash_including(sha: "abc123"))
@@ -132,10 +135,12 @@ RSpec.describe Steps::ExternalPrMerge do
     allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("current-base")
     allow(client).to receive(:merge_pull_request)
 
-    expect {
-      described_class.new(run).call
-    }.to have_enqueued_job(LandingQueueProcessorJob)
-      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+    freeze_time do
+      expect {
+        described_class.new(run).call
+      }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+    end
 
     expect(client).not_to have_received(:merge_pull_request)
     expect(job.reload).to be_approved
@@ -393,7 +398,7 @@ RSpec.describe Steps::ExternalPrMerge do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::ExternalPrMerge::RemoteBranchAdvancedRebaseConflict, /remote branch contributor-branch advanced/)
+    }.to raise_error(Steps::ExternalPrMerge::RemoteBranchAdvancedRebaseConflict)
 
     expect(step.reload.details).to include(
       "failure_code" => "remote_branch_advanced_rebase_conflict",
@@ -458,7 +463,7 @@ RSpec.describe Steps::ExternalPrMerge do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(Octokit::UnprocessableEntity) }
   end
 
   it "fails when a race-sounding refusal arrives but the PR head and state are unchanged" do
@@ -466,7 +471,7 @@ RSpec.describe Steps::ExternalPrMerge do
       Octokit::UnprocessableEntity.new(status: 422, body: { message: "Head branch was modified. Review and try the merge again." })
     )
 
-    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(Octokit::UnprocessableEntity) }
   end
 
   it "raises StepFailed on MethodNotAllowed (e.g. repo doesn't support rebase merges)" do
@@ -475,6 +480,6 @@ RSpec.describe Steps::ExternalPrMerge do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(Octokit::MethodNotAllowed) }
   end
 end

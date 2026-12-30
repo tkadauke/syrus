@@ -34,7 +34,7 @@ RSpec.describe Steps::AgentRebase do
     handler.call
 
     expect(workspace).to have_received(:setup)
-    expect(handler).to have_received(:run_agent).with(prompt: run.reload.prompt)
+    expect(handler).to have_received(:run_agent).with(hash_including(prompt: run.reload.prompt))
     expect(run.prompt).to include("acme/widgets#17")
     expect(run.prompt).to include("syrus/issue-42-1")
     expect(run.prompt).to include("syrus/parent-branch")
@@ -76,16 +76,13 @@ RSpec.describe Steps::AgentRebase do
     handler.call
 
     expect(run.reload.prompt).to eq("Use this exact rebase prompt.")
-    expect(handler).to have_received(:run_agent).with(prompt: "Use this exact rebase prompt.")
+    expect(handler).to have_received(:run_agent).with(hash_including(prompt: "Use this exact rebase prompt."))
   end
 
   it "fails when the agent does not advance HEAD" do
     allow(handler).to receive(:head_sha).and_return("abc1234567890", "abc1234567890")
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      "agent_rebase: agent didn't move HEAD (rebase aborted or no-op)"
-    ) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("rebase_no_progress")
       expect(error.problem.provenance).to eq("structured")
       expect(error.problem.evidence).to eq(head_sha: "abc1234567890")

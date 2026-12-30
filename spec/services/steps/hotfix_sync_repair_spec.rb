@@ -5,7 +5,7 @@ RSpec.describe Steps::HotfixSyncRepair do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:job) do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -23,6 +23,7 @@ RSpec.describe Steps::HotfixSyncRepair do
   let(:run) { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
   let(:handler) { described_class.new(run) }
 
+  let(:repair_skill) { "backport_release_hotfix" }
   let(:resolution) do
     Skills::Resolution.new(
       source: :repo_override,
@@ -54,9 +55,16 @@ RSpec.describe Steps::HotfixSyncRepair do
     allow(handler).to receive(:commit_agent_changes)
     allow(handler).to receive(:assert_branch_history_intact!)
     allow(handler).to receive(:head_sha).and_return("abc123")
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_repair_skill: "backport_release_hotfix")
-    )
+    allow(RepositoryBareClone).to receive(:new).and_wrap_original do |original, repo, **options|
+      original.call(repo, **options).tap do |clone|
+        next unless repo == repository
+
+        allow(clone).to receive(:read_from_default_branch).and_call_original
+        allow(clone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(
+          { delivery: { hotfix_sync: { enabled: true, repair_skill: repair_skill } } }.to_json
+        )
+      end
+    end
     allow(Skills).to receive(:for).and_return(resolution)
   end
 
@@ -112,11 +120,7 @@ RSpec.describe Steps::HotfixSyncRepair do
   end
 
   context "when no repair skill is configured" do
-    before do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-        instance_double(DeliveryPolicy, hotfix_sync_repair_skill: nil)
-      )
-    end
+    let(:repair_skill) { nil }
 
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
@@ -131,7 +135,9 @@ RSpec.describe Steps::HotfixSyncRepair do
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not resolve repair skill/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.cause).to be_a(Skills::NotFoundError)
+      }
     end
   end
 end

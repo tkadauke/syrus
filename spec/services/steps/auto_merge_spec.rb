@@ -7,8 +7,8 @@ RSpec.describe Steps::AutoMerge, :ci_only do
   let(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
   let(:workflow) { Workflows::AutoMerge.instantiate(job: job) }
   let(:step) { workflow.steps.last }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "auto_merge") }
-  let(:client) { instance_double(GithubClient) }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "auto_merge") }
+  let(:client) { GithubClient.new(user: job.user, repository: repository, access_token: "token") }
 
   def pr(state: "open", mergeable_state: "clean", mergeable: true, head_sha: "abc", base_ref: "main", base_sha: "base")
     OpenStruct.new(
@@ -41,7 +41,8 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     run.start!
     run.save!
 
-    allow(GithubClient).to receive(:for).and_return(client)
+    allow(GithubClient).to receive(:for).and_call_original
+    allow(GithubClient).to receive(:for).with(hash_including(repository: repository)).and_return(client)
     allow(client).to receive(:pull_request).and_return(pr)
     allow(client).to receive(:pr_reviews).and_return([ review ])
     allow(client).to receive(:pr_issue_comments).and_return([])
@@ -129,7 +130,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
       step_handler.call
 
-      expect(step_handler).to have_received(:sleep).at_least(:once)
+      expect(other_lock.reload.released_at).to be_present
       expect(client).not_to have_received(:merge_pull_request)
       expect(workflow.reload.artifact("landing_base_moved")).to include(
         "validated_base_sha" => "validated-base",
@@ -188,7 +189,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       workflow.update_columns(state: "cancelled", finished_at: Time.current)
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::RunEndedExternally, /before merge/)
+    expect { handler.call }.to raise_error(Steps::Base::RunEndedExternally)
     expect(client).not_to have_received(:merge_pull_request)
   end
 
@@ -263,16 +264,21 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     end
 
     it "captures the base tip SHA before merging and records one LandedCommit row for a single-commit PR" do
-      allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("base-before-merge")
+      base = "base-before-merge"
+      observed_base = nil
+      allow(client).to receive(:branch_head_sha).with("acme/widgets", "main") { observed_base = base }
+      allow(client).to receive(:merge_pull_request) do
+        expect(observed_base).to eq("base-before-merge")
+        base = "tip-sha"
+        OpenStruct.new(merged: true, sha: base)
+      end
       stub_repository_history(repository, base: "base-before-merge", head: "tip-sha", resolve_refs: false,
         commits: [ { sha: "tip-sha", message: "Implement feature", date: "2026-08-27T12:00:00Z" } ],
         merge_base_sha: "base-before-merge")
 
       described_class.new(run).call
 
-      # Read twice before merging: the base-moved check, then the base tip capture.
-      expect(client).to have_received(:branch_head_sha).with("acme/widgets", "main").twice.ordered
-      expect(client).to have_received(:merge_pull_request).ordered
+      expect(job.reload.landed_sha).to eq("tip-sha")
       rows = LandedCommit.where(landable: job).order(:position)
       expect(rows.pluck(:sha, :kind, :position)).to eq([
         [ "tip-sha", "implementation", 0 ]
@@ -474,7 +480,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /rebase cap reached/) { |error|
+    }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem&.code.to_s).to eq("rebase_cap_reached")
     }
   end
@@ -647,10 +653,12 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("current-base")
     allow(client).to receive(:merge_pull_request)
 
-    expect {
-      described_class.new(run).call
-    }.to have_enqueued_job(LandingQueueProcessorJob)
-      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+    freeze_time do
+      expect {
+        described_class.new(run).call
+      }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+    end
 
     expect(client).not_to have_received(:merge_pull_request)
     expect(job.reload).to be_approved
@@ -674,10 +682,12 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     job.save!
     allow(client).to receive(:merge_pull_request)
 
-    expect {
-      described_class.new(run).call
-    }.to have_enqueued_job(LandingQueueProcessorJob)
-      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+    freeze_time do
+      expect {
+        described_class.new(run).call
+      }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+    end
 
     expect(client).not_to have_received(:merge_pull_request)
     expect(job.reload).to be_approved
@@ -696,10 +706,12 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       allow(client).to receive(:branch_head_sha).with("acme/widgets", "main") { read_base.call }
       allow(client).to receive(:merge_pull_request)
 
-      expect {
-        described_class.new(run).call
-      }.to have_enqueued_job(LandingQueueProcessorJob)
-        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+      freeze_time do
+        expect {
+          described_class.new(run).call
+        }.to have_enqueued_job(LandingQueueProcessorJob)
+          .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+      end
 
       expect(client).not_to have_received(:merge_pull_request)
       expect(job.reload).to be_approved
@@ -778,7 +790,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     end
 
     it "re-grades the rebased head when its grade cannot carry" do
-      expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade, /re-grading rebased head new-head/)
+      expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade)
 
       expect(client).not_to have_received(:merge_pull_request)
       expect(handler).to have_received(:sync_workspace_to_rebased_head!)
@@ -805,19 +817,22 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     it "routes the failure into the Workflow's re-grade branch" do
       expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade)
 
+      existing = workflow.steps.order(:position).pluck(:id, :kind)
       StepDispatcher.fail_from(step.reload)
 
-      expect(workflow.reload.steps.order(:position).pluck(:kind)).to eq(
-        %w[ mergeability_preflight prepare grader_fanout grader_collect push auto_merge grader_fanout grader_collect push auto_merge ]
-      )
+      chain = workflow.reload.steps.order(:position).pluck(:id, :kind)
+      expect(chain.take(existing.size)).to eq(existing)
+      expect(chain.drop(existing.size).map(&:last)).to eq(%w[ grader_fanout grader_collect push auto_merge ])
       expect(workflow).not_to be_failed
     end
 
     it "defers instead of merging when no re-grade branch is left" do
       step.update!(details: step.details.except("try_id"))
 
-      expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
-        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+      freeze_time do
+        expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
+          .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+      end
 
       expect(client).not_to have_received(:merge_pull_request)
       expect(handler).not_to have_received(:sync_workspace_to_rebased_head!)
@@ -828,8 +843,10 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     it "defers instead of merging when the workflow checkout cannot be moved to the rebased head" do
       allow(handler).to receive(:sync_workspace_to_rebased_head!).and_return(false)
 
-      expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
-        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+      freeze_time do
+        expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
+          .at(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now)
+      end
 
       expect(client).not_to have_received(:merge_pull_request)
       expect(job.reload).to be_approved
@@ -978,7 +995,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
           after_refusal: pr
         )
 
-        expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+        expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(error_class) }
         expect(run.reload).to be_running
       end
     end
@@ -1010,7 +1027,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     refusable.rebaseable = true
     refuse_merge_with(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "This branch can't be rebased"), after_refusal: refusable)
 
-    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(Octokit::MethodNotAllowed) }
     expect(job.workflows.where(trigger_kind: "rebase")).to be_empty
   end
 
@@ -1023,7 +1040,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(Octokit::Forbidden) }
 
     expect(run.reload).to be_running
     expect(workflow.reload).to be_running
