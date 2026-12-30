@@ -5,6 +5,7 @@ require "open3"
 
 RSpec.describe MuseInvocation do
   include MuseSpecSupport
+  include_context "isolated Muse workspace"
 
   FIXTURE_PATH = File.expand_path("../fixtures/local_mode_echo.jsonl", __dir__)
 
@@ -118,7 +119,7 @@ RSpec.describe MuseInvocation do
     }
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       runner: runner,
@@ -129,7 +130,7 @@ RSpec.describe MuseInvocation do
     ).run
 
     expect(received).to include(
-      workspace_path: "/tmp/wkt",
+      workspace_path: muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       model: "llama-test",
@@ -146,7 +147,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "secret prompt text",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -161,7 +162,7 @@ RSpec.describe MuseInvocation do
       "muse", "exec",
       "--json",
       "--provider", "meta",
-      "--workspace", "/tmp/wkt",
+      "--workspace", muse_workspace,
       "--approval-mode", "never",
       "--disable-approval",
       "--trust-workspace",
@@ -190,7 +191,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl
@@ -248,7 +249,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl
@@ -265,7 +266,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl
@@ -279,7 +280,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "do it",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl
@@ -293,7 +294,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -309,7 +310,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -325,7 +326,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -352,7 +353,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -371,7 +372,7 @@ RSpec.describe MuseInvocation do
     ])
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -393,7 +394,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: fixture_lines, captured: captured)
 
       described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         session_id: session_id,
@@ -457,7 +458,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, export_jsonl: export_jsonl, captured: captured)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555"
@@ -476,7 +477,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, export_jsonl: "{\"raw\":true}\n", captured: captured)
 
     described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -492,7 +493,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: fixture_lines, export_jsonl: nil)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -519,7 +520,7 @@ RSpec.describe MuseInvocation do
     end
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -540,7 +541,7 @@ RSpec.describe MuseInvocation do
     stub_muse_processes { raise Errno::ENOENT, "No such file or directory - muse" }
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       session_id: "11111111-2222-4333-8444-555555555555",
@@ -563,7 +564,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.outcome).to eq("run_failed")
@@ -573,7 +574,7 @@ RSpec.describe MuseInvocation do
   it "captures malformed JSON startup output with a bounded sanitized message" do
     stub_process_runners(lines: [ "not-json muse-secret #{'x' * 5000}" ], exit_status: 1)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.final_text).to start_with("not-json [redacted]")
@@ -584,7 +585,7 @@ RSpec.describe MuseInvocation do
   it "treats malformed startup output as an error even when the process exits cleanly" do
     stub_process_runners(lines: [ "not-json" ], exit_status: 0)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.outcome).to eq("error")
@@ -594,7 +595,7 @@ RSpec.describe MuseInvocation do
   it "maps process failures when no terminal event is emitted" do
     stub_process_runners(lines: [], exit_status: 42)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.outcome).to eq("process_failed")
@@ -609,7 +610,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines, exit_status: 42)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     events = result.transcript_jsonl.lines.map { |line| JSON.parse(line) }
     expect(events.map { |event| event.fetch("payload_type") }).to eq([ "run.started", "run.terminal.failed" ])
@@ -620,7 +621,7 @@ RSpec.describe MuseInvocation do
   it "keeps bounded redacted launcher output for a nonzero exit without a terminal event" do
     stub_process_runners(lines: [ "launcher rejected muse-secret #{'x' * 5000}" ], exit_status: 17)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("process_failed")
     expect(result.final_text).to start_with("launcher rejected [redacted]")
@@ -632,7 +633,7 @@ RSpec.describe MuseInvocation do
   it "retains the primary failure and failed-export evidence when no transcript was emitted" do
     stub_process_runners(lines: [], exit_status: 23, export_jsonl: nil)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret").run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret").run
 
     events = result.transcript_jsonl.lines.map { |line| JSON.parse(line) }
     expect(events.map { |event| event.fetch("payload_type") }).to eq([
@@ -647,7 +648,7 @@ RSpec.describe MuseInvocation do
   it "maps timeouts when no terminal event is emitted" do
     stub_muse_processes { process_result(exit_status: nil, timed_out: true) }
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result).not_to be_success
     expect(result.timed_out).to be true
@@ -660,7 +661,7 @@ RSpec.describe MuseInvocation do
   it "keeps silent timeouts distinct when no terminal event is emitted" do
     stub_muse_processes { process_result(exit_status: nil, silent_timed_out: true) }
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("silent_timed_out")
     expect(result.process_outcome).to eq("silent_timed_out")
@@ -671,7 +672,7 @@ RSpec.describe MuseInvocation do
   it "keeps operator stops distinct when no terminal event is emitted" do
     stub_muse_processes { process_result(exit_status: nil, operator_killed: true) }
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("operator_killed")
     expect(result.process_outcome).to eq("operator_killed")
@@ -685,7 +686,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("provider_auth_expired")
     expect(result.final_text).to include("[redacted]")
@@ -698,7 +699,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("run_failed")
   end
@@ -708,7 +709,7 @@ RSpec.describe MuseInvocation do
       lines = [ { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: code, message: "x" } }.to_json ]
       stub_process_runners(lines: lines)
 
-      result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+      result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
       expect(result.outcome).to eq(outcome)
     end
@@ -720,7 +721,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("run_failed")
     expect(result.final_text).to include("weekly usage limit")
@@ -742,7 +743,7 @@ RSpec.describe MuseInvocation do
     ]
     stub_process_runners(lines: lines)
 
-    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+    result = described_class.new(muse_workspace, prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
     expect(result.outcome).to eq("provider_usage_limit")
     expect(result.final_text).to include("Muse request failed")
@@ -754,7 +755,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with, captured: captured)
 
       result = described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -788,7 +789,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       result = described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -850,7 +851,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       result = described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -878,7 +879,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -904,7 +905,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       result = described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -933,7 +934,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       result = described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -957,7 +958,7 @@ RSpec.describe MuseInvocation do
       stub_process_runners(lines: completed_lines_with)
 
       described_class.new(
-        "/tmp/wkt",
+        muse_workspace,
         prompt: "P",
         api_key: "muse-secret",
         transcript_policy: :exec_jsonl,
@@ -1003,7 +1004,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1029,7 +1030,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1070,7 +1071,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1125,7 +1126,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1164,7 +1165,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1203,7 +1204,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1256,7 +1257,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1293,7 +1294,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines, captured: captured)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "P",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,
@@ -1319,7 +1320,7 @@ RSpec.describe MuseInvocation do
     stub_process_runners(lines: lines, exit_status: 1, captured: captured)
 
     result = described_class.new(
-      "/tmp/wkt",
+      muse_workspace,
       prompt: "prompt with private content",
       api_key: "muse-secret",
       transcript_policy: :exec_jsonl,

@@ -1,3 +1,16 @@
+require "tmpdir"
+
+RSpec.shared_context "isolated Muse workspace" do
+  attr_reader :muse_workspace
+
+  around do |example|
+    Dir.mktmpdir("muse-workspace") do |path|
+      @muse_workspace = path
+      example.run
+    end
+  end
+end
+
 module MuseSpecSupport
   def muse_plugin
     # The registry materializes missing records with the manifest's defaults.

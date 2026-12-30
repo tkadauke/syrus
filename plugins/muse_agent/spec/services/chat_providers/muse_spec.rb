@@ -4,6 +4,7 @@ require "tmpdir"
 
 RSpec.describe ChatProviders::Muse do
   include MuseSpecSupport
+  include_context "isolated Muse workspace"
 
   before do
     muse_plugin.update!(enabled: true)
@@ -74,7 +75,7 @@ RSpec.describe ChatProviders::Muse do
 
       stub_muse_processes { raise "A held session must not launch Muse" }
       result = adapter.invoke(
-        workspace_path: "/tmp/chat-workspace",
+        workspace_path: muse_workspace,
         prompt: "Do not lose this message",
         log_sink: ->(*, **) { },
         mcp_config: "/unused",
@@ -89,7 +90,15 @@ RSpec.describe ChatProviders::Muse do
       expect(result).not_to be_success
     end
 
-    it "preserves required and optional chat MCP tiers when building the Muse invocation" do
+    it "preserves required and optional chat MCP tiers for a fresh chat" do
+      check_chat_tiers(resume_session_id: nil)
+    end
+
+    it "preserves the chat home and both MCP tiers when resuming a session" do
+      check_chat_tiers(resume_session_id: "muse-thread-1")
+    end
+
+    def check_chat_tiers(resume_session_id:)
       mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
       mcp_config.write({
         mcpServers: {
@@ -113,15 +122,17 @@ RSpec.describe ChatProviders::Muse do
 
       request = capture_chat_exec
       described_class.new(chat: chat).invoke(
-        workspace_path: "/tmp/chat-workspace",
+        workspace_path: muse_workspace,
         prompt: "What is the plan?",
         log_sink: ->(*, **) { },
         mcp_config: mcp_config.path,
-        resume_session_id: nil,
+        resume_session_id:,
         stop_requested: -> { false },
         process_started: ->(_process) { }
       )
 
+      expect(flag_value(request[:command], "--workspace")).to eq(muse_workspace)
+      expect(flag_value(request[:command], "--session-id")).to eq(resume_session_id) if resume_session_id
       expect(request[:stdin_data]).to eq("muse-secret")
       expect(request[:env]).to include("HOME" => home)
       expect(muse_servers(home)).to include(
@@ -156,7 +167,7 @@ RSpec.describe ChatProviders::Muse do
       end
 
       result = described_class.new(chat: chat, runner:).invoke(
-        workspace_path: "/tmp/chat-workspace",
+        workspace_path: muse_workspace,
         prompt: "What is the plan?",
         log_sink: ->(*, **) { },
         mcp_config: mcp_config.path,
@@ -169,7 +180,7 @@ RSpec.describe ChatProviders::Muse do
       expect(invocation_kwargs).to include(
         prompt: "What is the plan?",
         api_key: "muse-secret",
-        workspace_path: "/tmp/chat-workspace",
+        workspace_path: muse_workspace,
         session_id: "muse-thread-1",
         model: "muse-spark-test",
         reasoning_effort: "high",
@@ -192,7 +203,7 @@ RSpec.describe ChatProviders::Muse do
       mcp_config.flush
 
       result = described_class.new(chat:, runner:).invoke(
-        workspace_path: "/tmp/chat-workspace", prompt: "Continue.", log_sink: ->(*, **) { },
+        workspace_path: muse_workspace, prompt: "Continue.", log_sink: ->(*, **) { },
         mcp_config: mcp_config.path, resume_session_id: "s1",
         stop_requested: -> { false }, process_started: ->(_p) { }
       )
@@ -218,7 +229,7 @@ RSpec.describe ChatProviders::Muse do
       seen = []
 
       result = described_class.new(chat:, runner:).invoke(
-        workspace_path: "/tmp/chat-workspace",
+        workspace_path: muse_workspace,
         prompt: "Continue.",
         log_sink: ->(chunk = nil, **) { seen << chunk },
         mcp_config: mcp_config.path,
@@ -266,7 +277,7 @@ RSpec.describe ChatProviders::Muse do
 
       result = described_class.invoke_event_evaluator(
         chat_session: chat,
-        workspace_path: "/tmp/evaluator-workspace",
+        workspace_path: muse_workspace,
         prompt: "Evaluate this event.",
         session_id: "muse-evaluator-session",
         transcript_jsonl: "{\"type\":\"event\"}\n",
@@ -279,7 +290,7 @@ RSpec.describe ChatProviders::Muse do
       expect(JSON.parse(result.final_text)).to include("decision" => "no_op")
       expect(request).to include(prompt: "Evaluate this event.", stdin_data: "muse-secret", timeout: 30)
       expect(request[:env]).to include("HOME" => home)
-      expect(flag_value(request[:command], "--workspace")).to eq("/tmp/evaluator-workspace")
+      expect(flag_value(request[:command], "--workspace")).to eq(muse_workspace)
       expect(flag_value(request[:command], "--session-id")).to eq("muse-evaluator-session")
       expect(flag_value(request[:command], "--max-model-steps")).to eq("2")
       expect(muse_servers(home)).to include(
@@ -317,7 +328,7 @@ RSpec.describe ChatProviders::Muse do
 
       described_class.invoke_event_evaluator(
         chat_session: chat,
-        workspace_path: "/tmp/evaluator-workspace",
+        workspace_path: muse_workspace,
         prompt: "Evaluate this event.",
         session_id: "muse-evaluator-session",
         transcript_jsonl: transcript,
@@ -390,7 +401,7 @@ RSpec.describe ChatProviders::Muse do
       config.write({ mcpServers: {} }.to_json)
       config.flush
       described_class.new(chat:).invoke(
-        workspace_path: "/tmp/chat-workspace", prompt: "Hello", log_sink: ->(*, **) { },
+        workspace_path: muse_workspace, prompt: "Hello", log_sink: ->(*, **) { },
         mcp_config: config.path, resume_session_id: nil,
         stop_requested: -> { false }, process_started: ->(_process) { }
       )
