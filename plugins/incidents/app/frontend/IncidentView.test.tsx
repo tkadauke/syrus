@@ -320,6 +320,43 @@ it("keeps an unsent comment and the current digest page when toggling a highligh
   }
 })
 
+it.each([false, true])("locks only the edited reply's highlight control until cancel (highlighted %s)", async (highlighted) => {
+  const client = new QueryClient()
+  const parent = { entry_id: 2, version: 0, operation: "comment", body: "Parent", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  const reply = { ...parent, entry_id: 3, parent_id: 2, body: "Checking", editable: true, highlighted }
+  let redacted = false
+  vi.spyOn(window, "fetch").mockImplementation(async () =>
+    jsonResponse({
+      responding: true,
+      readers: 2,
+      items: [{ ...parent, highlighted: !highlighted }, redacted ? { ...reply, version: 1, body: null, editable: false } : reply]
+    })
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Timeline reference="INC-7" />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const toggle = () => screen.getByRole("button", { name: highlighted ? "Remove highlight" : "Highlight" })
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+  const text = "Checking. Follow-up in progress."
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: text } })
+  expect(toggle()).toBeDisabled()
+  expect(screen.getByRole("button", { name: highlighted ? "Highlight" : "Remove highlight" })).toBeEnabled()
+  fireEvent.click(toggle())
+  expect(screen.getByLabelText(/Markdown/)).toHaveValue(text)
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(toggle()).toBeEnabled()
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  redacted = true
+  await client.invalidateQueries({ queryKey: ["incidents", "timeline"] })
+  expect(await screen.findByText("Content redacted")).toBeInTheDocument()
+  expect(screen.queryByLabelText(/Markdown/)).not.toBeInTheDocument()
+})
+
 it("removes current and previous text from the page and query cache after confirmed redaction", async () => {
   const client = new QueryClient()
   resetHighlighterCachesForTest()
