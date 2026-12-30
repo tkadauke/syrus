@@ -297,21 +297,20 @@ describe("applyAppEvent", () => {
   it("invalidates cheap job query keys immediately and coalesces job detail", () => {
     vi.useFakeTimers()
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const immediate = [["jobs"], ["jobs", "42"], ["job_run_artifacts", "42", "7", "transcript", 1]]
+    const otherArtifact = ["job_run_artifacts", "43", "8", "transcript", 1]
+    for (const key of [...immediate, otherArtifact]) queryClient.setQueryData(key, {})
     const detailQueryKey = ["jobs", "42", "detail", "?page=2"]
     queryClient.setQueryData(detailQueryKey, { job: { id: 42 } })
 
     applyAppEvent(queryClient, event("job", 42))
 
-    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs"], exact: true }))
-    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs", "42"], exact: true }))
-    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["job_run_artifacts", "42"] }))
-    expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs", "42", "detail"] }))
+    for (const key of immediate) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true)
+    expect(queryClient.getQueryState(otherArtifact)?.isInvalidated).toBe(false)
     expect(queryClient.getQueryState(detailQueryKey)?.isInvalidated).toBe(false)
 
     vi.advanceTimersByTime(0)
 
-    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["jobs", "42", "detail"] }))
     expect(queryClient.getQueryState(detailQueryKey)?.isInvalidated).toBe(true)
   })
 
