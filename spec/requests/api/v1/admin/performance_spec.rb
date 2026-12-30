@@ -140,9 +140,6 @@ RSpec.describe "API: /api/v1/admin/performance", type: :request, requires_plugin
   end
 
   it "returns a 422 when the database cannot explain the SQL" do
-    allow_any_instance_of(::SyrusDev::SqlExplain).to receive(:select_rows)
-      .and_raise(ActiveRecord::StatementInvalid, "Mysql2::Error: no such table")
-
     post "/api/v1/admin/performance/explain",
       params: { sql: "SELECT * FROM missing_table" },
       headers: auth,

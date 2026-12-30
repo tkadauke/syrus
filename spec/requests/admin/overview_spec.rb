@@ -17,7 +17,7 @@ RSpec.describe "Admin overview", type: :request do
       sign_in_as(non_admin)
       get "/admin"
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "renders the overview for admins" do

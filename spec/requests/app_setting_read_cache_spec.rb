@@ -27,10 +27,15 @@ RSpec.describe "AppSetting reads per request", :ci_only, type: :request do
     expect(reads.size).to be <= 1, "app_settings read #{reads.size} times:\n#{reads.uniq.join("\n")}"
   end
 
-  it "leaves the request-scoped copy behind once the request ends" do
+  it "sees changes to app settings after the request ends" do
     get "/api/v1/app/dashboard", params: { subject: "job", section: "chrome" }
 
-    expect(Thread.current[:syrus_app_setting_current_cache_enabled]).to be_falsey
-    expect(Thread.current[:syrus_app_setting_current]).to be_nil
+    expect(response).to have_http_status(:ok)
+    # Simulate writes by a different process, bypassing the request object.
+    settings = AppSetting.find(AppSetting.current.id)
+    [ !settings.polling_paused?, settings.polling_paused? ].each do |paused|
+      settings.update!(polling_paused: paused)
+      expect(AppSetting.polling_paused?).to eq(paused)
+    end
   end
 end

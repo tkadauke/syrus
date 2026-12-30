@@ -16,7 +16,6 @@ RSpec.describe "API: /api/v1/admin/provider_probes", type: :request do
   end
 
   it "creates and enqueues a probe without workflow records" do
-    allow(ProviderProbeJob).to receive(:enqueue)
     counts = [ Job.count, Workflow.count, Step.count, Run.count ]
 
     post "/api/v1/admin/provider_probes",
@@ -26,7 +25,7 @@ RSpec.describe "API: /api/v1/admin/provider_probes", type: :request do
     expect(response).to have_http_status(:accepted)
     probe = ProviderProbe.find(parse_body.dig("provider_probe", "id"))
     expect(probe).to have_attributes(provider: "codex", worker_os: "linux", state: "queued", user: admin)
-    expect(ProviderProbeJob).to have_received(:enqueue).with(probe)
+    expect(ProviderProbeJob).to have_been_enqueued.with(probe.id)
     expect([ Job.count, Workflow.count, Step.count, Run.count ]).to eq(counts)
   end
 
@@ -44,12 +43,11 @@ RSpec.describe "API: /api/v1/admin/provider_probes", type: :request do
   end
 
   it "rejects unsupported providers and worker operating systems" do
-    allow(ProviderProbeJob).to receive(:enqueue)
     post "/api/v1/admin/provider_probes",
       params: { provider_probe: { provider: "unknown", worker_os: "windows" } },
       headers: auth(admin.generate_api_token!)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(ProviderProbeJob).not_to have_received(:enqueue)
+    expect(ProviderProbeJob).not_to have_been_enqueued
   end
 end

@@ -471,10 +471,7 @@ RSpec.describe "API: /api/v1/app/provider_routing_rules", type: :request do
     )
     expect(options.fetch("agent_providers")).to include(include("value" => "codex"))
     expect(options.fetch("effort_levels")).to include(include("value" => "high"))
-    expect(options.fetch("action_types")).to contain_exactly(
-      include("value" => "route"),
-      include("value" => "hold")
-    )
+    expect(options.fetch("action_types").pluck("value")).to match_array(ProviderRoutingRule::ACTION_TYPES)
   end
 
   it "does not allow non-admin repository members to mutate repository rules" do

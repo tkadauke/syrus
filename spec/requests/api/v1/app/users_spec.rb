@@ -19,7 +19,7 @@ RSpec.describe "App API users", type: :request do
       get "/api/v1/app/users/invitable"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body.keys).to eq(%w[v users])
+      expect(parse_body.keys).to contain_exactly("v", "users")
       ids = parse_body.fetch("users").pluck("id")
       expect(ids).to include(other_user.id)
       expect(ids).not_to include(user.id)

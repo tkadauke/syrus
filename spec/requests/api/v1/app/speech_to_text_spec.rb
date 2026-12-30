@@ -4,11 +4,9 @@ RSpec.describe "API: /api/v1/app speech-to-text", type: :request do
   let(:user) { Factories.user(claude_oauth_token: "oat-test") }
   let(:chat) { ChatSession.create!(user: user) }
   let(:provider) do
-    instance_double(
-      ChatSpeechToText::Providers::Base,
-      batch?: true,
-      streaming?: false
-    )
+    ChatSpeechToText::Providers::Base.new.tap do |backend|
+      allow(backend).to receive(:batch?).and_return(true)
+    end
   end
 
   def parse_body
@@ -49,7 +47,7 @@ RSpec.describe "API: /api/v1/app speech-to-text", type: :request do
     post "/api/v1/app/chats/#{chat.id}/speech_to_text"
 
     expect(response).to have_http_status(:not_found)
-    expect(parse_body.dig("error", "message")).to eq("Vox-in-textum colloquii non est activa.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.speech_to_text.disabled", locale: :la))
   end
 
   it "returns a deterministic backend-unavailable response when backend STT is not configured" do
@@ -66,12 +64,8 @@ RSpec.describe "API: /api/v1/app speech-to-text", type: :request do
   it "describes the ActionCable streaming contract when backend streaming is configured" do
     sign_in_as(user)
     enable_speech_to_text!
-    streaming_provider = instance_double(
-      ChatSpeechToText::Providers::Base,
-      batch?: true,
-      streaming?: true
-    )
-    allow(ChatSpeechToText::Providers).to receive(:configured).and_return(streaming_provider)
+    allow(provider).to receive(:streaming?).and_return(true)
+    allow(ChatSpeechToText::Providers).to receive(:configured).and_return(provider)
 
     post "/api/v1/app/chats/#{chat.id}/speech_to_text/stream"
 

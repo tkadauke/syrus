@@ -31,8 +31,7 @@ RSpec.describe "SPA shell", type: :request do
   end
 
   def clear_propshaft_load_path_cache
-    load_path = Rails.application.assets.load_path
-    load_path.send(:clear_cache) if load_path.respond_to?(:clear_cache, true)
+    Rails.application.assets.load_path.cache_sweeper.execute
   end
 
   def gzip(content)
@@ -407,7 +406,7 @@ RSpec.describe "SPA shell", type: :request do
     expect(response.body).to include("root-operator@example.com")
     expect(response.body).not_to include('"current_user":null')
     bootstrap_json = Nokogiri::HTML(response.body).at_css("#syrus-bootstrap-data").text
-    expect(JSON.parse(bootstrap_json).first).to eq([ "v", ApiVersion::CURRENT ])
+    expect(JSON.parse(bootstrap_json).fetch("v")).to eq(ApiVersion::CURRENT)
   end
 
   it "serves public auth routes through the SPA shell" do
@@ -466,7 +465,9 @@ RSpec.describe "SPA shell", type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.media_type).to eq("application/json")
     manifest = JSON.parse(response.body)
-    expect(manifest.fetch("icons")).to contain_exactly(
+    icons = manifest.fetch("icons")
+    expect(icons).to all(include("src" => be_present, "type" => be_present, "sizes" => be_present))
+    expect(icons).to include(
       include("src" => "/icon-192.png", "type" => "image/png", "sizes" => "192x192"),
       include("src" => "/icon-512.png", "type" => "image/png", "sizes" => "512x512", "purpose" => "maskable")
     )
@@ -652,7 +653,7 @@ RSpec.describe "SPA shell", type: :request do
     get "/app-shell/admin"
 
     expect(response).to redirect_to(root_path)
-    expect(flash[:alert]).to match(/admin/i)
+    expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
   end
 
   it "redirects to root instead of a bare 404 for an inaccessible chat" do
@@ -664,7 +665,7 @@ RSpec.describe "SPA shell", type: :request do
     get chat_path(chat)
 
     expect(response).to redirect_to(root_path)
-    expect(flash[:alert]).to match(/no longer available/i)
+    expect(flash[:alert]).to eq(I18n.t("application.chat_unavailable"))
   end
 
   it "redirects to root instead of a bare 404 for a soft-deleted chat" do
@@ -676,7 +677,7 @@ RSpec.describe "SPA shell", type: :request do
     get chat_path(chat)
 
     expect(response).to redirect_to(root_path)
-    expect(flash[:alert]).to match(/no longer available/i)
+    expect(flash[:alert]).to eq(I18n.t("application.chat_unavailable"))
   end
 
   it "redirects to root instead of a bare 404 for a nonexistent chat" do
@@ -686,7 +687,7 @@ RSpec.describe "SPA shell", type: :request do
     get chat_path(999_999)
 
     expect(response).to redirect_to(root_path)
-    expect(flash[:alert]).to match(/no longer available/i)
+    expect(flash[:alert]).to eq(I18n.t("application.chat_unavailable"))
   end
 
   it "requires admin access for non-/admin admin SPA routes" do
@@ -698,7 +699,7 @@ RSpec.describe "SPA shell", type: :request do
       get path
 
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
   end
 end

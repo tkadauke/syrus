@@ -3,6 +3,9 @@ require "rails_helper"
 RSpec.describe "Sign-in providers", type: :request do
   let(:provider) do
     Class.new do
+      include Syrus::Plugin::SignInProvider
+
+      def self.available? = true
       def self.provider_key = "example"
       def self.display_name = "Example"
       def self.authorization_url(redirect_uri:, state:, nonce:, code_challenge:)
@@ -13,15 +16,13 @@ RSpec.describe "Sign-in providers", type: :request do
   end
 
   it "returns 404 when a provider is not available" do
-    allow(SignInProviders).to receive(:find).with("example").and_return(nil)
-
     get "/auth/example"
 
     expect(response).to have_http_status(:not_found)
   end
 
   it "starts authorization with state, nonce, and S256 PKCE" do
-    allow(SignInProviders).to receive(:find).with("example").and_return(provider)
+    Syrus::PluginRegistry.register_direct(:sign_in_provider, provider)
 
     get "/auth/example"
 
@@ -38,7 +39,7 @@ RSpec.describe "Sign-in providers", type: :request do
       email_verified: true, name: "Ada", groups: %w[admins]
     )
     allow(provider).to receive(:authenticate_callback).and_return(identity)
-    allow(SignInProviders).to receive(:find).with("example").and_return(provider)
+    Syrus::PluginRegistry.register_direct(:sign_in_provider, provider)
     get "/auth/example"
     state = Rack::Utils.parse_query(URI(response.location).query).fetch("state")
 
@@ -57,7 +58,7 @@ RSpec.describe "Sign-in providers", type: :request do
       email_verified: true, name: "Ada", groups: []
     )
     allow(provider).to receive(:authenticate_callback).and_return(identity)
-    allow(SignInProviders).to receive(:find).with("example").and_return(provider)
+    Syrus::PluginRegistry.register_direct(:sign_in_provider, provider)
     sign_in_as(user)
     travel 11.minutes
 
