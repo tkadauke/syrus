@@ -194,7 +194,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
         driver.screenshot_bytes = corrupt.call(driver.screenshot_bytes)
         response = capture
         expect(response).to be_error
-        expect(provider.snapshot(runtime_session.id)).to include(error: "invalid_screenshot")
+        expect(response.content.first.fetch(:text)).to include(I18n.t!("server.runtime_relay.invalid_screenshot"))
         expect(workflow.reload.artifact("typed_artifacts")).to be_blank
         expect(workflow.visual_artifacts).to be_empty
         lifecycle.stop!
