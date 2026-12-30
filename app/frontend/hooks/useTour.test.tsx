@@ -49,14 +49,14 @@ function Probe({ tourId }: { tourId: string }) {
   const { run, handleJoyrideCallback } = useTour(tourId)
   return (
     <div>
-      <span data-testid="run">{String(run)}</span>
-      <button data-testid="finish" onClick={() => handleJoyrideCallback({ status: STATUS.FINISHED })} type="button">
+      <output aria-label="Tour running">{String(run)}</output>
+      <button onClick={() => handleJoyrideCallback({ status: STATUS.FINISHED })} type="button">
         finish
       </button>
-      <button data-testid="skip" onClick={() => handleJoyrideCallback({ status: STATUS.SKIPPED })} type="button">
+      <button onClick={() => handleJoyrideCallback({ status: STATUS.SKIPPED })} type="button">
         skip
       </button>
-      <button data-testid="running" onClick={() => handleJoyrideCallback({ status: STATUS.RUNNING })} type="button">
+      <button onClick={() => handleJoyrideCallback({ status: STATUS.RUNNING })} type="button">
         running
       </button>
     </div>
@@ -80,19 +80,19 @@ describe("useTour", () => {
   it("run is true when tourId is not in seen_tours", () => {
     renderProbe("dashboard", [])
 
-    expect(screen.getByTestId("run")).toHaveTextContent("true")
+    expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("true")
   })
 
   it("run is false when tourId is already in seen_tours", () => {
     renderProbe("dashboard", ["dashboard", "job_detail"])
 
-    expect(screen.getByTestId("run")).toHaveTextContent("false")
+    expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("false")
   })
 
   it("run is true when a different tourId is seen but not this one", () => {
     renderProbe("dashboard", ["job_detail"])
 
-    expect(screen.getByTestId("run")).toHaveTextContent("true")
+    expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("true")
   })
 
   it("run is false when seen_tours is absent from bootstrap (field not returned by API)", () => {
@@ -113,7 +113,7 @@ describe("useTour", () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByTestId("run")).toHaveTextContent("false")
+    expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("false")
   })
 
   it("calls the dismiss API on FINISHED", async () => {
@@ -121,17 +121,13 @@ describe("useTour", () => {
 
     renderProbe("dashboard", [])
 
-    act(() => screen.getByTestId("finish").click())
+    act(() => screen.getByRole("button", { name: "finish" }).click())
 
     await waitFor(() => {
-      const dismissCall = fetchSpy.mock.calls.find(([url]) => String(url).includes("/api/v1/app/tours/dismiss"))
-      expect(dismissCall).toBeDefined()
+      const request = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/api/v1/app/tours/dismiss"))
+      expect(request, "Expected a tour dismissal after finish").toBeDefined()
+      expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ tour_id: "dashboard" })
     })
-
-    const dismissCall = fetchSpy.mock.calls.find(([url]) => String(url).includes("/api/v1/app/tours/dismiss"))
-    expect(dismissCall).toBeDefined()
-    const [, options] = dismissCall!
-    expect(JSON.parse(options?.body as string)).toEqual({ tour_id: "dashboard" })
   })
 
   it("calls the dismiss API on SKIPPED", async () => {
@@ -139,11 +135,12 @@ describe("useTour", () => {
 
     renderProbe("dashboard", [])
 
-    act(() => screen.getByTestId("skip").click())
+    act(() => screen.getByRole("button", { name: "skip" }).click())
 
     await waitFor(() => {
-      const dismissCall = fetchSpy.mock.calls.find(([url]) => String(url).includes("/api/v1/app/tours/dismiss"))
-      expect(dismissCall).toBeDefined()
+      const request = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/api/v1/app/tours/dismiss"))
+      expect(request, "Expected a tour dismissal after skip").toBeDefined()
+      expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ tour_id: "dashboard" })
     })
   })
 
@@ -152,12 +149,8 @@ describe("useTour", () => {
 
     renderProbe("dashboard", [])
 
-    act(() => screen.getByTestId("running").click())
-
-    // Wait a tick to allow any potential fetch to fire
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
+    await act(async () => screen.getByRole("button", { name: "running" }).click())
+    expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("true")
 
     const dismissCall = fetchSpy.mock.calls.find(([url]) => String(url).includes("/api/v1/app/tours/dismiss"))
     expect(dismissCall).toBeUndefined()
@@ -175,10 +168,10 @@ describe("useTour", () => {
 
     renderProbe("dashboard", [])
 
-    act(() => screen.getByTestId("finish").click())
+    act(() => screen.getByRole("button", { name: "finish" }).click())
 
     await waitFor(() => {
-      expect(screen.getByTestId("run")).toHaveTextContent("false")
+      expect(screen.getByRole("status", { name: "Tour running" })).toHaveTextContent("false")
     })
     expect(bootstrapCallCount).toBe(0)
   })

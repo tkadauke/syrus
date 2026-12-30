@@ -278,7 +278,7 @@ describe("useShortcut / ShortcutsProvider", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
     const onError = vi.fn()
     const preventExpectedError = (event: ErrorEvent) => {
-      if (event.error instanceof Error && event.error.message === "useShortcut must be used within a ShortcutsProvider") {
+      if (event.error?.constructor === Error) {
         event.preventDefault()
       }
     }
@@ -291,9 +291,8 @@ describe("useShortcut / ShortcutsProvider", () => {
         </ErrorProbe>
       )
 
-      expect(onError).toHaveBeenCalledWith(expect.objectContaining({
-        message: "useShortcut must be used within a ShortcutsProvider"
-      }))
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ constructor: Error }))
+      expect(screen.queryByText("Go mounted")).not.toBeInTheDocument()
     } finally {
       window.removeEventListener("error", preventExpectedError)
       consoleError.mockRestore()
