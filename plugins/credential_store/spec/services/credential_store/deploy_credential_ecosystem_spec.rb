@@ -5,7 +5,8 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
   let(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job_record(repository: repository, user: user) }
   let(:workflow) { Workflows::Deploy.instantiate(job: job) }
-  let(:run) { workflow.steps.find_by!(kind: "deploy").runs.first || workflow.steps.find_by!(kind: "deploy").runs.create!(job: job, trigger_kind: "deploy") }
+  let(:step) { workflow.steps.find_by!(kind: "deploy") }
+  let(:run) { step.runs.first || Factories.run(step:, job:, trigger_kind: "deploy") }
   let(:allowed_tools) { [ "credential.exec" ] }
   let(:allowed_surfaces) { [ "workflow" ] }
   let(:target_constraints) { {} }
@@ -40,7 +41,12 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
 
     it "reports a validation error naming the handle instead of leaking the payload" do
       expect { described_class.deploy_credential(context("zealot-token")) }
-        .to raise_error(Syrus::Host::CapabilityValidationError, /credential "zealot-token".*raw-wrapper opt-in missing/)
+        .to raise_error(Syrus::Host::CapabilityValidationError) do |error|
+          expect(error.message).to include("zealot-token")
+          expect(error.message).not_to include("tok-secret-value")
+        end
+      expect(CredentialStore::CredentialAccessEvent.find_by!(run_id: run.id, result: "denied").denial_reason)
+        .to eq("raw-wrapper opt-in missing")
     end
   end
 
@@ -49,7 +55,9 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
 
     it "is denied" do
       expect { described_class.deploy_credential(context("zealot-token")) }
-        .to raise_error(Syrus::Host::CapabilityValidationError, /surface not allowed/)
+        .to raise_error(Syrus::Host::CapabilityValidationError)
+      expect(CredentialStore::CredentialAccessEvent.find_by!(run_id: run.id, result: "denied").denial_reason)
+        .to eq("surface not allowed")
     end
   end
 
@@ -65,12 +73,16 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
 
     it "denies it for a deploy that sends it elsewhere" do
       expect { described_class.deploy_credential(context("zealot-token", url: "https://evil.example.com/api/apps/upload")) }
-        .to raise_error(Syrus::Host::CapabilityValidationError, /url not allowed/)
+        .to raise_error(Syrus::Host::CapabilityValidationError)
+      expect(CredentialStore::CredentialAccessEvent.find_by!(run_id: run.id, result: "denied").denial_reason)
+        .to eq("url not allowed")
     end
 
     it "denies it for a deploy that names no URL" do
       expect { described_class.deploy_credential(context("zealot-token")) }
-        .to raise_error(Syrus::Host::CapabilityValidationError, /url not allowed/)
+        .to raise_error(Syrus::Host::CapabilityValidationError)
+      expect(CredentialStore::CredentialAccessEvent.find_by!(run_id: run.id, result: "denied").denial_reason)
+        .to eq("url not allowed")
     end
   end
 end

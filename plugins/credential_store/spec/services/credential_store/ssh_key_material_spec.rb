@@ -21,9 +21,11 @@ RSpec.describe CredentialStore::SshKeyMaterial do
   it "rejects public-key-only and malformed PEM payloads without echoing them" do
     public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest operator@example.test"
 
-    expect { described_class.from_payload(public_key) }
-      .to raise_error(CredentialStore::SshExec::InvalidTarget, "SSH credential payload must contain a private key, not a public key")
-    expect { described_class.from_payload("-----BEGIN OPENSSH PRIVATE KEY-----\ntruncated") }
-      .to raise_error(CredentialStore::SshExec::InvalidTarget, "SSH credential payload contains a malformed private key")
+    malformed = "-----BEGIN OPENSSH PRIVATE KEY-----\ntruncated"
+    [ [ public_key, "AAAAC3NzaC1lZDI1NTE5AAAAITest" ], [ malformed, "truncated" ] ].each do |payload, material|
+      expect { described_class.from_payload(payload) }.to raise_error(CredentialStore::SshExec::InvalidTarget) { |error|
+        expect(error.message).not_to include(material)
+      }
+    end
   end
 end

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkadauke/syrus/cli/pkg/api"
 	"github.com/tkadauke/syrus/cli/pkg/cliplugin"
 	"github.com/tkadauke/syrus/cli/pkg/cliplugin/cliplugintest"
 )
@@ -108,7 +109,8 @@ func TestCredentialStoreLeaseSurfacesAuthorizationFailure(t *testing.T) {
 	command.SetArgs([]string{"lease", "deploy-token", "--type", "credential_store.url_token", "--purpose", "deploy", "--tool", "deploy.push"})
 
 	err := command.Execute()
-	if err == nil || !strings.Contains(err.Error(), "tool not allowed") {
+	var denied *api.Error
+	if !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected authorization failure, got %v", err)
 	}
 }
@@ -556,9 +558,6 @@ func TestCredentialStoreSSHAgentPropagatesChildFailureAndStillAudits(t *testing.
 	command.SetArgs([]string{"ssh-agent", "--credential", "homeassistant-ssh", "--", "./deploy.sh"})
 
 	err := command.Execute()
-	if err == nil || !strings.Contains(err.Error(), "status 37") {
-		t.Fatalf("expected child status error, got %v", err)
-	}
 	var exitStatus cliplugin.ExitStatusError
 	if !errors.As(err, &exitStatus) || exitStatus.ExitStatus() != 37 {
 		t.Fatalf("expected exit status 37 error, got %#v", err)
@@ -591,7 +590,8 @@ func TestCredentialStoreSSHAgentSurfacesAuthorizationFailureWithoutStartingAgent
 	command.SetArgs([]string{"ssh-agent", "--credential", "missing", "--", "./deploy.sh"})
 
 	err := command.Execute()
-	if err == nil || !strings.Contains(err.Error(), "tool not allowed") {
+	var denied *api.Error
+	if !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected authorization error, got %v", err)
 	}
 	if len(runner.calls) != 0 {

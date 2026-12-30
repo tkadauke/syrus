@@ -10,13 +10,21 @@ RSpec.describe CredentialStore::PurgeContributor do
     audit = CredentialStore::CredentialAccessEvent.record!(credential:, user:, surface: "api",
       action: "create", result: "allowed", tool_name: "example_plugin.broker")
     purge = Syrus::PluginPurge.new("example_plugin")
-    allow(purge).to receive(:tables).and_return([ "example_plugin_records" ])
-    allow(purge).to receive(:contributors).and_return([ described_class ])
-
-    expect(purge.report.other_data).to contain_exactly(
-      "1 plugin credential audit rows", "1 plugin-managed encrypted credentials")
-    expect(purge.purge!).to include("example_plugin_records", "1 plugin credential audit rows",
-      "1 plugin-managed encrypted credentials")
+    Dir.mktmpdir do |root|
+      migrations = Pathname.new(root).join("example_plugin/db/migrate")
+      migrations.mkpath
+      migrations.join("001_create_records.rb").write("create_table :example_plugin_records")
+      previous_path = ENV["SYRUS_PLUGIN_PATH"]
+      begin
+        ENV["SYRUS_PLUGIN_PATH"] = root
+        expect(purge.report.other_data).to include(
+          "1 plugin credential audit rows", "1 plugin-managed encrypted credentials")
+        expect(purge.purge!).to include("example_plugin_records", "1 plugin credential audit rows",
+          "1 plugin-managed encrypted credentials")
+      ensure
+        ENV["SYRUS_PLUGIN_PATH"] = previous_path
+      end
+    end
     expect(connection.table_exists?(:example_plugin_records)).to be(false)
     expect(CredentialStore::CredentialAccessEvent.where(id: audit.id)).not_to exist
     expect(CredentialStore::Credential.where(id: credential.id)).not_to exist

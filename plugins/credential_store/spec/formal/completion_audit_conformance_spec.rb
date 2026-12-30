@@ -48,9 +48,22 @@ RSpec.describe "CompletionAudit model conformance", type: :request do
   end
 
   it "covers both clamp edges and every sequence of up to two submissions" do
-    expect(cases.size).to eq(144)
-    expect(cases.map { |c| c["expires_in"] }.uniq).to contain_exactly(nil, -5, 0, 1, 30, 119, 120, 121, 600)
-    expect(cases.count { |c| c["expires_in"].nil? && c["submissions"].size == 2 }).to eq(64)
+    inputs = cases.map do |example|
+      submissions = example.fetch("submissions").map { |sub| sub.values_at("same_context", "same_tool", "at_seconds") }
+      [ example["expires_in"], submissions ]
+    end.to_set
+    lifetimes = [ nil, -5, 0, 1, 30, 119, 120, 121, 600 ]
+    lifetimes.product([ 0, 1, 29, 30, 119, 120, 121, 600 ]).each do |ttl, time|
+      expect(inputs).to include([ ttl, [ [ true, true, time ] ] ]), "Missing lifetime #{ttl.inspect} at #{time}s"
+    end
+
+    flags = [ true, false ]
+    submissions = flags.product(flags, [ 30, 300 ])
+    (0..2).each do |length|
+      submissions.repeated_permutation(length) do |sequence|
+        expect(inputs).to include([ nil, sequence ]), "Missing default lease submission sequence #{sequence.inspect}"
+      end
+    end
   end
 
   cases.each do |example|

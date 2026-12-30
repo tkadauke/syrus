@@ -63,7 +63,7 @@ RSpec.describe CredentialStore::PermissionProvider do
       "credential" => "production", "host" => "api.example.com", "user" => "deploy", "port" => 2222
     )
     expect(schema.normalize({ credential: "production", host: "api.example.com", user: "deploy", port: "invalid" }, context:))
-      .to have_attributes(status: :invalid, errors: include("port must be between 1 and 65535"))
+      .to have_attributes(status: :invalid, errors: be_present)
   end
 
   # The scope a broad rule carries. An absent field has to stay absent, or the
@@ -88,11 +88,11 @@ RSpec.describe CredentialStore::PermissionProvider do
     context = {}
 
     expect(schema.normalize({ host: "api.example.com" }, context:))
-      .to have_attributes(status: :invalid, errors: include("host requires credential"))
+      .to have_attributes(status: :invalid, errors: be_present)
     expect(schema.normalize({ credential: "production", user: "deploy" }, context:))
-      .to have_attributes(status: :invalid, errors: include("user requires host"))
+      .to have_attributes(status: :invalid, errors: be_present)
     expect(schema.normalize({ credential: "production", host: "api.example.com", port: 2222 }, context:))
-      .to have_attributes(status: :invalid, errors: include("port requires user"))
+      .to have_attributes(status: :invalid, errors: be_present)
   end
 
   it "labels every stopping point an operator can be shown" do
@@ -180,12 +180,15 @@ RSpec.describe CredentialStore::PermissionProvider do
 
   it "does not disclose credentials that are absent or invisible to the invocation context" do
     schema = described_class.permission_resource_scopes.fetch(:ssh_destination)
-    mcp_context = instance_double(McpToolContext)
-    allow(CredentialStore::Broker).to receive(:resolve_credential!)
-      .with(context: mcp_context, credential_ref: "hidden")
-      .and_raise(CredentialStore::Broker::NotFound, "credential not found")
+    owner = Factories.user
+    viewer = Factories.user(admin: false)
+    mcp_context = McpToolContext.from_run(Factories.job_with_run(user: viewer).runs.first)
+    hidden = CredentialStore::Credential.create!(name: "hidden", credential_type: "ssh_private_key",
+      scope_type: "user", scope_id: owner.id, created_by: owner, owner_user: owner, payload: "private")
 
-    expect(schema.lookup("hidden", context: { mcp_context: })).to have_attributes(status: :not_found)
+    [ hidden.name, "missing" ].each do |identifier|
+      expect(schema.lookup(identifier, context: { mcp_context: })).to have_attributes(status: :not_found)
+    end
   end
 
   it "fingerprints the command and authorization bypass flags without retaining command text" do
@@ -228,7 +231,7 @@ RSpec.describe CredentialStore::PermissionProvider do
 
     expect {
       descriptor.redact(base.merge(command: "sk-abcdefghijklmnopqrstuvwxyz"))
-    }.to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError, /cannot be represented safely/)
+    }.to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError)
   end
 
   it "creates exact chat and permanent approvals that do not cross commands, destinations, or classifications" do

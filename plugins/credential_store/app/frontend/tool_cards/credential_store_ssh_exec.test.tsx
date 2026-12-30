@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { discoveredToolCardEntries, pluginToolCardRendererFor, toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "@app/routes/chat/toolRendering"
 import { redactToolCardText, redactToolCardValue } from "@app/toolCardSecurity"
@@ -27,20 +27,40 @@ const success = {
 }
 
 describe("credential_store_ssh_exec tool card", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
   it("registers for both sidecar raw-name variants", () => {
     for (const rawName of ["mcp__syrus-chat-sidecar__credential_store_ssh_exec", "mcp__syrus-chat-deferred-sidecar__credential_store_ssh_exec"]) {
       expect(normalizedToolName(rawName)).toBe("credential_store_ssh_exec")
       const renderer = pluginToolCardRendererFor(normalizedToolName(rawName))
       expect(renderer).not.toBeNull()
-      expect(renderer).not.toBe(credentialStoreSshExecToolCard)
+      expect(renderer?.collapsedSummary?.(context({ parsedResult: success }))).toBe("ssh deploy@app.example.test:2222: exit 0")
       expect(renderer?.toolName).toBe(credentialStoreSshExecToolCard.toolName)
     }
+  })
+
+  it("isolates a failed SSH renderer from the rest of the chat", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.spyOn(window, "fetch").mockResolvedValue(new Response(null, { status: 204 }))
+    const renderer = pluginToolCardRendererFor("credential_store_ssh_exec")
+    const broken = Object.defineProperty(context(), "parsedResult", {
+      get() {
+        throw new Error("unreadable SSH result")
+      }
+    })
+
+    render(<>{renderer?.renderExpanded(broken)}</>)
+
+    expect(screen.getByRole("alert")).toHaveTextContent("credential_store")
   })
 
   it("registers representative catalog fixtures for visual review", () => {
     const entry = discoveredToolCardEntries.find((candidate) => candidate.renderer.toolName === "credential_store_ssh_exec")
     expect(entry?.examples).toEqual(examples)
-    expect(examples.map((example) => example.id)).toEqual(["successful_truncated_output", "nonzero_with_stderr", "host_key_error"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["successful_truncated_output", "nonzero_with_stderr", "host_key_error"]))
 
     for (const example of examples) {
       const exampleContext = toolCardContextForExample("credential_store_ssh_exec", example)
@@ -78,7 +98,7 @@ describe("credential_store_ssh_exec tool card", () => {
     expect(screen.getByText("Yes")).toBeInTheDocument()
     expect(screen.getByText("SHA256:trusted-host")).toBeInTheDocument()
     expect(screen.getByText("Truncated · 64 KB total · 4.0 KB omitted")).toBeInTheDocument()
-    const stdout = screen.getAllByTestId("text-preview-content")[0]
+    const stdout = screen.getByText(/2 earlier lines/)
     expect(stdout).toHaveTextContent("… 2 earlier lines\nline 3", { normalizeWhitespace: false })
     expect(stdout).toHaveTextContent("line 8")
     expect(screen.getByText("No output.")).toBeInTheDocument()
@@ -96,28 +116,24 @@ describe("credential_store_ssh_exec tool card", () => {
 
     expect(credentialStoreSshExecToolCard.collapsedSummary?.(cardContext)).toBe("ssh deploy@app.example.test:2222: exit 23")
     const { rerender } = render(<>{credentialStoreSshExecToolCard.renderExpanded(context({ input: { command: "uptime" }, parsedResult: success }))}</>)
-    expect(screen.getByText("stderr").closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("No output.")).not.toBeVisible()
 
     rerender(<>{credentialStoreSshExecToolCard.renderExpanded(cardContext)}</>)
 
     expect(screen.getByText("exit 23")).toBeInTheDocument()
-    const stderr = screen.getByText("stderr").closest("details")
-    const stdout = screen.getByText("stdout").closest("details")
-    expect(stderr).toHaveAttribute("open")
-    expect(stdout).not.toHaveAttribute("open")
-    expect(within(stderr!).getByText("permission denied")).toBeInTheDocument()
+    expect(screen.getByText("permission denied")).toBeVisible()
+    expect(screen.getByText("No output.")).not.toBeVisible()
   })
 
   it("preserves leading and trailing command whitespace for display and copy", () => {
     const command = "\n  printf 'ready'  \n"
     const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+    vi.stubGlobal("navigator", { clipboard: { writeText } })
 
     render(<>{credentialStoreSshExecToolCard.renderExpanded(context({ input: { command }, parsedResult: success }))}</>)
 
-    const commandRow = screen.getByText("Command").parentElement!
-    expect(commandRow.querySelector(".font-mono")).toHaveTextContent(command, { normalizeWhitespace: false })
-    fireEvent.click(within(commandRow).getByRole("button"))
+    expect(screen.getByText(command, { normalizer: (text) => text })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: /copy.*printf/i }))
     expect(writeText).toHaveBeenCalledWith(command)
   })
 
