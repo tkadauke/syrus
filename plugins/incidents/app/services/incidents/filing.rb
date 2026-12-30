@@ -62,9 +62,10 @@ module Incidents
       end
     end
 
-    def self.matches(user, ids, title)
+    def self.matches(user, ids, title, excluding: nil)
       links = IncidentRepository.where(repository_id: ids)
-      candidates = Policy.new(user).scope.where(id: links.select(:incident_id)).where.not(level: "L4")
+      candidates = Policy.new(user).scope.canonical.where(id: links.select(:incident_id)).where.not(level: "L4")
+      candidates = candidates.where.not(id: excluding) if excluding
       words = title.downcase.scan(/[[:alnum:]]+/).uniq
       latest = DecisionEvent.where(outcome: "accepted").where.not(result_incident_id: nil)
         .group(:result_incident_id).select("MAX(incident_decision_events.id)")

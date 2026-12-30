@@ -147,7 +147,11 @@
     "next_action": "Next action",
     "next_update": "Next update",
     "intervention": "Intervention",
-    "previous_level": "Previous level"
+    "previous_level": "Previous level",
+    "canonical": "Incident to keep",
+    "canonical_title": "Destination title",
+    "source_readers": "Source readers",
+    "canonical_readers": "Destination readers"
   },
   "expand_audience": "Share incident history with another repository",
   "preview": "Preview filing",
@@ -250,5 +254,12 @@
   "noMedia": "No files yet.",
   "downloadFile": "Download {{name}}",
   "sourceEntry": "View source entry",
-  "uploadFailed": "Could not attach this file. Check the format, size and your access, then retry."
+  "uploadFailed": "Could not attach this file. Check the format, size and your access, then retry.",
+  "merge": "Merge duplicate",
+  "mergeHelp": "Choose the incident to keep. Request confirmation to preview the merge in Decisions. A human responder on both incidents must confirm.",
+  "mergeEffect": "Old links will open the selected incident for readers with access. History, evidence and permissions stay with each original record. Only the selected incident counts in lists.",
+  "differentAudience": "The audiences differ. Some readers will only see the original record.",
+  "confirmMerge": "Confirm merge",
+  "mergedSource": "This is the original record of a merged incident.",
+  "mergedSources": "Merged source records"
 }

@@ -164,6 +164,8 @@ module Api
         def index
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
+          ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
+          @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
           rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
@@ -176,7 +178,7 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience resolve reopen complete update mitigate reactivate activate], id: params[:id])
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience merge resolve reopen complete update mitigate reactivate activate], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
           decision = serialize(row.filed_revision(@human))
@@ -270,8 +272,13 @@ module Api
         def serialize(row, eligible: row.policy.eligible?(@human), decision: row.decision)
           data = ::Incidents::SharedText.fields(row.slice(:id, :action, :revision, :rationale, :evidence))
           preview = row.audience_preview || {}
-          data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id"))
-            .merge(preview.except("repositories"))
+          data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
+            .merge(::Incidents::SharedText.fields(preview.except("repositories")))
+          if (destination = row.proposal["canonical_id"])
+            title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
+            raise ActiveRecord::RecordNotFound unless title
+            data[:proposal]["canonical_title"] = ::Incidents::SharedText.redact(title)
+          end
           data[:repository_ids] = row.proposal["repository_ids"] if row.action == "file"
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution

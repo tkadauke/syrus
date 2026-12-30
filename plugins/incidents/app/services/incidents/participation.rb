@@ -57,12 +57,13 @@ module Incidents
     end
 
     UPDATES = %w[update mitigate reactivate activate].freeze
-    REQUESTS = %w[resolve reopen complete].freeze
+    REQUESTS = %w[resolve reopen complete merge].freeze
 
     def response!(operation:, proposal:, rationale:, evidence:, idempotency_key:, revision:)
       raise Decisions::Invalid unless (UPDATES + REQUESTS).include?(operation) &&
         revision.is_a?(String) && revision.present? && idempotency_key.is_a?(String) && idempotency_key.present?
 
+      proposal = DecisionPolicy.for(operation).response_proposal(proposal, @scope)
       row = Decisions.propose!(action: operation, incident_id: @incident.id, proposal: proposal,
         response_revision: revision, rationale: rationale, evidence: evidence, agent: self,
         idempotency_key: Digest::SHA256.hexdigest([ @actor, idempotency_key ].to_json))
@@ -100,7 +101,7 @@ module Incidents
     end
 
     def options
-      return {} unless responding?
+      return {} unless responding? && !@incident.merged_into_id
 
       available = @scope.repositories.where.not(id: @policy.repository_ids)
       { can_remove: @policy.repository_ids.size > 1,
