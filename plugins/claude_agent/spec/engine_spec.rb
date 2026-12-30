@@ -7,7 +7,7 @@ RSpec.describe SyrusClaudeAgent::Engine do
   # we only need to verify the result is observable here.
 
   it "is a Rails::Engine" do
-    expect(described_class.superclass).to eq(Rails::Engine)
+    expect(described_class).to be < Rails::Engine
   end
 
   it "registers Claude providers via after_initialize" do

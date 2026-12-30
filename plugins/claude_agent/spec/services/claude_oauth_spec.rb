@@ -79,13 +79,13 @@ RSpec.describe ClaudeOauth do
     it "raises when the pasted state does not match the session" do
       expect {
         described_class.exchange(code: "abc#wrong-state", verifier: "ver", state: "session-state", redirect_uri: "http://x/cb")
-      }.to raise_error(described_class::Error, /state did not match/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:state_mismatch) }
     end
 
     it "raises a friendly error when the code is blank" do
       expect {
         described_class.exchange(code: "  ", verifier: "ver", state: "st", redirect_uri: "http://x/cb")
-      }.to raise_error(described_class::Error, /Missing authorization code/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:missing_code) }
     end
 
     it "raises with the provider error description on rejection" do
@@ -101,11 +101,12 @@ RSpec.describe ClaudeOauth do
     end
 
     it "raises when no access token comes back" do
-      stub_request(:post, token_url).to_return(status: 200, body: {}.to_json, headers: { "Content-Type" => "application/json" })
+      request = stub_request(:post, token_url).to_return(status: 200, body: {}.to_json, headers: { "Content-Type" => "application/json" })
 
       expect {
         described_class.exchange(code: "x", verifier: "v", state: "s", redirect_uri: "http://x/cb")
-      }.to raise_error(described_class::Error, /did not return an access token/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:upstream_rejected) }
+      expect(request).to have_been_requested
     end
   end
 end

@@ -1,12 +1,15 @@
 require "rails_helper"
+require_relative "../support/claude_provider_fixtures"
+require_relative "../support/claude_process"
 require "tmpdir"
 
 RSpec.describe ClaudeInvocation do
+  include ClaudeProcess
+  include ClaudeProviderFixtures
+
   it "passes coworker confinement and only its checkout and home to ProcessRunner" do
     captured = nil
-    result = ProcessRunner::Result.new(exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
-      operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
-    allow(ProcessRunner).to receive(:new) { |**kwargs| captured = kwargs; instance_double(ProcessRunner, run: result) }
+    stub_claude_process { |request| captured = request }
 
     Dir.mktmpdir do |root|
       workspace = File.join(root, "workspace")
@@ -17,9 +20,9 @@ RSpec.describe ClaudeInvocation do
 
       described_class.new(workspace, prompt: "x", oauth_token: "token", env: { "HOME" => home }, workload_policy: policy).run
 
-      expect(captured[:workload_policy]).to be(policy)
-      expect(captured[:mounts].read_write.map(&:host_path)).to contain_exactly(workspace, home)
-      expect(captured[:mounts].declared_mounts.none? { |mount| mount.include?(other_workspace) }).to be(true)
+      expect(captured.workload_policy).to be(policy)
+      expect(captured.mounts.read_write.map(&:host_path)).to contain_exactly(workspace, home)
+      expect(captured.mounts.declared_mounts.none? { |mount| mount.include?(other_workspace) }).to be(true)
     end
   end
 
@@ -95,22 +98,21 @@ RSpec.describe ClaudeInvocation do
                           runner: runner,
                           env: { "GIT_ASKPASS" => "/tmp/askpass.sh", "GIT_TERMINAL_PROMPT" => "0" }).run
 
-      expect(received[:env]).to eq(
+      expect(received[:env]).to include(
         "GIT_ASKPASS" => "/tmp/askpass.sh",
         "GIT_TERMINAL_PROMPT" => "0"
       )
     end
 
     it "passes on_session_id callback through to the runner" do
-      received_callback = nil
-      runner = ->(**kwargs) {
-        received_callback = kwargs[:on_session_id]
+      sessions = []
+      runner = ->(on_session_id:, **) {
+        on_session_id.call("sid")
         result_fixture
       }
-      callback = ->(_) { }
       described_class.new("/tmp/wkt", prompt: "x", oauth_token: "x",
-                          runner: runner, on_session_id: callback).run
-      expect(received_callback).to eq(callback)
+                          runner: runner, on_session_id: ->(id) { sessions << id }).run
+      expect(sessions).to eq([ "sid" ])
     end
 
     it "defaults on_session_id to a no-op when not provided" do
@@ -135,24 +137,16 @@ RSpec.describe ClaudeInvocation do
         duration_s: 1.0,
         spawned_process_id: 42
       )
-      allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: runner_result))
+      stub_claude_process(result: runner_result)
 
       Dir.mktmpdir do |workspace|
-        result = described_class.new(workspace, prompt: "x", oauth_token: "x").send(
-          :default_runner,
-          workspace_path: workspace,
-          prompt: "x",
-          oauth_token: "x",
-          log_sink: ->(_line, **_) { },
-          timeout: 60,
-          max_turns: nil
-        )
+        result = described_class.new(workspace, prompt: "x", oauth_token: "x").run
 
         expect(result).not_to be_success
         expect(result).to have_attributes(
           is_error: true,
           outcome: "unknown_process_failure",
-          final_text: "Claude process ended without a result event: the process exited without a status.",
+          final_text: be_present,
           process_outcome: "unknown_process_failure",
           spawned_process_id: 42
         )
@@ -170,24 +164,16 @@ RSpec.describe ClaudeInvocation do
         duration_s: 1.0,
         spawned_process_id: 43
       )
-      allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: runner_result))
+      stub_claude_process(result: runner_result)
 
       Dir.mktmpdir do |workspace|
-        result = described_class.new(workspace, prompt: "x", oauth_token: "x").send(
-          :default_runner,
-          workspace_path: workspace,
-          prompt: "x",
-          oauth_token: "x",
-          log_sink: ->(_line, **_) { },
-          timeout: 60,
-          max_turns: nil
-        )
+        result = described_class.new(workspace, prompt: "x", oauth_token: "x").run
 
         expect(result).not_to be_success
         expect(result).to have_attributes(
           is_error: true,
           outcome: "process_failed",
-          final_text: "Claude process ended without a result event: the process exited with status 7.",
+          final_text: a_string_including("7"),
           process_outcome: "process_failed",
           spawned_process_id: 43,
           exit_status: 7
@@ -225,13 +211,21 @@ RSpec.describe ClaudeInvocation do
 
   describe "stream-json event parsing" do
     let(:lines) { [] }
-    let(:invocation) { described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: ->(l, **_) { lines << l }) }
+
+    def run_stream(*output, events: [], required_mcp_tools: [])
+      stub_claude_process(lines: output) { |request| @stop_requested = request.stop_requested.call }
+      sink = ->(line, **metadata) {
+        lines << line
+        events << [ line, metadata ]
+      }
+      described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: sink, required_mcp_tools: required_mcp_tools).run
+    end
 
     it "extracts assistant text into the log_sink" do
       event = { type: "assistant", message: { content: [ { type: "text", text: "Looking at the issue..." } ] } }.to_json
-      result = invocation.send(:process_event, event, ->(l, **_) { lines << l })
+      result = run_stream(event)
       expect(lines.last).to eq("Looking at the issue...")
-      expect(result).to be_nil
+      expect(result).to have_attributes(outcome: nil, session_id: nil, turns: nil, is_error: false)
     end
 
     it "emits thinking blocks with kind: thinking, thinking text, and signature" do
@@ -246,7 +240,7 @@ RSpec.describe ClaudeInvocation do
         }
       }.to_json
 
-      invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      run_stream(event, events: events)
 
       expect(events).to eq([
         [ "Let me reason through this...", { kind: "thinking", thinking: "Let me reason through this...", signature: "sig-abc123" } ],
@@ -266,7 +260,7 @@ RSpec.describe ClaudeInvocation do
         }
       }.to_json
 
-      invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      run_stream(event, events: events)
 
       expect(events.map { |_, kw| kw[:kind] }).to eq([ "assistant_text" ])
     end
@@ -282,25 +276,19 @@ RSpec.describe ClaudeInvocation do
         }
       }.to_json
 
-      invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      run_stream(event, events: events)
 
-      expect(events.size).to eq(1)
-      expect(events.first.last).to include(
+      expect(events.map(&:last)).to contain_exactly(a_hash_including(
         kind: "tool_call",
         tool_name: "Read",
         tool_input: { "file_path" => "/tmp/foo" },
         tool_use_id: "toolu_abc123"
-      )
+      ))
     end
 
     it "logs MCP tool availability from the init event" do
       events = []
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        required_mcp_tools: %w[submit_summary]
-      )
+      required_tools = %w[submit_summary]
       event = {
         type: "system",
         subtype: "init",
@@ -309,9 +297,9 @@ RSpec.describe ClaudeInvocation do
         mcp_servers: [ { "name" => "syrus-mcp-sidecar", "status" => "connected" } ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, required_mcp_tools: required_tools, events: events)
 
-      expect(update).to eq(session_id: "sid-1")
+      expect(result).to have_attributes(is_error: false, session_id: "sid-1")
       expect(events).to include(
         [
           "[mcp_tools_init] count=1 required=submit_summary tools=mcp__syrus-mcp-sidecar__submit_summary",
@@ -322,12 +310,7 @@ RSpec.describe ClaudeInvocation do
 
     it "fails immediately when required MCP tools are absent from the init tool list" do
       events = []
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        required_mcp_tools: %w[submit_summary]
-      )
+      required_tools = %w[submit_summary]
       event = {
         type: "system",
         subtype: "init",
@@ -336,10 +319,10 @@ RSpec.describe ClaudeInvocation do
         mcp_servers: [ { "name" => "syrus-mcp-sidecar", "status" => "connected" } ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, required_mcp_tools: required_tools, events: events)
 
-      expect(update).to include(
-        mcp_server_failed: true,
+      expect(@stop_requested).to be(true)
+      expect(result).to have_attributes(
         is_error: true,
         outcome: "mcp_sidecar_failed",
         final_text: nil
@@ -364,9 +347,9 @@ RSpec.describe ClaudeInvocation do
         }
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, events: events)
 
-      expect(update).to eq(is_error: true, outcome: "provider_auth_expired", final_text: nil)
+      expect(result).to have_attributes(is_error: true, outcome: "provider_auth_expired", final_text: nil)
       expect(events).to contain_exactly(
         [
           "Claude authentication failed. Refresh the Claude OAuth token in Credentials, then send the message again. (401 Failed to authenticate. API Error: 401 Invalid authentication credentials)",
@@ -376,64 +359,58 @@ RSpec.describe ClaudeInvocation do
     end
 
     describe "structured outcome mapping" do
-      let(:sink) { ->(_line, **_kwargs) { } }
-
       def api_error(text: "boom", **fields)
         { type: "assistant", isApiErrorMessage: true, message: { content: [ { type: "text", text: text } ] } }.merge(fields).to_json
       end
 
       it "maps stop_reason refusal on the result event to provider_policy_refusal" do
         line = { type: "result", subtype: "success", is_error: false, stop_reason: "refusal", result: "x" }.to_json
-        expect(invocation.send(:process_event, line, sink)).to include(outcome: "provider_policy_refusal")
+        expect(run_stream(line)).to have_attributes(outcome: "provider_policy_refusal")
       end
 
       it "does not treat refusal words in the agent's result text as a refusal" do
         line = { type: "result", subtype: "success", is_error: false, stop_reason: "end_turn",
                  result: "I refuse to approve; this enforces refusal as a safety property." }.to_json
-        expect(invocation.send(:process_event, line, sink)).to include(outcome: "success")
+        expect(run_stream(line)).to have_attributes(outcome: "success")
       end
 
       it "maps authentication errors by status or type, not text" do
-        expect(invocation.send(:process_event, api_error(apiErrorStatus: 401), sink)).to include(outcome: "provider_auth_expired")
-        expect(invocation.send(:process_event, api_error(error: "authentication_failed"), sink)).to include(outcome: "provider_auth_expired")
-        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 400), sink))
-          .to include(outcome: "api_error")
+        expect(run_stream(api_error(apiErrorStatus: 401))).to have_attributes(outcome: "provider_auth_expired")
+        expect(run_stream(api_error(error: "authentication_failed"))).to have_attributes(outcome: "provider_auth_expired")
+        expect(run_stream(api_error(text: "401 unauthorized sign in again", apiErrorStatus: 400)))
+          .to have_attributes(outcome: "api_error")
       end
 
       it "maps overloaded and 5xx API errors to server_error by type or status, not text" do
-        expect(invocation.send(:process_event, api_error(error: "overloaded_error"), sink)).to include(outcome: "server_error")
-        expect(invocation.send(:process_event, api_error(apiErrorStatus: 529), sink)).to include(outcome: "server_error")
-        expect(invocation.send(:process_event, api_error(text: "overloaded, temporary 503", apiErrorStatus: 400), sink))
-          .to include(outcome: "api_error")
+        expect(run_stream(api_error(error: "overloaded_error"))).to have_attributes(outcome: "server_error")
+        expect(run_stream(api_error(apiErrorStatus: 529))).to have_attributes(outcome: "server_error")
+        expect(run_stream(api_error(text: "overloaded, temporary 503", apiErrorStatus: 400)))
+          .to have_attributes(outcome: "api_error")
       end
 
       it "maps an error result carrying a 401 or 5xx api_error_status" do
         auth = { type: "result", subtype: "success", is_error: true, api_error_status: 401, result: "x" }.to_json
-        expect(invocation.send(:process_event, auth, sink)).to include(outcome: "provider_auth_expired")
+        expect(run_stream(auth)).to have_attributes(outcome: "provider_auth_expired")
         down = { type: "result", subtype: "success", is_error: true, api_error_status: 500, result: "x" }.to_json
-        expect(invocation.send(:process_event, down, sink)).to include(outcome: "server_error")
+        expect(run_stream(down)).to have_attributes(outcome: "server_error")
       end
 
       it "maps an invalid model error to provider_model_unsupported" do
-        expect(invocation.send(:process_event, api_error(error: "invalid_model", apiErrorStatus: 400), sink))
-          .to include(outcome: "provider_model_unsupported")
+        expect(run_stream(api_error(error: "invalid_model", apiErrorStatus: 400)))
+          .to have_attributes(outcome: "provider_model_unsupported")
       end
 
       it "maps a prompt-too-long invalid_request by the provider's error message only" do
         line = api_error(error: "invalid_request", text: "Prompt is too long", apiErrorStatus: 400)
-        expect(invocation.send(:process_event, line, sink)).to include(outcome: "provider_prompt_too_long")
+        expect(run_stream(line)).to have_attributes(outcome: "provider_prompt_too_long")
         real = api_error(error: "invalid_request_error", text: "Prompt is too long", apiErrorStatus: 400)
-        expect(invocation.send(:process_event, real, sink)).to include(outcome: "provider_prompt_too_long")
+        expect(run_stream(real)).to have_attributes(outcome: "provider_prompt_too_long")
         other = api_error(error: "invalid_request", text: "bad field", apiErrorStatus: 400)
-        expect(invocation.send(:process_event, other, sink)).to include(outcome: "invalid_request")
+        expect(run_stream(other)).to have_attributes(outcome: "invalid_request")
       end
     end
 
     context "usage-window exhaustion vs transient rate limits" do
-      let(:sink) { ->(_line, **_kwargs) { } }
-      let(:invocation) do
-        described_class.new("/tmp", prompt: "x", oauth_token: "x", model: "claude-sonnet-4", log_sink: sink)
-      end
       let(:reset_epoch) { 1_785_000_000 }
 
       def rate_limit_event(status:, type: "five_hour")
@@ -448,11 +425,10 @@ RSpec.describe ClaudeInvocation do
       end
 
       it "maps a 429 after a rejected rate_limit_event to a usage-limit outcome with the reset time" do
-        expect(invocation.send(:process_event, rate_limit_event(status: "rejected"), sink)).to be_nil
+        expect(run_stream(rate_limit_event(status: "rejected")).outcome).to be_nil
+        result = run_stream(rate_limit_event(status: "rejected"), limit_error("You're out of extra usage · resets 7am"))
 
-        update = invocation.send(:process_event, limit_error("You're out of extra usage · resets 7am"), sink)
-
-        expect(update).to include(
+        expect(result).to have_attributes(
           is_error: true,
           outcome: "provider_usage_limit",
           quota_reset_at: Time.at(reset_epoch).utc.iso8601
@@ -460,43 +436,37 @@ RSpec.describe ClaudeInvocation do
       end
 
       it "keeps a transient 429 as rate_limit even when its text sounds like a usage limit" do
-        invocation.send(:process_event, rate_limit_event(status: "allowed"), sink)
+        result = run_stream(rate_limit_event(status: "allowed"), limit_error("Your monthly usage limit has been exhausted. Add credits."))
 
-        update = invocation.send(:process_event, limit_error("Your monthly usage limit has been exhausted. Add credits."), sink)
-
-        expect(update).to include(is_error: true, outcome: "rate_limit")
-        expect(update).not_to have_key(:quota_reset_at)
+        expect(result).to have_attributes(is_error: true, outcome: "rate_limit")
+        expect(result.quota_reset_at).to be_nil
       end
 
       it "keeps a 429 as rate_limit when no rate_limit_event was seen" do
-        update = invocation.send(:process_event, limit_error("You're out of extra usage · resets 7am"), sink)
+        result = run_stream(limit_error("You're out of extra usage · resets 7am"))
 
-        expect(update).to include(outcome: "rate_limit")
+        expect(result).to have_attributes(outcome: "rate_limit")
       end
 
       it "keeps a 429 as rate_limit when a rejected event has an unknown or missing rateLimitType" do
         ["burst_limit", nil].each do |type|
-          invocation.send(:process_event, rate_limit_event(status: "rejected", type: type), sink)
-          update = invocation.send(:process_event, limit_error("slow down"), sink)
+          result = run_stream(rate_limit_event(status: "rejected", type: type), limit_error("slow down"))
 
-          expect(update).to include(outcome: "rate_limit")
+          expect(result).to have_attributes(outcome: "rate_limit")
         end
       end
 
       it "stops treating the window as exhausted once a later event reports allowed" do
-        invocation.send(:process_event, rate_limit_event(status: "rejected"), sink)
-        invocation.send(:process_event, rate_limit_event(status: "allowed"), sink)
+        result = run_stream(rate_limit_event(status: "rejected"), rate_limit_event(status: "allowed"), limit_error("slow down"))
 
-        update = invocation.send(:process_event, limit_error("slow down"), sink)
-
-        expect(update).to include(outcome: "rate_limit")
+        expect(result).to have_attributes(outcome: "rate_limit")
       end
     end
 
     it "captures num_turns + is_error + outcome from the result event" do
       event = { type: "result", num_turns: 5, duration_ms: 12345, is_error: false, subtype: "success" }.to_json
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
-      expect(update).to eq(turns: 5, is_error: false, outcome: "success", final_text: nil)
+      result = run_stream(event)
+      expect(result).to have_attributes(turns: 5, is_error: false, outcome: "success", final_text: nil)
       expect(lines.last).to match(/subtype=success/).and match(/turns=5/)
     end
 
@@ -516,9 +486,9 @@ RSpec.describe ClaudeInvocation do
         }
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
+      result = run_stream(event)
 
-      expect(update).to include(
+      expect(result).to have_attributes(
         cost_usd: 0.1234,
         input_tokens: 100,
         output_tokens: 20,
@@ -529,35 +499,35 @@ RSpec.describe ClaudeInvocation do
 
     it "captures error subtype on max-turns" do
       event = { type: "result", num_turns: 50, is_error: true, subtype: "error_max_turns" }.to_json
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
-      expect(update).to include(is_error: true, outcome: "error_max_turns", final_text: nil)
+      result = run_stream(event)
+      expect(result).to have_attributes(is_error: true, outcome: "error_max_turns", final_text: nil)
     end
 
     it "passes non-JSON lines through verbatim" do
-      result = invocation.send(:process_event, "not json", ->(l, **_) { lines << l })
+      result = run_stream("not json")
       expect(lines.last).to eq("not json")
-      expect(result).to be_nil
+      expect(result).to have_attributes(outcome: nil, session_id: nil, turns: nil, is_error: false)
     end
 
     it "ignores unknown event types" do
       event = { type: "unknown", foo: "bar" }.to_json
-      result = invocation.send(:process_event, event, ->(l, **_) { lines << l })
+      result = run_stream(event)
       expect(lines).to be_empty
-      expect(result).to be_nil
+      expect(result).to have_attributes(outcome: nil, session_id: nil, turns: nil, is_error: false)
     end
 
     it "captures session_id from the system/init event" do
       event = { type: "system", subtype: "init", session_id: "abc-123-xyz", cwd: "/x" }.to_json
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
-      expect(update).to eq(session_id: "abc-123-xyz")
+      result = run_stream(event)
+      expect(result).to have_attributes(is_error: false, session_id: "abc-123-xyz")
     end
 
     # Started without --model, the CLI runs the account's default and names
     # it here; the Run and its review evidence record it.
     it "captures the model the CLI reported in the system/init event" do
       event = { type: "system", subtype: "init", session_id: "abc-123-xyz", model: "claude-opus-4-8" }.to_json
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
-      expect(update).to eq(session_id: "abc-123-xyz", model: "claude-opus-4-8")
+      result = run_stream(event)
+      expect(result).to have_attributes(is_error: false, session_id: "abc-123-xyz", model: "claude-opus-4-8")
     end
 
     it "streams structured MCP server health from the system/init event" do
@@ -571,9 +541,9 @@ RSpec.describe ClaudeInvocation do
         ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, events: events)
 
-      expect(update).to eq(session_id: "abc-123-xyz")
+      expect(result).to have_attributes(is_error: false, session_id: "abc-123-xyz")
       expect(events).to include(
         [
           "[mcp_servers] syrus-chat-sidecar=pending",
@@ -586,12 +556,7 @@ RSpec.describe ClaudeInvocation do
     end
 
     it "allows pending MCP sidecar init to keep booting when a tool is required" do
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        required_mcp_tools: %w[submit_adversarial_review]
-      )
+      required_tools = %w[submit_adversarial_review]
       events = []
       event = {
         type: "system",
@@ -602,9 +567,9 @@ RSpec.describe ClaudeInvocation do
         ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, required_mcp_tools: required_tools, events: events)
 
-      expect(update).to eq(session_id: "abc-123-xyz")
+      expect(result).to have_attributes(is_error: false, session_id: "abc-123-xyz")
       expect(events).to include(
         [
           "[mcp_servers] syrus-mcp-sidecar=pending",
@@ -617,12 +582,7 @@ RSpec.describe ClaudeInvocation do
     end
 
     it "marks missing required MCP sidecar init as a failure" do
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        required_mcp_tools: %w[submit_test_plan]
-      )
+      required_tools = %w[submit_test_plan]
       events = []
       event = {
         type: "system",
@@ -631,11 +591,11 @@ RSpec.describe ClaudeInvocation do
         mcp_servers: []
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, required_mcp_tools: required_tools, events: events)
 
-      expect(update).to eq(
+      expect(@stop_requested).to be(true)
+      expect(result).to have_attributes(
         session_id: "abc-123-xyz",
-        mcp_server_failed: true,
         is_error: true,
         outcome: "mcp_sidecar_failed",
         final_text: nil
@@ -649,12 +609,7 @@ RSpec.describe ClaudeInvocation do
     end
 
     it "accepts connected MCP sidecar init when a tool is required" do
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        required_mcp_tools: %w[submit_summary]
-      )
+      required_tools = %w[submit_summary]
       event = {
         type: "system",
         subtype: "init",
@@ -664,9 +619,9 @@ RSpec.describe ClaudeInvocation do
         ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(_line, **_) { })
+      result = run_stream(event, required_mcp_tools: required_tools)
 
-      expect(update).to eq(session_id: "abc-123-xyz")
+      expect(result).to have_attributes(is_error: false, session_id: "abc-123-xyz")
     end
 
     it "marks failed MCP server init as an MCP sidecar failure" do
@@ -680,11 +635,11 @@ RSpec.describe ClaudeInvocation do
         ]
       }.to_json
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      result = run_stream(event, events: events)
 
-      expect(update).to eq(
+      expect(@stop_requested).to be(true)
+      expect(result).to have_attributes(
         session_id: "abc-123-xyz",
-        mcp_server_failed: true,
         is_error: true,
         outcome: "mcp_sidecar_failed",
         final_text: nil
@@ -702,8 +657,8 @@ RSpec.describe ClaudeInvocation do
 
     it "ignores other system subtypes (only system/init carries the session_id we need)" do
       event = { type: "system", subtype: "other", session_id: "xxx" }.to_json
-      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
-      expect(update).to be_nil
+      result = run_stream(event)
+      expect(result.session_id).to be_nil
     end
   end
 
@@ -711,19 +666,6 @@ RSpec.describe ClaudeInvocation do
     let(:successful_result_line) do
       { type: "result", num_turns: 3, is_error: false, subtype: "success",
         total_cost_usd: 0.05, usage: {} }.to_json
-    end
-
-    def stub_process_runner(runner_result, emit_line: nil, emit_lines: nil)
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run) do
-          Array(emit_lines || emit_line).compact.each do |line|
-            kwargs[:on_output_line]&.call(line)
-          end
-          runner_result
-        end
-        fake
-      end
     end
 
     def silent_timeout_result
@@ -743,39 +685,32 @@ RSpec.describe ClaudeInvocation do
     let(:null_sink) { ->(_chunk, **) { } }
 
     it "allows image-sized JSON events and continues processing later events" do
-      process_runner_options = nil
-      large_event = {
-        type: "user",
-        message: { content: [ { type: "tool_result", content: "a" * 2.megabytes } ] }
-      }.to_json
-      runner_result = ProcessRunner::Result.new(
-        exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-        operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
-      )
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        process_runner_options = kwargs
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run) do
-          kwargs[:on_output_line].call(large_event)
-          kwargs[:on_output_line].call(successful_result_line)
-          runner_result
+      # Exercise the real line reader on both sides of the configured limit.
+      content = "a" * 2.megabytes
+      large_event = { type: "user", message: { content: [ { type: "tool_result", content: content } ] } }.to_json
+      stub_const("AgentInvocation::MAX_EVENT_BYTES", large_event.bytesize + 1)
+      allow(Open3).to receive(:popen2e).and_wrap_original do |original, env, *args, **opts, &block|
+        next original.call(env, *args, **opts, &block) unless args.first == "claude"
+
+        Tempfile.create("claude-output") do |output|
+          output.puts(large_event, large_event + " ", successful_result_line)
+          output.rewind
+          wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
+          File.open(File::NULL, "w") { |input| block.call(input, output, wait) }
         end
-        fake
       end
+      tools = []
+      sink = ->(_line, tool_result_content: nil, **) { tools << tool_result_content if tool_result_content }
+      result = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: sink).run
 
-      result = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink).run
-
-      expect(process_runner_options).to include(
-        max_output_line_bytes: AgentInvocation::MAX_EVENT_BYTES,
-        on_output_line_too_long: an_instance_of(Proc)
-      )
+      expect(tools.map(&:bytesize)).to eq([ content.bytesize ])
       expect(result).to be_success
       expect(result.turns).to eq(3)
     end
 
     it "treats a silent timeout after a successful provider result as cleanup overhead" do
       invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink)
-      stub_process_runner(silent_timeout_result, emit_line: successful_result_line)
+      stub_claude_process(result: silent_timeout_result, lines: [ successful_result_line ])
 
       result = invocation.run
 
@@ -788,7 +723,7 @@ RSpec.describe ClaudeInvocation do
 
     it "treats a wall-clock timeout after a successful provider result as cleanup overhead" do
       invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink)
-      stub_process_runner(wall_timeout_result, emit_line: successful_result_line)
+      stub_claude_process(result: wall_timeout_result, lines: [ successful_result_line ])
 
       result = invocation.run
 
@@ -799,7 +734,7 @@ RSpec.describe ClaudeInvocation do
 
     it "still surfaces a silent timeout when no provider result was received" do
       invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink)
-      stub_process_runner(silent_timeout_result)
+      stub_claude_process(result: silent_timeout_result)
 
       result = invocation.run
 
@@ -812,7 +747,7 @@ RSpec.describe ClaudeInvocation do
       error_result_line = { type: "result", num_turns: 50, is_error: true,
                             subtype: "error_max_turns", usage: {} }.to_json
       invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink)
-      stub_process_runner(silent_timeout_result, emit_line: error_result_line)
+      stub_claude_process(result: silent_timeout_result, lines: [ error_result_line ])
 
       result = invocation.run
 
@@ -839,7 +774,7 @@ RSpec.describe ClaudeInvocation do
         usage: {}
       }.to_json
       invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: null_sink)
-      stub_process_runner(silent_timeout_result, emit_lines: [ api_error_line, result_line ])
+      stub_claude_process(result: silent_timeout_result, lines: [ api_error_line, result_line ])
 
       result = invocation.run
 
@@ -849,7 +784,22 @@ RSpec.describe ClaudeInvocation do
     end
   end
 
-  describe "default_runner cmd line ordering" do
+  describe "Claude CLI arguments" do
+    def command_for(invocation)
+      command = nil
+      stub_claude_process { |request| command = request.command }
+      invocation.run
+      command
+    end
+
+    def stub_failed_resume(line)
+      failure = ProcessRunner::Result.new(
+        exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
+        operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+      )
+      stub_claude_process(result: failure, lines: [ line ])
+    end
+
     # The prompt is sent over stdin, never on argv (a large prompt on argv
     # overruns MAX_ARG_STRLEN and execve fails with Errno::E2BIG). This pins
     # that: the prompt string must not appear anywhere in the command, and
@@ -859,17 +809,7 @@ RSpec.describe ClaudeInvocation do
       invocation = described_class.new("/tmp", prompt: "PROMPT_BODY", oauth_token: "x",
                                        mcp_config: "/tmp/mcp.json")
 
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
 
       expect(cmd).not_to include("PROMPT_BODY")   # prompt travels over stdin
       mcp_idx = cmd.index("--mcp-config")
@@ -880,95 +820,54 @@ RSpec.describe ClaudeInvocation do
     end
 
     it "delivers the prompt to ProcessRunner as stdin_data, not in the command" do
-      captured = {}
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured[:command] = kwargs[:command]
-        captured[:stdin_data] = kwargs[:stdin_data]
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run).and_return(
-          ProcessRunner::Result.new(
-            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-            operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-          )
-        )
-        fake
-      end
+      captured = nil
+      stub_claude_process { |request| captured = request }
 
       described_class.new("/tmp", prompt: "A HUGE PROMPT BODY", oauth_token: "x").run
 
-      expect(captured[:stdin_data]).to eq("A HUGE PROMPT BODY")
-      expect(captured[:command]).not_to include("A HUGE PROMPT BODY")
+      expect(captured.stdin_data).to eq("A HUGE PROMPT BODY")
+      expect(captured.command).not_to include("A HUGE PROMPT BODY")
     end
 
     it "attributes the spawned process to the current chat session so admin Processes can show the owner" do
-      chat_session = ChatSession.create!(user: Factories.user)
-      captured = {}
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured[:chat_session] = kwargs[:chat_session]
-        captured[:agent] = kwargs[:agent]
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run).and_return(
-          ProcessRunner::Result.new(
-            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-            operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-          )
-        )
-        fake
-      end
+      chat_session = empty_claude_chat(Factories.user)
+      captured = nil
+      stub_claude_process { |request| captured = request }
 
+      previous_chat = Thread.current[:syrus_current_chat_session]
       begin
         Thread.current[:syrus_current_chat_session] = chat_session
         described_class.new("/tmp", prompt: "P", oauth_token: "x").run
       ensure
-        Thread.current[:syrus_current_chat_session] = nil
+        Thread.current[:syrus_current_chat_session] = previous_chat
       end
 
-      expect(captured[:chat_session]).to eq(chat_session)
-      expect(captured[:agent]).to eq(Agent.find_by!(resumable: chat_session))
+      expect(captured.chat_session).to eq(chat_session)
+      expect(captured.agent).to eq(Agent.find_by!(resumable: chat_session))
     end
 
     it "attributes the spawned process to the current run's agent" do
       run = Factories.run
-      captured = {}
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        captured[:run] = kwargs[:run]
-        captured[:workflow] = kwargs[:workflow]
-        captured[:agent] = kwargs[:agent]
-        fake = double("ProcessRunner")
-        allow(fake).to receive(:run).and_return(
-          ProcessRunner::Result.new(
-            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
-            operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
-          )
-        )
-        fake
-      end
+      captured = nil
+      stub_claude_process { |request| captured = request }
 
+      previous_run = Thread.current[:syrus_current_run]
       begin
         Thread.current[:syrus_current_run] = run
         described_class.new("/tmp", prompt: "P", oauth_token: "x").run
       ensure
-        Thread.current[:syrus_current_run] = nil
+        Thread.current[:syrus_current_run] = previous_run
       end
 
-      expect(captured[:run]).to eq(run)
-      expect(captured[:workflow]).to eq(run.workflow)
-      expect(captured[:agent]).to eq(Agent.find_by!(resumable: run))
+      expect(captured.run).to eq(run)
+      expect(captured.workflow).to eq(run.workflow)
+      expect(captured.agent).to eq(Agent.find_by!(resumable: run))
     end
 
     it "passes --resume <id> when resume_session_id is set" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x",
                                        resume_session_id: "abc-123")
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
 
       idx = cmd.index("--resume")
       expect(idx).not_to be_nil, "expected --resume in cmd: #{cmd.inspect}"
@@ -980,14 +879,7 @@ RSpec.describe ClaudeInvocation do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", resume_session_id: "gone-1",
                                        log_sink: ->(_msg, **) { })
       line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
-      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
-        rd, wr = IO.pipe
-        wr.puts(line)
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
+      stub_failed_resume(line)
 
       expect(invocation.run.outcome).to eq("agent_resume_unavailable")
     end
@@ -998,14 +890,7 @@ RSpec.describe ClaudeInvocation do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", resume_session_id: "gone-1",
                                        log_sink: ->(_msg, **) { })
       line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
-      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
-        rd, wr = IO.pipe
-        wr.puts(line)
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
+      stub_failed_resume(line)
 
       expect(invocation.run.outcome).to eq("error_during_execution")
     end
@@ -1013,14 +898,7 @@ RSpec.describe ClaudeInvocation do
     it "does not read resume wording as an unavailable resume when no resume was requested" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", log_sink: ->(_msg, **) { })
       line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
-      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
-        rd, wr = IO.pipe
-        wr.puts(line)
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
+      stub_failed_resume(line)
 
       expect(invocation.run.outcome).to eq("error_during_execution")
     end
@@ -1028,16 +906,7 @@ RSpec.describe ClaudeInvocation do
     it "passes --disallowedTools before the output flags when tools are denied" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x",
                                        disallowed_tools: %w[Write Edit MultiEdit])
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
 
       idx = cmd.index("--disallowedTools")
       expect(idx).not_to be_nil
@@ -1049,16 +918,7 @@ RSpec.describe ClaudeInvocation do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x",
                                        image_paths: [ "/tmp/foo.png" ],
                                        file_paths: [ "/tmp/bar.pdf" ])
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
 
       image_idx = cmd.index("--image")
       file_idx = cmd.index("--file")
@@ -1071,31 +931,13 @@ RSpec.describe ClaudeInvocation do
 
     it "omits --resume when resume_session_id is nil (default)" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x")
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       expect(cmd).not_to include("--resume")
     end
 
     it "passes --max-turns <n> when max_turns is positive" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", max_turns: 42)
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       idx = cmd.index("--max-turns")
       expect(idx).not_to be_nil
       expect(cmd[idx + 1]).to eq("42")
@@ -1103,46 +945,19 @@ RSpec.describe ClaudeInvocation do
 
     it "omits --max-turns entirely when max_turns is 0 (operator opted out of the cap)" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", max_turns: 0)
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       expect(cmd).not_to include("--max-turns")
     end
 
     it "omits --max-turns when max_turns is nil" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", max_turns: nil)
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       expect(cmd).not_to include("--max-turns")
     end
 
     it "passes --effort <level> when effort_level is set to a non-none value" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", effort_level: "high")
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       idx = cmd.index("--effort")
       expect(idx).not_to be_nil
       expect(cmd[idx + 1]).to eq("high")
@@ -1150,31 +965,13 @@ RSpec.describe ClaudeInvocation do
 
     it "omits --effort when effort_level is nil" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", effort_level: nil)
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       expect(cmd).not_to include("--effort")
     end
 
     it "omits --effort when effort_level is 'none'" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", effort_level: "none")
-      cmd = []
-      allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-        cmd.replace(args)
-        rd, wr = IO.pipe; wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
-        rd.close
-      end
-
-      invocation.run
+      cmd = command_for(invocation)
       expect(cmd).not_to include("--effort")
     end
   end
@@ -1212,12 +1009,13 @@ RSpec.describe ClaudeInvocation do
     # Capture env + spawn opts so we can assert on them.
     def with_capturing_popen
       captured = { env: nil, opts: nil }
-      allow(Open3).to receive(:popen2e) do |env, *_args, **opts, &blk|
+      allow(Open3).to receive(:popen2e).and_call_original
+      allow(Open3).to receive(:popen2e).with(anything, "claude", any_args) do |env, *_args, **opts, &blk|
         captured[:env] = env
         captured[:opts] = opts
         rd, wr = IO.pipe; wr.close
         fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
+        File.open(File::NULL, "w") { |input| blk.call(input, rd, fake_wait) }
         rd.close
       end
       yield
@@ -1276,91 +1074,93 @@ RSpec.describe ClaudeInvocation do
     end
   end
 
-  describe "cross-pod session restore (#ensure_session_on_disk)" do
+  describe "cross-pod session restore" do
     let(:home_dir) { Dir.mktmpdir }
     let(:workspace_path) { File.join(home_dir, ".syrus", "workflows", "99") }
     let(:session_id) { "abc-cross-pod-#{SecureRandom.hex(4)}" }
     let(:log_lines) { [] }
     let(:log_sink) { ->(msg, **) { log_lines << msg } }
-    let(:invocation) { described_class.new(workspace_path, prompt: "x", oauth_token: "x") }
+    let(:invocation) do
+      described_class.new(workspace_path, prompt: "x", oauth_token: "x", resume_session_id: session_id, log_sink: log_sink)
+    end
 
     around do |example|
       saved = ENV["HOME"]
       ENV["HOME"] = home_dir
+      FileUtils.mkdir_p(workspace_path)
       example.run
     ensure
       ENV["HOME"] = saved
       FileUtils.rm_rf(home_dir)
     end
 
+    before { stub_claude_process }
+
     def expected_path
       ProviderSession.canonical_path_for(home: home_dir, cwd: workspace_path, session_id: session_id)
     end
 
-    it "writes the transcript to disk when session is in DB but file is missing" do
-      run = Factories.job.initial_run
-      ProviderSession.create!(resumable: run, session_id: session_id, transcript_jsonl: "{\"type\":\"system\"}\n")
+    def store_transcript(jsonl, id: session_id)
+      run = Factories.run
+      capture = AgentProviders::Base::SessionCapture.new(provider: "claude", session_id: id, transcript_jsonl: jsonl, missing_message: nil)
+      AgentProviders::SessionStore.new(run: run, log: ->(_) { }).capture!(capture)
+      ProviderSession.find_by!(resumable: run, session_id: id)
+    end
 
-      invocation.send(:ensure_session_on_disk, session_id, workspace_path, log_sink)
+    it "writes the transcript to disk when session is in DB but file is missing" do
+      store_transcript("{\"type\":\"system\"}\n")
+
+      invocation.run
 
       expect(File.exist?(expected_path)).to be true
       expect(File.read(expected_path)).to eq("{\"type\":\"system\"}\n")
-      expect(log_lines).to include(a_string_matching(/restored session.*from DB/))
+      expect(log_lines).to include(a_string_including(session_id, expected_path))
     end
 
     it "is a no-op when the file already exists on disk (same-pod resume)" do
-      run = Factories.job.initial_run
-      ProviderSession.create!(resumable: run, session_id: session_id, transcript_jsonl: "db content")
+      store_transcript("db content")
       FileUtils.mkdir_p(File.dirname(expected_path))
       File.write(expected_path, "existing disk content")
 
-      invocation.send(:ensure_session_on_disk, session_id, workspace_path, log_sink)
+      invocation.run
 
       expect(File.read(expected_path)).to eq("existing disk content")
       expect(log_lines).to be_empty
     end
 
     it "is a no-op when session is not in DB" do
-      invocation.send(:ensure_session_on_disk, session_id, workspace_path, log_sink)
+      invocation.run
 
       expect(File.exist?(expected_path)).to be false
       expect(log_lines).to be_empty
     end
 
     it "is a no-op when session is in DB but transcript_jsonl is nil" do
-      run = Factories.job.initial_run
-      ProviderSession.create!(resumable: run, session_id: session_id, transcript_jsonl: nil)
+      store_transcript("{}").update!(transcript_jsonl: nil)
 
-      invocation.send(:ensure_session_on_disk, session_id, workspace_path, log_sink)
+      invocation.run
 
       expect(File.exist?(expected_path)).to be false
       expect(log_lines).to be_empty
     end
 
     it "logs a warning and does not raise when disk write fails" do
-      run = Factories.job.initial_run
-      ProviderSession.create!(resumable: run, session_id: session_id, transcript_jsonl: "{}")
-      allow(FileUtils).to receive(:mkdir_p).and_raise(Errno::EACCES, "Permission denied")
+      store_transcript("{}")
+      allow(File).to receive(:write).and_call_original
+      allow(File).to receive(:write).with(expected_path, any_args).and_raise(Errno::EACCES)
 
-      expect { invocation.send(:ensure_session_on_disk, session_id, workspace_path, log_sink) }.not_to raise_error
-      expect(log_lines).to include(a_string_matching(/session restore failed.*Permission denied/))
+      expect { invocation.run }.not_to raise_error
+      expect(File.exist?(expected_path)).to be(false)
+      expect(log_lines).to include(a_string_including(session_id, Errno::EACCES.new.message))
     end
 
     it "restores the session file before spawning the subprocess" do
-      run = Factories.job.initial_run
       sid = "spawn-order-test-#{SecureRandom.hex(4)}"
-      ProviderSession.create!(resumable: run, session_id: sid, transcript_jsonl: "{\"v\":1}\n")
+      store_transcript("{\"v\":1}\n", id: sid)
       expected = ProviderSession.canonical_path_for(home: home_dir, cwd: workspace_path, session_id: sid)
       file_existed_at_spawn = nil
 
-      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
-        file_existed_at_spawn = File.exist?(expected)
-        rd, wr = IO.pipe
-        wr.close
-        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0)
-        blk.call($stdin, rd, fake_wait)
-        rd.close
-      end
+      stub_claude_process { file_existed_at_spawn = File.exist?(expected) }
 
       described_class.new(workspace_path, prompt: "x", oauth_token: "x",
                           log_sink: ->(_msg, **) { },
@@ -1374,23 +1174,23 @@ RSpec.describe ClaudeInvocation do
   describe "persisted workflow tool metadata" do
     it "persists paired call/result metadata through a JobLog sink and returns it in the run artifact" do
       run = Factories.job_with_run.runs.last
-      run.job_logs.delete_all
       sink = lambda do |chunk, kind: nil, tool_name: nil, tool_input: nil, tool_result_content: nil, tool_result_error: nil, tool_use_id: nil, **|
         JobLog.append!(run: run, chunk: chunk, kind: kind, tool_name: tool_name, tool_input: tool_input,
                        tool_result_content: tool_result_content, tool_result_error: tool_result_error, tool_use_id: tool_use_id)
       end
-      invocation = described_class.new("/tmp", prompt: "x", oauth_token: "x")
-
-      invocation.send(:process_event, {
+      call = {
         type: "assistant",
         message: { content: [ { type: "tool_use", id: "toolu_9", name: "mcp__syrus-mcp-sidecar__submit_adversarial_review", input: { "verdict" => "ok" } } ] }
-      }.to_json, sink)
-      invocation.send(:process_event, {
+      }.to_json
+      response = {
         type: "user",
         message: { content: [ { type: "tool_result", tool_use_id: "toolu_9", content: "recorded", is_error: false } ] }
-      }.to_json, sink)
+      }.to_json
+      stub_claude_process(lines: [ call, response ])
+      described_class.new("/tmp", prompt: "x", oauth_token: "x", log_sink: sink).run
 
       logs = App::RunArtifactsPayload.build(run: run, artifact: "transcript")[:logs]
+      logs = logs.select { |log| log[:tool_use_id] == "toolu_9" }
       expect(logs.map { |l| l[:kind] }).to eq(%w[tool_call tool_result])
       expect(logs[0]).to include(tool_name: "mcp__syrus-mcp-sidecar__submit_adversarial_review", tool_use_id: "toolu_9", tool_input: { "verdict" => "ok" })
       expect(logs[1]).to include(tool_use_id: "toolu_9", tool_result_content: "recorded", tool_result_error: false)

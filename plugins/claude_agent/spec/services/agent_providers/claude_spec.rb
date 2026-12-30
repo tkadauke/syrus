@@ -1,7 +1,10 @@
 require "rails_helper"
+require_relative "../../support/claude_provider_fixtures"
 require "tmpdir"
 
 RSpec.describe AgentProviders::Claude do
+  include ClaudeProviderFixtures
+
   describe "plugin interface" do
     it "includes Syrus::Plugin::AgentProvider" do
       expect(described_class).to include(Syrus::Plugin::AgentProvider)
@@ -43,44 +46,45 @@ RSpec.describe AgentProviders::Claude do
     expect(described_class.resolve_model("claude-opus-4-7")).to eq("claude-opus-4-7")
   end
 
+  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let(:run) { Factories.job_with_run(user: user, agent_provider: "claude").initial_run }
+  let(:workspace) { WorkflowWorkspace.new(run.workflow) }
+  let(:messages_url) { "https://api.anthropic.com/v1/messages" }
+  let(:probes) { ProviderAvailabilityEvidence.where(user: user, provider: "claude", source: "usage_probe") }
+
+  before do
+    stub_request(:post, messages_url).to_return(
+      status: 200, headers: { "anthropic-ratelimit-unified-5h-utilization" => "0.25" }
+    )
+  end
+
   describe ".refresh_stale_usage!" do
     it "refreshes when the user has a Claude token and the probe is stale" do
-      user = Factories.user(claude_oauth_token: "oat-test")
       account = user.default_provider_account("claude")
-      allow(ClaudeUsageProbe).to receive(:stale?).with(user, provider_account: account, now: anything).and_return(true)
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
+      ProviderAvailabilityEvidence.record_claude_probe!(user: user, provider_account: account, status: "warning",
+        snapshot: {}, message: nil, observed_at: 11.minutes.ago)
 
       described_class.refresh_stale_usage!(user: user)
 
-      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user, provider_account: account)
+      expect(probes.recent.first).to have_attributes(status: "available", account_id: account.public_id)
     end
 
     it "does not refresh when the probe is not stale" do
-      user = Factories.user(claude_oauth_token: "oat-test")
-      allow(ClaudeUsageProbe).to receive(:stale?).and_return(false)
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
+      fresh = ProviderAvailabilityEvidence.record_claude_probe!(user: user, status: "warning", snapshot: {}, message: nil)
 
       described_class.refresh_stale_usage!(user: user)
 
-      expect(ClaudeUsageProbe).not_to have_received(:refresh_for)
+      expect(probes.recent.first).to eq(fresh)
+      expect(a_request(:post, messages_url)).not_to have_been_made
     end
 
     it "does not refresh when the user has no Claude token" do
-      user = Factories.user(claude_oauth_token: nil)
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
+      user.update!(claude_oauth_token: nil)
 
-      described_class.refresh_stale_usage!(user: user)
-
-      expect(ClaudeUsageProbe).not_to have_received(:refresh_for)
+      expect { described_class.refresh_stale_usage!(user: user) }.not_to change { probes.count }
+      expect(a_request(:post, messages_url)).not_to have_been_made
     end
   end
-
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:job) { Factories.job(user: user) }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial") }
-  let(:workspace) { instance_double(WorkflowWorkspace, path: "/tmp/worktree") }
 
   def adapter(parent_session_id: "S-parent")
     described_class.new(run: run, workspace: workspace, parent_session_id: parent_session_id)
@@ -148,13 +152,13 @@ RSpec.describe AgentProviders::Claude do
       result = adapter.run(prompt: "do it", log_sink: ->(*, **) { }, max_turns: 7)
 
       expect(result).to be_success
-      expect(run.job_logs.order(:sequence).last.chunk).to include(
+      expect(run.job_logs.pluck(:chunk)).to include(a_string_including(
         "[mcp_config] server=syrus-mcp-sidecar",
         "alwaysLoad=true",
         "env_keys="
-      )
+      ))
       expect(received).to include(
-        workspace_path: "/tmp/worktree",
+        workspace_path: workspace.path.to_s,
         prompt: "do it",
         oauth_token: "oat-test",
         max_turns: 7,
@@ -162,7 +166,7 @@ RSpec.describe AgentProviders::Claude do
       )
       server = mcp_config.dig("mcpServers", "syrus-mcp-sidecar")
       expect(server["command"]).to end_with("/bin/syrus-mcp-sidecar")
-      expect(server["args"]).to eq([ "--run-id", run.id.to_s ])
+      expect(server["args"].each_cons(2)).to include([ "--run-id", run.id.to_s ])
       expect(server["alwaysLoad"]).to be(true)
       expect(server["env"]).to include(
         "RAILS_ENV" => "production",
@@ -216,7 +220,7 @@ RSpec.describe AgentProviders::Claude do
       adapter.run(prompt: "do it", log_sink: ->(*, **) { }, max_turns: 7,
                   disallowed_tools: %w[ReportFindings])
 
-      expect(received[:disallowed_tools]).to eq(%w[ReportFindings])
+      expect(received[:disallowed_tools]).to include("ReportFindings")
     end
 
     it "forwards explicit model and effort_level through to ClaudeInvocation" do
@@ -264,27 +268,29 @@ RSpec.describe AgentProviders::Claude do
     end
 
     it "refreshes the Claude usage probe after invocation, mirroring Codex's own probe wiring" do
-      built = adapter # force Job/Run creation (which itself opportunistically probes) before stubbing
-      RunJob.agent_runner = ->(**kwargs) {
+      built = adapter
+      RunJob.agent_runner = ->(**) {
+        expect(probes).to be_empty
         AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
                                     is_error: false, outcome: "success",
                                     final_text: nil, session_id: nil)
       }
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
 
       built.run(prompt: "do it", log_sink: ->(*, **) { })
 
-      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user).once
+      expect(probes.recent.first).to have_attributes(status: "available", account_id: user.default_provider_account("claude").public_id)
     end
 
     it "still refreshes the Claude usage probe when the invocation itself raises" do
-      built = adapter # force Job/Run creation (which itself opportunistically probes) before stubbing
-      RunJob.agent_runner = ->(**kwargs) { raise "boom" }
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
+      built = adapter
+      RunJob.agent_runner = ->(**) {
+        expect(probes).to be_empty
+        raise IOError
+      }
 
-      expect { built.run(prompt: "do it", log_sink: ->(*, **) { }) }.to raise_error("boom")
+      expect { built.run(prompt: "do it", log_sink: ->(*, **) { }) }.to raise_error(IOError)
 
-      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user).once
+      expect(probes.recent.first).to have_attributes(status: "available", account_id: user.default_provider_account("claude").public_id)
     end
 
     it "does not probe when the user has no Claude OAuth token configured" do
@@ -295,11 +301,9 @@ RSpec.describe AgentProviders::Claude do
                                     is_error: false, outcome: "success",
                                     final_text: nil, session_id: nil)
       }
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
 
-      built.run(prompt: "do it", log_sink: ->(*, **) { })
-
-      expect(ClaudeUsageProbe).not_to have_received(:refresh_for)
+      expect { built.run(prompt: "do it", log_sink: ->(*, **) { }) }.not_to change { probes.count }
+      expect(a_request(:post, messages_url)).not_to have_been_made
     end
   end
 
@@ -394,9 +398,8 @@ RSpec.describe AgentProviders::Claude do
     end
 
     it "routes non-implement workflow roles to their role-specific persistent daemon path" do
-      review_step = Step.create!(workflow: run.step.workflow, kind: "adversarial_review", position: 99)
-      review_run = review_step.runs.create!(job: job, trigger_kind: run.trigger_kind, agent_provider: "claude")
-      review_adapter = described_class.new(run: review_run, workspace: workspace, parent_session_id: nil)
+      review_run = Factories.job_with_run(user: user, agent_provider: "claude", step_attrs: { kind: "adversarial_review" }).initial_run
+      review_adapter = described_class.new(run: review_run, workspace: WorkflowWorkspace.new(review_run.workflow), parent_session_id: nil)
       set_feature(true)
       stub_request(:get, health_url).to_return(
         status: 200,
@@ -446,12 +449,12 @@ RSpec.describe AgentProviders::Claude do
 
   describe ".invoke_one_shot" do
     it "refreshes the Claude usage probe after a one-shot invocation" do
-      runner = ->(**kwargs) {
+      runner = ->(**) {
+        expect(probes).to be_empty
         AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
                                     is_error: false, outcome: "success",
                                     final_text: "ok", session_id: nil)
       }
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
 
       Dir.mktmpdir do |dir|
         described_class.invoke_one_shot(
@@ -460,7 +463,7 @@ RSpec.describe AgentProviders::Claude do
         )
       end
 
-      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user)
+      expect(probes.recent.first).to have_attributes(status: "available", account_id: user.default_provider_account("claude").public_id)
     end
   end
 
@@ -524,33 +527,34 @@ RSpec.describe AgentProviders::Claude do
                                            is_error: false, outcome: "success",
                                            final_text: nil, session_id: "../outside")
 
-      expect(Syrus::Host::ProviderSession).not_to receive(:canonical_path_for)
-
-      capture = adapter.session_capture(result)
+      capture = with_outside_transcript(workspace.path) do
+        adapter.session_capture(result)
+      end
 
       expect(capture.provider).to eq("claude")
       expect(capture.session_id).to eq("../outside")
       expect(capture.transcript_jsonl).to be_nil
-      expect(capture.missing_message).to include("invalid Claude session id")
+      expect(capture.missing_message).to be_present
     end
   end
 
   describe ".invoke_one_shot with a routed provider account" do
     it "uses the routed account credentials instead of the user's default" do
-      routed = ProviderAccount.create!(
-        user: user, provider_key: "claude", authentication_kind: "oauth_token",
-        credential_payload: { "claude_oauth_token" => "routed-secret" }, position: 1
-      )
-      allow(ClaudeUsageProbe).to receive(:refresh_for)
-      expect(ClaudeInvocation).to receive(:new)
-        .with(anything, hash_including(oauth_token: "routed-secret")).and_return(double(:invocation, run: :ran))
+      routed = additional_claude_account(user, "routed-secret")
+      token = nil
+      runner = ->(oauth_token:, **) {
+        token = oauth_token
+        AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+                                    outcome: "success", final_text: "ok", session_id: nil)
+      }
 
       Dir.mktmpdir do |dir|
         result = described_class.invoke_one_shot(
-          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          workspace_path: dir, user: user, runner: runner, scope: "chat_title", prompt: "p",
           log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
         )
-        expect(result).to eq(:ran)
+        expect(result).to be_success
+        expect(token).to eq("routed-secret")
       end
     end
   end

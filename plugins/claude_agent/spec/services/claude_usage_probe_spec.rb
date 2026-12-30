@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/claude_provider_fixtures"
 
 RSpec.describe ClaudeUsageProbe do
+  include ClaudeProviderFixtures
+
   let(:messages_url) { "https://api.anthropic.com/v1/messages" }
 
   it "probes /v1/messages with the stored OAuth token and classifies utilization" do
@@ -38,7 +41,7 @@ RSpec.describe ClaudeUsageProbe do
       "weekly_pct" => 10.0
     )
     expect(result.snapshot["session_reset_minutes"]).to be_within(1).of(90)
-    evidence = ProviderAvailabilityEvidence.last
+    evidence = described_class.latest_probe_evidence(user)
     expect(evidence).to have_attributes(user: user, provider: "claude", status: "available", source: "usage_probe")
   end
 
@@ -52,7 +55,7 @@ RSpec.describe ClaudeUsageProbe do
     stub_headers(utilization_5h: "1.0")
     result = described_class.refresh_for(user: user, force: true)
     expect(result.status).to eq("exhausted")
-    expect(ProviderAvailabilityEvidence.last.status).to eq("exhausted")
+    expect(described_class.latest_probe_evidence(user).status).to eq("exhausted")
   end
 
   it "does not probe when the user has no Claude OAuth token configured" do
@@ -71,7 +74,7 @@ RSpec.describe ClaudeUsageProbe do
     result = described_class.refresh_for(user: user, force: true)
 
     expect(result.status).to eq("auth_error")
-    expect(ProviderAvailabilityEvidence.last).to have_attributes(status: "auth_error", http_status: 401)
+    expect(described_class.latest_probe_evidence(user)).to have_attributes(status: "auth_error", http_status: 401)
   end
 
   it "records probe_inconclusive rather than guessing when the API rejects the call for an unexpected reason" do
@@ -104,25 +107,18 @@ RSpec.describe ClaudeUsageProbe do
 
   it "re-probes once the evidence is older than the staleness window" do
     user = Factories.user(claude_oauth_token: "sk-ant-oat01-abc")
-    stub = stub_headers(utilization_5h: "0.1")
+    ProviderAvailabilityEvidence.record_claude_probe!(user: user, status: "warning", snapshot: {}, message: nil, observed_at: 11.minutes.ago)
+    stub_headers(utilization_5h: "0.1")
 
-    described_class.refresh_for(user: user)
-    ProviderAvailabilityEvidence.last.update!(observed_at: 11.minutes.ago)
+    result = described_class.refresh_for(user: user)
 
-    described_class.refresh_for(user: user)
-
-    expect(stub).to have_been_requested.times(2)
+    expect(result.status).to eq("available")
+    expect(described_class.latest_probe_evidence(user).details.dig("snapshot", "session_pct")).to eq(10.0)
   end
 
   it "uses and scopes evidence to the selected Claude account" do
     user = Factories.user(claude_oauth_token: "first-token")
-    second = ProviderAccount.create!(
-      user: user,
-      provider_key: "claude",
-      authentication_kind: "claude_oauth_token",
-      credential_payload: { "claude_oauth_token" => "second-token" },
-      position: 1
-    )
+    second = additional_claude_account(user, "second-token")
     stub = stub_request(:post, messages_url)
       .with(headers: { "Authorization" => "Bearer second-token" })
       .to_return(
@@ -134,7 +130,7 @@ RSpec.describe ClaudeUsageProbe do
     described_class.refresh_for(user: user, provider_account: second, force: true)
 
     expect(stub).to have_been_requested
-    expect(ProviderAvailabilityEvidence.last).to have_attributes(
+    expect(described_class.latest_probe_evidence(user)).to have_attributes(
       user: user,
       provider: "claude",
       account_id: second.public_id,
