@@ -23,7 +23,7 @@ models:
   - path: app/services/permissions/smart_decision.rb
     owner: SmartDecision
     method: candidate_durations
-    sha: 29dc74603157686b
+    sha: e8fca4c1766b98c9
   - path: app/services/permissions/smart_decision.rb
     owner: SmartDecision
     method: permitted?

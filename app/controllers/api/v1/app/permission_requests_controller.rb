@@ -10,19 +10,22 @@ module Api
           requested_limit = params[:limit].presence&.to_i || 5
           per_page = summary_view ? [[requested_limit, 1].max, 5].min : PER_PAGE
           filter = Permissions::RequestFilter.new(scope, ::Filters::QueryParam.decode(params[:q]))
-          relation = filter.apply
-          relation = relation.where(state: "pending") if summary_view
-          relation = relation.preload(:origin, :subject, :repository, authorization_items: [ :prerequisites, :resulting_authority ]).order(created_at: :desc)
-          total = relation.count
-          requests = relation.offset((page - 1) * per_page).limit(per_page)
-          summary = request_summary(scope)
-          fresh_when(etag: [ "permission-requests", Current.user.id, summary_view, page, per_page, total, summary,
-            relation.maximum(:updated_at)&.to_i,
-            PendingActionItem.where(chat_pending_action_id: relation.select(:id)).maximum(:updated_at)&.to_i,
-            scope.maximum(:updated_at)&.to_i ], public: false)
+          relation = filter.apply.order(created_at: :desc, id: :desc)
+          pending = pending_requests(relation)
+          groups = grouping.group(pending)
+          history = summary_view ? relation.none : relation.where.not(state: "pending")
+          total = groups.size + history.count
+          summary = request_summary(pending, groups)
+          offset = (page - 1) * per_page
+          rows = groups.drop(offset).take(per_page)
+          history_rows = history.offset([ offset - groups.size, 0 ].max).limit(per_page - rows.size)
+            .preload(:origin, :subject, :repository, authorization_items: [ :prerequisites, :resulting_authority ])
+          fresh_when(etag: [ "permission-requests", Current.user.id, I18n.locale, params[:q], summary_view, page, per_page, total, summary,
+            relation.maximum(:updated_at)&.iso8601(6),
+            PendingActionItem.where(chat_pending_action_id: relation.select(:id)).maximum(:updated_at)&.iso8601(6) ], public: false)
           return if performed?
           payload = {
-            requests: requests.map { |request| present(request, summary: summary_view) },
+            requests: rows.map { |members| present_group(members, summary_view) } + history_rows.map { |request| present(request) },
             summary:,
             pagination: { page:, per_page:, total:, total_pages: (total.to_f / per_page).ceil }
           }
@@ -31,7 +34,7 @@ module Api
         end
 
         def count
-          summary = request_summary(scope)
+          summary = request_summary(pending_requests(scope))
           fresh_when(etag: [ "permission-request-count", Current.user.id, summary, scope.maximum(:updated_at)&.to_i ], public: false)
           render json: { summary: } unless performed?
         end
@@ -52,6 +55,8 @@ module Api
         def batch_decide
           requests = decide_requests!(params.require(:request_ids))
           render json: { requests: requests.map { |request| slim_request(request.reload) } }
+        rescue Permissions::SmartDecision::AlreadyDecided => error
+          render_error("stale_permission_decision", error.message, status: :conflict)
         rescue ArgumentError, ActiveRecord::RecordInvalid => error
           render_error("invalid_permission_decision", error.message, status: :unprocessable_content)
         end
@@ -61,10 +66,10 @@ module Api
         def smart_decide
           request = scope.find(params[:id])
           item = request.authorization_items.find(params[:item_id])
-          Permissions::AuthorizationDecision.new(request:, item:, user: Current.user)
+          result = Permissions::AuthorizationDecision.new(request:, item:, user: Current.user)
             .call(decision: "approved", smart: { duration: params.require(:duration).to_s, digest: params[:digest].to_s,
                                                prefix: params[:prefix].presence, breadth: params[:breadth].presence })
-          render json: { request: slim_request(request.reload) }
+          render json: { request: slim_request(request.reload), additional_resolved: result.additional_resolved }
         rescue Permissions::SmartDecision::AlreadyDecided, Permissions::RuleDraft::Stale => error
           render_error("stale_permission_decision", error.message, status: :conflict)
         rescue ArgumentError, ActiveRecord::RecordInvalid => error
@@ -100,6 +105,18 @@ module Api
             requests = scope.where(id: ids).order(:id).lock.to_a
             raise ActiveRecord::RecordNotFound if requests.length != ids.length
             items = PendingActionItem.where(chat_pending_action_id: ids).order(:id).lock.to_a
+            if params.key?(:snapshot)
+              by_request = items.group_by(&:chat_pending_action_id)
+              requests.each { |request| request.association(:authorization_items).target = by_request.fetch(request.id, []) }
+            end
+            if ids.many? && requests.any? { |request| request.payload["tool_name"].present? } && !params.key?(:snapshot)
+              raise ArgumentError, I18n.t("api.permission_requests.smart_decision.stale")
+            end
+            if params.key?(:snapshot)
+              unless grouping.reviewed?(requests, params[:snapshot]) && (params[:duration].blank? || params[:duration] == "invocation")
+                raise Permissions::SmartDecision::AlreadyDecided, I18n.t("api.permission_requests.smart_decision.stale")
+              end
+            end
             validate_decision!(requests, items, decision)
             duration = decision == "approved" ? selected_duration(items) : nil
             executable, record_only = requests.partition { |request| request.payload.to_h["tool_name"].present? }
@@ -154,18 +171,36 @@ module Api
         end
 
         def present(request, summary: false)
-          Permissions::RequestPresenter.new(request, current_user: Current.user, summary:).as_json
+          Permissions::RequestPresenter.new(request, current_user: Current.user, summary:, descriptors: grouping.descriptors).as_json
         end
 
         def slim_request(request)
           { id: request.id, state: request.state, checkpoint_state: request.checkpoint_state }
         end
 
-        def request_summary(relation)
-          pending = relation.where(state: "pending")
+        def grouping = @grouping ||= Permissions::RequestGroups.new
+
+        def pending_requests(relation)
+          relation.where(state: "pending").preload(:user, :origin, :subject, :repository,
+            authorization_items: [ :prerequisites, :resulting_authority ]).to_a
+        end
+
+        def present_group(members, summary)
+          return present(members.first, summary:) if members.one?
+
+          cards = members.map do |member|
+            card = present(member, summary: true)
+            card[:items].first[:arguments] = ToolPayloadRedactor.redact(member.authorization_items.first.normalized_arguments)
+            card
+          end
+          cards.first.merge(group: { members: cards, snapshot: grouping.snapshot(members),
+            origin_count: members.map { |member| [ member.origin_type, member.origin_id ] }.uniq.size })
+        end
+
+        def request_summary(pending, groups = grouping.group(pending))
           {
-            pending_count: pending.count,
-            blocked_agent_count: pending.where(checkpoint_state: "waiting").count
+            pending_count: groups.size, raw_pending_count: pending.size,
+            blocked_agent_count: pending.count { |request| request.checkpoint_state == "waiting" }
           }
         end
       end

@@ -41,6 +41,7 @@ import { replaceProposalInMessages } from "./messageStreamItems"
 import { CloseIcon } from "../../components/CloseIcon"
 import { PermissionRulePreview } from "../../components/PermissionRulePreview"
 import { PermissionDecisionSummary, permissionActionPhrase } from "../../components/PermissionDecisionSummary"
+import { refreshApprovals } from "../../lib/refreshApprovals"
 import { LinkedPermissionRule, SmartPermissionActions } from "../../components/SmartPermissionActions"
 import type { SmartPermissionOption } from "../../api/permissionRequests"
 import { Button } from "../../components/Button"
@@ -1034,6 +1035,7 @@ export function PendingActionCard({
   })
   const authorizationDecision = useMutation({
     mutationFn: (input: { path: string; decision: "approved" | "denied" }) => decideAuthorizationItem(appendSearch(input.path, search), input.decision),
+    onSettled: () => refreshApprovals(queryClient),
     onSuccess: (updated) => {
       mergeChatPayloadUpdate(queryClient, queryKey, updated)
       onNotice(updated.message || null)
@@ -1041,9 +1043,10 @@ export function PendingActionCard({
   })
   const smartAuthorizationDecision = useMutation({
     mutationFn: (input: { path: string; option: SmartPermissionOption }) => smartDecideAuthorizationItem(appendSearch(input.path, search), input.option),
+    onSettled: () => refreshApprovals(queryClient),
     onSuccess: (updated) => {
       mergeChatPayloadUpdate(queryClient, queryKey, updated)
-      onNotice(updated.message || null)
+      onNotice(updated.additional_resolved == null ? updated.message || null : i18n.t("settings:approval_inbox.resolved", { count: updated.additional_resolved }))
     }
   })
   const terminalLabel = pendingActionTerminalLabel(pendingAction.state)
@@ -1210,6 +1213,8 @@ export function PendingActionCard({
                     {item.state !== "pending" ? <p className="text-text-muted">{t(`authorization_state_${item.state}`)}</p> : null}
                     {item.state === "pending" ? (
                       <SmartPermissionActions
+                        grantOnly={actionKey === "coworker_permission_request"}
+                        onResolved={(count) => onNotice(i18n.t("settings:approval_inbox.resolved", { count }))}
                         actionPhrase={permissionActionPhrase((index === 0 ? { ...authorizationSummary, ...item.presentation } : item.presentation)?.statement)}
                         busy={authorizationDecision.isPending || smartAuthorizationDecision.isPending}
                         error={smartAuthorizationDecision.error}

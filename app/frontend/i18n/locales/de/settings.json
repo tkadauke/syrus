@@ -15,6 +15,16 @@
     "permissions": "Berechtigungen"
   },
   "approval_inbox": {
+    "group": "{{count}} Anfragen · {{origins}} Quellen",
+    "differences": "Abweichende Argumente",
+    "allow_all": "Alle {{count}} erlauben",
+    "deny_all": "Alle {{count}} ablehnen",
+    "batch_changed": "Die Entscheidung ist fehlgeschlagen. Prüfe die aktualisierten Anfragen.",
+    "estimate": "Geschätzte weitere Treffer: {{count}}",
+    "estimating": "Weitere Anfragen werden geprüft…",
+    "resolved": "Weitere erledigte Anfragen: {{count}}",
+    "chat_scope": "Chat Nr. {{id}}",
+    "job_scope": "Job Nr. {{id}}",
     "title": "Genehmigungseingang",
     "description": "Prüfe operative Berechtigungsanfragen aller Agenten und Ursprünge.",
     "drawer_title": "Benötigt deine Aufmerksamkeit",
