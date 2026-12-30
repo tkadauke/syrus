@@ -52,6 +52,8 @@ module FailureProblems
     when Octokit::Error then GithubApi.for(exception)
     when *GithubApi::CONNECTION_ERRORS then GithubApi.for_connection(exception)
     when Errno::ENOENT then Workspace.for_enoent(exception)
+    when NameError, KeyError, ActiveModel::UnknownAttributeError
+      declare(:syrus_defect, { exception_class: exception.class.name })
     when ActiveRecord::StatementInvalid then Database.for(exception)
     else for_exception(exception.cause, depth: depth + 1)
     end
