@@ -3,11 +3,12 @@ module Incidents
   class ProposalAgent
     GRANT = "incidents.propose"
     COWORKERS = [ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ].freeze
-    attr_reader :user, :actor, :ids
+    attr_reader :user, :actor, :ids, :role
 
     def initialize(context, grant_name: GRANT)
       raise Decisions::Forbidden unless Incidents.enabled? && context.user && (context.chat? || context.run?)
 
+      @role = context.role
       @user = context.user
       @ids = context.allowed_repository_ids
       if COWORKERS.include?(context.role) || context.agent_actor

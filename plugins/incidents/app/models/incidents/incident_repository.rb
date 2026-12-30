@@ -10,18 +10,46 @@ module Incidents
 
     def self.retire!(repository)
       Syrus::Host::RepositoryRecord.where(id: repository.id).lock.first
-      where(repository_id: repository.id).order(:incident_id).lock.each do |link|
-        next if link.destroy
+      retiring = where(repository_id: repository.id)
+      ids = retiring.order(:incident_id).lock.pluck(:incident_id)
+      return if ids.empty?
 
-        repository.errors.add(:base, link.errors.full_messages.to_sentence)
+      Incident.where(id: ids).order(:id).lock.pluck(:id)
+      if (error = removal_error(ids, repository.id))
+        repository.errors.add(:base, error)
         throw :abort
       end
+
+      # The repository lock prevents new links. All affected incidents have
+      # passed the same check as an individual destroy in this transaction.
+      retiring.delete_all
     rescue ActiveRecord::ActiveRecordError => error
       # The host logs ordinary cleanup exceptions and continues deletion.
       # Abort the destroy transaction if we cannot establish safe ownership.
       Rails.logger.error("Incident repository cleanup failed (#{error.class})")
       repository.errors.add(:base, I18n.t("incidents.retirement_failed"))
       throw :abort
+    end
+
+    def self.removal_error(ids, repository_id)
+      links = where(incident_id: ids).where.not(repository_id: repository_id).order(:id).lock
+        .pluck(:incident_id, :repository_id).group_by(&:first)
+      return I18n.t("incidents.last_repository") unless links.size == ids.size
+
+      # Records predating responder registration may have no roster yet.
+      humans = Responder.where(incident_id: ids).pluck(:incident_id, :user_id).group_by(&:first)
+      return if humans.empty?
+
+      remaining = links.values.flatten(1).map(&:last).uniq
+      DecisionPolicy.lock_grants!(remaining)
+      grants = DecisionPolicy.reader_grants(remaining)
+      humans.each do |id, responders|
+        repositories = links.fetch(id).map(&:last)
+        next if responders.any? { |_, user| grants[user]&.intersect?(repositories) }
+
+        return I18n.t("incidents.last_responder")
+      end
+      nil
     end
 
     private
@@ -36,22 +64,10 @@ module Incidents
 
     def keep_last_link
       incident.lock!
-      remaining = self.class.where(incident_id: incident_id).where.not(id: id).lock.pluck(:repository_id)
-      if remaining.empty?
-        errors.add(:base, I18n.t("incidents.last_repository"))
-        throw :abort
-      end
+      error = self.class.removal_error([ incident_id ], repository_id)
+      return unless error
 
-      # Retirement also detaches links, even while the plugin is disabled.
-      # Records predating responder registration may have no roster yet.
-      humans = Responder.where(incident_id: incident_id)
-      return unless humans.exists?
-
-      policy = DecisionPolicy.new(incident, {})
-      policy.lock_grants!(remaining)
-      return if humans.exists?(user_id: policy.audience(remaining).last)
-
-      errors.add(:base, I18n.t("incidents.last_responder"))
+      errors.add(:base, error)
       throw :abort
     end
   end

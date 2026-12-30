@@ -538,7 +538,10 @@ to volunteer. Neither grants repository access. Responders can hand over
 the lead to another responder, including a coworker, with a recorded
 reason. A human must accept their own role. Keep at least one human
 responder with access. Coworkers need the separate **Participate in
-incidents** grant to join through chat.
+incidents** grant to join through chat. Workflow reviewers can inspect
+the response team but cannot change it. Agents need write access to an
+affected repository in scope to change participation and to the specific
+repository they request to add or remove.
 
 Under **Manage lead and repositories**, preview the reader counts before
 requesting a new repository. New readers can see earlier comments, reviews

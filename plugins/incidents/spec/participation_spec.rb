@@ -2,6 +2,8 @@ require "rails_helper"
 require "syrus/plugin/test_kit"
 
 RSpec.describe "Incident participation", type: :request do
+  # The first account is automatically promoted and bypasses repository write tiers.
+  let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
   let(:peer) { Factories.user(admin: false) }
   let(:repo) { Factories.repository(user: user) }
@@ -28,6 +30,72 @@ RSpec.describe "Incident participation", type: :request do
   def tool(operation, **args)
     Incidents::ChatToolSet.new.handle("manage_incident_participants",
       args.merge(incident: incident.display_id, operation: operation), { chat_session: chat })
+  end
+
+  def workflow_tool(role, operation, **args)
+    run = double(id: 123, job: double(repository_id: repo.id))
+    context = McpToolContext.new(surface: :run, role: role, user: user, run: run,
+      repository: repo, allowed_repository_ids: [ repo.id ])
+    allow(McpToolContext).to receive(:from_server_context).and_return(context)
+    Incidents::WorkflowToolSet.new.handle("manage_incident_participants",
+      args.merge(incident: incident.display_id, operation: operation), { run: run })
+  end
+
+  it "advertises only participant status to workflow reviewers" do
+    context = McpToolContext.new(surface: :run, role: AgentRole::WORKFLOW_SECURITY_REVIEWER,
+      user: user, repository: repo)
+    tool = Incidents::WorkflowToolSet.tool_definitions(context: context).find { |entry| entry[:name] == "manage_incident_participants" }
+    expect(tool.dig(:input_schema, :properties, :operation, :enum)).to eq([ "status" ])
+  end
+
+  it "keeps reviewers and read-only implementation agents from acting as the responding owner" do
+    incident.incident_repositories.create!(repository: other)
+    Incidents::Responder.create!(incident: incident, user_id: peer.id)
+    [ AgentRole::WORKFLOW_SECURITY_REVIEWER, AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER,
+      AgentRole::WORKFLOW_IMPLEMENT ].each do |role|
+      if role == AgentRole::WORKFLOW_IMPLEMENT
+        # The other writable link is outside this run's scope.
+        RepositoryMembership.find_by!(repository: repo, user: user).update!(role: "read")
+      end
+      expect(workflow_tool(role, "status").error?).to be_falsey
+      expect(workflow_tool(role, "handover", target: "user-#{peer.id}", handover_id: 0, reason: "Shift").error?).to be(true)
+      expect(workflow_tool(role, "remove_repository", repository_id: repo.id, reason: "Detach").error?).to be(true)
+      expect(workflow_tool(role, "subscribe").error?).to be(true)
+    end
+    expect(incident.reload.lead_user_id).to be_nil
+    expect(incident.incident_repositories.count).to eq(2)
+    expect(Incidents::ParticipationEvent.count).to eq(0)
+  end
+
+  it "lets an implementation agent hand over within its writable scope" do
+    Incidents::Responder.create!(incident: incident, user_id: peer.id)
+    result = workflow_tool(AgentRole::WORKFLOW_IMPLEMENT, "handover",
+      target: "user-#{peer.id}", handover_id: 0, reason: "Shift")
+    expect(result.error?).to be_falsey
+    expect(incident.reload.lead_user_id).to eq(peer.id)
+    expect(Incidents::ParticipationEvent.sole).to have_attributes(actor_kind: "agent", run_id: 123)
+  end
+
+  it "requires write access to the specific link being detached even with another writable link" do
+    incident.incident_repositories.create!(repository: other)
+    RepositoryMembership.find_by!(repository: repo, user: user).update!(role: "read")
+    context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user: user,
+      chat_session: chat, allowed_repository_ids: [ repo.id, other.id ])
+    allow(McpToolContext).to receive(:from_server_context).and_return(context)
+    expect(tool("remove_repository", repository_id: repo.id, reason: "Detach").error?).to be(true)
+    expect(incident.incident_repositories.count).to eq(2)
+  end
+
+  it "rejects an expansion request after a write downgrade that leaves the audience unchanged" do
+    context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user: user,
+      chat_session: chat, allowed_repository_ids: [ repo.id, other.id ])
+    allow(McpToolContext).to receive(:from_server_context).and_return(context)
+    preview = JSON.parse(tool("preview", repository_id: other.id).content.first.fetch(:text))
+    RepositoryMembership.find_by!(repository: other, user: user).update!(role: "read")
+    result = tool("request_expansion", repository_id: other.id, revision: preview.fetch("revision"),
+      reason: "Dependencies", evidence: "Trace", idempotency_key: "request")
+    expect(result.error?).to be(true)
+    expect(Incidents::DecisionRequest.count).to eq(0)
   end
 
   it "delivers only current subscriptions, readable targets and events since subscription" do
@@ -194,10 +262,39 @@ RSpec.describe "Incident participation", type: :request do
     expect(Incidents::DecisionRequest.sole.decision.outcome).to eq("superseded")
   end
 
-  it "also refuses repository retirement when it would strand the only human responder" do
+  it "batches retirement checks for overlapping incidents and counts team access" do
+    remaining = Factories.repository(user: peer)
+    team = Team.create!(name: SecureRandom.uuid)
+    TeamRepository.create!(repository: remaining, team: team, role: "read")
+    team.team_memberships.create!(user: user, role: "member")
+    counts = [ 1, 5 ].map do |size|
+      retiring = Factories.repository(user: user)
+      records = Array.new(size) do
+        record = Incidents::Incident.create!(title: SecureRandom.uuid, level: "L2", impact: "Slow",
+          incident_repositories: [ retiring, remaining ].map { |r| Incidents::IncidentRepository.new(repository: r) })
+        Incidents::Responder.create!(incident: record, user_id: user.id)
+        record
+      end
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/^(SELECT|DELETE)/i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        Incidents::IncidentRepository.retire!(retiring)
+      end
+      expect(Incidents::IncidentRepository.where(incident: records).pluck(:repository_id)).to eq([ remaining.id ] * size)
+      queries.size
+    end
+    expect(counts.last).to eq(counts.first)
+  end
+
+  it "checks each incident separately and rolls back retirement if one loses its only human responder" do
     incident.incident_repositories.create!(repository: Factories.repository(user: peer))
+    # The same human retains access to a different incident in the batch.
+    safe = Incidents::Incident.create!(title: "Builds", level: "L2", impact: "Delayed",
+      incident_repositories: [ repo, other ].map { |r| Incidents::IncidentRepository.new(repository: r) })
+    Incidents::Responder.create!(incident: safe, user_id: user.id)
     expect(repo.destroy).to be(false)
     expect(repo.errors.full_messages).to include(I18n.t("incidents.last_responder"))
+    expect(safe.incident_repositories.count).to eq(2)
     expect(incident.incident_repositories.count).to eq(2)
   end
 
