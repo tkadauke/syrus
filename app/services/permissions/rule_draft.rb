@@ -62,8 +62,8 @@ module Permissions
                     "job_id" => RequestLifetime.job_id(request)&.to_s }.compact
       new(user:, attributes: {
         "policy" => policy, "duration" => duration.to_s,
-        "role" => request.runtime_role, "capability" => "#{item.capability}@v#{item.capability_version}",
-        "operation" => ("#{item.operation}@v#{item.operation_version}" if item.operation),
+        "role" => request.runtime_role, "capability" => item.versioned_capability,
+        "operation" => item.versioned_operation,
         "resource_scope" => item.resource_scope, "constraints" => constraints,
         "breadth" => breadth.to_s
       }.merge(request_subject(request)).merge(lifecycle), request_scope: item.resource_scope)
@@ -116,8 +116,8 @@ module Permissions
     # Only descriptor-declared, correctly typed, non-secret arguments become
     # constraints; everything else is omitted so the draft never over-claims.
     def self.request_constraints(item)
-      descriptor = Catalog.find!(capability: "#{item.capability}@v#{item.capability_version}",
-        operation: ("#{item.operation}@v#{item.operation_version}" if item.operation))
+      descriptor = Catalog.find!(capability: item.versioned_capability,
+        operation: item.versioned_operation)
       item.normalized_arguments.to_h.stringify_keys.select do |key, value|
         type = descriptor.constraint_fields[key]
         # A prefix field is never pinned automatically. Carrying it here would

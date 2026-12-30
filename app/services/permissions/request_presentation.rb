@@ -112,9 +112,8 @@ module Permissions
       scope = item.resource_scope
       return if scope.blank?
 
-      capability = "#{self.class.unversioned(item.capability)}@v#{item.capability_version}"
-      operation = "#{self.class.unversioned(item.operation)}@v#{item.operation_version}" if item.operation
-      descriptor = Catalog.find!(capability:, operation:, from: @descriptors ||= Catalog.descriptors)
+      descriptor = Catalog.find!(capability: item.versioned_capability, operation: item.versioned_operation,
+        from: @descriptors ||= Catalog.descriptors)
 
       self.class.scope_label(descriptor.resource_scope, scope, @current_user)
     rescue Catalog::UnknownCapability
