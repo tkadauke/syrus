@@ -4,9 +4,7 @@ RSpec.describe ChatSessionRehydrator::Codex do
   include ActiveJob::TestHelper
 
   let(:user)    { Factories.user }
-  let(:session) { ChatSession.create!(user: user) }
-
-  before { allow(AppEvents).to receive(:broadcast) }
+  let(:session) { ChatSessions::Creator.new(user: user, prompt: "Start", provider: "codex").call.chat_session }
 
   # ---------------------------------------------------------------------------
   # Helpers
@@ -25,16 +23,9 @@ RSpec.describe ChatSessionRehydrator::Codex do
   end
 
   def create_assistant_messages!(count)
-    now = Time.current
-    ChatMessage.insert_all!(count.times.map do |i|
-      {
-        chat_session_id: session.id,
-        role: "assistant",
-        content: [ { "type" => "text", "text" => "assistant event #{i}" } ],
-        created_at: now,
-        updated_at: now
-      }
-    end)
+    count.times do |i|
+      create_message!(role: "assistant", content: [ { "type" => "text", "text" => "assistant event #{i}" } ])
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -73,7 +64,8 @@ RSpec.describe ChatSessionRehydrator::Codex do
     jsonl   = described_class.new(session, session_id: "t1").call
     events  = events_from(jsonl)
 
-    expect(events.none? { |e| e.kind == :user_prompt }).to be true
+    expect(events.map(&:kind)).not_to include(:user_prompt)
+    expect(jsonl).not_to include("Hello.")
   end
 
   it "skips system ChatMessages" do
@@ -82,7 +74,8 @@ RSpec.describe ChatSessionRehydrator::Codex do
     jsonl  = described_class.new(session, session_id: "t1").call
     events = events_from(jsonl)
 
-    expect(events.none? { |e| e.kind == :user_prompt }).to be true
+    expect(events.map(&:kind)).not_to include(:user_prompt)
+    expect(jsonl).not_to include("[mcp connected]")
   end
 
   # ---------------------------------------------------------------------------
@@ -98,17 +91,13 @@ RSpec.describe ChatSessionRehydrator::Codex do
     events  = events_from(jsonl)
     texts   = events.select { |e| e.kind == :assistant_text }
 
-    expect(texts.size).to eq(1)
-    expect(texts.first.data[:text]).to eq("Hello from Codex.")
+    expect(texts.map { |event| event.data[:text] }).to eq([ "Hello from Codex." ])
   end
 
   it "does not rehydrate deleted messages" do
     create_message!(role: "assistant", content: [ { "type" => "text", "text" => "keep me" } ])
-    session.messages.create!(
-      role: "assistant",
-      content: [ { "type" => "text", "text" => "deleted secret" } ],
-      deleted_at: Time.current
-    )
+    deleted = create_message!(role: "assistant", content: [ { "type" => "text", "text" => "deleted secret" } ])
+    deleted.soft_delete_by!(user)
 
     jsonl = described_class.new(session, session_id: "t1").call
 
@@ -127,8 +116,7 @@ RSpec.describe ChatSessionRehydrator::Codex do
     lines  = parsed_lines(raw)
     items  = lines.select { |l| l.dig("item", "type") == "agent_message" }
 
-    expect(items.size).to eq(1)
-    expect(items.first.dig("item", "text")).to eq("Public reply.")
+    expect(items.map { |line| line.dig("item", "text") }).to eq([ "Public reply." ])
     expect(raw).not_to include("secret thoughts")
   end
 
@@ -151,8 +139,7 @@ RSpec.describe ChatSessionRehydrator::Codex do
     events  = events_from(jsonl)
     texts   = events.select { |e| e.kind == :assistant_text }
 
-    expect(texts.size).to eq(1)
-    expect(texts.first.data[:text]).to eq("Legacy text.")
+    expect(texts.map { |event| event.data[:text] }).to eq([ "Legacy text." ])
   end
 
   # ---------------------------------------------------------------------------
@@ -557,17 +544,14 @@ RSpec.describe ChatSessionRehydrator::Codex do
       texts = rehydrated_conv.select { |e| e.kind == :assistant_text }.map { |e| e.data[:text] }
       expect(texts).to contain_exactly("I'll inspect the repo.", "Done.")
 
-      # Tool use events — ClaudeTranscript emits :tool_use for both item.started
-      # mcp_tool_call AND both item.started/item.completed command_execution,
-      # so 3 :tool_use events in total (mcp-started, bash-started, bash-completed).
-      tool_uses = rehydrated_conv.select { |e| e.kind == :tool_use }
-      expect(tool_uses.size).to eq(3)
-
-      # Tool result events — only the mcp_tool_call item.completed with a result
-      # produces :tool_result; command_execution items always produce :tool_use.
-      tool_results = rehydrated_conv.select { |e| e.kind == :tool_result }
-      expect(tool_results.size).to eq(1)
-      expect(tool_results.all? { |e| !e.data[:error] }).to be true
+      %i[tool_use tool_result].each do |kind|
+        expected = fixture_conv.select { |event| event.kind == kind }.map(&:data)
+        expect(expected).not_to be_empty
+        actual = rehydrated_conv.select { |event| event.kind == kind }.map(&:data)
+        expect(actual).to eq(expected)
+      end
+      results = rehydrated_conv.select { |event| event.kind == :tool_result }
+      expect(results.map { |event| event.data[:error] }).to all(be(false))
     end
 
     it "thinking blocks from the fixture are absent in rehydrated JSONL" do
@@ -591,14 +575,17 @@ RSpec.describe ChatSessionRehydrator::Codex do
 
   describe "chat context compaction" do
     it "rehydrates from a compaction checkpoint plus recent messages" do
-      allow(Feature).to receive(:chat_context_compaction_enabled?).and_return(true)
-      allow_any_instance_of(ChatContextCompactor).to receive(:enabled_for_chat?).and_return(true)
+      # Compaction is disabled for all chats. Enable only this chat's real compactor.
+      compactor = ChatContextCompactor.new(session)
+      allow(compactor).to receive(:enabled_for_chat?).and_return(true)
+      allow(ChatContextCompactor).to receive(:new).and_call_original
+      allow(ChatContextCompactor).to receive(:new).with(session).and_return(compactor)
       create_assistant_messages!(130)
-      ChatContextCompactor.maybe_compact!(session)
+      checkpoint = ChatContextCompactor.maybe_compact!(session)
 
       jsonl = described_class.new(session, session_id: "compact-thread").call
 
-      expect(jsonl).to include("Prior durable chat context summary")
+      expect(parsed_lines(jsonl).filter_map { |line| line.dig("item", "text") }).to include(a_string_including(checkpoint.summary))
       expect(jsonl).to include("assistant event 129")
       expect(jsonl).not_to include("assistant event 0")
     end

@@ -142,71 +142,79 @@ RSpec.describe CodexOauth do
           state: "session-state",
           redirect_uri: "http://localhost:1455/auth/callback"
         )
-      }.to raise_error(described_class::Error, /state did not match/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:state_mismatch) }
     end
 
-    it "raises a friendly error when the code is blank" do
+    it "rejects a blank authorization code before exchanging it" do
       expect {
         described_class.exchange(code: "  ", verifier: "ver", state: "st", redirect_uri: "http://localhost:1455/auth/callback")
-      }.to raise_error(described_class::Error, /Missing authorization code/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:missing_code) }
     end
 
     it "raises with the provider error description on rejection" do
+      description = "Code expired."
       stub_request(:post, token_url).to_return(
         status: 400,
-        body: { error: "invalid_grant", error_description: "Code expired." }.to_json,
+        body: { error: "invalid_grant", error_description: description }.to_json,
         headers: { "Content-Type" => "application/json" }
       )
 
       expect {
         described_class.exchange(code: "x", verifier: "v", state: "s", redirect_uri: "http://localhost:1455/auth/callback")
-      }.to raise_error(described_class::Error, "Code expired.")
+      }.to raise_error(described_class::Error) { |error|
+        expect(error.reason).to eq(:upstream_rejected)
+        expect(error.message).to eq(description)
+      }
     end
 
     it "raises when required tokens are missing" do
-      stub_request(:post, token_url).to_return(status: 200, body: { access_token: "access" }.to_json, headers: { "Content-Type" => "application/json" })
+      stub_request(:post, token_url).to_return(status: 200, body: token_response.except(:id_token).to_json, headers: { "Content-Type" => "application/json" })
 
       expect {
         described_class.exchange(code: "x", verifier: "v", state: "s", redirect_uri: "http://localhost:1455/auth/callback")
-      }.to raise_error(described_class::Error, /id_token/)
+      }.to raise_error(described_class::Error) { |error| expect(error.reason).to eq(:upstream_rejected) }
     end
   end
 
   describe ".start_callback_listener" do
-    before do
-      server = TCPServer.new("localhost", 0)
-      port = server.addr[1]
-      server.close
-      stub_const("#{described_class}::CALLBACK_PORT", port)
-    end
+    let(:server) { TCPServer.new("localhost", 0) }
+
+    before { stub_const("#{described_class}::CALLBACK_PORT", server.addr[1]) }
+    after { server.close unless server.closed? }
 
     it "accepts one localhost callback, responds with friendly HTML, and broadcasts the callback URL" do
       user = Factories.user
-      allow(AppEvents).to receive(:broadcast)
+      allow(TCPServer).to receive(:new).and_call_original
+      allow(TCPServer).to receive(:new).with("localhost", described_class::CALLBACK_PORT).and_return(server)
+      allow(AppEvents).to receive(:broadcast).and_call_original
+      allow(AppEvents).to receive(:broadcast).with(hash_including(type: "codex_oauth.callback"))
 
-      expect(described_class.start_callback_listener(user: user, timeout: 2.seconds)).to be true
+      expect(described_class.start_callback_listener(user: user)).to be true
 
-      socket = TCPSocket.new("localhost", described_class::CALLBACK_PORT)
-      socket.write("GET /auth/callback?code=abc&state=session-state HTTP/1.1\r\nHost: localhost\r\n\r\n")
-      response = socket.read
-      socket.close
+      response = Timeout.timeout(60, Timeout::Error, "Codex callback listener never closed its response") do
+        TCPSocket.open("localhost", described_class::CALLBACK_PORT) do |socket|
+          socket.write("GET /auth/callback?code=abc&state=session-state HTTP/1.1\r\nHost: localhost\r\n\r\n")
+          socket.read
+        end
+      end
 
       expect(response).to include("200 OK")
       expect(response).to include("Authorization received")
-      expect(AppEvents).to have_received(:broadcast).with(
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
         user: user,
         type: "codex_oauth.callback",
         resource: "credential",
         payload: { "code" => "#{described_class::PASTE_REDIRECT_URI}?code=abc&state=session-state" }
-      )
+      ))
     end
 
     it "returns false when the callback port is unavailable" do
-      allow(Rails.logger).to receive(:warn)
-      allow(TCPServer).to receive(:new).and_raise(Errno::EADDRINUSE)
+      allow(TCPServer).to receive(:new).and_call_original
+      allow(TCPServer).to receive(:new).with("localhost", described_class::CALLBACK_PORT).and_raise(Errno::EADDRINUSE)
+      allow(Rails.logger).to receive(:warn).and_call_original
 
-      expect(described_class.start_callback_listener(user: Factories.user, timeout: 1.second)).to be false
-      expect(Rails.logger).to have_received(:warn).with(/Codex OAuth localhost callback listener unavailable/)
+      expect(described_class.start_callback_listener(user: Factories.user)).to be false
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("Errno::EADDRINUSE", described_class::CALLBACK_PORT.to_s))
     end
   end
 end
