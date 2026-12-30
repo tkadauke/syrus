@@ -275,6 +275,8 @@ class Problem
                 label: "GitHub API rejected the request"),
       Entry.new(origin: :github_api, code: "pr_open_no_commits_between", scope: :external, retryable: true,
                 default_remediation: :restart_workflow),
+      Entry.new(origin: :workflow, code: "break_glass_invalid_state", scope: :workflow, retryable: false,
+                default_remediation: :escalate, label: "Break-glass repair failed validation"),
       Entry.new(origin: :declared_only, code: "publication_target_changed", scope: :step, retryable: false,
                 default_remediation: :escalate,
                 label: "Confirmed publication target changed"),

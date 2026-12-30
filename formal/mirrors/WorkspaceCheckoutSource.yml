@@ -65,7 +65,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: prepare_checkout!
-    sha: bc7e6163d2906778
+    sha: d1e752862a828939
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: restore_source_retry!
