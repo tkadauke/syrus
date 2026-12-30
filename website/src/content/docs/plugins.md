@@ -512,9 +512,19 @@ Record impact and any known historical times, or choose an L4 migration
 or exercise and specify its window, success criteria, abort conditions and
 rollback plan. The filing operator becomes a responder and defaults to lead.
 Preview the evidence, audience and similar active incidents before filing.
-For a duplicate, select the evidence to share with an active match, check
+For a duplicate, choose a match or enter another active incident reference.
+Select the evidence to share, check
 its reader count and choose **Attach evidence**. This closes the request
 without creating another incident or adding a responder.
+
+From a Job or Monitor Failure, choose **Link to incident** or **Propose
+incident**. In **Work**, responders can distinguish suspected and confirmed
+causes, identify a primary Job and connect investigations, fixes and
+prevention work. Link several failures to one incident and optionally show
+when each monitor recovered. Recovery never resolves the incident.
+Readers see linked targets and backlinks only while they have access.
+External URLs are shared with the incident audience. From an L4 exercise,
+file real impact as a separate linked incident with its own start time.
 
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card

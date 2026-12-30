@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "../components/PluginBacklinks"
 import { keepPreviousDataWithin } from "../lib/placeholderData"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { AbsoluteTimestamp } from "../components/AbsoluteTimestamp"
@@ -581,6 +582,7 @@ export function JobDetailView({
           <span className="px-2 text-gray-400 dark:text-gray-500">·</span>
           <PendingJobTitle pending={Boolean(payload.job.title_pending)} title={title} />
         </PageHeading>
+        <PluginBacklinks type="job" id={payload.job.id} />
         <div className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-3 sm:gap-x-6" data-testid="job-header-toolbar">
           <HeaderMetadataList
             items={[

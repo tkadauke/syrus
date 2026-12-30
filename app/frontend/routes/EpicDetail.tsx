@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "../components/PluginBacklinks"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { formatRelativeDate } from "../lib/relativeTime"
@@ -208,6 +209,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
             <span className="px-2 text-gray-400 dark:text-gray-500">·</span>
             {payload.epic.title}
           </PageHeading>
+          <PluginBacklinks type="epic" id={payload.epic.id} />
           <StatePill state={payload.epic.landing ? "landing" : payload.epic.state} />
           <EpicStuckBadge stuck={payload.epic.stuck} />
         </div>

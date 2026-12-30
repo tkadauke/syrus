@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "@app/components/PluginBacklinks"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
@@ -49,7 +50,11 @@ export function FailureRow({ failure, monitorId, monitorName }: { failure: Failu
   const open = failure.state === "open"
 
   return (
-    <li className="space-y-2 break-words rounded-[var(--radius-panel)] border border-border bg-surface p-3 text-sm" data-failure-id={failure.id}>
+    <li
+      className="space-y-2 break-words rounded-[var(--radius-panel)] border border-border bg-surface p-3 text-sm"
+      id={`failure-${failure.id}`}
+      data-failure-id={failure.id}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <TonePill tone={open ? "red" : "gray"}>{t(open ? "failure_state_open" : "failure_state_closed")}</TonePill>
         {monitorName ? (
@@ -83,6 +88,7 @@ export function FailureRow({ failure, monitorId, monitorName }: { failure: Failu
           <TonePill tone="blue">{t("failure_acknowledged")}</TonePill> <span>{failure.acknowledgement_reason}</span>
         </p>
       ) : null}
+      <PluginBacklinks type="failure" id={failure.failure_id} />
       <InvestigationPanel failure={failure} monitorId={monitorId} />
       {open && !failure.acknowledged ? (
         acknowledging ? (

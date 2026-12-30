@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_082656) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_112344) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2372,6 +2372,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_082656) do
     t.index ["incident_id", "occurred_at", "id"], name: "idx_on_incident_id_occurred_at_id_c918f8d12f"
     t.index ["incident_id", "parent_id", "id"], name: "idx_on_incident_id_parent_id_id_61f825b219"
     t.index ["promotion_revision"], name: "index_incident_timeline_entries_on_promotion_revision", unique: true
+  end
+
+  create_table "incident_work_links", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.string "target_type", null: false
+    t.text "target_ref", null: false
+    t.string "target_key", null: false
+    t.string "relationship", null: false
+    t.string "certainty"
+    t.text "rationale"
+    t.boolean "show_recovery", default: false, null: false
+    t.json "author", null: false
+    t.json "removed_by"
+    t.datetime "removed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id"], name: "index_incident_work_links_on_incident_id"
+    t.index ["target_type", "target_key", "removed_at"], name: "idx_incident_work_backlinks"
   end
 
   create_table "incidents", force: :cascade do |t|

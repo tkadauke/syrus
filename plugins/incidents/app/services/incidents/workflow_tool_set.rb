@@ -16,7 +16,7 @@ module Incidents
       return definitions unless context && !Participation::WRITE_ROLES.include?(context.role)
 
       definitions.filter_map do |definition|
-        next if RESPONSE.key?(definition[:name]) || %w[write_incident_timeline attach_incident_media connect_incident_chat].include?(definition[:name])
+        next if RESPONSE.key?(definition[:name]) || %w[link_incident_resource unlink_incident_resource write_incident_timeline attach_incident_media connect_incident_chat].include?(definition[:name])
         next definition unless definition[:name] == PARTICIPANTS
 
         definition.deep_merge(description: "Use status to inspect responders and recent handovers.",
