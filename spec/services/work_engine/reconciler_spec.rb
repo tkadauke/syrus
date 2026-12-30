@@ -4886,7 +4886,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   # never ran.
   it "performs the branch-divergence recovery retry instead of skipping it as rewritten" do
     job.update!(state: "failed", pr_number: 77, branch_name: "syrus/issue-42-#{job.id}", mergeability_head_sha: "remote-head")
-    workflow.update_columns(state: "failed", trigger_kind: "retry", finished_at: 10.minutes.ago)
+    workflow.update_columns(state: "failed", finished_at: 10.minutes.ago)
     step.update_columns(kind: "pr_open", state: "failed", finished_at: 10.minutes.ago)
     run.update_columns(state: "failed", finished_at: 10.minutes.ago, agent_provider: "claude", head_sha: "stale-local")
     run.create_run_failure_classification!(classification: "branch_diverged", retryable: false, confidence: 0.95, reason: "diverged", classified_at: 10.minutes.ago)
@@ -4908,7 +4908,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       branch_name: "syrus/issue-42-#{job.id}",
       mergeability_head_sha: "remote-head"
     )
-    workflow.update_columns(state: "failed", trigger_kind: "retry", finished_at: 10.minutes.ago)
+    workflow.update_columns(state: "failed", finished_at: 10.minutes.ago)
     step.update_columns(kind: "pr_open", state: "failed", finished_at: 10.minutes.ago)
     run.update_columns(state: "failed", finished_at: 10.minutes.ago, agent_provider: "claude")
     run.create_run_failure_classification!(
@@ -9941,7 +9941,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     end
   end
 
-  it "does not count skipped retry attempts against WorkEngine retry budget" do
+  it "does not count attempts skipped as waits against WorkEngine retry budget" do
     step.update_columns(kind: "grader", state: "failed", finished_at: Time.current)
     workflow.update_columns(state: "failed", finished_at: Time.current, cleaned_up_at: nil)
     run.update_columns(state: "failed", finished_at: Time.current)
@@ -9953,29 +9953,28 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       reason: "grader timed out",
       classified_at: Time.current
     )
-    3.times do |i|
-      AutoRetryAttempt.create!(
+    RepairLadder.automatic_limit_for("timeout").times do
+      attempt = AutoRetryAttempt.create!(
         job: job,
         workflow: workflow,
         run: run,
         agent_provider: "claude",
         failure_classification: "timeout",
         retry_kind: "failed_step",
-        attempt_number: i + 1,
-        scheduled_at: Time.current,
-        skipped_reason: "Claude appears degraded; automatic retries are paused.",
-        skipped_reason_code: "claude_degraded"
+        attempt_number: 1,
+        scheduled_at: Time.current
       )
+      attempt.skip!("Provider temporarily unavailable", reason_code: "claude_degraded", disposition: AutoRetryAttempt::WAIT_DISPOSITION)
     end
     allow(File).to receive(:directory?).and_call_original
     allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
 
     expect {
       reconcile_and_execute(run_id: run.id)
-    }.to change { AutoRetryAttempt.where(retry_kind: "failed_step", skipped_reason: nil).count }.by(1)
+    }.to change { AutoRetryAttempt.pending.where(run: run, retry_kind: "failed_step").count }.by(1)
       .and have_enqueued_job(AutoRetryJob)
 
-    expect(AutoRetryAttempt.last.attempt_number).to eq(1)
+    expect(AutoRetryAttempt.pending.find_by!(run: run).attempt_number).to eq(1)
   end
 
   it "executes provider quota plans by creating a delayed auto-retry attempt" do
@@ -10494,7 +10493,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(repair_plan.preconditions["step_repair_semantics"]).to eq("publication")
   end
 
-  it "uses the declared pr_open no-commits problem for retryable checkpoint recovery" do
+  it "offers the operator a no-change decision for a declared pr_open no-commits problem" do
     step.update_columns(kind: "pr_open", state: "failed", finished_at: Time.current)
     workflow.update_columns(state: "failed", finished_at: Time.current)
     run.update_columns(state: "failed", finished_at: Time.current)
@@ -10506,10 +10505,14 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
 
     result = reconcile(run_id: run.id)
-    repair_plan = plan(result, :retry_workflow)
+    repair_plan = result.repair_plans.find { |candidate| candidate.issue_kind == "retryable_run_failure" }
 
     expect(kind(result, :retryable_run_failure)).to be_present
-    expect(repair_plan).to be_present
+    expect(repair_plan).to have_attributes(
+      auto_executable: false,
+      preconditions: hash_including("operator_rung" => "close_no_change")
+    )
+    expect(plan(result, :retry_workflow)).to be_nil
     expect(run.reload.run_failure_classification).to have_attributes(
       classification: "pr_open_no_commits_between",
       retryable: true

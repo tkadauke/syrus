@@ -88,9 +88,11 @@ RSpec.describe JobBundleDispatcher do
     # The shared trigger does not make a successful Epic train a bundle success.
     Workflow.create!(job: member, trigger_kind: "merge_train", state: "succeeded")
     expect(described_class.blocker_reason(repository)).to include("landing_repair_exhausted")
-    expect(described_class.try_dispatch!(repository)).to be_nil
+    expect {
+      expect(described_class.try_dispatch!(repository)).to be_nil
+    }.not_to change { Workflow.where(job: repository.jobs, trigger_kind: "merge_train").pluck(:id).sort }
+    expect(member.reload).to be_approved
     expect(described_class.blocker_reason(repository, bypass_cooldown: true)).to be_nil
-    expect(StepDispatcher).not_to have_received(:start_workflow)
   end
 
   it "creates a bundle-backed train, locks members into :landing, and starts the workflow" do
