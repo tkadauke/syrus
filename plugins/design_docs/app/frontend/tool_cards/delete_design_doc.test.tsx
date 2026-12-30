@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "@app/routes/chat/toolRendering"
@@ -48,8 +48,10 @@ describe("delete_design_doc tool card", () => {
     expect(screen.getByRole("link", { name: /DOC-42/ })).toHaveAttribute("href", "/design_docs/42")
     expect(screen.getByText("Immediate")).toBeInTheDocument()
     expect(screen.getByText("Temporary **draft**")).toBeInTheDocument()
-    expect(screen.getByText("draft")).toBeInTheDocument()
-    expect(screen.getAllByText("archived")).toHaveLength(2)
+    const transition = screen.getByLabelText("State transition")
+    expect(within(transition).getByText("draft")).toBeInTheDocument()
+    expect(within(transition).getByText("archived")).toBeInTheDocument()
+    expect(screen.getAllByText("archived").some((label) => !transition.contains(label))).toBe(true)
     expect(screen.getByRole("link", { name: "https://example.test/archive" })).toBeInTheDocument()
   })
 

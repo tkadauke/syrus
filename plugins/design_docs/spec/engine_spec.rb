@@ -22,8 +22,6 @@ RSpec.describe DesignDocs::Engine do
   end
 
   it "owns the delete_design_doc pending action handler" do
-    PendingActions.for("delete_design_doc")
-
-    expect(PendingActions::REGISTRY.fetch("delete_design_doc")).to eq(PendingActions::DeleteDesignDoc)
+    expect(PendingActions.for("delete_design_doc")).to eq(PendingActions::DeleteDesignDoc)
   end
 end

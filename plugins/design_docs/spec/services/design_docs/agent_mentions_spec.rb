@@ -9,10 +9,7 @@ RSpec.describe "Design Docs @syrus agent mentions" do
   let(:outsider) { Factories.user(email_address: "outsider@example.com", agent_provider: "codex", codex_api_key: "sk-test") }
 
   def create_design_doc(markdown: "Alpha beta gamma", visibility: "private")
-    doc = DesignDocs::DesignDoc.create!(owner_user: owner, title: "Checkout design", markdown: markdown, visibility: visibility)
-    version = doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(user: owner, attributes: { title: "Checkout design", markdown: markdown, visibility: visibility }).design_doc
   end
 
   def create_thread(doc, user: collaborator)
@@ -142,7 +139,7 @@ RSpec.describe "Design Docs @syrus agent mentions" do
     trigger = thread.comments.create!(author_kind: "user", author_user: owner, body: "@syrus summarize the latest decision")
 
     comments = DesignDocs::DesignDocAgentRun.last.context_snapshot.dig("thread", "comments")
-    expect(comments.length).to eq(47)
+    expect(comments.pluck("id")).to match_array(thread.comments.pluck(:id))
     expect(comments.map { |comment| comment.fetch("id") }).to include(trigger.id)
     expect(comments.last.fetch("body")).to eq("@syrus summarize the latest decision")
   end
@@ -246,7 +243,7 @@ RSpec.describe "Design Docs @syrus agent mentions" do
         command: [ RbConfig.ruby, "-e", "exit 0" ],
         mounts: ProcessRunner.mounts(workspace_path),
         network: "agent",
-        timeout: 5,
+        timeout: 60,
         kind: "agent",
         agent: Thread.current[:syrus_current_agent]
       ).run

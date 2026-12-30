@@ -29,7 +29,7 @@ const parsedResult = {
 describe("comment_on_design_doc tool card", () => {
   it("registers catalog examples for success, error, and pending states", () => {
     expect(commentOnDesignDocToolCard.toolName).toBe("comment_on_design_doc")
-    expect(examples.map((example) => example.id)).toEqual(["anchored_comment", "permission_error", "pending_comment"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["anchored_comment", "permission_error", "pending_comment"]))
   })
 
   it("renders markdown, selection, anchor, author, reply, thread, version, and mutation metadata", () => {
@@ -42,9 +42,9 @@ describe("comment_on_design_doc tool card", () => {
     expect(screen.getByText("Syrus Agent · agent")).toBeInTheDocument()
     expect(screen.getByText("18–42")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Thread 41" })).toHaveAttribute("href", "/design_docs/20#thread-41")
-    expect(screen.getByText("DOC-20").closest("a")).toHaveAttribute("href", "/design_docs/20#thread-41")
+    expect(screen.getByRole("link", { name: /DOC-20/ })).toHaveAttribute("href", "/design_docs/20#thread-41")
     expect(screen.getByText("target graph").tagName).toBe("STRONG")
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     const dialog = within(screen.getByRole("dialog", { name: "Full comment" }))

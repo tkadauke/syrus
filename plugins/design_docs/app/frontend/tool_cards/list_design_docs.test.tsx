@@ -16,9 +16,12 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 
 describe("list_design_docs tool card", () => {
   beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    return () => {
+      if (original) Object.defineProperty(navigator, "clipboard", original)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -100,6 +103,11 @@ describe("list_design_docs tool card", () => {
     expect(screen.getByRole("searchbox", { name: "Filter design docs" })).toBeInTheDocument()
     expect(screen.getByText("2 of 2")).toBeInTheDocument()
     expect(screen.getByText("DOC-21")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter design docs" }), { target: { value: "K8s" } })
+    expect(screen.getByText("1 of 2")).toBeInTheDocument()
+    expect(screen.getByText("DOC-21")).toBeInTheDocument()
+    expect(screen.queryByText("DOC-20")).not.toBeInTheDocument()
   })
 
   it("falls back to null for a malformed payload (missing design_docs array)", () => {
@@ -149,7 +157,7 @@ describe("list_design_docs tool card", () => {
   })
 
   it("wraps long titles and stacks rows on mobile", () => {
-    const { container } = render(
+    render(
       <>
         {listDesignDocsToolCard.renderExpanded(
           context({
@@ -162,6 +170,6 @@ describe("list_design_docs tool card", () => {
     )
 
     expect(screen.getByText("A deliberately long design doc title")).toHaveClass("whitespace-normal", "break-words")
-    expect(container.querySelector("li")).toHaveClass("flex-col", "sm:flex-row")
+    expect(screen.getByRole("listitem")).toHaveClass("flex-col", "sm:flex-row")
   })
 })
