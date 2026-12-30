@@ -99,15 +99,21 @@ RSpec.describe InputSources::Github do
       expect(job.delivery_track).to eq("hotfix")
     end
 
-    it "enqueues classification for a classifier-pending issue" do
+    it "uses recovery-aware enqueueing for a classifier-pending issue" do
       user.update!(claude_oauth_token: "oat-test")
       stub_issues([ issue ])
+
+      # A fresh issue has no prior queue failure, so a plain perform_later
+      # would produce the same enqueue while bypassing blocker recovery.
+      allow(ClassifyIssueJob).to receive(:enqueue_for_job!).and_call_original
 
       expect { source.poll! }.to have_enqueued_job(ClassifyIssueJob).with { |id|
         job = Job.find(id)
         expect(job).to have_attributes(repository: repository, issue_number: 42, triaging_reason: "classifier_pending")
         expect(job).to be_triaging
       }
+      job = repository.jobs.find_by!(issue_number: 42)
+      expect(ClassifyIssueJob).to have_received(:enqueue_for_job!).with(eq(job).or(eq(job.id)))
     end
 
     it "does not create a duplicate Job when the issue was already ingested" do
