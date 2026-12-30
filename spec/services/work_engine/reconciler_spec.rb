@@ -5940,6 +5940,11 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(issue.affected_ids[:run_ids]).to eq([ run.id ])
   end
 
+  # Operators see these actions in order. Other steps, such as diagnostics, may interleave.
+  def worker_recovery_steps(repair_plan)
+    repair_plan.execution_steps.grep(/Run#fail!|ResumeWorkflowEnqueuer|RetryFailedStepEnqueuer|RetryWorkflowEnqueuer/)
+  end
+
   it "plans session resume after a stale running agent Run loses its worker" do
     agent_step = workflow.steps.find_by!(kind: "implement")
     agent_run = agent_step.runs.create!(
@@ -5960,10 +5965,11 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     expect(repair_plan).to have_attributes(auto_executable: true, target_id: agent_run.id)
     expect(repair_plan.preconditions).to include("step_agentic" => true, "session_available" => true, "retry_budget_available" => true)
+    expect(worker_recovery_steps(repair_plan)).to eq([ "Run#fail!(agent_outcome: worker_died)", "ResumeWorkflowEnqueuer.call" ])
     expect(agent_run.reload.state).to eq("running")
   end
 
-  it "auto-fails a stale running grader Run and reports the in-place replacement Run" do
+  it "plans only failure for a stale grader Run and schedules its retry separately" do
     step.update_columns(kind: "grader", state: "running", started_at: (Run::STALE_HEARTBEAT_THRESHOLD + 5.minutes).ago)
     workflow.update_columns(state: "running", started_at: step.started_at)
     run.update_columns(
@@ -5988,6 +5994,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     repair_plan = plan(result, :mark_worker_died)
     expect(repair_plan).to have_attributes(auto_executable: true, target_id: run.id)
     expect(repair_plan.preconditions).to include("run_state" => "running", "no_retry_path_available" => true)
+    expect(worker_recovery_steps(repair_plan)).to eq([ "Run#fail!(agent_outcome: worker_died)" ])
     expect(run.reload).to have_attributes(state: "failed", agent_outcome: "worker_died")
     expect(step.reload.runs.pluck(:id)).to eq([ run.id ])
     expect(AutoRetryAttempt.find_by!(retry_kind: "failed_step").run_id).to eq(run.id)
