@@ -58,11 +58,7 @@ module Api
           def discuss
             current_briefing = briefing
             chat_session = Syrus::Host::JobDiscussionChatResolver.new(job: current_briefing.job, user: Syrus::Host::Current.user).resolve
-            message = chat_session.messages.create!(
-              role: "user",
-              content: { "text" => discussion_message(current_briefing) },
-              sender_user_id: Syrus::Host::Current.user.id
-            )
+            message = create_discussion_message(chat_session, discussion_message(current_briefing))
             chat_session.pin_chat_provider!
             enqueue_chat_title(chat_session, message) if chat_session.messages.where(role: "user").count == 1
             enqueue_chat_turn(chat_session, message)
