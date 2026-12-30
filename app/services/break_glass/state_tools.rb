@@ -193,7 +193,7 @@ module BreakGlass
         projection(subject, :state, :finished_at).merge(ownership_snapshot(subject.work_unit)).merge(
           cancellation: subject.artifact("cancellation"),
           steps: subject.steps.map { |step| projection(step, :id, :state, :finished_at, :cancellation_reason, :details) },
-          runs: subject.runs.map { |item| projection(item, :id, :state, :finished_at) },
+          runs: subject.runs.map { |item| projection(item, :id, :state, :finished_at, :effective_at) },
           questions: AgentQuestion.active.where(run_id: subject.runs.select(:id)).lock.map { |q| q.slice(:id, :withdrawn_at) }
         )
       end

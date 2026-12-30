@@ -1040,6 +1040,11 @@ It attempts the recorded GitHub reversals and pauses the Job
 with `break_glass_invalid_state`. Check the Run log for failed checks and
 any reversal that needs manual attention. If a GitHub ref has moved since
 the repair, Syrus leaves it alone and reports an incomplete reversal.
+The final push requires a new branch or a fast-forward from the observed
+tip. If another writer has already published the same commit, Syrus skips
+the reversal for that push. Before restoring issue or PR fields or a label
+set, Syrus checks that they still match GitHub’s response to the repair.
+If they differ or the response was incomplete, review the changes manually.
 Another repair requires fresh confirmation. Syrus never retries a failed
 break-glass run automatically.
 
