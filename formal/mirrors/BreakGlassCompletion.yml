@@ -21,11 +21,11 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: call
-    sha: 693341c275a569d8
+    sha: 8ae354c8bd800a7c
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore
-    sha: a0900d41da58fec2
+    sha: cc66efa5e74a9c7f
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     method: initialize
@@ -33,7 +33,7 @@ models:
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     method: call
-    sha: e5610a015ec0bf03
+    sha: 94c52f66e748e0d3
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     method: restore_ref
@@ -89,11 +89,11 @@ models:
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: call
-    sha: 46e24e2829307955
+    sha: 62f723e2a6c7c377
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: prepare
-    sha: 0d0cd2cbc7c02afe
+    sha: fd06632c3da222c1
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     constant: UPDATE_REFS
@@ -113,7 +113,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTool
     method: cancellation_snapshot
-    sha: 9a2f3d2dd5b4d1fe
+    sha: 1193203e8dd8ba7a
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTransition
     method: snapshot
@@ -121,7 +121,7 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore_columns
-    sha: d3b4cdd4f1d39c74
+    sha: 19a943db080df435
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: self.include_targets!
@@ -166,3 +166,15 @@ models:
     owner: WorkflowTool
     method: apply_and_snapshot!
     sha: 30ae978756163ead
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: publish_branch
+    sha: 6e4cc032453bdf5e
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: self.fields
+    sha: b21d3cb5bd57b606
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: accepted_fields
+    sha: 95ac367f6fe73bfe
