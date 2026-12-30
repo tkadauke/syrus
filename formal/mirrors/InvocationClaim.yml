@@ -20,7 +20,7 @@ models:
   - path: app/services/pending_actions/authorized_tool_call.rb
     owner: AuthorizedToolCall
     method: revalidate_authority
-    sha: 89bc13f72ebfc2a5
+    sha: a13473eb6d887773
   conformance:
     mode: pending
     note: claim is a pure transition over (state, fingerprint match, origin resumable,
