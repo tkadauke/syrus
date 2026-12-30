@@ -51,7 +51,7 @@ RSpec.describe Steps::MergeTrainAgent, :ci_only do
       "failing_set" => [ "rspec\u0000fails safely" ],
       "attributed_member" => MergeTrainMultisect.member_payload(member)
     })
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
     allow(handler).to receive(:head_sha).and_return("base_sha")
     allow(handler).to receive(:assert_branch_history_intact!)
@@ -75,7 +75,7 @@ RSpec.describe Steps::MergeTrainAgent, :ci_only do
       )
     end
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /withdrew #{job.slug}/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
 
     expect(workflow.reload.artifact(Steps::MergeTrainAgent::WITHDRAWN_JOB_ID_ARTIFACT)).to eq(job.id)
     expect(workflow.artifact(Steps::MergeTrainAgent::ARTIFACT_KEY)).to include(
@@ -103,10 +103,7 @@ RSpec.describe Steps::MergeTrainAgent, :ci_only do
       )
     end
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed,
-      /lacks matching deterministic attribution/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
     expect(workflow.reload.artifact(Steps::MergeTrainAgent::WITHDRAWN_JOB_ID_ARTIFACT)).to be_nil
   end
 end

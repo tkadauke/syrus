@@ -28,7 +28,7 @@ RSpec.describe Steps::StackAgentRebase do
 
   describe "rebase verification" do
     let(:handler) { described_class.new(run) }
-    let(:workspace) { instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace")) }
+    let(:workspace) { prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace")) }
     let(:git) { instance_double(GitRunner) }
 
     before do
@@ -39,6 +39,18 @@ RSpec.describe Steps::StackAgentRebase do
       allow(git).to receive(:run).with("status", "--porcelain", chdir: "/tmp/workspace").and_return("")
     end
 
+    def run_rebase(*entries)
+      allow(handler).to receive(:fetch_pending_branches)
+      allow(handler).to receive(:run_agent)
+      allow(RunCheckpointPublisher).to receive(:publish!)
+      entries.each do |entry|
+        allow(git).to receive(:run).with("rev-parse", "--verify", "refs/heads/#{entry.fetch('branch_name')}", any_args)
+          .and_return(entry.fetch("pre_sha"), entry.fetch("post_sha"))
+      end
+      handler.call
+      workflow.reload.artifact(StackRebasePlan::AGENT_PUSHES_ARTIFACT)
+    end
+
     it "verifies a root entry against the fetched remote base" do
       entry = { "branch_name" => job.branch_name, "base_branch" => "main", "pre_sha" => "old", "post_sha" => "new" }
       workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, [ entry ])
@@ -46,7 +58,7 @@ RSpec.describe Steps::StackAgentRebase do
       expect(git).to receive(:run)
         .with("merge-base", "--is-ancestor", "refs/remotes/origin/main", job.branch_name, chdir: "/tmp/workspace")
 
-      expect { handler.send(:verify_rebases_complete!, [ entry ]) }.not_to raise_error
+      expect(run_rebase(entry)).to eq([ entry ])
     end
 
     it "verifies a child entry against its locally rebased pending parent" do
@@ -58,7 +70,7 @@ RSpec.describe Steps::StackAgentRebase do
       expect(git).to receive(:run)
         .with("merge-base", "--is-ancestor", job.branch_name, child.branch_name, chdir: "/tmp/workspace")
 
-      expect { handler.send(:verify_rebases_complete!, [ root, entry ]) }.not_to raise_error
+      expect(run_rebase(root, entry)).to eq([ root, entry ])
     end
 
     it "fails when a branch is genuinely not on top of its fetched base" do
@@ -68,8 +80,10 @@ RSpec.describe Steps::StackAgentRebase do
         .with("merge-base", "--is-ancestor", "refs/remotes/origin/main", job.branch_name, chdir: "/tmp/workspace")
         .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not ancestor"))
 
-      expect { handler.send(:verify_rebases_complete!, [ entry ]) }
-        .to raise_error(Steps::Base::StepFailed, /#{Regexp.escape(job.branch_name)} was not rebased onto main/)
+      expect { run_rebase(entry) }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to have_attributes(command: [ "merge-base" ], exit_status: 1)
+      end
+      expect(workflow.reload.artifact(StackRebasePlan::AGENT_PUSHES_ARTIFACT)).to be_nil
     end
   end
 
@@ -93,9 +107,18 @@ RSpec.describe Steps::StackAgentRebase do
     entry = { "branch_name" => job.branch_name, "base_branch" => "main", "pre_sha" => "old", "post_sha" => post_sha }
     workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, [ entry ])
     handler = described_class.new(run)
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: path))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: path))
 
-    expect { handler.send(:verify_rebases_complete!, [ entry ]) }.not_to raise_error
+    allow(handler).to receive(:fetch_pending_branches)
+    allow(RunCheckpointPublisher).to receive(:publish!)
+    git.run("reset", "--hard", "HEAD^", chdir: path.to_s)
+    allow(handler).to receive(:run_agent) { git.run("reset", "--hard", post_sha, chdir: path.to_s) }
+
+    handler.call
+
+    expect(workflow.reload.artifact(StackRebasePlan::AGENT_PUSHES_ARTIFACT)).to contain_exactly(
+      include("branch_name" => job.branch_name, "post_sha" => post_sha)
+    )
   ensure
     FileUtils.rm_rf(path) if path
   end
@@ -106,7 +129,7 @@ RSpec.describe Steps::StackAgentRebase do
       [ { "branch_name" => job.branch_name, "base_branch" => "main" } ]
     )
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -119,7 +142,7 @@ RSpec.describe Steps::StackAgentRebase do
     allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-apply", chdir: "/tmp/workspace").and_return("")
     allow(git).to receive(:run).with("status", "--porcelain", chdir: "/tmp/workspace").and_return("")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /did not move after rebase/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("rebase_no_progress")
       expect(error.problem.provenance).to eq("structured")
       expect(error.problem.evidence).to include(branch: job.branch_name, head_sha: "same-sha")
@@ -133,7 +156,7 @@ RSpec.describe Steps::StackAgentRebase do
       workflow.artifact(StackRebasePlan::STACK_ARTIFACT)
     )
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
     push_url = "https://push.example/repo.git"
 
@@ -142,10 +165,12 @@ RSpec.describe Steps::StackAgentRebase do
     allow(GithubClient).to receive(:active_installation_for).and_return(nil)
     allow(GithubClient).to receive(:for)
       .with(repository: kind_of(Repository), user: user)
-      .and_return(instance_double(GithubClient, access_token: "token"))
+      .and_return(GithubClient.new(user: user, access_token: "token"))
     allow_any_instance_of(Repository).to receive(:authenticated_push_url).with("token").and_return(push_url)
     allow(git).to receive(:run).and_return("")
-    handler.send(:fetch_pending_branches)
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(handler).to receive(:run_agent) { throw :agent_started }
+    expect { handler.call }.to throw_symbol(:agent_started)
 
     expect(git).not_to have_received(:run).with(
       "fetch",
@@ -189,7 +214,7 @@ RSpec.describe Steps::StackAgentRebase do
     }
     workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, [ entry ])
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -198,7 +223,11 @@ RSpec.describe Steps::StackAgentRebase do
       .with("rev-parse", "--verify", "refs/heads/-detach", chdir: "/tmp/workspace")
       .and_return("abc123\n")
 
-    expect(handler.send(:rev_parse, "-detach")).to eq("abc123")
+    allow(handler).to receive(:fetch_pending_branches)
+    allow(handler).to receive(:run_agent) { throw :agent_started }
+
+    expect { handler.call }.to throw_symbol(:agent_started)
+    expect(workflow.reload.artifact(StackRebasePlan::AGENT_PRE_SHAS_ARTIFACT)).to include("-detach" => "abc123")
   end
 
   it "gives the root entry's default-branch base a local ref before the agent runs" do
@@ -207,7 +236,7 @@ RSpec.describe Steps::StackAgentRebase do
       workflow.artifact(StackRebasePlan::STACK_ARTIFACT)
     )
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
     push_url = "https://push.example/repo.git"
 
@@ -216,11 +245,13 @@ RSpec.describe Steps::StackAgentRebase do
     allow(GithubClient).to receive(:active_installation_for).and_return(nil)
     allow(GithubClient).to receive(:for)
       .with(repository: kind_of(Repository), user: user)
-      .and_return(instance_double(GithubClient, access_token: "token"))
+      .and_return(GithubClient.new(user: user, access_token: "token"))
     allow_any_instance_of(Repository).to receive(:authenticated_push_url).with("token").and_return(push_url)
     allow(git).to receive(:run).and_return("")
 
-    handler.send(:fetch_pending_branches)
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(handler).to receive(:run_agent) { throw :agent_started }
+    expect { handler.call }.to throw_symbol(:agent_started)
 
     # Without this the bare `main` in the ancestry check resolves to nothing,
     # because the workspace clone only ever creates one local branch.
@@ -235,7 +266,7 @@ RSpec.describe Steps::StackAgentRebase do
       workflow.artifact(StackRebasePlan::STACK_ARTIFACT)
     )
     handler = described_class.new(run)
-    workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace"))
+    workspace = prepared_step_workspace(workflow, path: Pathname.new("/tmp/workspace"))
     git = instance_double(GitRunner)
     push_url = "https://push.example/repo.git"
 
@@ -244,11 +275,13 @@ RSpec.describe Steps::StackAgentRebase do
     allow(GithubClient).to receive(:active_installation_for).and_return(nil)
     allow(GithubClient).to receive(:for)
       .with(repository: kind_of(Repository), user: user)
-      .and_return(instance_double(GithubClient, access_token: "token"))
+      .and_return(GithubClient.new(user: user, access_token: "token"))
     allow_any_instance_of(Repository).to receive(:authenticated_push_url).with("token").and_return(push_url)
     allow(git).to receive(:run).and_return("")
 
-    handler.send(:fetch_pending_branches)
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(handler).to receive(:run_agent) { throw :agent_started }
+    expect { handler.call }.to throw_symbol(:agent_started)
 
     expect(git).to have_received(:run).with(
       "branch", "-f", "--", job.branch_name, "refs/remotes/origin/#{job.branch_name}", chdir: "/tmp/workspace"
@@ -259,7 +292,7 @@ RSpec.describe Steps::StackAgentRebase do
     entry = { "branch_name" => job.branch_name, "base_branch" => "main" }
     workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, [ entry ])
     handler = described_class.new(run)
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow))
     allow(handler).to receive(:fetch_pending_branches)
     allow(handler).to receive(:run_agent)
     allow(handler).to receive(:verify_rebases_complete!)

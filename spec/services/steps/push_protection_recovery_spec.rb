@@ -71,11 +71,10 @@ RSpec.describe Steps::PushProtectionRecovery do
     @bad2 = commit_file("other.txt", "ok\n", "more")
     ledger.seed_anchor!(@anchor)
 
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, branch_name: branch, path: Pathname.new(dir)))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, branch_name: branch, path: Pathname.new(dir)))
     allow(handler).to receive(:streaming_git).and_return(fake_git)
     allow(handler).to receive(:authenticated_git) { |_op, **_kw, &block| block.call("https://example.test/repo.git") }
     allow(handler).to receive(:push_protection_remote_tip).and_return(nil)
-    allow(JobMetadataRefreshApplier).to receive(:new).and_return(instance_double(JobMetadataRefreshApplier, call: nil))
   end
 
   after { FileUtils.rm_rf([ dir, data_root ]) }
@@ -150,7 +149,10 @@ RSpec.describe Steps::PushProtectionRecovery do
     push_results.replace([ rejection(@bad1) ])
     allow(handler).to receive(:run_agent) { |**| sh("commit", "--allow-empty", "-m", "extra") }
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /push protection/i)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("github_push_protection")
+      expect(error.evidence.fetch("findings")).to be_present
+    end
 
     expect(pushes.size).to eq(1)
     expect(ledger.status).to eq("operator_review")
@@ -161,7 +163,10 @@ RSpec.describe Steps::PushProtectionRecovery do
     push_results.replace([ rejection(@bad1), rejection(@bad1) ])
     allow(handler).to receive(:run_agent) { |**| fix_secret("TOKEN=still-bad\n") }
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /still rejected/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("github_push_protection")
+      expect(error.evidence.fetch("findings")).to be_present
+    end
 
     expect(pushes.size).to eq(2)
     expect(ledger.status).to eq("operator_review")
@@ -172,25 +177,32 @@ RSpec.describe Steps::PushProtectionRecovery do
     push_results.replace([ rejection(@anchor) ])
     expect(handler).not_to receive(:run_agent)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /upstream/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("github_push_protection")
+      expect(error.evidence.fetch("findings")).to be_present
+    end
 
     expect(sh("rev-parse", "HEAD")).to eq(@bad2)
     expect(ledger.status).to eq("upstream_contaminated")
   end
 
-  it "quarantines a rejected merge-train ref and routes it to the member Jobs" do
-    other_job = Factories.job_record(user: user, repository: repository, state: "running")
-    other_wf = Workflow.create!(job: other_job, trigger_kind: "pr_comment", agent_provider: "claude")
-    train = instance_double(MergeTrain, jobs: Job.where(id: other_job.id))
-    allow(MergeTrain).to receive(:find_by).and_return(train)
-    push_results.replace([ rejection(@bad1, ref: "refs/heads/syrus/merge-train/9") ])
-    expect(handler).not_to receive(:run_agent)
+  context "when publishing a merge train" do
+    let(:branch) { "syrus/merge-train/9" }
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    it "quarantines a rejected merge-train ref and routes it to the member Jobs" do
+      other_job = Factories.job_record(user: user, repository: repository, state: "running")
+      other_wf = Workflow.create!(job: other_job, trigger_kind: "pr_comment", agent_provider: "claude")
+      train = MergeTrain.create!(repository: repository, priority: "medium", base_branch: "main", integration_branch: branch)
+      train.members.create!(job: other_job, position: 0)
+      push_results.replace([ rejection(@bad1) ])
+      expect(handler).not_to receive(:run_agent)
 
-    expect(sh("rev-parse", "HEAD")).to eq(@bad2)
-    expect(ledger.status).to eq("quarantined")
-    expect(PushProtection::Ledger.for(other_wf.reload).data).to include("status" => "quarantined", "routed_from_workflow_id" => workflow.id)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+
+      expect(sh("rev-parse", "HEAD")).to eq(@bad2)
+      expect(ledger.status).to eq("quarantined")
+      expect(PushProtection::Ledger.for(other_wf.reload).data).to include("status" => "quarantined", "routed_from_workflow_id" => workflow.id)
+    end
   end
 
   it "never leaks bypass URLs or secrets into the failure message" do

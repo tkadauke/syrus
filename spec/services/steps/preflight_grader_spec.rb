@@ -19,7 +19,7 @@ RSpec.describe Steps::PreflightGrader do
   end
 
   before do
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: @ws_path))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: @ws_path))
   end
 
   def namespaced_files
@@ -29,12 +29,13 @@ RSpec.describe Steps::PreflightGrader do
   end
 
   it "gives the grader command its own test database namespace" do
-    allow(handler).to receive(:workspace_dependency_env).and_return({})
-    allow(Steps::Prepare).to receive(:prep_extra_env).and_return({})
-    allow(handler).to receive(:resource_grant_env).and_return({})
-    allow(handler).to receive(:previous_failure_env).and_return({})
+    GitRunner.new.run("init", chdir: @ws_path.to_s)
+    allow(ProcessRunner).to receive(:new).and_call_original
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |env:, **|
+      throw :grader_started, env
+    end
 
-    env = handler.send(:env)
+    env = catch(:grader_started) { handler.call }
 
     expect(env["TEST_ENV_NUMBER"]).to eq("pf#{step.id}")
     expect(env["SYRUS_TEST_DB_NAMESPACE"]).to eq("pf#{step.id}")
@@ -44,7 +45,7 @@ RSpec.describe Steps::PreflightGrader do
   it "removes its database files even when the grader fails" do
     files = namespaced_files
     other = @ws_path.join("storage/testpf999999.sqlite3").tap { |f| File.write(f, "x") }
-    failing_workspace = instance_double(WorkflowWorkspace, path: @ws_path)
+    failing_workspace = prepared_step_workspace(workflow, path: @ws_path)
     allow(failing_workspace).to receive(:setup).and_raise(Steps::Base::StepFailed, "boom")
     allow(handler).to receive(:workspace).and_return(failing_workspace)
 
