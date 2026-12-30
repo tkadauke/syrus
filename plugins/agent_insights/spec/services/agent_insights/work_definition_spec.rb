@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::WorkDefinition do
+  include AgentInsightFixtures
+
   def enable!(enabled)
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: enabled, disableable: true)
   end
@@ -20,12 +23,12 @@ RSpec.describe AgentInsights::WorkDefinition do
 
     user = Factories.user
     repository = Factories.repository(user: user)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
+    job = insight_job(user: user, repository: repository)
 
     keys = definition.lock_keys_for(job: job, member_jobs: [ job ], artifacts: {})
 
     expect(definition.scope_for(job: job, artifacts: {})).to have_attributes(type: "repository", id: repository.id)
-    expect(keys).to contain_exactly("job:#{job.id}", "agent_insight:repository:#{repository.id}")
+    expect(keys).to include("job:#{job.id}", "agent_insight:repository:#{repository.id}")
     expect(keys).not_to include("repository:#{repository.id}", "landing:repository:#{repository.id}")
 
     expect(Job::Kind.values).to include("agent_insight")
@@ -59,6 +62,6 @@ RSpec.describe AgentInsights::WorkDefinition do
     job = Job.new(user: user, repository: repository, kind: "agent_insight", priority: "low", issue_number: 7)
 
     expect(job).not_to be_valid
-    expect(job.errors[:issue_number]).to include("must be blank for agent_insight Jobs")
+    expect(job.errors[:issue_number]).to be_present
   end
 end

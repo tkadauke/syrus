@@ -86,8 +86,8 @@ RSpec.describe AgentInsights::Prompt do
     context "when known_insights are provided" do
       let(:known_insights) do
         [
-          instance_double(AgentInsights::Suggestion, id: 101, title: "Agent repeatedly fails at rebase step", state: "accepted", effective_proposal_type: "create_job"),
-          instance_double(AgentInsights::Suggestion, id: 102, title: "Missing memory about test runner config", state: "dismissed", effective_proposal_type: "save_memory")
+          AgentInsights::Suggestion.new(id: 101, title: "Agent repeatedly fails at rebase step", state: "accepted", proposal_type: "create_job"),
+          AgentInsights::Suggestion.new(id: 102, title: "Missing memory about test runner config", state: "dismissed", proposal_type: "save_memory")
         ]
       end
 

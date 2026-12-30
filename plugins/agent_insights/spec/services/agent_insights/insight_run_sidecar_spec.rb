@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 # The insight run's own MCP surface, built through the real workflow sidecar
 # the way the agent CLI sees it: the plugin's tools plus whatever core and
 # other plugins grant the AgentRole::AGENT_INSIGHT role.
 RSpec.describe Mcp::Sidecar, "agent insight runs" do
+  include AgentInsightFixtures
+
   let(:run) { Factories.job.initial_run }
 
   before { PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true) }
@@ -19,10 +22,7 @@ RSpec.describe Mcp::Sidecar, "agent insight runs" do
   end
 
   it "advertises workflow evidence tools for agent insight runs via `tools/list`" do
-    insight_job = Job.create!(user: run.job.user, repository: run.job.repository, kind: "agent_insight", priority: "low")
-    insight_workflow = AgentInsights::Workflow.instantiate(job: insight_job)
-    insight_step = insight_workflow.steps.find_by!(kind: "agent_insight_run")
-    insight_run = insight_step.runs.first || insight_step.runs.create!(job: insight_job, trigger_kind: insight_workflow.trigger_kind)
+    insight_run = build_insight_run(user: run.job.user, repository: run.job.repository)
 
     _ = jsonrpc(server_for(insight_run), "initialize", id: 0)
     response = jsonrpc(server_for(insight_run), "tools/list", id: 1)
@@ -45,10 +45,7 @@ RSpec.describe Mcp::Sidecar, "agent insight runs" do
   # dependency on it, so the requirement sits on the example.
   it "advertises only Syrus log search for Syrus insight runs when enabled", requires_plugin: "syrus_dev" do
     syrus_repository = Factories.repository(user: run.job.user, owner: "tkadauke", name: "syrus")
-    insight_job = Job.create!(user: run.job.user, repository: syrus_repository, kind: "agent_insight", priority: "low")
-    insight_workflow = AgentInsights::Workflow.instantiate(job: insight_job)
-    insight_step = insight_workflow.steps.find_by!(kind: "agent_insight_run")
-    insight_run = insight_step.runs.first || insight_step.runs.create!(job: insight_job, trigger_kind: insight_workflow.trigger_kind)
+    insight_run = build_insight_run(user: run.job.user, repository: syrus_repository)
 
     PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)
 

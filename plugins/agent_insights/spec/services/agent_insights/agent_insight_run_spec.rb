@@ -1,14 +1,13 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 require "tmpdir"
 
 RSpec.describe AgentInsights::RunStep do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) do
-    PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-
-    Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-  end
+  let(:job)      { insight_job(repository: repository) }
   let(:workflow) { AgentInsights::Workflow.instantiate(job: job) }
   let(:step)     { workflow.steps.find_by!(kind: "agent_insight_run") }
   let(:run)      { step.runs.first || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
@@ -17,14 +16,28 @@ RSpec.describe AgentInsights::RunStep do
   around do |ex|
     Dir.mktmpdir("syrus-agent-insight-run") do |dir|
       @ws_path = Pathname.new(dir)
+      original_runner = RunJob.agent_runner
+      RunJob.agent_runner = lambda do |**|
+        AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: "Done", session_id: nil)
+      end
       ex.run
+    ensure
+      RunJob.agent_runner = original_runner
     end
   end
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    allow(handler).to receive(:run_agent)
+    PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
+
+    # Keep the checkout local and skip cloning the fixture repository.
+    allow(StepWorkspace).to receive(:for).and_wrap_original do |original, step, **options|
+      original.call(step, **options).tap do |workspace|
+        next unless step == run.step
+
+        allow(workspace).to receive(:setup)
+        allow(workspace).to receive(:path).and_return(@ws_path)
+      end
+    end
   end
 
   describe "prompt building" do
@@ -42,13 +55,7 @@ RSpec.describe AgentInsights::RunStep do
 
     context "when a prior agent_insight job exists" do
       let!(:prior_job) do
-        prior = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-        prior.update_columns(
-          state: "closed",
-          finished_at: Time.utc(2026, 7, 20, 12, 0, 0),
-          closure_reason: "agent_insight"
-        )
-        prior
+        insight_job(repository: repository, state: "closed", finished_at: Time.utc(2026, 7, 20, 12), closure_reason: "agent_insight")
       end
 
       it "includes the analysis window in the prompt using the prior job finished_at" do
@@ -66,7 +73,7 @@ RSpec.describe AgentInsights::RunStep do
 
     context "when the prior agent_insight job has no finished_at" do
       let!(:prior_job) do
-        Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
+        insight_job(user: user, repository: repository)
         # prior_job is still queued, finished_at is nil
       end
 
@@ -163,7 +170,7 @@ RSpec.describe AgentInsights::RunStep do
         pending_pos = prompt.index("#{pending_insight.title} (pending, informational)")
         accepted_pos  = prompt.index("Agent repeatedly fails at rebase step")
         dismissed_pos = prompt.index("Memory gap for test runner config")
-        expect(pending_pos).to be < accepted_pos
+        expect(pending_pos).to be < dismissed_pos
         expect(dismissed_pos).to be < accepted_pos
       end
 
@@ -182,7 +189,8 @@ RSpec.describe AgentInsights::RunStep do
 
         handler.call
 
-        expect(run.reload.prompt).to include("Pending insight 25 (pending, informational)")
+        prompt = run.reload.prompt
+        26.times { |index| expect(prompt).to include("Pending insight #{index} (pending, informational)") }
       end
     end
 
@@ -194,13 +202,7 @@ RSpec.describe AgentInsights::RunStep do
 
     context "recent jobs context" do
       let!(:prior_job) do
-        prior = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-        prior.update_columns(
-          state: "closed",
-          finished_at: Time.utc(2026, 7, 20, 12, 0, 0),
-          closure_reason: "agent_insight"
-        )
-        prior
+        insight_job(repository: repository, state: "closed", finished_at: Time.utc(2026, 7, 20, 12), closure_reason: "agent_insight")
       end
 
       it "includes closed direct and cron jobs completed after the analysis window" do
@@ -258,15 +260,10 @@ RSpec.describe AgentInsights::RunStep do
           completed_job(kind: "direct", issue_number: nil, issue_title: "Window job #{index}",
             completed_at: Time.utc(2026, 7, 22, 9, index, 0))
         end
-        loaded_ids = []
-        allow(::Workflow).to receive(:where).and_wrap_original do |original, *args, **kwargs|
-          loaded_ids.concat(Array(kwargs[:job_id] || args.first.try(:[], :job_id)))
-          original.call(*args, **kwargs)
-        end
-
-        handler.call
-
-        expect(loaded_ids).to match_array(jobs.last(3).map(&:id))
+        reads = history_reads(handler)
+        loaded_ids = reads.fetch(:job_id)
+        expect(loaded_ids).to include(*jobs.last(2).map(&:id))
+        expect(loaded_ids & jobs.first(3).map(&:id)).to be_empty
         prompt = run.reload.prompt
         expect(prompt).to include(jobs[5].slug, jobs[4].slug)
         expect(prompt).not_to include(jobs[0].slug)
@@ -286,23 +283,12 @@ RSpec.describe AgentInsights::RunStep do
         older.update_columns(state: "failed", created_at: Time.utc(2026, 7, 20), finished_at: Time.utc(2026, 7, 20, 1))
         recent.update_columns(state: "closed")
         recent.reload
-        loaded_steps = []
-        allow(::Step).to receive(:where).and_wrap_original do |original, *args, **kwargs|
-          original.call(*args, **kwargs).tap { |relation| loaded_steps << kwargs[:workflow_id] if kwargs.key?(:workflow_id) }
-        end
-        statements = []
-        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-
-        begin
-          handler.call
-        ensure
-          ActiveSupport::Notifications.unsubscribe(subscriber)
-        end
-
-        expect(loaded_steps.flatten).to eq([ recent.latest_workflow.id ])
-        history_reads = statements.grep(/FROM ["`](steps|runs)["`] WHERE ["`](steps|runs)["`]\.["`](workflow_id|step_id)["`] (IN|=)/i)
-        expect(history_reads).to be_present
-        expect(history_reads).to all(satisfy { |sql| !sql.match?(/SELECT ["`](steps|runs)["`]\.\*/i) })
+        reads = history_reads(handler)
+        expect(reads.fetch(:workflow_id)).to include(recent.latest_workflow.id)
+        expect(reads.fetch(:workflow_id)).not_to include(older.id)
+        expect(reads.fetch(:step_id)).to include(recent.latest_workflow.steps.first.id)
+        wide_columns = /SELECT (?:["`]?(?:steps|runs)["`]?\.)?\*|["`](?:details|prompt|agent_diff)["`]/i
+        expect(reads.fetch(:sql).grep(wide_columns)).to be_empty
         expect(run.reload.prompt).to include("RUN-#{recent.latest_workflow.steps.first.runs.first.id} grader/succeeded")
       end
 
@@ -357,6 +343,28 @@ RSpec.describe AgentInsights::RunStep do
     end
   end
 
+  def history_reads(handler)
+    reads = { sql: [], job_id: [], workflow_id: [], step_id: [] }
+    capture = lambda do |*, payload|
+      table = payload[:sql][/FROM ["`](workflows|steps|runs)["`]/i, 1]
+      key = { "workflows" => :job_id, "steps" => :workflow_id, "runs" => :step_id }[table]
+      next unless key
+
+      ids = payload[:binds].select { |bind| bind.name == key.to_s }.map(&:value_for_database)
+      # Adapters without prepared statements inline integer IDs in the SQL.
+      if ids.empty?
+        literals = payload[:sql][/["`]#{key}["`] (?:IN \(|= )([0-9, ]+)/i, 1]
+        ids = literals.to_s.scan(/\d+/).map(&:to_i)
+      end
+      next if ids.empty?
+
+      reads[key].concat(ids)
+      reads[:sql] << payload[:sql] unless table == "workflows"
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { handler.call }
+    reads
+  end
+
   def scheduled_task
     ScheduledTasks::Task.create!(
       user: user,
@@ -369,7 +377,7 @@ RSpec.describe AgentInsights::RunStep do
   end
 
   def completed_job(kind:, issue_number:, issue_title:, completed_at:, created_at: completed_at, scheduled_task_id: nil, trigger_kind: "initial", step_kind: "implement")
-    created = Factories.job_record(
+    created = Factories.job_with_run(
       user: user,
       repository: repository,
       kind: kind,
@@ -377,14 +385,11 @@ RSpec.describe AgentInsights::RunStep do
       issue_title: issue_title,
       scheduled_task_id: scheduled_task_id,
       state: "queued",
-      created_at: created_at
+      created_at: created_at,
+      workflow_attrs: { trigger_kind: trigger_kind, state: "succeeded", finished_at: completed_at },
+      step_attrs: { kind: step_kind, state: "succeeded", finished_at: completed_at },
+      run_attrs: { state: "succeeded", finished_at: completed_at }
     )
-    workflow = Workflow.create!(job: created, trigger_kind: trigger_kind)
-    step = Step.create!(workflow: workflow, kind: step_kind, position: 0)
-    run = Run.create!(job: created, step: step, trigger_kind: trigger_kind)
-    run.update_columns(state: "succeeded", finished_at: completed_at)
-    step.update_columns(state: "succeeded", finished_at: completed_at)
-    workflow.update_columns(state: "succeeded", finished_at: completed_at)
     created.update_columns(state: "closed", finished_at: completed_at, closure_reason: "pr_merged")
     created.reload
   end

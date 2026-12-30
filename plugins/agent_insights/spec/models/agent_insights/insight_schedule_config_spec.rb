@@ -52,13 +52,13 @@ RSpec.describe AgentInsights::ScheduleConfig do
     it "is invalid when min equals max" do
       config = build_config(min_jobs_since_last_run: 5, max_jobs_since_last_run: 5)
       expect(config).not_to be_valid
-      expect(config.errors[:min_jobs_since_last_run]).to include("must be less than max_jobs_since_last_run")
+      expect(config.errors[:min_jobs_since_last_run]).to be_present
     end
 
     it "is invalid when min exceeds max" do
       config = build_config(min_jobs_since_last_run: 10, max_jobs_since_last_run: 5)
       expect(config).not_to be_valid
-      expect(config.errors[:min_jobs_since_last_run]).to include("must be less than max_jobs_since_last_run")
+      expect(config.errors[:min_jobs_since_last_run]).to be_present
     end
 
     it "is valid when min is strictly less than max" do

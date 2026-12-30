@@ -374,9 +374,11 @@ describe("AdminInsightsRoute", () => {
       })
       renderRoute([retired])
 
-      fireEvent.click(await screen.findByRole("button", { name: "Cross-repo cache miss" }))
+      const expand = await screen.findByRole("button", { name: "Cross-repo cache miss" })
+      const labels = screen.getAllByText("Retired")
+      fireEvent.click(expand)
 
-      expect(screen.getAllByText("Retired").length).toBeGreaterThanOrEqual(2)
+      expect(screen.getAllByText("Retired").find((label) => !labels.includes(label))).toBeVisible()
       expect(screen.getByText("Folded into a newer finding.")).toBeInTheDocument()
       expect(screen.getByText("Superseded by insight #9")).toBeInTheDocument()
     })
