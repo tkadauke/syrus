@@ -781,3 +781,27 @@ it("keeps cancelled preventive work visible and accepts a reasoned risk decision
     )
   )
 })
+
+it("links an already filed preventive Job before offering a replacement", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["prevents"] },
+        incoming: [],
+        links: [],
+        owners: [],
+        follow_ups: [{ id: 9, link_id: null, job_id: 77, status: "cancelled", decision_needed: true, needs_attachment: true }]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  const attach = await screen.findByRole("button", { name: "Link filed Job" })
+  expect(screen.queryByText("Edit follow-up")).not.toBeInTheDocument()
+  fireEvent.click(attach)
+  await waitFor(() =>
+    expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/work/disposition"))?.[1]?.body).toEqual(
+      JSON.stringify({ disposition: "attach", follow_up_id: 9 })
+    )
+  )
+})
