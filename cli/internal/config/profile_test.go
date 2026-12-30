@@ -24,9 +24,14 @@ func TestProfileFromArgv0(t *testing.T) {
 		"cmd.test":     "",
 		"syrus-canary": "", // only the exact test name maps today
 	}
+	saved, args := ProfileFlag, os.Args
+	t.Cleanup(func() { ProfileFlag, os.Args = saved, args })
+	ProfileFlag = ""
+	t.Setenv("SYRUS_PROFILE", "")
 	for argv0, want := range cases {
-		if got := profileFromArgv0(argv0); got != want {
-			t.Errorf("profileFromArgv0(%q) = %q; want %q", argv0, got, want)
+		os.Args = []string{argv0}
+		if got := Profile(); got != want {
+			t.Errorf("Profile with argv0 %q = %q; want %q", argv0, got, want)
 		}
 	}
 }
@@ -46,19 +51,27 @@ func TestNormalizeProfile(t *testing.T) {
 		" test ":     "test",
 		"canary":     "canary", // unknown values preserved (lowercased)
 	}
+	saved, args := ProfileFlag, os.Args
+	t.Cleanup(func() { ProfileFlag, os.Args = saved, args })
+	os.Args = []string{"syrus"}
+	t.Setenv("SYRUS_PROFILE", "")
 	for raw, want := range cases {
-		if got := normalizeProfile(raw); got != want {
-			t.Errorf("normalizeProfile(%q) = %q; want %q", raw, got, want)
+		ProfileFlag = raw
+		if got := Profile(); got != want {
+			t.Errorf("Profile with flag %q = %q; want %q", raw, got, want)
 		}
 	}
 }
 
 func TestCredentialsFilename(t *testing.T) {
-	if got := credentialsFilename(""); got != "credentials" {
-		t.Errorf("credentialsFilename(\"\") = %q; want credentials", got)
-	}
-	if got := credentialsFilename("test"); got != "credentials.test" {
-		t.Errorf("credentialsFilename(test) = %q; want credentials.test", got)
+	saved := ProfileFlag
+	t.Cleanup(func() { ProfileFlag = saved })
+	for profile, want := range map[string]string{"stable": "credentials", "test": "credentials.test"} {
+		ProfileFlag = profile
+		path, err := DefaultCredentialsPath()
+		if err != nil || filepath.Base(path) != want {
+			t.Errorf("credentials for %q = %q, %v; want %q", profile, path, err, want)
+		}
 	}
 }
 
