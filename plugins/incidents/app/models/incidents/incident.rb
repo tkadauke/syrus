@@ -14,6 +14,7 @@ module Incidents
         raise ActiveRecord::RecordNotDestroyed.new(I18n.t("incidents.last_repository"), owner)
       end
     end
+    has_one :chat_link, dependent: :destroy
     has_many :subscriptions, dependent: :delete_all
     has_many :incident_slugs, dependent: :destroy
 

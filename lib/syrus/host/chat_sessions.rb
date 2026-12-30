@@ -10,6 +10,20 @@ module Syrus
 
       def_delegators "::ChatSession", :where, :active, :find, :find_by, :create!, :fallback_title_for
 
+      # Shares and administrative visibility do not confer membership.
+      def self.groups_for(user)
+        ::ChatSession.active.ordinary_chats.where(conversation_kind: "group", origin_platform: nil,
+          id: ::ChatParticipant.where(user_id: user.id).select(:chat_session_id))
+      end
+
+      def self.create_group!(owner:, member:)
+        ::ChatSession.transaction do
+          group = ::ChatSession.create!(user: owner, conversation_kind: "group")
+          group.chat_participants.create!(user: member, role: "member")
+          group
+        end
+      end
+
       def self.effort_levels = ::ChatSession::EFFORT_LEVELS
 
       def self.enqueue_turn(chat, message) = ::ChatSessions::Creator.enqueue_turn(chat, message)

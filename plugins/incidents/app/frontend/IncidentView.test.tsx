@@ -584,3 +584,34 @@ it("discards the pending attachment when navigating to a different incident", as
   expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
   expect(screen.queryByText("private.png")).not.toBeInTheDocument()
 })
+
+it("previews a selected screenshot and sends only its identifiers and revision after confirmation", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/chat")) return jsonResponse({ group_id: 8, title: "Operations" })
+    if (url.endsWith("/messages")) return jsonResponse({ messages: [{ id: 3, excerpt: "Private note", images: [[4, "chart.png"]] }] })
+    if (url.endsWith("/chat/preview"))
+      return jsonResponse({
+        body: "Author · chart.png",
+        image: "data:image/png;base64,AA==",
+        destination: "INC-7",
+        revision: "current",
+        readers: 5,
+        outside_chat: 2
+      })
+    if (url.endsWith("/promote")) return jsonResponse({ entry_id: 1 })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [], responders: [], handovers: [] })
+  })
+  visit("/incidents/INC-7")
+  fireEvent.click(await screen.findByText("Group chat"))
+  fireEvent.click(await screen.findByText("Select evidence"))
+  fireEvent.click(await screen.findByText(/Preview evidence · chart.png/))
+  expect(await screen.findByText(/5 readers of INC-7, including 2 outside/)).toBeInTheDocument()
+  expect(screen.getByRole("img", { name: "Preview evidence" })).toHaveAttribute("src", "data:image/png;base64,AA==")
+  expect(screen.queryByText("Private note")).not.toBeInTheDocument()
+  const writes = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/promote"))
+  expect(writes()).toHaveLength(0)
+  fireEvent.click(screen.getByText("Confirm and share"))
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ message_id: 3, attachment_id: 4, revision: "current", confirmed: true })
+})
