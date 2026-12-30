@@ -135,15 +135,18 @@ describe("handled error reporting", () => {
   })
 
   it("prevents recursive reporting while telemetry submission is active", () => {
-    const send = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({})).mockImplementationOnce(() => {
-      reportHandledError(new Error("telemetry itself failed"), {
-        surface: "telemetry",
-        operation: "submit",
-        stage: "request",
-        recoverability: "unknown"
+    const send = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(jsonResponse({}))
+      .mockImplementationOnce(() => {
+        reportHandledError(new Error("telemetry itself failed"), {
+          surface: "telemetry",
+          operation: "submit",
+          stage: "request",
+          recoverability: "unknown"
+        })
+        return Promise.reject(new Error("submission failed"))
       })
-      return Promise.reject(new Error("submission failed"))
-    })
 
     reportHandledError(new Error("product failed"), {
       surface: "job_editor",

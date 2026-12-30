@@ -42,18 +42,20 @@ describe("createQueryClient", () => {
 
     const queryError = new Error("query failed")
     const mutationError = new Error("mutation failed")
-    await expect(
-      client.fetchQuery({ queryKey: ["private", "query", "values"], queryFn: () => Promise.reject(queryError), retry: false })
-    ).rejects.toBe(queryError)
+    await expect(client.fetchQuery({ queryKey: ["private", "query", "values"], queryFn: () => Promise.reject(queryError), retry: false })).rejects.toBe(
+      queryError
+    )
     const mutation = client.getMutationCache().build(client, { mutationFn: () => Promise.reject(mutationError) })
     await expect(mutation.execute(undefined)).rejects.toBe(mutationError)
     await vi.runAllTimersAsync()
 
     expect(reports).toHaveLength(2)
-    expect(reports.map((payload) => payload.metadata.handled_error)).toEqual(expect.arrayContaining([
-      { surface: "react_query", operation: "query", stage: "terminal", recoverability: "unknown" },
-      { surface: "react_query", operation: "mutation", stage: "terminal", recoverability: "unknown" }
-    ]))
+    expect(reports.map((payload) => payload.metadata.handled_error)).toEqual(
+      expect.arrayContaining([
+        { surface: "react_query", operation: "query", stage: "terminal", recoverability: "unknown" },
+        { surface: "react_query", operation: "mutation", stage: "terminal", recoverability: "unknown" }
+      ])
+    )
     expect(JSON.stringify(reports)).not.toContain("private")
   })
 

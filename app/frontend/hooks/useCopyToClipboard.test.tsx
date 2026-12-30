@@ -60,9 +60,12 @@ describe("useCopyToClipboard", () => {
 
   it("does not update state if the clipboard write resolves after unmount", async () => {
     let resolveWrite: (() => void) | undefined
-    const writeText = vi.fn().mockImplementation(() => new Promise<void>((resolve) => {
-      resolveWrite = resolve
-    }))
+    const writeText = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve
+        })
+    )
     vi.stubGlobal("navigator", { clipboard: { writeText } })
 
     const { result, unmount } = renderHook(() => useCopyToClipboard())

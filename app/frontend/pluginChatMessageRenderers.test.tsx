@@ -13,7 +13,9 @@ import { ChatMessage } from "./routes/chat/MessageCards"
 // Keep the shared, preloaded translations intact while this page waits for its plugin.
 async function pendingTranslations() {
   let release!: () => void
-  const pending = new Promise<void>((resolve) => { release = resolve })
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const backend: BackendModule = {
     type: "backend",
     init: () => {},
@@ -32,7 +34,7 @@ function props(): PluginChatMessageProps {
     payload: { messages: [], pending_actions: [], pending_action_groups: [] } as unknown as PluginChatMessageProps["payload"],
     presentation: { component: "coworkers/CoworkerMessage", data: { handle: "maya", direction: "incoming" } },
     prefix: "",
-    queryKey: [ "chats", 1 ] as unknown as PluginChatMessageProps["queryKey"],
+    queryKey: ["chats", 1] as unknown as PluginChatMessageProps["queryKey"],
     readOnly: true,
     entranceClass: "",
     onNotice: () => {}

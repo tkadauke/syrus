@@ -23,14 +23,7 @@ describe("speech-to-text upload gates", () => {
   })
 
   it("accepts recorder-friendly audio content types", () => {
-    expect(new Set(TRANSCRIPTION_AUDIO_CONTENT_TYPES)).toEqual(new Set([
-      "audio/webm",
-      "audio/mp4",
-      "audio/mpeg",
-      "audio/wav",
-      "audio/x-wav",
-      "audio/ogg"
-    ]))
+    expect(new Set(TRANSCRIPTION_AUDIO_CONTENT_TYPES)).toEqual(new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg"]))
     for (const type of TRANSCRIPTION_AUDIO_CONTENT_TYPES) {
       expect(isTranscriptionAudioFile(new File([""], "recording", { type })), type).toBe(true)
     }

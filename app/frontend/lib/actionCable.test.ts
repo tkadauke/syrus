@@ -70,10 +70,7 @@ describe("subscribeToAppEvents", () => {
 
     const subscription = subscribeToAppEvents(queryClient, consumer)
 
-    expect(consumer.subscriptions.create).toHaveBeenCalledWith(
-      { channel: "AppUserChannel" },
-      expect.objectContaining({ received: expect.any(Function) })
-    )
+    expect(consumer.subscriptions.create).toHaveBeenCalledWith({ channel: "AppUserChannel" }, expect.objectContaining({ received: expect.any(Function) }))
 
     received?.({
       type: "admin_overview.updated",
@@ -108,9 +105,11 @@ describe("subscribeToAppEvents", () => {
     received?.({ type: "codex_oauth.callback", payload: { code: "auto-code" } })
 
     expect(consumer.subscriptions.create).toHaveBeenCalledTimes(1)
-    expect(listener).toHaveBeenCalledWith(expect.objectContaining({
-      detail: { type: "codex_oauth.callback", payload: { code: "auto-code" } }
-    }))
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: { type: "codex_oauth.callback", payload: { code: "auto-code" } }
+      })
+    )
 
     window.removeEventListener(APP_EVENT_RECEIVED_EVENT, listener)
   })
@@ -131,10 +130,7 @@ describe("subscribeToAppEvents", () => {
 
     subscribeToAppEvents(queryClient, consumer)
 
-    expect(consumer.subscriptions.create).toHaveBeenCalledWith(
-      { channel: "AppUserChannel" },
-      expect.objectContaining({ connected: expect.any(Function) })
-    )
+    expect(consumer.subscriptions.create).toHaveBeenCalledWith({ channel: "AppUserChannel" }, expect.objectContaining({ connected: expect.any(Function) }))
 
     connected?.()
     expect(invalidate).not.toHaveBeenCalled()
@@ -286,7 +282,7 @@ describe("subscribeToJobResourceEvents", () => {
       type: "workflow.updated",
       resource: "workflow",
       id: 7,
-      changed: [ "state" ],
+      changed: ["state"],
       occurred_at: "2026-05-30T12:00:00.000Z",
       payload: { fields: { state: "running" } }
     })
@@ -301,8 +297,15 @@ describe("subscribeToJobResourceEvents", () => {
 
   it("runs a bounded, job-scoped refetch on reconnect but not initial connect", () => {
     const queryClient = new QueryClient()
-    const affected = [["jobs", "42"], ["jobs", "42", "detail", ""], ["jobs", "42", "workflows", ""]]
-    const unrelated = [["jobs", "42", "source_diff"], ["jobs", "43"]]
+    const affected = [
+      ["jobs", "42"],
+      ["jobs", "42", "detail", ""],
+      ["jobs", "42", "workflows", ""]
+    ]
+    const unrelated = [
+      ["jobs", "42", "source_diff"],
+      ["jobs", "43"]
+    ]
     for (const key of [...affected, ...unrelated]) queryClient.setQueryData(key, {})
     let connected: (() => void) | undefined
     const consumer = {
@@ -346,14 +349,16 @@ describe("subscribeToChatResourceEvents", () => {
       expect.objectContaining({ received: expect.any(Function) })
     )
 
-    expect(() => received?.({
-      type: "updated",
-      resource: "chat",
-      id: 7,
-      changed: [ "messages" ],
-      occurred_at: "2026-05-30T12:00:00.000Z",
-      payload: { action: "invalidate_messages", turn_in_flight: false }
-    })).not.toThrow()
+    expect(() =>
+      received?.({
+        type: "updated",
+        resource: "chat",
+        id: 7,
+        changed: ["messages"],
+        occurred_at: "2026-05-30T12:00:00.000Z",
+        payload: { action: "invalidate_messages", turn_in_flight: false }
+      })
+    ).not.toThrow()
 
     subscription.unsubscribe()
     expect(unsubscribe).toHaveBeenCalled()
@@ -361,8 +366,14 @@ describe("subscribeToChatResourceEvents", () => {
 
   it("runs a bounded, chat-scoped refetch on reconnect but not initial connect", () => {
     const queryClient = new QueryClient()
-    const affected = [["chats", "7"], ["chats", "7", "messages"]]
-    const unrelated = [["chats", "8"], ["chats", "recent"]]
+    const affected = [
+      ["chats", "7"],
+      ["chats", "7", "messages"]
+    ]
+    const unrelated = [
+      ["chats", "8"],
+      ["chats", "recent"]
+    ]
     for (const key of [...affected, ...unrelated]) queryClient.setQueryData(key, {})
     let connected: (() => void) | undefined
     const consumer = {

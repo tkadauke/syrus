@@ -11,7 +11,7 @@ const { createConsumer, unsubscribe } = vi.hoisted(() => ({
 }))
 
 vi.mock("@rails/actioncable", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@rails/actioncable")>(),
+  ...(await importOriginal<typeof import("@rails/actioncable")>()),
   createConsumer
 }))
 
@@ -28,8 +28,12 @@ describe("useAppEvents", () => {
 
   beforeEach(() => {
     connection = {
-      connected: () => { throw new Error("AppUserChannel did not subscribe") },
-      disconnected: () => { throw new Error("AppUserChannel did not subscribe") }
+      connected: () => {
+        throw new Error("AppUserChannel did not subscribe")
+      },
+      disconnected: () => {
+        throw new Error("AppUserChannel did not subscribe")
+      }
     }
     unsubscribe.mockClear()
     reportLive.mockClear()
