@@ -405,7 +405,12 @@ describe("EpicDetail unland preflight", () => {
 
     const dialog = await screen.findByRole("dialog")
     for (const detail of ["EPIC-3, JOB-4", "abc123", "app/example.rb", "JOB-9", "production", "Fast unland graders: None"]) {
-      expect(within(dialog).getAllByRole("listitem").some((item) => item.textContent?.includes(detail)), detail).toBe(true)
+      expect(
+        within(dialog)
+          .getAllByRole("listitem")
+          .some((item) => item.textContent?.includes(detail)),
+        detail
+      ).toBe(true)
     }
     expect(dialog).toHaveTextContent(plan.warnings[0])
     expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/epics/3/unland", expect.objectContaining({ credentials: "same-origin" }))

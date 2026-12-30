@@ -3180,7 +3180,9 @@ describe("JobDetailView", () => {
 
     expect(screen.getByText(/Run #30/)).toBeInTheDocument()
     const transcript = screen.getByRole("button", { name: "Transcript" })
-    const artifact = screen.getAllByRole("button", { name: "Summary" }).find((button) => transcript.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)!
+    const artifact = screen
+      .getAllByRole("button", { name: "Summary" })
+      .find((button) => transcript.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)!
     expect(artifact, "Summary should follow Transcript in the expanded run").toBeDefined()
     fireEvent.click(artifact)
 
@@ -3479,7 +3481,9 @@ describe("JobDetailView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Visual review/ }))
     const runLabel = screen.getByText(/Run #34/)
-    const review = screen.getAllByRole("button", { name: "Review" }).find((button) => runLabel.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const review = screen
+      .getAllByRole("button", { name: "Review" })
+      .find((button) => runLabel.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(review).toBeDefined()
     fireEvent.click(review!)
 
@@ -3791,12 +3795,14 @@ describe("JobDetailRoute", () => {
     expect(queryClient.getQueryData(["jobs", "5", "detail", ""])).toEqual(payload)
     await waitFor(() => {
       const requestedUrls = fetchSpy.mock.calls.map(([input]) => requestUrl(input))
-      expect(requestedUrls).toEqual(expect.arrayContaining([
-        "/api/v1/app/jobs/JOB-5",
-        "/api/v1/app/jobs/5/tabs/summary",
-        "/api/v1/app/jobs/5/pending_feedback",
-        "/api/v1/app/jobs/5/provider_routing_rules"
-      ]))
+      expect(requestedUrls).toEqual(
+        expect.arrayContaining([
+          "/api/v1/app/jobs/JOB-5",
+          "/api/v1/app/jobs/5/tabs/summary",
+          "/api/v1/app/jobs/5/pending_feedback",
+          "/api/v1/app/jobs/5/provider_routing_rules"
+        ])
+      )
       expect(requestedUrls).not.toContain("/api/v1/app/jobs/5")
       expect(requestedUrls).not.toContainEqual(expect.stringMatching(/^\/api\/v1\/app\/jobs\/JOB-5\//))
     })
@@ -5360,7 +5366,7 @@ describe("SourceTab", () => {
 })
 
 vi.mock("react-joyride", async (importOriginal) => ({
-  ...await importOriginal<typeof import("react-joyride")>(),
+  ...(await importOriginal<typeof import("react-joyride")>()),
   Joyride: ({ run, onEvent }: { run: boolean; onEvent: (event: { status: string }) => void }) =>
     run ? <button onClick={() => onEvent({ status: "skipped" })}>Skip tour</button> : null
 }))
@@ -6788,7 +6794,12 @@ describe("Job unland controls", () => {
 
     const dialog = await screen.findByRole("dialog")
     for (const detail of ["abc123", "app/a.rb", "JOB-9", "production", "smoke"]) {
-      expect(within(dialog).getAllByRole("listitem").some((item) => item.textContent?.includes(detail)), detail).toBe(true)
+      expect(
+        within(dialog)
+          .getAllByRole("listitem")
+          .some((item) => item.textContent?.includes(detail)),
+        detail
+      ).toBe(true)
     }
     expect(dialog).toHaveTextContent("Deployment reached")
     expect(dialog).toHaveTextContent("does not automatically roll back")

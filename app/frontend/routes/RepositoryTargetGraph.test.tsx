@@ -129,11 +129,23 @@ describe("RepositoryTargetGraphRoute", () => {
     )
     fireEvent.click(await screen.findByRole("button", { name: "Open details for //:hub" }))
     const dialog = screen.getByRole("dialog", { name: "Target details" })
-    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 50))
+    expect(
+      within(dialog)
+        .getAllByRole("button", { name: /\/\/:dep\d+/ })
+        .map((button) => button.textContent)
+    ).toEqual(deps.slice(0, 50))
     fireEvent.click(screen.getByRole("button", { name: "Show 50 more (70 remaining)" }))
-    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 100))
+    expect(
+      within(dialog)
+        .getAllByRole("button", { name: /\/\/:dep\d+/ })
+        .map((button) => button.textContent)
+    ).toEqual(deps.slice(0, 100))
     fireEvent.click(screen.getByRole("button", { name: "Show 20 more (20 remaining)" }))
-    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 120))
+    expect(
+      within(dialog)
+        .getAllByRole("button", { name: /\/\/:dep\d+/ })
+        .map((button) => button.textContent)
+    ).toEqual(deps.slice(0, 120))
   })
 
   it("renders a focused graph neighborhood with dependency expansion controls", async () => {
