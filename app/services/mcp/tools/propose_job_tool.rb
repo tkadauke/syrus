@@ -40,7 +40,13 @@ module Mcp::Tools
       would be pushed back has already started (is running or past queued).
       Omit it to append at the tail as described above. Inserting after the
       tail is the same as appending.
-      Proposals cannot be updated after creation. To revise a proposal,
+      Use dependency_requirements to set each gate by job_id or
+      proposal_slug, even before confirmation. Choose success (default),
+      landed, closed (any outcome), or deployment_stage with
+      required_deployment_stage_name from the upstream repository. Open
+      Jobs on one Epic merge train must use success because they land together.
+      Omit the stage for other modes. Operators can edit each gate on
+      the proposal card before confirmation. To revise via tools,
       call delete_proposal with its slug, then call this tool again with a
       new title or different input so a new slug is generated.
       A proposal's future Job ID is assigned only when the operator confirms,
@@ -116,8 +122,8 @@ module Mcp::Tools
             type: "object",
             properties: {
               job_id: { type: "integer", description: "Existing Job ID this proposal depends on." },
-              proposal_slug: { type: "string", description: "Job proposal slug from this chat session. Deployment-stage gates require this proposal to already be confirmed to a Job." },
-              satisfaction_mode: { type: "string", enum: JobDependency::SATISFACTION_MODES, description: "Defaults to success. Use landed to wait for durable repository landing, or deployment_stage with required_deployment_stage_name for rollout-gated dependencies." },
+              proposal_slug: { type: "string", description: "Job proposal slug from this chat session. Unconfirmed proposals are supported. Use the upstream repository’s configured stage." },
+              satisfaction_mode: { type: "string", enum: JobDependency::SATISFACTION_MODES, description: "Defaults to success. Use closed for any terminal close, landed to wait for durable repository landing, or deployment_stage with required_deployment_stage_name for rollout-gated dependencies." },
               required_deployment_stage_name: { type: "string", description: "Configured deployment stage name required when satisfaction_mode is deployment_stage." }
             }
           },
@@ -207,17 +213,16 @@ module Mcp::Tools
         return Mcp::Tools.invalid("unknown depends_on slug(s): #{unknown_slugs.join(', ')}") if unknown_slugs.any?
         non_job_dependency = dependencies.find { |dependency| !dependency.syrus_issue? && !dependency.job? }
         return Mcp::Tools.invalid("depends_on slug must reference a Job proposal: #{non_job_dependency.slug}") if non_job_dependency
-        dependency_error = proposal_dependency_target_error(dependencies)
-        return Mcp::Tools.invalid(dependency_error) if dependency_error
         unknown_epic_ids = unknown_epic_dependency_ids(chat_session, depends_on_epic_ids)
         return Mcp::Tools.invalid("unknown depends_on_epic_ids: #{unknown_epic_ids.join(', ')}") if unknown_epic_ids.any?
         dependency_error = dependency_target_error(accessible_epics_for(chat_session), depends_on_epic_ids)
         return Mcp::Tools.invalid(dependency_error) if dependency_error
         unknown_job_ids = unknown_job_dependency_ids(chat_session, depends_on_job_ids)
         return Mcp::Tools.invalid("unknown depends_on_job_ids: #{unknown_job_ids.join(', ')}") if unknown_job_ids.any?
-        dependency_error = dependency_target_error(accessible_jobs_for(chat_session), depends_on_job_ids)
-        return Mcp::Tools.invalid(dependency_error) if dependency_error
-        ProposalJobDependencyRequirements.validate!(user: chat_session.user, requirements: dependency_requirements)
+        ProposalJobDependencyRequirements.validate!(
+          user: chat_session.user, chat_session: chat_session, requirements: dependency_requirements,
+          target_epic_id: target_epic&.id
+        )
         insert_after_job_id = Integer(insert_after_job_id, exception: false) if insert_after_job_id.present?
         if insert_after_job_id
           splice_error = insert_after_error(target_epic, insert_after_job_id, title, depends_on_job_ids, depends_on, dependency_requirements)

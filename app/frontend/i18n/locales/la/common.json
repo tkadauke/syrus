@@ -529,6 +529,8 @@
     "waiting_for_epic_release": "Exspectatur ut {{slug}} opera sua permittat",
     "waiting_on_dependency": "Exspectatur opus necessarium",
     "waiting_on_epic": "Exspectatur ut {{slug}} compleatur",
+    "waiting_for_proposal": "Exspectatur ut {{slug}} confirmetur",
+    "unavailable_proposal": "Propositum {{slug}} iam non praesto est",
     "waiting_to_merge": "Exspectatur {{slug}} coniungi",
     "waiting_for_landing": "Exspectatur {{slug}} in ramo principali poni",
     "waiting_for_deployment_stage": "Exspectatur {{slug}} gradum {{stage}} attingere",

@@ -289,6 +289,7 @@ export type ChatProposal = {
 }
 
 export type ChatProposalDependency = {
+  epic_id?: number
   slug: string
   title: string
   display_label?: string
@@ -438,6 +439,7 @@ export type ChatMediaPayload = {
 }
 
 export type ChatProposalSearchResult = {
+  job_target: boolean
   id: number
   slug: string
   title: string
@@ -1201,7 +1203,7 @@ export type ChatProposalMutationPayload = {
   pending_proposal_count?: number
 }
 
-export type ChatProposalUpdatePayload = ChatPayloadUpdate & { proposal?: ChatProposal | null }
+export type ChatProposalUpdatePayload = ChatPayloadUpdate & { proposal?: ChatProposal | null; parent_proposal?: ChatProposal }
 
 export type ChatSpeechToTextCapability = {
   enabled: boolean

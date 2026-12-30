@@ -27,6 +27,16 @@ RSpec.describe ChatProposalFiler do
     )
   end
 
+  def count_selects(&block)
+    count = 0
+    record = lambda do |*args|
+      payload = args.last
+      count += 1 if payload[:name] != "SCHEMA" && payload[:sql].match?(/\ASELECT/i)
+    end
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record", &block)
+    count
+  end
+
   describe "#file!" do
     it "copies a User proposer to a direct Job and preserves it after the proposal is discarded" do
       proposer = Factories.user(email_address: "job-proposer@example.com")
@@ -365,6 +375,170 @@ RSpec.describe ChatProposalFiler do
       dependency = job_proposal.reload.job.dependencies.first
       expect(dependency.depends_on_job).to eq(prerequisite)
       expect(job_proposal.job.reload).to be_queued
+    end
+
+    it "keeps cascade query counts constant as one upstream frontier widens" do
+      leaf = proposal(slug: "leaf", title: "Leaf")
+      other = Factories.repository(user: user, owner: "acme", name: "external")
+      query_count = lambda do |width|
+        count_selects do
+          expect(described_class.ordered_closure([ leaf ]).size).to eq(width + 1)
+        end
+      end
+
+      depends_on(leaf, proposal(slug: "root", title: "Root"))
+      depends_on(leaf, proposal(slug: "external", title: "External", repository: other))
+      baseline = query_count.call(1)
+      3.times do |index|
+        depends_on(leaf, proposal(slug: "root-#{index}", title: "Root #{index}"))
+        depends_on(leaf, proposal(slug: "external-#{index}", title: "External #{index}", repository: other))
+      end
+      expect(query_count.call(4)).to be <= baseline
+    end
+
+    it "refreshes stages once for pending gates and reads changes on each filing retry" do
+      upstream = proposal(slug: "release", title: "Release")
+      configure = lambda do |name|
+        stub_repository_content(repository, files: {
+          ".syrus.yml" => "deployment_stages:\n  - name: #{name}\n    label: Release\n    tag: #{name}\n"
+        })
+      end
+      configure.call("production")
+      RepoDeploymentStagesReader.clear_cache!(repository)
+      gates = 3.times.map do |index|
+        job = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+        JobDependency.create!(job: job, source: "manual", unresolved_chat_proposal: upstream,
+          satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+      end
+      allow(RepoDeploymentStagesReader).to receive(:new).and_call_original
+      filer = described_class.new(user: user, repository: repository)
+      configure.call("staging")
+      expect { filer.file!([ upstream ]) }.to raise_error(ArgumentError, /production.*not configured/)
+      expect(gates.map(&:reload)).to all(be_pending)
+      expect(RepoDeploymentStagesReader.for_repository(repository).stages.map(&:name)).to eq([ "staging" ])
+      configure.call("production")
+      filer.file!([ upstream.reload ])
+      expect(gates.map { |gate| gate.reload.depends_on_job }).to all(eq(upstream.reload.job))
+      expect(RepoDeploymentStagesReader).to have_received(:new).with(repository: repository, user: user).twice
+    ensure
+      RepoDeploymentStagesReader.clear_cache!(repository)
+    end
+
+    it "batches authorization for mixed confirmed and pending proposal slugs" do
+      cards = 4.times.map do |index|
+        card = proposal(slug: "upstream-#{index}", title: "Upstream #{index}")
+        if index.even?
+          target = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+          card.update!(state: "confirmed", job: target)
+        end
+        card
+      end
+      query_count = lambda do |group|
+        requirements = ProposalJobDependencyRequirements.normalize([], depends_on_slugs: group.map(&:slug))
+        count_selects do
+          ProposalJobDependencyRequirements.validate!(user: user, chat_session: session, requirements: requirements)
+        end
+      end
+
+      pair_count = query_count.call(cards.first(2))
+      expect(pair_count).to be_positive
+      expect(query_count.call(cards)).to be <= pair_count
+    end
+
+    it "checks upstream visibility once for multiple pending gates owned by one user" do
+      upstream = proposal(slug: "release", title: "Release")
+      gates = 3.times.map do |index|
+        job = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+        JobDependency.create!(job: job, source: "manual", unresolved_chat_proposal: upstream)
+      end
+      checks = []
+      record = lambda do |*args|
+        payload = args.last
+        checks << payload[:sql] if payload[:name] == "Job Exists?" && payload[:sql].include?("repository_memberships")
+      end
+      # Post-commit chat broadcasts independently authorize their recipients.
+      # Measure only the pending gate resolution inside the filing transaction.
+      filer = described_class.new(user: user, repository: repository)
+      allow(filer).to receive(:resolve_pending_proposal_dependencies_for).and_wrap_original do |resolve, *args|
+        ActiveSupport::Notifications.subscribed(record, "sql.active_record") { resolve.call(*args) }
+      end
+      filer.file!([ upstream ])
+
+      expect(checks.size).to eq(1)
+      expect(gates.map { |gate| gate.reload.depends_on_job }).to all(eq(upstream.reload.job))
+    end
+
+    it "retains the production gate across repositories, invalidation, retry and repeated confirmation" do
+      stub_deployment_stage("production")
+      other = Factories.repository(user: user, owner: "acme", name: "consumer")
+      upstream = proposal(slug: "release", title: "Release")
+      downstream = proposal(slug: "consume", title: "Consume", repository: other, dependency_requirements: [
+        { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ])
+      depends_on(downstream, upstream)
+      described_class.new(user: user, repository: other).file!([ downstream ])
+      gate = downstream.reload.job.dependencies.sole
+      expect(gate).to have_attributes(unresolved_chat_proposal: upstream, required_deployment_stage_name: "production")
+      expect(gate).not_to be_execution_dependency_satisfied
+      expect(downstream.job.runs).to be_empty
+
+      filer = described_class.new(user: user, repository: repository)
+      stub_deployment_stage("staging")
+      expect { filer.file!([ upstream ]) }.to raise_error(ArgumentError, /production.*widgets.*not configured/)
+      expect(upstream.reload).to be_proposed
+      expect(gate.reload).to be_pending
+      expect(downstream.job.reload.runs).to be_empty
+
+      stub_deployment_stage("production")
+      filer.file!([ upstream ])
+      expect { filer.file!([ upstream ]) }.not_to change(JobDependency, :count)
+      expect(gate.reload).to have_attributes(depends_on_job: upstream.reload.job, satisfaction_mode: "deployment_stage")
+      upstream.job.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: Time.current)
+      JobDeploymentStageStatus.create!(job: upstream.job, stage_name: "staging", reached_at: Time.current)
+      expect(gate.reload).not_to be_execution_dependency_satisfied
+      JobDeploymentStageStatus.create!(job: upstream.job, stage_name: "production", reached_at: Time.current)
+      expect(gate.reload).to be_execution_dependency_satisfied
+      expect(downstream.job.reload.runs.count).to eq(1)
+    end
+
+    it "cascades mixed gates and accepts a landed upstream still waiting for production" do
+      stub_deployment_stage("production")
+      filer = described_class.new(user: user, repository: repository)
+      upstream = proposal(slug: "release", title: "Release")
+      filer.file!([ upstream ])
+      upstream.reload.job.update_columns(state: "closed", closure_reason: "pr_merged", landed_sha: "a" * 40)
+      middle = proposal(slug: "consumer", title: "Consumer", dependency_requirements: [
+        { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ])
+      leaf = proposal(slug: "leaf", title: "Leaf", dependency_requirements: [
+        { proposal_slug: middle.slug, satisfaction_mode: "landed" }
+      ])
+      depends_on(middle, upstream)
+      depends_on(leaf, middle)
+      filer.file!([ leaf ])
+      expect(middle.reload.job.dependencies.sole).to have_attributes(depends_on_job: upstream.job, satisfaction_mode: "deployment_stage")
+      expect(leaf.reload.job.dependencies.sole).to have_attributes(depends_on_job: middle.job, satisfaction_mode: "landed")
+      expect(leaf.job.runs).to be_empty
+      expect(middle.job.runs).to be_empty
+    end
+
+    it "waits for a separate Epic confirmation without filing its child outside the bundle" do
+      bundle = proposal(slug: "api", title: "API", kind: "epic")
+      child = proposal(slug: "release-api", title: "Release API", parent_proposal: bundle)
+      downstream = proposal(slug: "client", title: "Client", dependency_requirements: [
+        { proposal_slug: child.slug, satisfaction_mode: "landed" }
+      ])
+      depends_on(downstream, child)
+      described_class.new(user: user, repository: repository).file!([ downstream ])
+      gate = downstream.reload.job.dependencies.sole
+      expect(child.reload).to be_proposed
+      expect(gate).to be_pending
+      expect(downstream.job.reload).not_to be_stack_ready_for_execution
+
+      ChatEpicProposalMaterializer.new(user: user).file!(bundle)
+      expect(gate.reload).to have_attributes(depends_on_job: child.reload.job, satisfaction_mode: "landed")
+      expect(child.job.epic).to eq(bundle.reload.epic)
+      expect(downstream.job.reload.runs).to be_empty
     end
 
     it "materializes deployment-stage requirements for direct Job proposals" do

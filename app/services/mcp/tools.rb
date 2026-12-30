@@ -189,6 +189,7 @@ module Mcp
       end
 
       def proposal_payload(proposal)
+        dependencies = proposal.dependencies.sort_by(&:slug)
         {
           slug: proposal.slug,
           title: proposal.title,
@@ -196,11 +197,11 @@ module Mcp
           kind: proposal.kind,
           state: proposal.state,
           labels: labels_for(proposal),
-          dependencies: proposal.dependencies.order(:slug).pluck(:slug),
-          depends_on_epic_ids: Array(proposal.depends_on_epic_ids),
+          dependencies: dependencies.map(&:slug),
+          depends_on_epic_ids: proposal.epic_prerequisite_ids,
           depends_on_job_ids: Array(proposal.depends_on_job_ids),
           insertion: proposal.insertion_json,
-          dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal),
+          dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal, dependencies: dependencies),
           route_to_backlog: proposal.route_to_backlog?,
           initial_job_state: proposal.route_to_backlog? ? "backlog" : "default",
           investigation: proposal.investigation?,
@@ -209,7 +210,7 @@ module Mcp
           question_eagerness: proposal.question_eagerness,
           question_eagerness_reason: proposal.question_eagerness_reason,
           planned_execution: proposal.planned_execution_json,
-          depends_on_proposal_slugs: proposal.epic_dependency_tokens.reject { |token| token.match?(/\Aepic:\d+\z/) },
+          depends_on_proposal_slugs: proposal.epic_dependency_slugs,
           repository_id: proposal.effective_repository&.id,
           repository: proposal.effective_repository&.slug,
           goal_provenance: App::GoalProvenancePayload.for(proposal),

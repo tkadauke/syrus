@@ -1790,6 +1790,87 @@ describe("JobDetailView", () => {
     expect(menu).toHaveClass("fixed", "z-20")
   })
 
+  it.each([false, true])("explains how to replace an orphaned proposal with another blocker present: %s", (mixed) => {
+    const orphan = {
+      id: 13,
+      source: "manual",
+      manual: true,
+      pending: true,
+      succeeded: false,
+      satisfaction_mode: "landed" as const,
+      unresolved_slug: "release",
+      unresolved_ref_state: "orphaned" as const,
+      depends_on_epic: null,
+      depends_on_job: null
+    }
+    const rollout = {
+      ...orphan,
+      id: 14,
+      unresolved_slug: "api",
+      unresolved_ref_state: "actionable" as const,
+      satisfaction_mode: "deployment_stage" as const,
+      required_deployment_stage_name: "production"
+    }
+    const blockers = mixed ? [rollout, orphan] : [orphan]
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: blockers,
+        unsatisfied_dependencies: blockers
+      })
+    )
+
+    expect(screen.getAllByText(/Proposal release is unavailable. Add a replacement dependency/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/will start automatically/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied/)
+    ).toBeInTheDocument()
+  })
+
+  it.each([true, false])("explains pending cleanup gates with an orphan first: %s", (withOrphan) => {
+    const cleanup = {
+      id: 14,
+      source: "manual",
+      manual: true,
+      pending: true,
+      succeeded: false,
+      unresolved_ref_kind: "proposal" as const,
+      unresolved_slug: "cleanup",
+      unresolved_ref_state: "actionable" as const,
+      satisfaction_mode: "closed" as const,
+      depends_on_epic: null,
+      depends_on_job: null
+    }
+    const orphan = {
+      ...cleanup,
+      id: 13,
+      unresolved_slug: "release-api",
+      unresolved_ref_state: "orphaned" as const,
+      satisfaction_mode: "landed" as const
+    }
+    const blockers = withOrphan ? [orphan, cleanup] : [cleanup]
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: blockers,
+        unsatisfied_dependencies: blockers
+      })
+    )
+
+    const banner = screen.getByText(withOrphan ? "Blocked on 2 dependencies:" : "Blocked on:").parentElement!
+    expect(banner).not.toHaveTextContent(/will start automatically/)
+    if (withOrphan) {
+      const items = within(banner).getAllByRole("listitem")
+      expect(items).toHaveLength(2)
+      expect(items[0]).toHaveTextContent(/Proposal release-api is unavailable/)
+      expect(items[1]).toHaveTextContent(/^cleanup$/)
+    }
+    const controls = within(screen.getByTestId("job-dependencies"))
+    const row = controls.getByText("cleanup").closest("li")!
+    expect(row).toHaveTextContent("Waits until the upstream Job closes, even if it fails or is cancelled")
+    expect(row).not.toHaveTextContent("Waits until the upstream change is landed")
+  })
+
   it("renders dependency blockers as copyable Job slugs with status pills", () => {
     const parsedDependency = {
       id: 12,
@@ -2138,6 +2219,31 @@ describe("JobDetailView", () => {
     expect(epicLink).toHaveAttribute("href", "/app-shell/epics/EPIC-155")
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument()
     expect(screen.getByText("Not yet satisfied")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["+ Add dependency", "JOB-12 — Replacement"],
+    ["+ Add epic dependency", "EPIC-10 — Replacement"]
+  ])("lets operators cancel %s without selecting an open result", (action, result) => {
+    const options = {
+      dependency_target_options: [{ label: "JOB-12 — Replacement", value: "job:12" }],
+      epic_dependency_target_options: [{ label: "EPIC-10 — Replacement", value: 10 }]
+    }
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(options))
+    renderJobDetail(jobPayload(options))
+    const panel = within(screen.getByTestId("job-dependencies"))
+    fireEvent.click(panel.getByRole("button", { name: action }))
+    const cancel = panel.getByRole("button", { name: "Cancel" })
+    const option = panel.getByRole("button", { name: result })
+    expect(cancel.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(cancel)
+    expect(panel.queryByRole("searchbox")).not.toBeInTheDocument()
+
+    fireEvent.click(panel.getByRole("button", { name: action }))
+    fireEvent.keyDown(panel.getByRole("searchbox"), { key: "Escape" })
+    expect(panel.queryByText(result)).not.toBeInTheDocument()
+    expect(panel.getByRole("button", { name: action })).toBeInTheDocument()
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
   })
 
   it("shows the add epic dependency picker when epics are available", () => {

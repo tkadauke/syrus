@@ -531,6 +531,8 @@
     "waiting_for_epic_release": "Waiting for {{slug}} to release its Jobs",
     "waiting_on_dependency": "Waiting for a prerequisite",
     "waiting_on_epic": "Waiting for {{slug}} to complete",
+    "waiting_for_proposal": "Waiting for confirmation of {{slug}}",
+    "unavailable_proposal": "Proposal {{slug}} is no longer available",
     "waiting_to_merge": "Waiting for {{slug}} to merge",
     "waiting_for_landing": "Waiting for {{slug}} to land",
     "waiting_for_deployment_stage": "Waiting for {{slug}} to reach {{stage}}",

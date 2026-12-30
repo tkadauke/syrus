@@ -29,6 +29,18 @@ describe("propose_epic_with_jobs tool card", () => {
     expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("Epic proposal: tier-2-cards (proposed, 2 Jobs)")
   })
 
+  it("summarizes the default success gate between Epic children", () => {
+    const parsedResult = {
+      slug: "release",
+      state: "proposed",
+      child_jobs: [
+        { slug: "api", state: "proposed" },
+        { slug: "ui", state: "proposed", depends_on: ["api"], dependency_requirements: [{ proposal_slug: "api", satisfaction_mode: "success" }] }
+      ]
+    }
+    expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("ui → api — success")
+  })
+
   it("uses locale-aware count plurals while preserving proposal text", async () => {
     const previousLanguage = i18n.language
     const oneChild = { slug: "operator-slug", title: "Operator title", state: "proposed", child_jobs: [{ slug: "child", state: "proposed" }] }
@@ -43,6 +55,27 @@ describe("propose_epic_with_jobs tool card", () => {
     }
   })
 
+  it("shows a wrapping Job requirement instead of None when the Epic only depends on an unfiled Job", () => {
+    const parsedResult = {
+      slug: "dashboard",
+      state: "proposed",
+      dependency_requirements: [{ proposal_slug: "publish-dashboard-api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }]
+    }
+    render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
+
+    expect(proposeEpicWithJobsToolCard.collapsedSummary?.(context({ parsedResult }))).toContain("publish-dashboard-api — deployment stage · stage: production")
+    expect(screen.queryByText("None")).not.toBeInTheDocument()
+    const gate = screen.getByText("publish-dashboard-api — deployment stage · stage: production").parentElement
+    expect(gate).toHaveClass("max-w-full", "[overflow-wrap:anywhere]")
+    expect(gate).not.toHaveClass("whitespace-nowrap")
+  })
+
+  it("shows None for an Epic without prerequisites", () => {
+    const parsedResult = { slug: "dashboard", state: "proposed", dependency_requirements: [] }
+    render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
+    expect(screen.getByText("None")).toBeInTheDocument()
+  })
+
   it("renders titles, markdown, dependencies, execution, media, and a materialized child", () => {
     const parsedResult = {
       id: 10,
@@ -55,6 +88,7 @@ describe("propose_epic_with_jobs tool card", () => {
       target_epic: { id: 292, number: 292, label: "the pending-action tool-card work" },
       depends_on: ["prep-work", "epic:8"],
       depends_on_job_ids: [15],
+      dependency_requirements: [{ proposal_slug: "api", satisfaction_mode: "landed" }],
       child_jobs: [
         {
           id: 11,
@@ -101,6 +135,7 @@ describe("propose_epic_with_jobs tool card", () => {
     expect(screen.getByRole("link", { name: "JOB-15" })).toHaveAttribute("href", "/jobs/15")
     expect(screen.getAllByRole("link", { name: "JOB-12" }).length).toBeGreaterThan(0)
     expect(screen.getByText("Planned execution").parentElement).toHaveTextContent("target: //:test · os:linux")
+    expect(screen.getByText("api — landed")).toBeInTheDocument()
     expect(screen.getByText("JOB-12 — deployment stage · stage: staging")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "layout.png" })).toHaveAttribute("src", "/api/v1/app/chats/5/media/chat_images/42/file")
     expect(screen.getByRole("link", { name: "Core proposal cards" })).toHaveAttribute("href", "/jobs/99")

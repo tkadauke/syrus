@@ -63,28 +63,35 @@ RSpec.describe Maintenance::RepairStaleParsedPendingDependenciesOnNonIssueJobs d
     expect(workflow.reload).to be_queued
   end
 
-  it "removes stale manual pending proposal dependencies and starts queued workflows" do
-    job = direct_job
-    _workflow, first_step = queued_workflow_for(job)
-    stale_proposal = ChatProposal.create!(
-      chat_session: ChatSession.create!(user: user, repository: repository),
-      slug: "orphaned-upstream",
-      title: "Orphaned upstream",
-      body: "No longer materializable.",
-      state: "withdrawn"
-    )
-    dependency = JobDependency.create!(
-      job: job,
-      source: "manual",
-      unresolved_chat_proposal: stale_proposal
-    )
-
-    expect {
-      result = described_class.call
-      expect(result.removed_count).to eq(1)
-      expect(result.restarted_job_ids).to eq([ job.id ])
-    }.to change { JobDependency.exists?(dependency.id) }.from(true).to(false)
-      .and change { first_step.runs.count }.by(1)
+  %w[withdrawn rejected].each do |state|
+    JobDependency::SATISFACTION_MODES.each do |mode|
+      it "keeps a #{state} #{mode} prerequisite blocked through callback and maintenance" do
+        job = direct_job
+        _workflow, first_step = queued_workflow_for(job)
+        proposal = ChatSession.create!(user: user, repository: repository).proposals.create!(
+          slug: "release", title: "Release", body: "Ship."
+        )
+        if mode == "deployment_stage"
+          stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+          allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
+            RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+          )
+        end
+        gate = JobDependency.create!(
+          job: job, source: "manual", unresolved_chat_proposal: proposal, satisfaction_mode: mode,
+          required_deployment_stage_name: stage&.name
+        )
+        proposal.update!(state: state)
+        result = described_class.call
+        expect(result.removed_count).to eq(0)
+        expect(result.restarted_job_ids).to be_empty
+        expect(gate.reload).to have_attributes(
+          pending_reference_state: "orphaned", satisfaction_mode: mode, required_deployment_stage_name: stage&.name
+        )
+        expect(gate).not_to be_execution_dependency_satisfied
+        expect(first_step.runs).to be_empty
+      end
+    end
   end
 
   it "preserves parsed pending dependencies on issue jobs" do

@@ -44,6 +44,7 @@ import { PermissionDecisionSummary, permissionActionPhrase } from "../../compone
 import { LinkedPermissionRule, SmartPermissionActions } from "../../components/SmartPermissionActions"
 import type { SmartPermissionOption } from "../../api/permissionRequests"
 import { Button } from "../../components/Button"
+import { Select } from "../../components/Select"
 import { Input } from "../../components/Input"
 import { ConfirmDialog } from "../../components/ConfirmDialog"
 import { ConfirmationCard } from "../../components/ConfirmationCard"
@@ -56,8 +57,9 @@ import { StartEpicButton } from "../../components/StartEpicButton"
 import { Markdown } from "../../lib/Markdown"
 import { linkifySlugs } from "../../lib/linkifySlugs"
 import { useT } from "../../hooks/useT"
-import { insertionText } from "./proposalDisplay"
+import { dependencyModeLabel, dependencyModes, initialJobDependencyPills, insertionText } from "./proposalDisplay"
 import i18n from "../../i18n"
+import { jobSlug } from "../jobDetail/formatting"
 import { errorMessage } from "../../lib/errorMessage"
 import { workerCapabilityEntries } from "../../lib/workerCapabilities"
 import { appendSearch, primaryButton, secondaryButton, snapshotKindLabel, truncateSnapshotName, withRoutePrefix } from "./utils"
@@ -125,7 +127,7 @@ export function ProposalEditModal({
   const [body, setBody] = useState(proposal.body)
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit")
   const [proposalDeps, setProposalDeps] = useState<DependencyPill[]>(initialProposalDependencyPills(proposal))
-  const [jobDeps, setJobDeps] = useState<DependencyPill[]>((proposal.depends_on_job_ids || []).map((id) => ({ key: String(id), label: `JOB-${id}` })))
+  const [jobDeps, setJobDeps] = useState<DependencyPill[]>(initialJobDependencyPills(proposal))
   const [epicDeps, setEpicDeps] = useState<DependencyPill[]>((proposal.depends_on_epic_ids || []).map((id) => ({ key: String(id), label: `EPIC-${id}` })))
   const [targetEpicId, setTargetEpicId] = useState<number | null>(proposal.target_epic_id ?? null)
   const [mediaIds, setMediaIds] = useState<string[]>(proposal.media_ids || [])
@@ -157,14 +159,8 @@ export function ProposalEditModal({
   const hasChanges =
     title !== proposal.title ||
     body !== proposal.body ||
-    !sameValues(
-      proposalDeps.map((dep) => dep.key),
-      initialProposalDependencyPills(proposal).map((dep) => dep.key)
-    ) ||
-    !sameValues(
-      jobDeps.map((dep) => dep.key),
-      (proposal.depends_on_job_ids || []).map(String)
-    ) ||
+    JSON.stringify(proposalDeps) !== JSON.stringify(initialProposalDependencyPills(proposal)) ||
+    JSON.stringify(jobDeps) !== JSON.stringify(initialJobDependencyPills(proposal)) ||
     !sameValues(
       epicDeps.map((dep) => dep.key),
       (proposal.depends_on_epic_ids || []).map(String)
@@ -196,7 +192,7 @@ export function ProposalEditModal({
         body,
         dependency_slugs: proposalDeps.map((dep) => dep.key),
         depends_on_job_ids: jobDeps.map((dep) => Number(dep.key)).filter((id) => Number.isFinite(id)),
-        dependency_requirements: preservedDependencyRequirements(proposal, jobDeps, proposalDeps),
+        dependency_requirements: [...jobDeps, ...proposalDeps].flatMap((dep) => dep.requirement || []),
         depends_on_epic_ids: epicDeps.map((dep) => Number(dep.key)).filter((id) => Number.isFinite(id)),
         media_ids: mediaIds,
         target_epic_id: targetEpicId,
@@ -204,7 +200,11 @@ export function ProposalEditModal({
       }),
     onSuccess: (updated) => {
       mergeChatPayloadUpdate(queryClient, queryKey, updated)
-      if (updated.proposal) dispatchProposalUpdated(queryKey[1], updated.proposal)
+      const card = updated.parent_proposal || updated.proposal
+      if (card) {
+        queryClient.setQueryData<ChatPayload>(queryKey, (current) => current && { ...current, messages: replaceProposalInMessages(current.messages, card) })
+        dispatchProposalUpdated(queryKey[1], card)
+      }
       onNotice(updated.message || t("proposal_updated"))
       onClose()
     }
@@ -246,11 +246,6 @@ export function ProposalEditModal({
             </button>
           </div>
           <div className="space-y-5 px-5 py-4">
-            {save.isError ? (
-              <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-                {errorMessage(save.error, t("proposal_update_failed"))}
-              </div>
-            ) : null}
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
               Title
               <Input className="mt-1" onChange={(event) => setTitle(event.target.value)} required type="text" value={title} />
@@ -348,25 +343,35 @@ export function ProposalEditModal({
             ) : null}
             <div className="grid gap-4 lg:grid-cols-3">
               <DependencyPicker
-                label="Proposal dependencies"
+                label={t("proposal_dependencies")}
                 placeholder={t("ph_search_proposals")}
                 query={proposalQuery}
-                results={proposalResults.map((result) => ({ key: result.slug, label: result.slug, detail: result.title }))}
+                results={proposalResults.map((result) => ({
+                  key: result.slug,
+                  label: result.slug,
+                  detail: result.title,
+                  requirement: result.job_target ? { proposal_slug: result.slug, satisfaction_mode: "success" } : undefined
+                }))}
                 selected={proposalDeps}
                 setQuery={setProposalQuery}
                 setSelected={setProposalDeps}
               />
               <DependencyPicker
-                label="Job dependencies"
+                label={t("job_dependencies")}
                 placeholder={t("ph_search_jobs")}
                 query={jobQuery}
-                results={jobResults.map((result) => ({ key: String(result.id), label: `JOB-${result.id}`, detail: result.issue_title || result.title || "" }))}
+                results={jobResults.map((result) => ({
+                  key: String(result.id),
+                  label: jobSlug(result.id),
+                  detail: result.issue_title || result.title || "",
+                  requirement: { job_id: result.id, satisfaction_mode: "success" }
+                }))}
                 selected={jobDeps}
                 setQuery={setJobQuery}
                 setSelected={setJobDeps}
               />
               <DependencyPicker
-                label="Epic dependencies"
+                label={t("epic_dependencies")}
                 placeholder={t("ph_search_epics")}
                 query={epicQuery}
                 results={epicResults.map((result) => ({ key: String(result.id), label: result.display_number || `EPIC-${result.id}`, detail: result.title }))}
@@ -376,6 +381,14 @@ export function ProposalEditModal({
               />
             </div>
             <ProposalMediaPicker availableItems={availableMediaItems} loading={media.isPending} selectedRefs={mediaIds} setSelectedRefs={setMediaIds} />
+            {save.isError ? (
+              <div
+                role="alert"
+                className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+              >
+                {errorMessage(save.error, t("proposal_update_failed"))}
+              </div>
+            ) : null}
           </div>
           <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-4 dark:border-gray-800">
             <button className={secondaryButton()} onClick={onClose} type="button">
@@ -438,6 +451,7 @@ function DependencyPicker({
   setQuery: (query: string) => void
   setSelected: (selected: DependencyPill[]) => void
 }) {
+  const { t } = useT("chat")
   const selectedKeys = new Set(selected.map((item) => item.key))
   const availableResults = results.filter((item) => !selectedKeys.has(item.key))
   return (
@@ -466,21 +480,30 @@ function DependencyPicker({
       ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         {selected.map((item) => (
-          <span
-            className="inline-flex max-w-full items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-1 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+          <div
+            className="w-full min-w-0 space-y-2 rounded border border-border bg-surface-raised p-2 text-xs text-text-primary [overflow-wrap:anywhere]"
             key={item.key}
           >
-            <span className="min-w-0 truncate font-medium">{item.label}</span>
-            {item.detail ? <span className="min-w-0 truncate text-gray-500 dark:text-gray-400">{item.detail}</span> : null}
-            <button
-              className="ml-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-300"
-              onClick={() => setSelected(selected.filter((selectedItem) => selectedItem.key !== item.key))}
-              type="button"
-              aria-label={`Remove ${item.label}`}
-            >
-              <CloseIcon className="h-3 w-3" />
-            </button>
-          </span>
+            <div className="flex items-center gap-1">
+              <span className="min-w-0 truncate font-medium">{item.label}</span>
+              {item.detail ? <span className="min-w-0 truncate text-gray-500 dark:text-gray-400">{item.detail}</span> : null}
+              <button
+                className="ml-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-300"
+                onClick={() => setSelected(selected.filter((selectedItem) => selectedItem.key !== item.key))}
+                type="button"
+                aria-label={t("proposal_remove_dependency", { target: item.label })}
+              >
+                <CloseIcon className="h-3 w-3" />
+              </button>
+            </div>
+            {item.requirement && (
+              <RequirementFields
+                label={item.label}
+                requirement={item.requirement}
+                onChange={(requirement) => setSelected(selected.map((dep) => (dep === item ? { ...dep, requirement } : dep)))}
+              />
+            )}
+          </div>
         ))}
       </div>
     </div>
@@ -1492,7 +1515,7 @@ function ProposalDependencyStrip({
       {dependencies.map((dependency) => (
         <ProposalDependencyLink
           dependency={dependency}
-          key={dependency.slug}
+          key={dependency.epic_id == null ? `proposal:${dependency.slug}` : `epic:${dependency.epic_id}`}
           prefix={prefix}
           requirement={requirementForDependency(dependency, requirements)}
         />
@@ -1501,14 +1524,50 @@ function ProposalDependencyStrip({
   )
 }
 
-function preservedDependencyRequirements(proposal: EditableProposal, jobDeps: DependencyPill[], proposalDeps: DependencyPill[]) {
-  const jobIds = new Set(jobDeps.map((dep) => Number(dep.key)).filter((id) => Number.isFinite(id)))
-  const proposalSlugs = new Set(proposalDeps.map((dep) => dep.key))
-  return (proposal.dependency_requirements || []).filter((requirement) => {
-    if (requirement.job_id != null) return jobIds.has(requirement.job_id)
-    if (requirement.proposal_slug) return proposalSlugs.has(requirement.proposal_slug)
-    return false
-  })
+function RequirementFields({
+  label,
+  requirement,
+  onChange
+}: {
+  label: string
+  requirement: ChatProposalDependencyRequirement
+  onChange: (value: ChatProposalDependencyRequirement) => void
+}) {
+  const { t } = useT("chat")
+  return (
+    <>
+      <label className="block">
+        {t("proposal_mode", { target: label })}
+        <Select
+          value={requirement.satisfaction_mode}
+          onChange={(event) =>
+            onChange({
+              ...requirement,
+              satisfaction_mode: event.target.value as ChatProposalDependencyRequirement["satisfaction_mode"],
+              required_deployment_stage_name: undefined
+            })
+          }
+        >
+          {dependencyModes.map((mode) => (
+            <option key={mode} value={mode}>
+              {dependencyModeLabel(mode)}
+            </option>
+          ))}
+        </Select>
+      </label>
+      {requirement.satisfaction_mode === "deployment_stage" && (
+        <label className="block">
+          {t("proposal_upstream_stage", { target: label })}
+          <Input
+            required
+            pattern=".*\S.*"
+            value={requirement.required_deployment_stage_name || ""}
+            onChange={(event) => onChange({ ...requirement, required_deployment_stage_name: event.target.value })}
+          />
+        </label>
+      )}
+    </>
+  )
 }
 
 function ProposalDependencyLink({
@@ -1528,7 +1587,7 @@ function ProposalDependencyLink({
   const content = (
     <>
       <span>{label}</span>
-      {requirementLabel ? <span className="font-normal text-gray-500 dark:text-gray-400">{requirementLabel}</span> : null}
+      {requirementLabel ? <span className="min-w-0 font-normal text-text-secondary [overflow-wrap:anywhere]">{requirementLabel}</span> : null}
     </>
   )
 
@@ -1552,6 +1611,7 @@ function ProposalDependencyLink({
 }
 
 function requirementForDependency(dependency: ChatProposalDependency, requirements: ChatProposalDependencyRequirement[]) {
+  if (dependency.epic_id != null) return undefined
   return requirements.find((requirement) => dependencyMatchesRequirement(dependency, requirement))
 }
 
@@ -1569,13 +1629,10 @@ function dependencyMatchesRequirement(dependency: ChatProposalDependency, requir
 }
 
 function dependencyRequirementLabel(requirement: ChatProposalDependencyRequirement) {
-  const labels: Record<ChatProposalDependencyRequirement["satisfaction_mode"], () => string> = {
-    success: () => "mode: success",
-    landed: () => "mode: landed",
-    closed: () => "mode: closed",
-    deployment_stage: () => `mode: deployment stage · stage: ${requirement.required_deployment_stage_name || "unspecified"}`
-  }
-  return labels[requirement.satisfaction_mode]()
+  const mode = i18n.t("chat:proposal_mode_summary", { mode: dependencyModeLabel(requirement.satisfaction_mode) })
+  return requirement.required_deployment_stage_name
+    ? `${mode} · ${i18n.t("chat:tool_card_stage", { stage: requirement.required_deployment_stage_name })}`
+    : mode
 }
 
 const proposalResultFooterClass = "mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-text-secondary"
@@ -1753,7 +1810,10 @@ function ProposalMeta({ proposal }: { proposal: ChatProposal }) {
 
 function proposalDependencyLabels(proposal: ChatProposal) {
   const requirementDetails = proposalDependencyRequirementLabels(proposal.dependency_requirements || [])
-  return [...(proposal.dependency_slugs || []), ...(proposal.depends_on_job_ids || []).map((id) => requirementDetails.get(`JOB-${id}`) || `JOB-${id}`)]
+  const labels = [...(proposal.dependency_slugs || []), ...(proposal.depends_on_job_ids || []).map((id) => `JOB-${id}`)].map(
+    (target) => requirementDetails.get(target) || target
+  )
+  return [...labels, ...(proposal.depends_on_epic_ids || []).map((id) => `EPIC-${id}`)]
 }
 
 function proposalDependencyRequirementLabels(requirements: ChatProposalDependencyRequirement[]) {

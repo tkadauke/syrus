@@ -2,7 +2,7 @@ import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "@app/i18n"
 import { workerCapabilitiesText } from "@app/lib/workerCapabilities"
-import { insertionText } from "../proposalDisplay"
+import { dependencyModeLabel, insertionText } from "../proposalDisplay"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { MediaPreviewShell } from "../mediaPreviewShell"
 import { Badge, CardShell, displayValue, EmptyState, EntityReference, SectionLabel, StatePill } from "../toolCardUi"
@@ -45,6 +45,7 @@ type Outcome = {
   proposals: string[]
   epics: string[]
   jobs: string[]
+  requirements: string[]
   goalId: string | null
   proposer: string | null
   children: Child[]
@@ -102,7 +103,7 @@ function requirements(value: unknown) {
     if (!object(item)) return []
     const jobId = displayValue(item.job_id) || displayValue(item.depends_on_job_id)
     const target = displayValue(item.proposal_slug) || displayValue(item.depends_on) || displayValue(item.slug) || (jobId ? `JOB-${jobId}` : null)
-    const mode = displayValue(item.satisfaction_mode)?.replace(/_/g, " ")
+    const mode = dependencyModeLabel(displayValue(item.satisfaction_mode) || "success")
     const stage = displayValue(item.required_deployment_stage_name)
     const detail = [mode, stage ? i18n.t("chat:tool_card_stage", { stage }) : null].filter(Boolean).join(" · ")
     return target || detail ? [[target, detail].filter(Boolean).join(" — ")] : []
@@ -190,6 +191,7 @@ function parse(context: ToolCardContext): Outcome | null {
     proposals: [...new Set([...strings(value.depends_on_proposal_slugs), ...dependencies.filter((token) => !/^epic:\d+$/.test(token))])],
     epics: dependencies.flatMap((token) => token.match(/^epic:(\d+)$/)?.[1] || []),
     jobs: strings(value.depends_on_job_ids),
+    requirements: requirements(value.dependency_requirements),
     goalId: goalId(value.goal_provenance),
     proposer: proposer(value.proposer),
     children: parseChildren(value.child_jobs)
@@ -201,11 +203,17 @@ function collapsedSummary(context: ToolCardContext) {
   if (failure) return failure
   const outcome = parse(context)
   if (!outcome) return null
-  return i18n.t("chat:tool_card_epic_jobs_summary", { title: outcome.title || outcome.slug, state: outcome.state, count: outcome.children.length })
+  const summary = i18n.t("chat:tool_card_epic_jobs_summary", { title: outcome.title || outcome.slug, state: outcome.state, count: outcome.children.length })
+  const gates = outcome.children.flatMap((child) => child.requirements.map((gate) => `${child.slug} → ${gate}`))
+  return [summary, ...outcome.requirements, ...gates].join(" · ")
 }
 
-function Dependencies({ proposals, epics, jobs }: { proposals: string[]; epics: string[]; jobs: string[] }) {
-  if (proposals.length + epics.length + jobs.length === 0) return <span className="text-text-subtle">{i18n.t("chat:tool_card_none")}</span>
+type DependencyProps = Pick<Outcome, "proposals" | "epics" | "jobs"> & { requirements?: string[] }
+
+function Dependencies({ proposals, epics, jobs, requirements = [] }: DependencyProps) {
+  if (proposals.length + epics.length + jobs.length + requirements.length === 0) {
+    return <span className="text-text-subtle">{i18n.t("chat:tool_card_none")}</span>
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {proposals.map((slug) => (
@@ -216,6 +224,11 @@ function Dependencies({ proposals, epics, jobs }: { proposals: string[]; epics: 
       ))}
       {jobs.map((id) => (
         <EntityReference id={id} kind="job" key={`j-${id}`} />
+      ))}
+      {requirements.map((label) => (
+        <Badge key={label} wrap>
+          {label}
+        </Badge>
       ))}
     </div>
   )
@@ -283,7 +296,9 @@ function ChildCard({ child, index }: { child: Child; index: number }) {
                 <SectionLabel>{i18n.t("chat:tool_card_dependency_requirements")}</SectionLabel>
                 <div className="flex flex-wrap gap-1">
                   {child.requirements.map((label) => (
-                    <Badge key={label}>{label}</Badge>
+                    <Badge key={label} wrap>
+                      {label}
+                    </Badge>
                   ))}
                 </div>
               </div>
@@ -374,7 +389,7 @@ function renderExpanded(context: ToolCardContext) {
         ) : null}
         <div className="min-w-0 sm:col-span-2">
           <SectionLabel>{i18n.t("chat:tool_card_epic_dependencies")}</SectionLabel>
-          <Dependencies epics={outcome.epics} jobs={outcome.jobs} proposals={outcome.proposals} />
+          <Dependencies epics={outcome.epics} jobs={outcome.jobs} proposals={outcome.proposals} requirements={outcome.requirements} />
         </div>
       </dl>
       <div>

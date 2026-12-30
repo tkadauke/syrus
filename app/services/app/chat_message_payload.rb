@@ -59,7 +59,7 @@ module App
 
     def initialize(repository:)
       @repository = repository
-      @proposal_by_chat_and_slug = {}
+      @epic_proposals_by_chat = {}
       @jobs_by_user_and_id = {}
       @epics_by_user_and_id = {}
       @documents_by_id = {}
@@ -491,18 +491,20 @@ module App
       materialized = proposal.materialized_record
       materialized_epic = materialized.is_a?(Epic) ? materialized : nil
       scoped_repository = proposal.effective_repository || @repository
-      epic_dependency_tokens = proposal.epic_dependency_tokens
-      dependency_records = ordered_dependencies(proposal).reject { |dependency| epic_dependency_tokens.include?(dependency.slug) }
-      epic_dependency_records = epic_dependency_json(proposal)
+      epic_slugs = proposal.epic_dependency_slugs
+      epic_ids = proposal.epic_prerequisite_ids
+      epic_slug_set = epic_slugs.to_set
+      epic_cards, dependency_records = ordered_dependencies(proposal).partition { |card| epic_slug_set.include?(card.slug) }
+      epic_dependency_records = epic_dependency_json(proposal, epic_slugs, epic_cards)
       job_id_dependency_records = job_id_dependency_json(proposal)
-      epic_id_dependency_records = epic_id_dependency_json(proposal)
+      epic_id_dependency_records = epic_id_dependency_json(proposal, epic_ids)
       visible_dependencies = unique_visible_dependencies(
         dependency_records.map { |dependency| dependency_json(dependency) } +
           epic_dependency_records +
           job_id_dependency_records +
           epic_id_dependency_records
       )
-      dependency_slugs = dependency_records.map(&:slug) + epic_dependency_tokens
+      dependency_slugs = proposal.editable_dependency_slugs(dependency_records)
       base = {
         id: proposal.id,
         kind: proposal.kind,
@@ -519,8 +521,8 @@ module App
         dependency_slugs: dependency_slugs,
         depends_on_job_ids: proposal.depends_on_job_ids || [],
         insertion: proposal.insertion_json,
-        dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal),
-        depends_on_epic_ids: proposal.depends_on_epic_ids || [],
+        dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal, dependencies: dependency_records),
+        depends_on_epic_ids: epic_ids,
         dependencies: visible_dependencies,
         has_dependencies: visible_dependencies.any?,
         target_epic_id: proposal.target_epic_id,
@@ -576,44 +578,41 @@ module App
       }
     end
 
-    def epic_dependency_json(proposal)
-      proposal.epic_dependency_tokens.filter_map do |token|
-        if token.match?(/\Aepic:\d+\z/)
-          epic = cached_user_epics(proposal.chat_session.user, [ token.split(":", 2).last.to_i ])[token.split(":", 2).last.to_i]
-          next unless epic
+    def epic_dependency_json(proposal, slugs, linked_cards)
+      return [] if slugs.empty?
 
+      cards = @epic_proposals_by_chat[proposal.chat_session_id] ||= {}
+      linked_cards.each { |card| cards[card.slug] = card if card.chat_session_id == proposal.chat_session_id }
+
+      # Older proposals can store tokens without corresponding dependency edges.
+      missing = slugs.reject { |slug| cards.key?(slug) }
+      if missing.any?
+        found = proposal.chat_session.proposals.where(slug: missing).preload(:epic, :message_anchors).index_by(&:slug)
+        missing.each { |slug| cards[slug] = found[slug] }
+      end
+
+      slugs.map do |token|
+        dependency = cards[token]
+        if dependency&.confirmed? && dependency.epic
           {
             slug: token,
-            title: epic.slug,
-            display_label: epic.slug,
-            state: epic.state,
+            title: dependency.epic.slug,
+            display_label: dependency.epic.slug,
+            state: dependency.epic.state,
             confirmed: true,
-            anchor_message_id: nil,
-            materialized_path: epic_path(epic)
+            anchor_message_id: anchor_message_id(dependency),
+            materialized_path: epic_path(dependency.epic)
           }
         else
-          dependency = proposal_for_slug(proposal.chat_session, token)
-          if dependency&.confirmed? && dependency.epic
-            {
-              slug: token,
-              title: dependency.epic.slug,
-              display_label: dependency.epic.slug,
-              state: dependency.epic.state,
-              confirmed: true,
-              anchor_message_id: anchor_message_id(dependency),
-              materialized_path: epic_path(dependency.epic)
-            }
-          else
-            {
-              slug: token,
-              title: token,
-              display_label: token,
-              state: dependency&.state || "unresolved",
-              confirmed: false,
-              anchor_message_id: dependency ? anchor_message_id(dependency) : nil,
-              materialized_path: nil
-            }
-          end
+          {
+            slug: token,
+            title: token,
+            display_label: token,
+            state: dependency&.state || "unresolved",
+            confirmed: false,
+            anchor_message_id: dependency ? anchor_message_id(dependency) : nil,
+            materialized_path: nil
+          }
         end
       end
     end
@@ -622,7 +621,7 @@ module App
       job_ids = proposal.depends_on_job_ids.presence
       return [] if job_ids.blank?
 
-      job_records = cached_user_jobs(proposal.chat_session.user, job_ids)
+      job_records = cached_user_jobs(proposal.chat_session.user, job_ids, accessible: true)
       job_ids.filter_map { |id| job_records[id] }.map do |job|
         {
           slug: job.slug,
@@ -636,13 +635,13 @@ module App
       end
     end
 
-    def epic_id_dependency_json(proposal)
-      epic_ids = proposal.depends_on_epic_ids.presence
+    def epic_id_dependency_json(proposal, epic_ids)
       return [] if epic_ids.blank?
 
-      epic_records = cached_user_epics(proposal.chat_session.user, epic_ids)
+      epic_records = cached_user_epics(proposal.chat_session.user, epic_ids, accessible: proposal.epic?)
       epic_ids.filter_map { |id| epic_records[id] }.map do |epic|
         {
+          epic_id: epic.id,
           slug: "epic:#{epic.id}",
           title: epic.slug,
           display_label: epic.slug,
@@ -724,7 +723,7 @@ module App
         dependencies: dependency_records.map(&:slug),
         depends_on_job_ids: proposal.depends_on_job_ids || [],
         insertion: proposal.insertion_json,
-        dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal),
+        dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal, dependencies: dependency_records),
         depends_on_epic_ids: proposal.depends_on_epic_ids || [],
         provider_setting: proposal.try(:provider_setting) || Job::ProviderSetting::Base::DEFAULT_VALUE,
         priority: proposal.priority,
@@ -781,7 +780,9 @@ module App
     end
 
     def ordered_child_proposals(proposal)
-      records = proposal.child_proposals.loaded? ? proposal.child_proposals.to_a : proposal.child_proposals.includes(:repository, :job, :epic, :message_anchors, dependencies: [ :job, :epic, :message_anchors ]).to_a
+      records = proposal.child_proposals.loaded? ? proposal.child_proposals.to_a : proposal.child_proposals.includes(
+        :repository, :job, :epic, :message_anchors, proposer: :handle_record, dependencies: [ :job, :epic, :message_anchors ]
+      ).to_a
       records.sort_by { |child| [ child.child_position || 0, child.created_at || Time.at(0), child.id || 0 ] }
     end
 
@@ -789,32 +790,23 @@ module App
       self.class.anchor_message_id(proposal)
     end
 
-    def proposal_for_slug(chat_session, slug)
-      key = [ chat_session.id, slug.to_s ]
-      @proposal_by_chat_and_slug.fetch(key) do
-        scope = chat_session.proposals
-        proposal = if scope.loaded?
-          scope.detect { |candidate| candidate.slug == slug }
-        else
-          scope.includes(:epic, :message_anchors).find_by(slug: slug)
-        end
-        @proposal_by_chat_and_slug[key] = proposal
-      end
-    end
-
-    def cached_user_jobs(user, ids)
-      cache = @jobs_by_user_and_id[user.id] ||= {}
+    def cached_user_jobs(user, ids, accessible: false)
+      cache = @jobs_by_user_and_id[[ user.id, accessible ]] ||= {}
       missing_ids = ids.map(&:to_i).uniq - cache.keys
       if missing_ids.any?
-        cache.merge!(Job.visible_to(user, scope: user.jobs).where(id: missing_ids).index_by(&:id))
+        scope = accessible ? Job.visible_to(user) : Job.visible_to(user, scope: user.jobs)
+        cache.merge!(scope.where(id: missing_ids).index_by(&:id))
       end
       cache
     end
 
-    def cached_user_epics(user, ids = nil)
-      cache = @epics_by_user_and_id[user.id] ||= {}
+    def cached_user_epics(user, ids = nil, accessible: false)
+      cache = @epics_by_user_and_id[[ user.id, accessible ]] ||= {}
       missing_ids = Array(ids).map(&:to_i).uniq - cache.keys
-      cache.merge!(user.epics.where(id: missing_ids).index_by(&:id)) if missing_ids.any?
+      if missing_ids.any?
+        scope = accessible ? Epic.accessible_to(user) : user.epics
+        cache.merge!(scope.where(id: missing_ids).index_by(&:id))
+      end
       cache
     end
 

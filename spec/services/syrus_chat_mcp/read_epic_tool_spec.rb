@@ -35,6 +35,39 @@ RSpec.describe Mcp::Tools::ReadEpicTool do
     count
   end
 
+  it "omits whole-Epic targets outside the reader's chat or repository access" do
+    owner = Factories.user
+    shared = Factories.repository(user: owner)
+    shared.repository_memberships.create!(user: user, role: "read")
+    private_repo = Factories.repository(user: owner)
+    epic = Factories.epic(user: owner, repository: shared)
+    private_chat = ChatSession.create!(user: owner, repository: shared)
+    private_card = private_chat.proposals.create!(slug: "private-chat", title: "API", body: "Build.", kind: "job")
+    shared_chat = ChatSession.create!(user: owner, repository: shared)
+    shared_chat.chat_participants.create!(user: user, role: "member")
+    restricted = shared_chat.proposals.create!(slug: "private-repo", title: "API", body: "Build.", kind: "job", repository: private_repo)
+    upstream = Factories.job_record(user: owner, repository: private_repo)
+    EpicDependency.create!(epic: epic, unresolved_chat_proposal: private_card)
+    EpicDependency.create!(epic: epic, unresolved_chat_proposal: restricted)
+    EpicDependency.create!(epic: epic, depends_on_job: upstream)
+
+    expect(tool_payload(call_tool(id: epic.id)).dig(:epic, :depends_on_jobs)).to eq([])
+  end
+
+  it "reports pending and resolved whole-Epic Job requirements separately from child dependencies" do
+    epic = Factories.epic(user: user, repository: repository)
+    card = chat_session.proposals.create!(slug: "api", title: "API", body: "Build.", kind: "job")
+    upstream = Factories.job_record(user: user, repository: repository, state: "closed", closure_reason: "cancelled")
+    EpicDependency.create!(epic: epic, unresolved_chat_proposal: card, satisfaction_mode: "landed")
+    EpicDependency.create!(epic: epic, depends_on_job: upstream, satisfaction_mode: "closed")
+    card.update!(state: "withdrawn", withdrawn_at: Time.current)
+
+    expect(tool_payload(call_tool(id: epic.id)).dig(:epic, :depends_on_jobs)).to contain_exactly(
+      include(unresolved_ref: "api", unresolved_ref_state: "withdrawn", satisfaction_mode: "landed", satisfied: false),
+      include(id: upstream.id, satisfaction_mode: "closed", satisfied: true)
+    )
+  end
+
   it "reads a readable Epic and its child Jobs without requiring a chat attachment" do
     epic = Factories.epic(
       user: user,

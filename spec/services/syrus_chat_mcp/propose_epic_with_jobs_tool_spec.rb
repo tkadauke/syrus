@@ -52,6 +52,158 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     JSON.parse(response.fetch(:result).fetch(:content).first.fetch(:text), symbolize_names: true)
   end
 
+  it "rejects a reserved numeric Epic token as an Epic proposal slug" do
+    response = call_tool(
+      epic: { slug: "epic:42", title: "Release", description: "Release." },
+      jobs: [ { slug: "publish", title: "Publish", description: "Publish." } ]
+    )
+
+    expect(response.dig(:result, :isError)).to be_truthy
+    expect(response.dig(:result, :content, 0, :text)).to include("epic:42", "reserved")
+    expect(chat_session.proposals.reload).to be_empty
+  end
+
+  describe "whole-Epic Job requirements" do
+    let(:upstream_repo) { Factories.repository(user: user, owner: "acme", name: "api") }
+    let(:upstream) do
+      chat_session.proposals.create!(slug: "api", title: "API", body: "Deploy.", kind: "job", repository: upstream_repo)
+    end
+    let(:rollout) { { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" } }
+    let(:bundle) { { slug: "client", title: "Client", description: "Consume API.", dependency_requirements: [ rollout ] } }
+    let(:children) { [ { slug: "ui", title: "UI", description: "Build." } ] }
+
+    before do
+      stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
+        RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+      )
+    end
+
+    def file_upstream
+      ChatProposalFiler.new(user: user, repository: upstream_repo).file!([ upstream ]).jobs.sole
+    end
+
+    def file_bundle
+      ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "client"))
+    end
+
+    it "loads upstream cards and existing gates in batches for multiple Job slugs" do
+      cards = [ upstream ] + %w[assets docs].map do |slug|
+        chat_session.proposals.create!(slug: slug, title: slug, body: "Build.", kind: "job", repository: upstream_repo)
+      end
+      requirements = cards.map { |card| { proposal_slug: card.slug } }
+      queries = []
+      collect = lambda do |event|
+        queries << event.payload if event.payload[:sql].match?(/SELECT/i)
+      end
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+        response = call_tool(epic: bundle.merge(dependency_requirements: requirements), jobs: children)
+        expect(response[:result][:isError]).to be_falsey
+      end
+      slugs = cards.map(&:slug)
+      upstream_reads = queries.select do |query|
+        query[:name] == "ChatProposal Load" && query[:binds].any? { |bind| slugs.include?(bind.value_for_database) }
+      end
+      # Validation and edge replacement each load the complete set.
+      expect(upstream_reads.size).to be_between(1, 2)
+
+      result = file_bundle
+      proposal = chat_session.proposals.find_by!(slug: "client")
+      queries.clear
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+        ChatEpicProposalDependencyWirer.new(user: user).wire_for!(proposal)
+      end
+      expect(queries.count { |query| query[:name] == "EpicDependency Load" }).to eq(1)
+      expect(result.epic.dependencies.reload.map(&:unresolved_chat_proposal)).to match_array(cards)
+    end
+
+    it "retains a Job slug even when the same token also names an existing Epic" do
+      platform = Factories.epic(user: user, repository: repository)
+      upstream.update!(slug: "epic:#{platform.id}")
+      response = call_tool(epic: bundle.merge(depends_on: [ upstream.slug ]), jobs: children)
+      expect(response[:result][:isError]).to be_falsey
+      expect(Mcp::Tools.proposal_payload(chat_session.proposals.find_by!(slug: "client"))).to include(
+        depends_on_epic_ids: [ platform.id ], depends_on_proposal_slugs: [], dependency_requirements: [ rollout.stringify_keys ]
+      )
+
+      job = file_upstream
+      expect(file_bundle.epic.dependencies.reload).to contain_exactly(
+        have_attributes(depends_on_epic: platform, satisfaction_mode: "success"),
+        have_attributes(depends_on_job: job, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+      )
+    end
+
+    it "keeps Epic tokens separate from Job slugs and mixes cleanup, rollout and legacy gates" do
+      other = chat_session.proposals.create!(slug: "platform", title: "Platform", body: "Build.", kind: "epic")
+      failed = Factories.job_record(repository: repository, user: user, state: "closed", closure_reason: "cancelled")
+      legacy = Factories.job_record(repository: repository, user: user, issue_number: 94)
+      response = call_tool(epic: bundle.merge(
+        depends_on_proposal_slugs: [ other.slug ], depends_on_job_ids: [ legacy.id, failed.id ],
+        dependency_requirements: [ rollout, { job_id: failed.id, satisfaction_mode: "closed" } ]
+      ), jobs: children)
+      expect(response_payload(response)).to include(depends_on_proposal_slugs: [ other.slug ], dependency_requirements: include(rollout))
+      result = file_bundle
+      expect(result.epic.dependencies.reload).to contain_exactly(
+        have_attributes(unresolved_chat_proposal: other, satisfaction_mode: "success"),
+        have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "deployment_stage"),
+        have_attributes(depends_on_job: legacy, satisfaction_mode: "success"),
+        have_attributes(depends_on_job: failed, satisfaction_mode: "closed", dependency_succeeded?: true)
+      )
+      upstream.update!(state: "withdrawn", withdrawn_at: Time.current)
+      expect(result.epic.dependencies.pending.find_by!(unresolved_chat_proposal: upstream)).not_to be_dependency_succeeded
+    end
+
+    [ true, false ].each do |upstream_first|
+      it "releases children only on cross-repository production delivery (upstream first: #{upstream_first})" do
+        target = Factories.epic(user: user, repository: repository, state: "in_progress")
+        response = call_tool(epic: bundle.merge(epic_id: target.id), jobs: children)
+        expect(response[:result][:isError]).to be_falsey
+        job = file_upstream if upstream_first
+        result = file_bundle
+        child = result.jobs.sole
+        expect(child.reload).to be_blocked_by_epic
+        job ||= file_upstream
+        gate = target.dependencies.reload.sole
+        expect(gate).to have_attributes(depends_on_job: job, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+        job.update!(state: "closed", closure_reason: "pr_merged", landed_sha: "a" * 40)
+        job.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.current)
+        expect(target.reload).not_to be_landing_dependencies_satisfied
+        expect(child.reload).to be_blocked_by_epic
+        expect(child.workflows).to be_empty
+        job.deployment_stage_statuses.create!(stage_name: "production", reached_at: Time.current)
+        expect(target.reload).to be_landing_dependencies_satisfied
+        expect(child.reload).not_to be_blocked_by_epic
+        expect(child.workflows).not_to be_empty
+      end
+    end
+
+    it "rejects the wrong kind, unknown stages and duplicate targets after slug resolution" do
+      other = chat_session.proposals.create!(slug: "platform", title: "Platform", body: "Build.", kind: "epic")
+      job = file_upstream
+      [
+        [ [ { proposal_slug: other.slug } ], "must reference a Job" ],
+        [ [ rollout.merge(required_deployment_stage_name: "missing") ], "not configured" ],
+        [ [ rollout, { job_id: job.id } ], "duplicate dependency" ]
+      ].each do |entries, error|
+        response = call_tool(epic: bundle.merge(dependency_requirements: entries), jobs: children)
+        expect(response.dig(:result, :content, 0, :text)).to include(error)
+        expect(chat_session.proposals.find_by(slug: "client")).to be_nil
+      end
+    end
+
+    it "rolls back upstream filing if the stage disappears before resolution" do
+      call_tool(epic: bundle, jobs: children)
+      gate = file_bundle.epic.dependencies.sole
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
+        RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: nil)
+      )
+      expect { file_upstream }.to raise_error(ArgumentError, /deployment_stages/)
+      expect(gate.reload).to be_pending
+      expect(upstream.reload).to be_proposed
+    end
+  end
+
   it "stores mixed child priorities and defaults omitted priorities to medium" do
     response = call_tool(
       epic: {
@@ -474,6 +626,31 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     expect(response[:result][:isError]).to be_truthy
     expect(response.dig(:result, :content, 0, :text)).to include("write access")
     expect(collaborator_chat.proposals.find_by(slug: "read-only-bundle")).to be_nil
+  end
+
+  it "shows automatic sibling success on the Epic card and in both proposal tools" do
+    response = call_tool(
+      epic: { slug: "release", title: "Release", description: "Ship both changes." },
+      jobs: [
+        { slug: "api", title: "API", description: "Build API." },
+        { slug: "ui", title: "UI", description: "Build client." }
+      ]
+    )
+    gate = { proposal_slug: "api", satisfaction_mode: "success" }
+    expect(response_payload(response).fetch(:child_jobs)).to include(
+      include(slug: "ui", dependency_requirements: [ gate ])
+    )
+    child = chat_session.proposals.find_by!(slug: "ui")
+    expect(child.dependency_requirements).to eq([ gate.stringify_keys ])
+
+    # Existing bundles may have just the relation, without a stored mode.
+    child.update!(dependency_requirements: [])
+    card = App::ChatMessagePayload.proposal(child.parent_proposal, chat_session: chat_session, repository: repository)
+    expect(card.fetch(:children)).to include(include(slug: "ui", dependency_requirements: [ gate.stringify_keys ]))
+    list = Mcp::Tools::ListProposalsTool.call(server_context: { chat_session: chat_session })
+    expect(JSON.parse(list.content.first.fetch(:text)).fetch("proposals")).to include(
+      include("slug" => "ui", "dependency_requirements" => [ gate.stringify_keys ])
+    )
   end
 
   it "defaults omitted sibling dependencies to a straight chain in jobs array order" do
@@ -1389,28 +1566,48 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     )
   end
 
-  it "rejects deployment-stage requirements for same-card sibling proposals" do
-    stub_deployment_stage("staging")
-
+  it "resolves an explicit sibling in the submitted bundle alongside an external rollout and a failed cleanup target" do
+    stub_deployment_stage("production")
+    upstream = chat_session.proposals.create!(slug: "external", title: "Deploy", body: "Ship.", kind: "job")
+    failed = Factories.job_record(user: user, repository: repository, issue_number: 7, state: "closed", closure_reason: "cancelled")
     response = call_tool(
-      epic: { slug: "epic", title: "Epic", description: "Desc.", target_repo: repository.slug },
+      epic: { slug: "bundle", title: "Bundle", description: "Build." },
       jobs: [
-        { slug: "api", target_repo: repository.slug, title: "API", description: "Build API." },
-        {
-          slug: "ui",
-          target_repo: repository.slug,
-          title: "UI",
-          description: "Build UI.",
-          dependency_requirements: [
-            { proposal_slug: "api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "staging" }
-          ]
-        }
+        { slug: "api", title: "API", description: "Build API." },
+        { slug: "ui", title: "UI", description: "Build UI.", dependency_requirements: [
+          { proposal_slug: "api", satisfaction_mode: "success" },
+          { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" },
+          { job_id: failed.id, satisfaction_mode: "closed" }
+        ] }
       ]
     )
+    expect(response[:result][:isError]).to be_falsey
+    expect(JobDependency.count).to eq(0)
+    ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "bundle"))
+    ui = chat_session.proposals.find_by!(slug: "ui").job
+    expect(ui.dependencies).to contain_exactly(
+      have_attributes(depends_on_job: chat_session.proposals.find_by!(slug: "api").job, satisfaction_mode: "success"),
+      have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production"),
+      have_attributes(depends_on_job: failed, satisfaction_mode: "closed")
+    )
+  end
 
-    expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("cannot use deployment-stage gating for unresolved sibling proposal api")
-    expect(chat_session.proposals.count).to eq(0)
+  %w[deployment_stage landed closed].each do |mode|
+    it "explains why a #{mode} gate on an open sibling would deadlock the train" do
+      requirement = { proposal_slug: "api", satisfaction_mode: mode }
+      requirement[:required_deployment_stage_name] = "staging" if mode == "deployment_stage"
+      response = call_tool(
+        epic: { slug: "epic", title: "Epic", description: "Desc.", target_repo: repository.slug },
+        jobs: [
+          { slug: "api", title: "API", description: "Build API." },
+          { slug: "ui", title: "UI", description: "Build UI.", dependency_requirements: [ requirement ] }
+        ]
+      )
+
+      expect(response[:result][:isError]).to be(true)
+      expect(response[:result][:content].first[:text]).to include("api shares this Epic’s merge train", mode)
+      expect(chat_session.proposals.count).to eq(0)
+    end
   end
 
   it "rejects unknown job depends_on_job_ids without creating proposals" do

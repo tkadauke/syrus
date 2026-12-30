@@ -209,6 +209,17 @@ en:
         terminal_states_mutually_exclusive: "an override cannot be both consumed and invalidated"
 
   services:
+    proposal_dependencies:
+      tracking_disabled: "requires deployment_stages to be configured for the upstream repository"
+      unknown_stage: "is not configured for the upstream repository"
+      reserved_epic_slug: "%{slug} is reserved for a filed Epic. Choose another Epic proposal slug."
+      own_child: "An Epic cannot depend on its own child Jobs."
+      mode_invalid: "%{target} satisfaction_mode must be one of: %{modes}"
+      stage_required: "%{target} required_deployment_stage_name is required for deployment-stage dependencies"
+      stage_unexpected: "%{target} required_deployment_stage_name is only allowed for deployment-stage dependencies"
+      same_train: "%{target} shares this Epic’s merge train. Waiting for %{mode} would block the train from landing. Use success or split the work into separate Epics."
+      unavailable: "Dependency %{target} is missing or inaccessible. Check access and update the dependency before filing."
+      invalid: "Cannot apply %{mode} (%{stage}) for %{target}. %{reason}"
     force_push:
       remote_holds_unrebased_work: "force_push: remote branch holds work this rebase does not carry"
     recovery_decision:

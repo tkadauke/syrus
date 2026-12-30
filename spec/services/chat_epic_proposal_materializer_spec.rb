@@ -46,6 +46,69 @@ RSpec.describe ChatEpicProposalMaterializer do
     )
   end
 
+  it "keeps filed Epic IDs intact when a legacy Epic slug matches a numeric token" do
+    token = "epic:#{Factories.epic(user: user, repository: repository).id}"
+    legacy = epic_proposal
+    legacy.update_column(:slug, token)
+    child_for(legacy, "publish")
+    downstream = chat_session.proposals.create!(kind: "epic", slug: "client", title: "Client", body: "Build.",
+      epic_depends_on_tokens: JSON.generate([ token ]))
+
+    described_class.new(user: user).file!(legacy)
+
+    expect(downstream.reload.epic_dependency_tokens).to eq([ token ])
+  end
+
+  it "checks visibility once per owner and loads existing Job edges together across waiting Epics" do
+    card = child_for(epic_proposal, "api")
+    epics = Array.new(3) { Factories.epic(user: user, repository: repository) }
+    epics.each { |epic| EpicDependency.create!(epic: epic, unresolved_chat_proposal: card, satisfaction_mode: "landed") }
+    job = Factories.job_record(user: user, repository: repository)
+    existing = EpicDependency.create!(epic: epics.first, depends_on_job: job, satisfaction_mode: "landed")
+    card.update!(job: job, state: "confirmed")
+
+    allow(Job).to receive(:visible_to).and_call_original
+    lookups = []
+    record = lambda do |event|
+      sql = event.payload[:sql]
+      lookups << sql if sql.match?(/SELECT .*FROM .epic_dependencies. WHERE .*depends_on_job_id. =/i)
+    end
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+      ChatEpicProposalDependencyWirer.new(user: user).resolve_confirmed_proposal!(card)
+    end
+
+    expect(Job).to have_received(:visible_to).with(user).once
+    expect(lookups.size).to eq(1)
+    gates = EpicDependency.where(epic: epics)
+    expect(gates).to include(existing)
+    expect(gates.map(&:epic_id)).to match_array(epics.map(&:id))
+    expect(gates).to all(have_attributes(depends_on_job: job, satisfaction_mode: "landed"))
+  end
+
+  it "resolves a whole-Epic landed requirement on another bundle's child exactly once" do
+    publisher = chat_session.proposals.create!(slug: "publisher", title: "Publish", body: "Publish.", kind: "epic")
+    api = child_for(publisher, "api")
+    consumer = epic_proposal
+    consumer.update!(dependency_requirements: [ { proposal_slug: api.slug, satisfaction_mode: "landed" } ])
+    depend_on(consumer, api)
+    child_for(consumer, "client")
+    filer = described_class.new(user: user)
+    epic = filer.file!(consumer).epic
+    gate = epic.dependencies.sole
+    expect(gate).to be_pending
+
+    upstream = filer.file!(publisher).jobs.sole
+    wirer = ChatEpicProposalDependencyWirer.new(user: user)
+    wirer.resolve_confirmed_proposal!(api.reload)
+    wirer.wire_for!(consumer.reload)
+    expect(epic.dependencies.reload.sole).to eq(gate)
+    expect(gate.reload).to have_attributes(depends_on_job: upstream, satisfaction_mode: "landed")
+    upstream.update!(state: "closed", closure_reason: "pr_merged")
+    expect(gate.reload).not_to be_dependency_succeeded
+    upstream.update!(landed_sha: "a" * 40)
+    expect(gate.reload).to be_dependency_succeeded
+  end
+
   it "materializes the Epic, child Jobs, and sibling Job dependencies in one transaction" do
     proposal = epic_proposal
     prerequisite_epic = Factories.epic(user: user, repository: repository)
@@ -750,6 +813,30 @@ RSpec.describe ChatEpicProposalMaterializer do
       }.to raise_error(ArgumentError, /requires deployment_stages to be configured/)
     }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
     expect(proposal.reload).to be_proposed
+  end
+
+  %w[landed closed].each do |mode|
+    it "keeps a pending #{mode} gate through resolution and evaluates a failed upstream by mode" do
+      upstream = chat_session.proposals.create!(slug: "upstream", title: "Upstream", body: "Build.", kind: "job")
+      bundle = epic_proposal
+      child = child_for(bundle, "consumer")
+      child.update!(dependency_requirements: [ { proposal_slug: upstream.slug, satisfaction_mode: mode } ])
+      depend_on(child, upstream)
+
+      described_class.new(user: user).file!(bundle)
+      gate = child.reload.job.dependencies.sole
+      expect(gate).to have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: mode)
+      expect(gate).not_to be_execution_dependency_satisfied
+
+      ChatProposalFiler.new(user: user, repository: repository).file!([ upstream ])
+      upstream.reload.job.update_columns(state: "implemented", branch_name: "feature", pr_number: 42)
+      upstream.job.runs.first!.update!(head_sha: "b" * 40)
+      expect(gate.reload).to have_attributes(depends_on_job: upstream.job, satisfaction_mode: mode)
+      expect(child.job.reload).not_to be_stack_ready_for_execution
+      upstream.job.update_columns(state: "closed", closure_reason: "cancelled")
+      expect(gate.reload.execution_dependency_satisfied?).to eq(mode == "closed")
+      expect(gate.dependency_terminal_unsuccessful_for_execution?).to eq(mode == "landed")
+    end
   end
 
   it "creates pending Job dependencies for unresolved cross-card Job proposal references" do

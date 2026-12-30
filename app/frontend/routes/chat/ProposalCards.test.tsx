@@ -938,9 +938,10 @@ describe("ProposalCard layout", () => {
             state_label: "Proposed",
             proposed: true,
             repository_slug: "tkadauke/syrus",
-            dependencies: [],
+            dependencies: ["first-child"],
             depends_on_job_ids: [1],
             dependency_requirements: [
+              { proposal_slug: "first-child", satisfaction_mode: "success" },
               {
                 job_id: 1,
                 satisfaction_mode: "deployment_stage",
@@ -959,6 +960,7 @@ describe("ProposalCard layout", () => {
 
     fireEvent.click(screen.getByText("Child"))
 
+    expect(screen.getByText("mode: success").parentElement).toHaveTextContent("first-child")
     expect(screen.getByText("mode: deployment stage · stage: staging")).toBeInTheDocument()
   })
 
@@ -1127,6 +1129,107 @@ describe("ProposalCard routing", () => {
     const confirmButton = screen.getByRole("button", { name: "Confirm proposal and implement" })
     expect(confirmButton).toHaveTextContent("Implement")
     expect(screen.queryByRole("button", { name: "Confirm proposal and investigate" })).not.toBeInTheDocument()
+  })
+
+  it.each(["job", "epic", "child_job"])("saves mixed %s modes and drops deleted edges and obsolete stages", async (kind) => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(mediaPayload)))
+    renderProposalEditModal(
+      proposal({
+        kind,
+        epic_bundle: kind === "epic",
+        dependency_slugs: ["publish", "old"],
+        depends_on_job_ids: [11, 12],
+        dependency_requirements: [
+          { proposal_slug: "publish", satisfaction_mode: "success" },
+          { proposal_slug: "old", satisfaction_mode: "closed" },
+          { job_id: 11, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "staging" },
+          { job_id: 12, satisfaction_mode: "landed" }
+        ]
+      })
+    )
+    expect(screen.getByRole("button", { name: "Remove JOB-11" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Mode for JOB-12")).toHaveValue("landed")
+    expect(screen.getByLabelText("Upstream deployment stage for JOB-11")).toHaveValue("staging")
+    fireEvent.change(screen.getByLabelText("Mode for JOB-11"), { target: { value: "closed" } })
+    expect(screen.queryByLabelText("Upstream deployment stage for JOB-11")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Remove old" }))
+    fireEvent.change(screen.getByLabelText("Mode for publish"), { target: { value: "deployment_stage" } })
+    const stage = screen.getByLabelText("Upstream deployment stage for publish")
+    expect(stage).toBeInvalid()
+    fireEvent.change(stage, { target: { value: "production" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => {
+      const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
+      expect(JSON.parse(String(patch?.[1]?.body)).proposal.dependency_requirements).toEqual([
+        { job_id: 11, satisfaction_mode: "closed" },
+        { job_id: 12, satisfaction_mode: "landed" },
+        { proposal_slug: "publish", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ])
+    })
+  })
+
+  it("keeps the rejected stage editable and shows the upstream validation error", async () => {
+    const message = "The release Job in acme/api has no canary stage."
+    vi.spyOn(window, "fetch").mockImplementation((_, init) =>
+      Promise.resolve(init?.method === "PATCH" ? jsonResponse({ error: { code: "validation_failed", message } }, 422) : jsonResponse(mediaPayload))
+    )
+    renderProposalEditModal(proposal({ dependency_slugs: ["release"] }))
+    fireEvent.change(screen.getByLabelText("Mode for release"), { target: { value: "deployment_stage" } })
+    const stage = screen.getByLabelText("Upstream deployment stage for release")
+    fireEvent.change(stage, { target: { value: "canary" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
+    expect(stage).toHaveValue("canary")
+  })
+
+  it("keeps a resolved Epic separate from a Job with the same slug on the card and in edits", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(mediaPayload)))
+    const card = proposal({
+      kind: "epic",
+      epic_bundle: true,
+      has_dependencies: true,
+      dependency_slugs: ["epic:42"],
+      depends_on_epic_ids: [42],
+      dependencies: [
+        { slug: "epic:42", title: "Publish", state: "proposed", confirmed: false },
+        { epic_id: 42, slug: "epic:42", title: "EPIC-42", display_label: "EPIC-42", state: "open", confirmed: true, materialized_path: "/epics/42" }
+      ],
+      dependency_requirements: [{ proposal_slug: "epic:42", satisfaction_mode: "landed" }]
+    })
+    renderProposalCard(card)
+    expect(screen.getByText("mode: landed").parentElement).toHaveTextContent("Publish")
+    expect(screen.getByRole("link", { name: "EPIC-42" })).toHaveAttribute("href", "/epics/42")
+    cleanup()
+
+    renderProposalEditModal(card)
+    expect(screen.getByLabelText("Mode for epic:42")).toHaveValue("landed")
+    expect(screen.getByText("Publish")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Remove epic:42" }))
+    expect(screen.getByRole("button", { name: "Remove EPIC-42" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => {
+      const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
+      expect(JSON.parse(String(patch?.[1]?.body)).proposal).toMatchObject({
+        dependency_slugs: [],
+        dependency_requirements: [],
+        depends_on_epic_ids: [42]
+      })
+    })
+  })
+
+  it("offers success for a new unfiled Job on a whole Epic and leaves Epic targets alone", async () => {
+    vi.spyOn(window, "fetch").mockImplementation((input) =>
+      Promise.resolve(
+        jsonResponse(
+          String(input).includes("proposals/search") ? { proposals: [{ id: 91, slug: "api", title: "Publish API", job_target: true }] } : mediaPayload
+        )
+      )
+    )
+    renderProposalEditModal(proposal({ kind: "epic", epic_bundle: true, dependency_slugs: ["earlier-epic"] }))
+    expect(screen.queryByLabelText("Mode for earlier-epic")).toBeNull()
+    fireEvent.change(screen.getByPlaceholderText("Search proposals"), { target: { value: "api" } })
+    fireEvent.click(await screen.findByText("Publish API"))
+    expect(screen.getByLabelText("Mode for api")).toHaveValue("success")
   })
 
   it("lets operators choose backlog routing before confirming a direct Job proposal", async () => {

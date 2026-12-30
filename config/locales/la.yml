@@ -179,6 +179,17 @@ la:
         terminal_states_mutually_exclusive: "exceptio simul consumpta et infirmata esse non potest"
 
   services:
+    proposal_dependencies:
+      tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
+      unknown_stage: "in repositorio priore definitus non est"
+      reserved_epic_slug: "%{slug} Epico iam condito reservatur. Aliud nomen breve pro Epico proposito elige."
+      own_child: "Epicum a suis ipsius operibus pendere non potest."
+      mode_invalid: "Pro %{target} satisfaction_mode unum ex his esse debet: %{modes}"
+      stage_required: "Pro %{target} nomen gradus instruendi (required_deployment_stage_name) requiritur."
+      stage_unexpected: "Pro %{target} required_deployment_stage_name tantum in modo deployment_stage licet."
+      same_train: "%{target} cum hoc Epic simul integratur. Exspectatio %{mode} integrationem impediret. Utere success aut opus in plura Epics divide."
+      unavailable: "Dependentia %{target} deest aut adiri nequit. Aditum verifica et dependentiam ante submissionem corrige."
+      invalid: "%{mode} (%{stage}) pro %{target} adhiberi nequit. %{reason}"
     force_push:
       remote_holds_unrebased_work: "force_push: ramus remotus opus continet quod haec rebasis non fert"
     recovery_decision:

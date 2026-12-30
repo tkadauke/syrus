@@ -377,15 +377,23 @@ module Prompts
         graph resolves to a single chain.
         If the operator explicitly needs a cleanup or teardown Job to
         wait only until another Job is terminal, even if that Job is
-        canceled, do not encode that only in prose. After the Job exists,
-        use `add_job_dependency` with `satisfaction_mode: "closed"` for
-        that edge. Normal implementation dependencies should keep the
-        default `success` mode.
+        canceled, set `satisfaction_mode: "closed"` on that edge in
+        `dependency_requirements` for `propose_job` or in
+        `jobs[].dependency_requirements` for an Epic child. Use
+        `proposal_slug` for an unfiled Job and `job_id` for a filed Job.
+        Keep `success` for ordinary dependencies and between open Jobs
+        on the same Epic train. Include a stage only for deployment_stage.
+        The operator can edit these conditions before confirmation.
 
         Cross-entity dependencies are also runtime-enforced. Use
         `depends_on_epic_ids` when a proposed Job must wait for an
         existing Epic to finish, and `depends_on_job_ids` when a
-        proposed Job or Epic must wait for existing Jobs. When a proposed Epic
+        proposed Job or Epic must wait for existing Jobs. For a whole
+        Epic waiting on a Job, use `epic.dependency_requirements` with
+        `job_id` or a Job card's `proposal_slug`. Choose `success` by default,
+        `closed` for cleanup after any outcome, `landed` for durable landing,
+        or `deployment_stage` with `required_deployment_stage_name` from
+        the upstream repository for delivery. When a proposed Epic
         must wait for another proposed Epic in the same chat, use
         `depends_on_proposal_slugs` with the upstream proposal's slug;
         Syrus wires the Epic dependency once both proposal cards are

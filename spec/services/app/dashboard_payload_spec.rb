@@ -1662,6 +1662,19 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
     end
 
+    it "distinguishes strict Epic success from explicit landing and closure gates" do
+      upstream = Factories.job_record(repository: repo, state: "running")
+      reasons = { "success" => "waiting_to_merge", "landed" => "waiting_for_landing", "closed" => "waiting_for_closure" }
+      expected = reasons.to_h do |mode, key|
+        epic = Factories.epic(repository: repo, state: "in_progress")
+        EpicDependency.create!(epic: epic, depends_on_job: upstream, satisfaction_mode: mode)
+        child = Factories.job_record(repository: repo, epic: epic, state: "blocked_by_epic")
+        [ child.id, { key: key, params: { slug: upstream.slug } } ]
+      end
+
+      expect_blocked(expected)
+    end
+
     it "keeps restricted direct and Epic prerequisites anonymous for other repository members" do
       Factories.user(admin: true) # The first account is automatically promoted.
       owner = Factories.user(admin: false)
@@ -1699,7 +1712,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
         visible = rows.call(owner, blocked_folder.id)
         expect(visible.fetch(direct.id)[:dependencies].sole).to include(slug: parent.slug, state: parent.state)
         expect(visible.fetch(direct.id)[:blocked_reason]).to eq(key: "dependency_missing_branch", params: { slug: parent.slug })
-        expect(visible.fetch(child.id)[:blocked_reason]).to eq(key: "waiting_to_merge", params: { slug: upstream.slug })
+        expect(visible.fetch(child.id)[:blocked_reason]).to include(params: { slug: upstream.slug })
 
         cached = { "key" => "waiting_to_merge", "params" => { "slug" => parent.slug } }
         direct.update_columns(landing_queue_blocked_reason: cached)

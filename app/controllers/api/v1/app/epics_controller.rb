@@ -416,7 +416,7 @@ module Api
             RepoDeploymentStagesReader.for_repository(epic.repository)
           end
           dependency_records = EpicDependency.effective(
-            epic.dependencies.includes(:depends_on_epic, :depends_on_job).to_a
+            epic.dependencies.includes(:depends_on_epic, :unresolved_chat_proposal, depends_on_job: :deployment_stage_statuses).to_a
           )
           dependent_records = EpicDependency.effective(
             epic.dependent_links.includes(epic: :repository).to_a
@@ -502,12 +502,31 @@ module Api
           { available: Unlanding::Eligibility.enabled?, state: state, rollback_job: rollback && { id: rollback.id, slug: rollback.slug, state: rollback.state, path: job_path(rollback), pr_number: rollback.pr_number, pr_url: rollback.pr_number && "https://github.com/#{rollback.repository.slug}/pull/#{rollback.pr_number}" } }
         end
 
+        JOB_GATE_REASONS = {
+          "success" => "waiting_to_merge",
+          "closed" => "waiting_for_closure",
+          "landed" => "waiting_for_landing",
+          "deployment_stage" => "waiting_for_deployment_stage"
+        }.freeze
+
         def epic_blocked_reason(dependency)
           return nil unless dependency
 
+          hidden = { key: "stack_dependencies_not_ready" }
+          if dependency.pending?
+            cards = ChatProposal.visible_dependency_targets(Current.user, chats: Current.user.accessible_chat_sessions.active)
+            return hidden unless cards.exists?(id: dependency.unresolved_chat_proposal_id)
+
+            proposal = dependency.unresolved_chat_proposal
+            key = proposal.proposed? ? "waiting_for_proposal" : "unavailable_proposal"
+            return { key: key, params: { slug: proposal.slug } }
+          end
+
           if dependency.depends_on_job_id.present?
-            job = dependency.depends_on_job
-            return { key: "waiting_to_merge", params: { slug: job.slug } }
+            return hidden unless Job.visible_to(Current.user).exists?(id: dependency.depends_on_job_id)
+
+            params = { slug: dependency.depends_on_job.slug, stage: dependency.required_deployment_stage_name }.compact
+            return { key: JOB_GATE_REASONS.fetch(dependency.satisfaction_mode), params: params }
           end
 
           { key: "waiting_epic_to_complete", params: { number: dependency.depends_on_epic.number } }

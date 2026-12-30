@@ -30,6 +30,7 @@ import { translateBlockedReason } from "../lib/translateBlockedReason"
 import { workflowSlug } from "../lib/slugs"
 import { Button } from "../components/Button"
 import { Input } from "../components/Input"
+import { DependencyPicker } from "./jobDetail/DependencyPicker"
 import { Modal } from "../components/Modal"
 import { Select } from "../components/Select"
 import {
@@ -2379,10 +2380,6 @@ function PrCheckAttributionDetail({ attribution }: { attribution: JobPrCheckAttr
 // is `running`, so the one banner that would have explained the wait was the
 // one surface guaranteed not to show it. The gate is now the block itself.
 const MAIN_HEALTH_REASONS = ["main_branch_health", "main_branch_broken"]
-const EPIC_DEPENDENCY_OPTION_CLASS =
-  "block w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-200 dark:hover:bg-gray-800"
-const EPIC_DEPENDENCY_NO_MATCHES_CLASS =
-  "absolute left-0 right-0 top-full z-20 mt-1 rounded border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-400 shadow-lg dark:border-gray-700 dark:bg-gray-900 dark:text-gray-500"
 const ATTACHMENT_REMOVE_BUTTON_CLASS =
   "absolute right-2 top-2 rounded border border-red-200 bg-white px-2 py-1 text-xs text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-gray-950 dark:text-red-300 dark:hover:bg-red-950/40"
 
@@ -2532,27 +2529,23 @@ function JobOwnerLabel({ payload, command, prefix }: { payload: JobDetailPayload
 
 function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPayload; command: ReturnType<typeof useJobCommand> }) {
   const { t } = useT("jobs")
-  const count = payload.unsatisfied_dependencies.length
-  const deploymentStageNames = deploymentStageDependencyNames(payload.unsatisfied_dependencies)
-  const deploymentStageTargets = deploymentStageDependencyTargets(t, payload.unsatisfied_dependencies)
-  const hasSameEpicDependency =
-    deploymentStageNames.length === 0 &&
-    payload.job.epic_id != null &&
-    payload.unsatisfied_dependencies.some((dependency) => dependency.depends_on_job?.epic_id === payload.job.epic_id)
+  const blockers = payload.unsatisfied_dependencies
+  const count = blockers.length
+  const hasOrphan = blockers.some((dependency) => dependency.unresolved_ref_state === "orphaned")
   return (
     <Notice tone="warning">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="font-medium">{t("blocked_on", { count })}</span>
-          <span className="ml-2 inline-flex flex-wrap gap-x-2 gap-y-1">
-            {payload.unsatisfied_dependencies.map((dependency, index) => (
-              <span key={dependency.id}>
-                {index > 0 ? <span className="mr-2">,</span> : null}
+          <ul className={hasOrphan ? "my-2 list-disc space-y-1 pl-5 break-words" : "ml-2 inline-flex flex-wrap gap-x-2 gap-y-1"}>
+            {blockers.map((dependency, index) => (
+              <li key={dependency.id}>
                 <DependencyLink dependency={dependency} />
-              </span>
+                {!hasOrphan && index < count - 1 ? "," : null}
+              </li>
             ))}
-          </span>
-          <span className="ml-1">{dependencyBlockerMessage(t, { count, deploymentStageNames, deploymentStageTargets, hasSameEpicDependency })}</span>
+          </ul>
+          {hasOrphan ? <p>{t("blocked_orphaned_dependency")}</p> : <span className="ml-1">{dependencyBlockerMessage(t, blockers, payload.job.epic_id)}</span>}
         </div>
         {payload.actions.can_override_dependencies ? (
           <CommandButton
@@ -2568,21 +2561,10 @@ function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPaylo
   )
 }
 
-function dependencyBlockerMessage(
-  t: ReturnType<typeof useT>["t"],
-  {
-    count,
-    deploymentStageNames,
-    deploymentStageTargets,
-    hasSameEpicDependency
-  }: {
-    count: number
-    deploymentStageNames: string[]
-    deploymentStageTargets: string[]
-    hasSameEpicDependency: boolean
-  }
-) {
+function dependencyBlockerMessage(t: ReturnType<typeof useT>["t"], dependencies: JobDependency[], epicId?: number | null) {
+  const deploymentStageNames = deploymentStageDependencyNames(dependencies)
   if (deploymentStageNames.length > 0) {
+    const deploymentStageTargets = deploymentStageDependencyTargets(t, dependencies)
     if (deploymentStageTargets.length > 0) {
       return t(deploymentStageTargets.length === 1 ? "blocked_auto_start_deployment_stage_target_one" : "blocked_auto_start_deployment_stage_target_other", {
         targets: deploymentStageTargets.join(", ")
@@ -2593,9 +2575,15 @@ function dependencyBlockerMessage(
     })
   }
 
-  if (hasSameEpicDependency) return t("blocked_auto_start_same_epic")
+  if (dependencies.some((dependency) => dependency.satisfaction_mode === "closed" || dependency.unresolved_ref_kind === "proposal")) {
+    return t("blocked_dependency_requirements")
+  }
 
-  return count === 1 ? t("blocked_auto_start_one") : t("blocked_auto_start_other")
+  if (epicId != null && dependencies.some((dependency) => dependency.depends_on_job?.epic_id === epicId)) {
+    return t("blocked_auto_start_same_epic")
+  }
+
+  return dependencies.length === 1 ? t("blocked_auto_start_one") : t("blocked_auto_start_other")
 }
 
 function deploymentStageDependencyTargets(t: ReturnType<typeof useT>["t"], dependencies: JobDependency[]) {
@@ -2787,9 +2775,6 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
   const jobDependencyOptions = dependencyOptions.data?.dependency_target_options ?? payload.dependency_target_options
   const epicDependencyOptions = dependencyOptions.data?.epic_dependency_target_options ?? payload.epic_dependency_target_options
 
-  const trimmedQuery = query.trim()
-  const filteredOptions = jobDependencyOptions
-
   const trimmedEpicQuery = epicQuery.trim()
   const filteredEpicOptions =
     trimmedEpicQuery.length > 0
@@ -2866,6 +2851,9 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                     {dependency.satisfaction_mode === "landed" ? (
                       <span className="text-xs text-gray-500 dark:text-gray-400">{t("dependency_waits_for_landing")}</span>
                     ) : null}
+                    {dependency.satisfaction_mode === "closed" && !epicTarget ? (
+                      <span className="text-xs text-gray-500 dark:text-gray-400">{t("dependency_waits_for_closure")}</span>
+                    ) : null}
                     {!dependency.succeeded ? <TonePill tone="amber">{t("dependency_not_yet_satisfied")}</TonePill> : null}
                   </span>
                   {payload.actions.can_manage_execution && dependency.manual && !epicTarget ? (
@@ -2908,91 +2896,27 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
           <p className="mt-2 text-gray-400 dark:text-gray-500">{t("section_no_dependencies")}</p>
         )}
         {payload.actions.can_manage_execution && addingDependency ? (
-          <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <label className="block text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-              {t("dependency_search_label")}
-              <div className="relative mt-1">
-                <Input
-                  aria-autocomplete="list"
-                  autoFocus
-                  className="normal-case"
-                  disabled={command.isPending}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t("dependency_search_placeholder")}
-                  type="search"
-                  value={query}
-                />
-                {filteredOptions.length > 0 ? (
-                  <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-900">
-                    {filteredOptions.map((option) => (
-                      <button
-                        className={EPIC_DEPENDENCY_OPTION_CLASS}
-                        disabled={command.isPending}
-                        key={option.value}
-                        onClick={() => choose(option.value)}
-                        type="button"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : trimmedQuery.length > 0 ? (
-                  <div className={EPIC_DEPENDENCY_NO_MATCHES_CLASS}>{t("dependency_no_matches")}</div>
-                ) : null}
-              </div>
-            </label>
-            <button
-              className="mt-2 text-xs text-gray-500 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={command.isPending}
-              onClick={cancelAdding}
-              type="button"
-            >
-              {t("cancel")}
-            </button>
-          </div>
+          <DependencyPicker
+            label={t("dependency_search_label")}
+            noMatches={t("dependency_no_matches")}
+            query={query}
+            options={jobDependencyOptions}
+            disabled={command.isPending}
+            onQuery={setQuery}
+            onChoose={choose}
+            onCancel={cancelAdding}
+          />
         ) : payload.actions.can_manage_execution && addingEpicDependency ? (
-          <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <label className="block text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-              {t("epic_dependency_search_label")}
-              <div className="relative mt-1">
-                <Input
-                  aria-autocomplete="list"
-                  autoFocus
-                  className="normal-case"
-                  disabled={command.isPending}
-                  onChange={(event) => setEpicQuery(event.target.value)}
-                  placeholder={t("dependency_search_placeholder")}
-                  type="search"
-                  value={epicQuery}
-                />
-                {filteredEpicOptions.length > 0 ? (
-                  <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-900">
-                    {filteredEpicOptions.map((option) => (
-                      <button
-                        className="block w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-200 dark:hover:bg-gray-800"
-                        disabled={command.isPending}
-                        key={option.value}
-                        onClick={() => chooseEpic(option.value)}
-                        type="button"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : trimmedEpicQuery.length > 0 ? (
-                  <div className={EPIC_DEPENDENCY_NO_MATCHES_CLASS}>{t("epic_dependency_no_matches")}</div>
-                ) : null}
-              </div>
-            </label>
-            <button
-              className="mt-2 text-xs text-gray-500 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={command.isPending}
-              onClick={cancelAddingEpic}
-              type="button"
-            >
-              {t("cancel")}
-            </button>
-          </div>
+          <DependencyPicker
+            label={t("epic_dependency_search_label")}
+            noMatches={t("epic_dependency_no_matches")}
+            query={epicQuery}
+            options={filteredEpicOptions}
+            disabled={command.isPending}
+            onQuery={setEpicQuery}
+            onChoose={chooseEpic}
+            onCancel={cancelAddingEpic}
+          />
         ) : payload.actions.can_manage_execution ? (
           <div className="mt-3 flex flex-wrap gap-3 border-t border-gray-100 pt-3 dark:border-gray-800">
             <button className="text-xs font-medium text-brand hover:underline" onClick={() => setAddingDependency(true)} type="button">

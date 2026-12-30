@@ -1639,31 +1639,79 @@ already-existing Epic until a developer claims and elaborates that Epic.
 Proposal cards can also declare dependency edges up front, including Jobs
 blocked on existing Epics, Epics blocked on existing Jobs, and proposed Jobs
 blocked on specific Job proposals in other cards from the same chat session.
-Proposal-slug Job dependencies are temporary while a proposal cascade is being
-confirmed: Syrus promotes them to concrete Job dependencies when the referenced
-proposal creates a Job, and removes them if the referenced proposal is rejected,
-withdrawn, deleted, or confirmed without a Job so real Jobs do not stay queued
-behind stale proposal slugs.
+If you file the dependent Job first, it waits for the upstream proposal to
+become a Job. Syrus keeps the chosen dependency mode and stage when it
+connects the Jobs. If the proposal becomes unavailable, the dependency
+continues to block the filed Job.
 
-When a proposal is created, edited, or confirmed, Syrus rejects dependency
-targets that are already terminal and cannot satisfy the normal dependency
-gate, such as a Job closed as `cancelled` or an archived Epic. Successfully
-closed dependencies the closure registry marks successful, such as `pr_merged`,
-`external_pr_merged`, and `not_needed`, remain valid and do not block startup.
+Syrus checks each dependency against its chosen mode when you create, edit,
+or confirm a proposal. For example, a cancelled Job cannot satisfy `success`
+but can satisfy `closed`. A merged Job can satisfy `success` while a
+`deployment_stage` dependency still waits for the requested rollout.
+
 Proposal dependencies can also carry explicit wait modes. The default remains
 `success`, which may release execution from an implemented upstream PR before
 its final successful close. Choose `landed` when execution must wait for a Job
-to close with durable evidence that its change reached the landing branch;
+to close with durable evidence that its change reached the landing branch.
 An explicit successful `not_needed` close also satisfies this gate.
 Landed mode accepts Job targets only, because Epic completion is not used as
 proof that one individual repository change landed. A proposal may instead
-declare a cleanup-style wait-until-closed gate or a deployment-stage gate for an existing upstream Job
-whose repository declares that stage in `deployment_stages`. Syrus validates
-those stage names before the proposal is confirmed so a Job is not created with
-an impossible deployment gate.
-Manual dependency edits can also mark a cleanup or teardown gate as
-wait-until-closed. Those edges start once the target reaches any terminal close;
-normal implementation dependencies continue to require successful completion.
+declare a cleanup-style wait-until-closed gate or wait for a deployment stage.
+In Chat, you can choose each prerequisite by Job ID or proposal slug before
+confirming either card. Edit the Job, an individual Epic child, or the whole
+Epic to set the mode for each upstream Job. Leave **success** selected for
+ordinary prerequisites. Choose **deployment stage** to enter a stage name
+from the upstream repository. Changing the mode clears the stage. You can
+edit filed Epic prerequisites separately under **Epic dependencies**.
+Save to review the conditions on the card before confirming.
+When naming an Epic proposal, use a slug such as `release-api`.
+Syrus reserves `epic:<number>` for filed Epics.
+
+For example, a client Job can wait for an API proposal
+to reach production even when the two repositories have different stages.
+Syrus checks the upstream repository’s `deployment_stages` again when it
+connects the Jobs. If the stage disappeared, confirmation fails and the
+pending gate stays in place. Restore the stage or correct the dependency
+before retrying. Open children of one Epic land together, so use `success`
+between them and put work requiring a prior rollout in a separate Epic or Job.
+
+To make every child wait for an upstream Job, add a requirement to
+`epic.dependency_requirements` in `propose_epic_with_jobs`. This example
+makes a client Epic wait until the proposed API Job reaches production.
+
+```json
+{
+  "proposal_slug": "publish-api",
+  "satisfaction_mode":
+    "deployment_stage",
+  "required_deployment_stage_name":
+    "production"
+}
+```
+
+You can confirm either card first. A merge or a staging
+deployment leaves the Epic blocked. Use `job_id` for an existing Job.
+A bare `epic.depends_on_job_ids` entry still requires successful closure.
+Use `epic.depends_on_proposal_slugs` for upstream Epics. Withdrawing an
+unfiled Job leaves its filed dependent Epic blocked.
+Epic details show a generic blocker if you cannot view the upstream Job.
+For pending proposals, you need access to both the original chat and the
+target repository to see the proposal details.
+
+Withdrawing or rejecting an upstream proposal leaves every filed Job that
+depends on it blocked, including Jobs waiting for default success. Use
+`add_job_dependency` in Chat to add a replacement Job with the intended mode
+and stage. Then remove the unavailable proposal from the dependent Job’s
+dependency list. The Job stays blocked until you remove all unavailable
+dependencies and the remaining requirements are satisfied. Remove all references
+to the unavailable proposal before permanently deleting it or its chat.
+
+In **Dependencies**, choose **Cancel** above the search field or press
+**Escape** to close a Job or Epic search without adding a dependency.
+
+In the Job’s **Dependencies** list, you can see a `closed` requirement even
+before the upstream proposal becomes a Job. Use this mode for cleanup or
+teardown that can proceed after any closure, including failure or cancellation.
 Deployment-stage mode remains a stronger rollout gate after landing: it waits
 for the configured repository stage rather than merely for the landing SHA.
 Actions that need explicit approval, such as

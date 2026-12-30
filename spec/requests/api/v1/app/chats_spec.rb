@@ -5411,6 +5411,227 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body.dig("message")).to eq("Proposal updated.")
   end
 
+  it "edits a production gate before either cross-repository Job exists and resolves it on confirmation" do
+    sign_in_as(user)
+    consumer = Factories.repository(user: user, owner: "acme", name: "consumer")
+    chat = ChatSession.create!(user: user, repository: consumer)
+    upstream = chat.proposals.create!(repository: repository, slug: "release", title: "Release", body: "Publish.")
+    downstream = chat.proposals.create!(repository: consumer, slug: "consume", title: "Consume", body: "Use it.")
+    stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
+      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+    )
+    path = "/api/v1/app/chats/#{chat.id}/proposals"
+    gate = { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+    patch "#{path}/#{downstream.id}", params: { proposal: { dependency_requirements: [ gate ] } }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.dig("proposal", "dependency_requirements")).to eq([ gate.stringify_keys ])
+    expect([ upstream.reload.job, downstream.reload.job ]).to eq([ nil, nil ])
+
+    patch "#{path}/#{downstream.id}", params: {
+      proposal: { dependency_requirements: [ gate.merge(required_deployment_stage_name: "missing") ] }
+    }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.body).to include("release", "missing", repository.slug)
+    post "#{path}/#{downstream.id}/confirm"
+    expect(response).to have_http_status(:ok)
+    edge = downstream.reload.job.dependencies.sole
+    expect(edge.unresolved_chat_proposal).to eq(upstream)
+    post "#{path}/#{upstream.id}/confirm"
+    expect(response).to have_http_status(:ok)
+    expect(edge.reload).to have_attributes(depends_on_job: upstream.reload.job, satisfaction_mode: "deployment_stage",
+      required_deployment_stage_name: "production")
+  end
+
+  it "edits mixed whole-Epic gates independently of Epic prerequisites and drops removed gates" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    job = Factories.job_record(user: user, repository: repository)
+    chat.proposals.create!(slug: "publish", title: "Publish", body: "Publish.")
+    chat.proposals.create!(slug: "prepare", kind: "epic", title: "Prepare", body: "Prepare.")
+    epic = chat.proposals.create!(slug: "consume", kind: "epic", title: "Consume", body: "Consume.")
+    path = "/api/v1/app/chats/#{chat.id}/proposals/#{epic.id}"
+    landed = { job_id: job.id, satisfaction_mode: "landed" }
+    patch path, params: { proposal: { dependency_slugs: %w[prepare publish], depends_on_job_ids: [], dependency_requirements: [ landed ] } }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(epic.reload.epic_dependency_tokens).to eq([ "prepare" ])
+    expect(epic.dependency_requirements).to include("proposal_slug" => "publish", "satisfaction_mode" => "success")
+    closed = { proposal_slug: "publish", satisfaction_mode: "closed" }
+    patch path, params: { proposal: { dependency_requirements: [ closed ] } }, as: :json
+    expect(parse_body.dig("proposal", "dependency_requirements")).to contain_exactly(landed.stringify_keys, closed.stringify_keys)
+    patch path, params: { proposal: { dependency_slugs: [ "prepare" ], dependency_requirements: [ closed ] } }, as: :json
+    expect(epic.reload.dependency_requirements).to eq([ landed.stringify_keys ])
+    expect(epic.dependencies.pluck(:slug)).to eq([ "prepare" ])
+  end
+
+  it "rejects a legacy Epic slug that would read a filed Epic using the chat owner's access" do
+    private_epic = Factories.epic(user: user, repository: repository)
+    member = Factories.user(admin: false)
+    chat = ChatSession.create!(user: user, repository: repository)
+    chat.chat_participants.create!(user: member, role: "member")
+    expect(Epic.accessible_to(user)).to include(private_epic)
+    expect(Epic.accessible_to(member)).not_to include(private_epic)
+    upstream = chat.proposals.create!(kind: "epic", slug: "legacy", title: "Prepare", body: "Prepare.")
+    token = "epic:#{private_epic.id}"
+    upstream.update_column(:slug, token) # Existing proposals can predate the reserved slug validation.
+    downstream = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.")
+    sign_in_as(member)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{downstream.id}", params: {
+      proposal: { dependency_slugs: [ token ], depends_on_epic_ids: [] }
+    }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "message")).to include(token, "reserved")
+    expect(downstream.reload.epic_dependency_tokens).to be_empty
+    expect(downstream.dependencies).to be_empty
+  end
+
+  it "retains both prerequisites when a Job slug matches a resolved Epic token during another edit" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    token = "epic:#{Factories.epic(user: user, repository: repository).id}"
+    upstream = chat.proposals.create!(slug: token, title: "Publish", body: "Publish.")
+    gate = { "proposal_slug" => token, "satisfaction_mode" => "landed" }
+    epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate([ token ]), dependency_requirements: [ gate ])
+    epic.dependency_edges.create!(depends_on: upstream)
+    job = Factories.job_record(user: user, repository: repository)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{epic.id}", params: { proposal: {
+      dependency_requirements: [ { job_id: job.id, satisfaction_mode: "closed" } ]
+    } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(epic.reload.epic_dependency_tokens).to eq([ token ])
+    expect(epic.dependencies).to contain_exactly(upstream)
+    expect(epic.dependency_requirements).to contain_exactly(gate, { "job_id" => job.id, "satisfaction_mode" => "closed" })
+  end
+
+  [ true, false ].each do |keep_epic|
+    it "files only the selected prerequisite when a Job slug matches an Epic token (keep Epic: #{keep_epic})" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository)
+      platform = Factories.epic(user: user, repository: repository)
+      token = "epic:#{platform.id}"
+      upstream = chat.proposals.create!(slug: token, title: "Publish", body: "Publish.")
+      gate = { "proposal_slug" => token, "satisfaction_mode" => "landed" }
+      epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.",
+        epic_depends_on_tokens: JSON.generate([ token ]), dependency_requirements: [ gate ])
+      epic.dependency_edges.create!(depends_on: upstream)
+      chat.proposals.create!(parent_proposal: epic, slug: "client", kind: "job", title: "Client", body: "Build.")
+      path = "/api/v1/app/chats/#{chat.id}/proposals/#{epic.id}"
+
+      patch path, params: { proposal: { title: "Ship client" } }, as: :json
+      card = parse_body.fetch("proposal")
+      expect(card.fetch("dependency_slugs")).to eq([ token ])
+      expect(card.fetch("depends_on_epic_ids")).to eq([ platform.id ])
+      expect(card.fetch("dependencies")).to contain_exactly(
+        include("slug" => token, "title" => "Publish"), include("epic_id" => platform.id)
+      )
+
+      patch path, params: { proposal: {
+        dependency_slugs: keep_epic ? [] : [ token ], depends_on_epic_ids: keep_epic ? [ platform.id ] : [],
+        dependency_requirements: [ gate ]
+      } }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(epic.reload.dependency_requirements).to eq(keep_epic ? [] : [ gate ])
+      expect(epic.epic_dependency_tokens).to eq(keep_epic ? [ token ] : [])
+      post "#{path}/confirm"
+      expect(response).to have_http_status(:ok), response.body
+      edge = epic.reload.epic.dependencies.sole
+      if keep_epic
+        expect(edge.depends_on_epic).to eq(platform)
+      else
+        expect(edge).to have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "landed")
+      end
+    end
+  end
+
+  it "removes an implicit sibling edge even when the form sends its stale success requirement" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.")
+    sibling = chat.proposals.create!(parent_proposal: epic, slug: "api", kind: "job", title: "API", body: "Publish.")
+    child = chat.proposals.create!(parent_proposal: epic, slug: "ui", kind: "job", title: "UI", body: "Build.")
+    child.dependency_edges.create!(depends_on: sibling)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{child.id}", params: { proposal: {
+      dependency_slugs: [], dependency_requirements: [ { proposal_slug: sibling.slug, satisfaction_mode: "success" } ]
+    } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(child.reload.dependencies).to be_empty
+    expect(child.dependency_requirements).to eq([])
+    expect(parse_body.dig("proposal", "dependency_requirements")).to eq([])
+  end
+
+  it "reuses linked Epic prerequisites when refreshing a parent after a child edit" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    slugs = %w[storage api client]
+    parent = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate(slugs))
+    child = chat.proposals.create!(parent_proposal: parent, kind: "job", slug: "build", title: "Build", body: "Build.")
+    anchors = slugs.map do |slug|
+      upstream = chat.proposals.create!(kind: "epic", slug: slug, title: slug, body: "Prepare.")
+      parent.dependency_edges.create!(depends_on: upstream)
+      chat.messages.create!(role: "assistant", proposal: upstream, content: { "text" => slug }).id
+    end
+
+    queries = capture_sql do
+      patch "/api/v1/app/chats/#{chat.id}/proposals/#{child.id}", params: { proposal: { title: "Build client" } }, as: :json
+    end
+
+    expect(response).to have_http_status(:ok)
+    dependencies = parse_body.dig("parent_proposal", "dependencies")
+    expect(dependencies.pluck("slug", "anchor_message_id")).to eq(slugs.zip(anchors))
+    expect(queries.grep(/FROM ["`]?chat_proposals["`]?.*WHERE .*["`]?slug["`]? (?:=|IN)/i)).to be_empty
+  end
+
+  it "returns the refreshed Epic after a child edit and rejects a same-train landing gate" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.")
+    sibling = chat.proposals.create!(parent_proposal: epic, slug: "api", kind: "job", title: "API", body: "Publish.")
+    child = chat.proposals.create!(parent_proposal: epic, slug: "ui", kind: "job", title: "UI", body: "Build.")
+    other = chat.proposals.create!(slug: "external", title: "External", body: "Prepare.")
+    path = "/api/v1/app/chats/#{chat.id}/proposals/#{child.id}"
+    patch path, params: { proposal: {
+      dependency_slugs: [ sibling.slug, other.slug ],
+      dependency_requirements: [ { proposal_slug: other.slug, satisfaction_mode: "landed" } ]
+    } }, as: :json
+    expect(response).to have_http_status(:ok)
+    updated = parse_body.dig("parent_proposal", "children").find { |entry| entry["id"] == child.id }
+    expect(updated["dependency_requirements"]).to contain_exactly(
+      { "proposal_slug" => sibling.slug, "satisfaction_mode" => "success" },
+      { "proposal_slug" => other.slug, "satisfaction_mode" => "landed" }
+    )
+    patch path, params: { proposal: { dependency_requirements: [ { proposal_slug: sibling.slug, satisfaction_mode: "landed" } ] } }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.body).to include(sibling.slug, "merge train")
+    expect(child.reload.dependency_requirements).to eq(updated["dependency_requirements"])
+  end
+
+  it "edits an unfiled slug gate without changing runtime dependencies" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    upstream = chat.proposals.create!(slug: "release", title: "Release", body: "Ship.")
+    proposal = chat.proposals.create!(slug: "consume", title: "Consume", body: "Use it.")
+    path = "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}"
+    gate = { proposal_slug: upstream.slug, satisfaction_mode: "landed" }
+
+    expect {
+      patch path, params: { proposal: { title: "Use", body: "After landing.", dependency_requirements: [ gate ] } }, as: :json
+      expect(response).to have_http_status(:ok)
+      patch path, params: { proposal: { title: "Use API", body: "After landing." } }, as: :json
+      expect(response).to have_http_status(:ok)
+    }.not_to change(JobDependency, :count)
+    expect(proposal.reload.dependencies.sole).to eq(upstream)
+    expect(proposal.dependency_requirements).to eq([ gate.stringify_keys ])
+    expect(proposal.job_id).to be_nil
+  end
+
   it "preserves dependency requirements when editing a proposal without resubmitting them" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
@@ -5928,7 +6149,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.fetch("proposals")).to contain_exactly(
-      include("id" => match.id, "slug" => "api-build", "title" => "Build API")
+      include("id" => match.id, "slug" => "api-build", "title" => "Build API", "job_target" => true)
     )
   end
 

@@ -5,6 +5,22 @@ RSpec.describe App::ChatMessagePayload do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat) { ChatSession.create!(user: user, repository: repository) }
 
+  it "batches proposer lookups when refreshing an Epic with attributed children" do
+    epic = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.")
+    authors = Array.new(3) { Factories.user }
+    authors.each_with_index do |author, index|
+      chat.proposals.create!(parent_proposal: epic, kind: "job", slug: "child-#{index}",
+        title: "Child", body: "Build.", proposer: author)
+    end
+
+    queries = capture_sql do
+      card = described_class.proposal(epic.reload, chat_session: chat, repository: repository)
+      expect(card[:children].map { |child| child.dig(:proposer, :id) }).to match_array(authors.map(&:id))
+    end
+    expect(queries.grep(/FROM ["`]?users["`]? /i).size).to eq(1)
+    expect(queries.grep(/FROM ["`]?handles["`]? /i).size).to eq(1)
+  end
+
   it "exposes the client idempotency key without receipt internals" do
     message = chat.messages.create!(role: "user", sender_user: user, content: { "text" => "Hello" }, client_idempotency_key: SecureRandom.uuid, skip_turn_trigger: true)
 
@@ -963,8 +979,25 @@ RSpec.describe App::ChatMessagePayload do
     expect(payload.fetch(:dependencies).sole.fetch(:anchor_message_id)).to be_present
   end
 
+  it "batches unlinked Epic tokens within the proposal chat and preserves missing slugs" do
+    other_chat = ChatSession.create!(user: user, repository: repository)
+    other_chat.proposals.create!(kind: "epic", slug: "missing", title: "Other", body: "Other.")
+    slugs = %w[storage missing api]
+    parent = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate(slugs))
+    %w[storage api].each do |slug|
+      chat.proposals.create!(kind: "epic", slug: slug, title: slug, body: "Prepare.")
+    end
+
+    queries = capture_sql do
+      card = described_class.proposal(parent.reload, chat_session: chat, repository: repository)
+      expect(card[:dependencies].pluck(:slug, :state)).to eq(slugs.zip(%w[proposed unresolved proposed]))
+    end
+    expect(queries.grep(/FROM ["`]?chat_proposals["`]?.*WHERE .*["`]?slug["`]? (?:=|IN)/i).size).to eq(1)
+  end
+
   it "returns Epic proposal slug dependencies with unresolved and resolved labels" do
-    resolved_epic = Factories.epic(user: user, repository: repository)
+    resolved_epic = Factories.epic(user: Factories.user, repository: repository)
     proposal = chat.proposals.create!(
       repository: repository,
       kind: "epic",
@@ -979,7 +1012,8 @@ RSpec.describe App::ChatMessagePayload do
     payload = described_class.messages([ message ], repository: repository).first.fetch(:proposal)
 
     expect(payload.fetch(:has_dependencies)).to be(true)
-    expect(payload.fetch(:dependency_slugs)).to eq([ "foundation-epic", "epic:#{resolved_epic.id}" ])
+    expect(payload.fetch(:dependency_slugs)).to eq([ "foundation-epic" ])
+    expect(payload.fetch(:depends_on_epic_ids)).to eq([ resolved_epic.id ])
     expect(payload.fetch(:dependencies)).to include(
       {
         slug: "foundation-epic",
@@ -991,6 +1025,7 @@ RSpec.describe App::ChatMessagePayload do
         materialized_path: nil
       },
       {
+        epic_id: resolved_epic.id,
         slug: "epic:#{resolved_epic.id}",
         title: resolved_epic.slug,
         display_label: resolved_epic.slug,
@@ -1237,6 +1272,23 @@ RSpec.describe App::ChatMessagePayload do
         materialized_path: "/jobs/#{job.id}"
       )
     )
+  end
+
+  it "shows a shared repository Job alongside its whole-Epic requirement for a member" do
+    member = Factories.user(admin: false)
+    repository.repository_memberships.create!(user: member, role: "write")
+    session = ChatSession.create!(user: member, repository: repository)
+    upstream = Factories.job_record(user: user, repository: repository)
+    gate = { "job_id" => upstream.id, "satisfaction_mode" => "landed" }
+    proposal = session.proposals.create!(
+      kind: "epic", slug: "release", title: "Release", body: "Ship after landing.",
+      depends_on_job_ids: [ upstream.id ], dependency_requirements: [ gate ]
+    )
+
+    card = described_class.proposal(proposal, chat_session: session, repository: repository)
+
+    expect(card.fetch(:dependencies)).to include(hash_including(materialized_path: "/jobs/#{upstream.id}"))
+    expect(card.fetch(:dependency_requirements)).to include(gate)
   end
 
   it "includes depends_on_epic_ids entries in visible_dependencies" do
