@@ -159,12 +159,20 @@ RSpec.describe Terminal::Relay, :ci_only do
   it "allows a second client to reconnect after the first disconnects" do
     relay, child_output_write, pty_input_read, = build_relay
     pty_alive = true
-    simulate_child { pty_alive }
+    idle_polls = Queue.new
+    simulate_child do
+      idle_polls << :idle
+      pty_alive
+    end
     thread = run_relay(relay)
     first_socket = connect_and_auth
 
     sync_input(first_socket, pty_input_read)
+    # Discard any poll from before authentication. The next child check
+    # confirms the relay has observed an empty client list.
+    idle_polls.clear
     first_socket.close
+    expect(idle_polls.pop(timeout: HANG_GUARD)).to eq(:idle), "relay never observed the first client's disconnect"
     second_socket = connect_and_auth
 
     expect(session.reload).to be_running

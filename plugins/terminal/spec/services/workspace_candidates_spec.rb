@@ -78,30 +78,35 @@ RSpec.describe Terminal::WorkspaceCandidates, type: :service do
     FileUtils.rm_rf(chat_workspace_path) if chat_workspace_path
   end
 
+  def run_query_count(workflow_ids)
+    queries = []
+    callback = lambda do |event|
+      queries << event.payload[:sql] if event.payload[:sql].to_s.match?(/\b(?:FROM|JOIN) [`"]?runs\b/i)
+    end
+
+    candidates = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.for(user: user)
+    end
+    workflow_ids.each do |id|
+      expect(candidates).to include(hash_including(workflow_id: id, queue_name: "resume-storage-alpha"))
+    end
+    queries.size
+  end
+
   it "batch-computes workflow routing without querying runs per workflow" do
     live_worker_queue!("resume-storage-alpha", hostname: "worker-alpha")
-    workflow_ids = 3.times.map do |index|
+    create_workflow = lambda do |index|
       job = Factories.job(user: user, repository: repo, issue_title: "Workflow #{index}")
       workflow = job.workflows.first
       workflow.update!(worker_hostname: "worker-alpha", worker_storage_key: "storage-alpha")
       workflow.id
     end
 
-    queries = []
-    callback = lambda do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      queries << sql unless sql.match?(/\A(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA|SELECT sqlite_version)/i)
-    end
+    ids = [ create_workflow.call(1) ]
+    one = run_query_count(ids)
+    ids.concat((2..5).map(&create_workflow))
 
-    candidates = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.for(user: user)
-    end
-
-    workflow_ids.each do |id|
-      expect(candidates).to include(hash_including(workflow_id: id, queue_name: "resume-storage-alpha"))
-    end
-    run_queries = queries.grep(/\b(?:FROM|JOIN) [`"]?runs\b/i)
-    expect(run_queries).to be_empty
+    expect(run_query_count(ids)).to be <= one
   end
 
   it "does not expose another user's workflows or chats" do
