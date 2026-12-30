@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/snapshot_factory"
 
 RSpec.describe SyrusCoverage::Snapshot do
   let(:job)        { Factories.job }
@@ -15,7 +16,7 @@ RSpec.describe SyrusCoverage::Snapshot do
   end
 
   def create_snapshot(**attrs)
-    build_snapshot(**attrs).tap(&:save!)
+    SyrusCoverageFactories.snapshot(job: job, workflow: workflow, repository: repository, **attrs)
   end
 
   describe "associations" do
@@ -82,10 +83,8 @@ RSpec.describe SyrusCoverage::Snapshot do
 
   describe ".recent" do
     it "returns the n most recent snapshots in descending order" do
-      old_snap   = create_snapshot
-      old_snap.update_columns(created_at: 2.hours.ago)
-      mid_snap   = create_snapshot
-      mid_snap.update_columns(created_at: 1.hour.ago)
+      old_snap = create_snapshot(created_at: 2.hours.ago)
+      mid_snap = create_snapshot(created_at: 1.hour.ago)
       fresh_snap = create_snapshot
 
       results = described_class.recent(2).to_a
@@ -120,8 +119,7 @@ RSpec.describe SyrusCoverage::Snapshot do
 
   describe ".since" do
     it "returns snapshots created at or after the given time" do
-      old_snap = create_snapshot
-      old_snap.update_columns(created_at: 10.days.ago)
+      old_snap = create_snapshot(created_at: 10.days.ago)
       new_snap = create_snapshot
 
       results = described_class.since(5.days.ago)
@@ -134,12 +132,9 @@ RSpec.describe SyrusCoverage::Snapshot do
     it "returns daily averages grouped by date on the default branch" do
       repository.update!(default_branch: "main")
 
-      snap1 = create_snapshot(branch: "main", lines_pct: 80, branches_pct: 60, functions_pct: 90)
-      snap1.update_columns(created_at: 2.days.ago.beginning_of_day + 1.hour)
-      snap2 = create_snapshot(branch: "main", lines_pct: 90, branches_pct: 70, functions_pct: 100)
-      snap2.update_columns(created_at: 2.days.ago.beginning_of_day + 2.hours)
-      snap3 = create_snapshot(branch: "main", lines_pct: 50, branches_pct: 40, functions_pct: 60)
-      snap3.update_columns(created_at: 1.day.ago.beginning_of_day + 1.hour)
+      create_snapshot(branch: "main", lines_pct: 80, branches_pct: 60, functions_pct: 90, created_at: 2.days.ago.beginning_of_day + 1.hour)
+      create_snapshot(branch: "main", lines_pct: 90, branches_pct: 70, functions_pct: 100, created_at: 2.days.ago.beginning_of_day + 2.hours)
+      create_snapshot(branch: "main", lines_pct: 50, branches_pct: 40, functions_pct: 60, created_at: 1.day.ago.beginning_of_day + 1.hour)
 
       results = described_class.daily_averages(repository: repository).to_a
 
@@ -155,8 +150,7 @@ RSpec.describe SyrusCoverage::Snapshot do
 
     it "excludes snapshots on other branches" do
       repository.update!(default_branch: "main")
-      feature_snap = create_snapshot(branch: "feature/x", lines_pct: 70, branches_pct: 50, functions_pct: 80)
-      feature_snap.update_columns(created_at: 1.day.ago)
+      create_snapshot(branch: "feature/x", lines_pct: 70, branches_pct: 50, functions_pct: 80, created_at: 1.day.ago)
 
       results = described_class.daily_averages(repository: repository)
       expect(results).to be_empty
@@ -164,8 +158,7 @@ RSpec.describe SyrusCoverage::Snapshot do
 
     it "excludes snapshots older than the requested days window" do
       repository.update!(default_branch: "main")
-      old_snap = create_snapshot(branch: "main", lines_pct: 99)
-      old_snap.update_columns(created_at: 40.days.ago)
+      create_snapshot(branch: "main", lines_pct: 99, created_at: 40.days.ago)
 
       results = described_class.daily_averages(repository: repository, days: 30)
       expect(results).to be_empty
@@ -173,22 +166,18 @@ RSpec.describe SyrusCoverage::Snapshot do
 
     it "returns results in ascending date order" do
       repository.update!(default_branch: "main")
-      snap_yesterday = create_snapshot(branch: "main", lines_pct: 70)
-      snap_yesterday.update_columns(created_at: 1.day.ago.beginning_of_day + 1.hour)
-      snap_today = create_snapshot(branch: "main", lines_pct: 80)
-      snap_today.update_columns(created_at: Time.current.beginning_of_day + 1.hour)
+      create_snapshot(branch: "main", lines_pct: 70, created_at: 1.day.ago.beginning_of_day + 1.hour)
+      create_snapshot(branch: "main", lines_pct: 80, created_at: Time.current.beginning_of_day + 1.hour)
 
       results = described_class.daily_averages(repository: repository)
       dates = results.map { |r| r.date.to_s }
-      expect(dates).to eq(dates.sort)
+      expect(dates).to eq([ Date.yesterday.to_s, Date.current.to_s ])
     end
 
     it "excludes project-specific snapshots from repository-level averages" do
       repository.update!(default_branch: "main")
-      root_snap = create_snapshot(branch: "main", project_id: "repo", lines_pct: 80)
-      root_snap.update_columns(created_at: 1.day.ago.beginning_of_day + 1.hour)
-      nested_snap = create_snapshot(branch: "main", project_id: "desktop", lines_pct: 20)
-      nested_snap.update_columns(created_at: 1.day.ago.beginning_of_day + 2.hours)
+      create_snapshot(branch: "main", project_id: "repo", lines_pct: 80, created_at: 1.day.ago.beginning_of_day + 1.hour)
+      create_snapshot(branch: "main", project_id: "desktop", lines_pct: 20, created_at: 1.day.ago.beginning_of_day + 2.hours)
 
       results = described_class.daily_averages(repository: repository).to_a
 
@@ -210,14 +199,7 @@ RSpec.describe SyrusCoverage::Snapshot do
 
     it "respects each repository's own default_branch" do
       other_repo = Factories.repository(user: repository.user, default_branch: "trunk")
-      other_wf   = Workflow.create!(job: Factories.job(repository: other_repo), trigger_kind: "initial")
-
-      trunk_snap = described_class.create!(
-        repository: other_repo,
-        workflow:   other_wf,
-        sha:        "def456",
-        branch:     "trunk"
-      )
+      trunk_snap = SyrusCoverageFactories.snapshot(job: Factories.job(repository: other_repo), branch: "trunk")
 
       repository.update!(default_branch: "main")
       main_snap = create_snapshot(branch: "main")

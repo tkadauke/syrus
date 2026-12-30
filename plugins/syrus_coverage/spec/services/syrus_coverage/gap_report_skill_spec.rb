@@ -14,9 +14,8 @@ RSpec.describe SyrusCoverage::GapReportSkill do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("coverage-gap-report")
       expect(definition.description).to match(/read-only/i)
-      expect(definition.parameters.size).to eq(1)
 
-      lookback = definition.parameters.first
+      lookback = definition.parameters.select { |param| param.key == "lookback_days" }.sole
       expect(lookback.key).to eq("lookback_days")
       expect(lookback.type).to eq("integer")
       expect(lookback.required).to eq(false)

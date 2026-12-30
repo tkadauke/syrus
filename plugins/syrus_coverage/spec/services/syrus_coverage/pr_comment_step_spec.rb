@@ -1,82 +1,79 @@
 require "rails_helper"
 
 RSpec.describe SyrusCoverage::PrCommentStep do
-  let(:job) { Factories.job }
-  let(:workflow) { job.workflows.last }
-  let(:step) do
-    Step.create!(workflow: workflow, kind: "coverage_pr_comment", position: 99)
-  end
-  let(:run) do
-    step.runs.create!(job: job, trigger_kind: workflow.trigger_kind,
-                      state: "running", iteration: step.iteration)
-  end
-  let(:handler) { described_class.new(run) }
-
-  let(:fake_client) { instance_double(GithubClient) }
+  let(:job) { Factories.job_with_run(step_attrs: { kind: "coverage_pr_comment" }, run_attrs: { state: "running" }, credential_mode: "pat") }
+  let(:workflow) { job.workflows.sole }
+  let(:handler) { described_class.new(job.runs.sole) }
+  let(:comments_url) { "https://api.github.com/repos/#{job.repository.slug}/issues/42/comments" }
+  let(:update_url) { "https://api.github.com/repos/#{job.repository.slug}/issues/comments/777" }
+  let(:headers) { { "Content-Type" => "application/json" } }
   let(:pr_comment_body) do
     "#{SyrusCoverage::PrCommentFormatter::MARKER}\n## Test Coverage Report\n\n| Metric | Value |"
   end
 
   before do
-    job.user.update!(github_handle: "operator")
-    allow(GithubClient).to receive(:for_authorship).and_return(fake_client)
+    job.user.update!(github_handle: "operator", github_token: "ghp_test")
+  end
+
+  def expect_no_comments
+    handler.call
+    expect(a_request(:any, %r{api.github.com/repos/.*/issues/.*comments})).not_to have_been_made
   end
 
   context "when coverage artifact has no pr_comment_body" do
+    before { job.update!(pr_number: 42) }
+
     it "skips without calling the GitHub API" do
-      expect(fake_client).not_to receive(:add_issue_comment)
-      expect(fake_client).not_to receive(:update_issue_comment)
-      handler.call
+      SyrusCoverage::Artifact.write!(workflow, { "summary" => { "lines_pct" => 80 } })
+      expect_no_comments
     end
 
     it "skips gracefully when coverage artifact is nil" do
-      # No artifact set at all
-      expect { handler.call }.not_to raise_error
+      expect_no_comments
     end
 
     it "skips gracefully when coverage_unavailable is true" do
-      workflow.set_artifact!("coverage", { "coverage_unavailable" => true })
-      expect(fake_client).not_to receive(:add_issue_comment)
-      handler.call
+      SyrusCoverage::Artifact.write!(workflow, { "coverage_unavailable" => true })
+      expect_no_comments
     end
   end
 
   context "when pr_comment_body is set but no PR exists" do
-    before do
-      workflow.set_artifact!("coverage", { "pr_comment_body" => pr_comment_body })
-    end
-
     it "skips when job has no pr_number" do
-      expect(fake_client).not_to receive(:add_issue_comment)
-      handler.call
+      SyrusCoverage::Artifact.write!(workflow, { "pr_comment_body" => pr_comment_body })
+      expect_no_comments
     end
   end
 
   context "when pr_comment_body is set and PR exists" do
+    let(:comments) { [] }
+    let(:list_status) { 200 }
+    let(:requests) { [] }
+
     before do
       job.update!(pr_number: 42)
-      workflow.set_artifact!("coverage", { "pr_comment_body" => pr_comment_body })
+      SyrusCoverage::Artifact.write!(workflow, { "pr_comment_body" => pr_comment_body })
+      stub_request(:get, comments_url).with(query: hash_including({})).to_return do
+        requests << :list
+        { status: list_status, headers: headers, body: comments.to_json }
+      end
+      stub_request(:post, comments_url).with(body: hash_including("body" => pr_comment_body)).to_return do
+        requests << :post
+        { status: 201, headers: headers, body: { id: 99 }.to_json }
+      end
+      stub_request(:patch, update_url).with(body: hash_including("body" => pr_comment_body))
+        .to_return(status: 200, headers: headers, body: { id: 777 }.to_json)
     end
 
     context "when no existing coverage comment is found" do
-      before do
-        allow(fake_client).to receive(:pr_issue_comments).and_return([])
-        allow(fake_client).to receive(:add_issue_comment)
-      end
-
       it "creates a new comment" do
-        expect(fake_client).to receive(:add_issue_comment).with(
-          job.repository.slug, 42, pr_comment_body
-        )
         handler.call
+        expect(requests).to include(:post)
       end
 
       it "queries PR comments before posting" do
-        expect(fake_client).to receive(:pr_issue_comments).with(
-          job.repository.slug, 42
-        ).and_return([])
-        allow(fake_client).to receive(:add_issue_comment)
         handler.call
+        expect(requests.index(:list)).to be < requests.index(:post)
       end
 
       it "uses the Job authorship credential when an App installation is active" do
@@ -89,7 +86,6 @@ RSpec.describe SyrusCoverage::PrCommentStep do
         )
         job.repository.update!(installation: installation)
         job.update!(credential_mode: "pat")
-        comments_url = "https://api.github.com/repos/#{job.repository.slug}/issues/42/comments"
         list_request = stub_request(:get, comments_url)
           .with(query: hash_including({}), headers: { "Authorization" => "token ghp_operator_token" })
           .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
@@ -97,7 +93,6 @@ RSpec.describe SyrusCoverage::PrCommentStep do
           .with(headers: { "Authorization" => "token ghp_operator_token" })
           .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: { id: 99 }.to_json)
 
-        expect(GithubClient).to receive(:for_authorship).and_call_original
         handler.call
 
         expect(list_request).to have_been_requested
@@ -107,58 +102,38 @@ RSpec.describe SyrusCoverage::PrCommentStep do
 
     context "when an existing coverage comment is found" do
       let(:existing_comment) do
-        double("comment", id: 777,
-               user: double(login: "operator"),
-               body: "#{SyrusCoverage::PrCommentFormatter::MARKER}\nold content")
+        { id: 777, user: { login: "operator" }, body: "#{SyrusCoverage::PrCommentFormatter::MARKER}\nold content" }
       end
-
-      before do
-        allow(fake_client).to receive(:pr_issue_comments).and_return([ existing_comment ])
-        allow(fake_client).to receive(:update_issue_comment)
-      end
+      let(:comments) { [ existing_comment ] }
 
       it "updates the existing comment instead of creating a new one" do
-        expect(fake_client).to receive(:update_issue_comment).with(
-          job.repository.slug, 777, pr_comment_body
-        )
-        expect(fake_client).not_to receive(:add_issue_comment)
         handler.call
+        expect(a_request(:patch, update_url)).to have_been_made
+        expect(requests).not_to include(:post)
       end
 
       it "ignores a foreign comment containing the marker" do
-        foreign_comment = double("comment", id: 666, user: double(login: "reviewer"),
-                                 body: "#{SyrusCoverage::PrCommentFormatter::MARKER}\nquoted content")
-        allow(fake_client).to receive(:pr_issue_comments).and_return([ foreign_comment, existing_comment ])
+        comments.unshift(existing_comment.merge(id: 666, user: { login: "reviewer" }))
 
-        expect(fake_client).to receive(:update_issue_comment).with(
-          job.repository.slug, 777, pr_comment_body
-        )
         handler.call
+        expect(a_request(:patch, update_url)).to have_been_made
+        expect(requests).not_to include(:post)
       end
 
       it "posts a new comment when updating the owned comment fails" do
-        allow(fake_client).to receive(:update_issue_comment).and_raise(RuntimeError, "forbidden")
-
-        expect(fake_client).to receive(:add_issue_comment).with(
-          job.repository.slug, 42, pr_comment_body
-        )
+        stub_request(:patch, update_url).to_return(status: 403)
         handler.call
+        expect(a_request(:patch, update_url)).to have_been_made
+        expect(requests).to include(:post)
       end
     end
 
-    context "when pr_issue_comments raises an error" do
-      before do
-        allow(fake_client).to receive(:pr_issue_comments).and_raise(
-          RuntimeError, "GitHub API unavailable"
-        )
-        allow(fake_client).to receive(:add_issue_comment)
-      end
+    context "when listing PR comments fails" do
+      let(:list_status) { 500 }
 
       it "falls back to posting a new comment" do
-        expect(fake_client).to receive(:add_issue_comment).with(
-          job.repository.slug, 42, pr_comment_body
-        )
         handler.call
+        expect(requests).to include(:list, :post)
       end
     end
   end

@@ -14,10 +14,8 @@ RSpec.describe AgentEnvironmentSnapshot do
   describe "coverage section" do
     def run_with_coverage_yml(coverage_yml_fragment, &block)
       repo = Factories.repository(owner: "rome", name: "aqueduct", default_branch: "main")
-      job = Factories.job(repository: repo)
-      workflow = job.workflows.last
-      step = workflow.steps.find_by!(kind: "implement")
-      run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, iteration: 1)
+      run = Factories.job_with_run(repository: repo).runs.sole
+      workflow = run.workflow
 
       @workspace_path.join(".syrus.yml").write(<<~YAML)
         coverage:
@@ -47,9 +45,7 @@ RSpec.describe AgentEnvironmentSnapshot do
 
     it "omits the coverage section when no coverage key is in .syrus.yml" do
       repo = Factories.repository(owner: "rome", name: "aqueduct", default_branch: "main")
-      job = Factories.job(repository: repo)
-      step = job.workflows.last.steps.find_by!(kind: "implement")
-      run = step.runs.create!(job: job, trigger_kind: "initial", iteration: 1)
+      run = Factories.job_with_run(repository: repo).runs.sole
 
       @workspace_path.join(".syrus.yml").write(<<~YAML)
         prepare:
@@ -122,8 +118,7 @@ RSpec.describe AgentEnvironmentSnapshot do
     PluginRecord.find_or_create_by!(name: "syrus_coverage").update!(enabled: false)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     repo = Factories.repository(owner: "rome", name: "aqueduct", default_branch: "main")
-    job = Factories.job(repository: repo)
-    run = job.workflows.last.steps.find_by!(kind: "implement").runs.create!(job: job, trigger_kind: "initial", iteration: 1)
+    run = Factories.job_with_run(repository: repo).runs.sole
     @workspace_path.join(".syrus.yml").write("coverage:\n  sources:\n    - artifact: coverage/lcov.info\n      format: lcov\n")
 
     expect(described_class.for_run(run, workspace_path: @workspace_path)).not_to include("## Test coverage")

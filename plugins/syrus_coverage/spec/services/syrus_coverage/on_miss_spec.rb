@@ -7,15 +7,21 @@ RSpec.describe SyrusCoverage::OnMiss do
   after { clear_enqueued_jobs }
 
   describe ".for" do
-    it "resolves known on_miss values to their policy class" do
-      expect(described_class.for("block")).to be_a(SyrusCoverage::OnMiss::Block)
-      expect(described_class.for("schedule")).to be_a(SyrusCoverage::OnMiss::Schedule)
+    def apply(policy)
+      described_class.for(policy).call(workflow: workflow, on_miss: policy, message: "coverage too low", log: log)
     end
 
-    it "falls back to Warn for an unrecognized or blank on_miss" do
-      expect(described_class.for("warn")).to be_a(SyrusCoverage::OnMiss::Warn)
-      expect(described_class.for("bogus")).to be_a(SyrusCoverage::OnMiss::Warn)
-      expect(described_class.for(nil)).to be_a(SyrusCoverage::OnMiss::Warn)
+    it "blocks or schedules according to the configured policy" do
+      expect { apply("block") }.to raise_error(Steps::Base::StepFailed)
+      expect { apply("schedule") }.to have_enqueued_job(SyrusCoverage::ScheduleTriggerJob).with(workflow.id)
+    end
+
+    it "only warns for warn, unrecognized and blank policies" do
+      [ "warn", "bogus", nil ].each do |policy|
+        logged.clear
+        expect { apply(policy) }.not_to have_enqueued_job(SyrusCoverage::ScheduleTriggerJob)
+        expect(logged).not_to be_empty
+      end
     end
   end
 
@@ -26,9 +32,10 @@ RSpec.describe SyrusCoverage::OnMiss do
 
   describe SyrusCoverage::OnMiss::Block do
     it "logs and raises Steps::Base::StepFailed with the given message" do
+      message = "missed threshold for #{workflow.slug}"
       expect {
-        subject.call(workflow: workflow, on_miss: "block", message: "coverage too low", log: log)
-      }.to raise_error(Steps::Base::StepFailed, "coverage too low")
+        subject.call(workflow: workflow, on_miss: "block", message: message, log: log)
+      }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.message).to eq(message) }
 
       expect(logged).to include("[coverage_analyze] threshold miss — failing step")
     end
