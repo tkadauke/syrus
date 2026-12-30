@@ -9,8 +9,11 @@ RSpec.describe Deploy::ClusterRollout do
   let(:reporter) { Deploy::Reporter.new(out: out, err: err) }
   let(:clock) { Deploy::Clock::Fake.new }
   let(:controls) { Deploy::ControlStack.new(reporter: reporter) }
-  let(:registries) { [ "ghcr.io/tkadauke/syrus", "ghcr.io/tkadauke/syrus-worker-dev" ] }
-  let(:images) { instance_double(Deploy::Images, all_registries: registries) }
+  let(:images) do
+    shell = Deploy::Shell.new(reporter:)
+    allow(shell).to receive(:docker_lib).and_return(Deploy::Shell::Result.new(argv: [], stdout: "", stderr: "", status: 0))
+    Deploy::Images.new(config: DeploySpec.config, repo: Deploy::Repo.new(shell:, reporter:), shell:, reporter:)
+  end
 
   def converged(name, kind: "Deployment")
     DeploySpec.deployment(name).merge("kind" => kind)
@@ -256,6 +259,7 @@ RSpec.describe Deploy::ClusterRollout do
     )
 
     expect { described_class.new(context: context, images: images).roll! }
-      .to raise_error(Deploy::Failure, /no rollout targets found in elsewhere/)
+      .to raise_error(Deploy::Failure)
+    expect(fake.writes).to be_empty
   end
 end

@@ -603,15 +603,19 @@ RSpec.describe "desktop auto-update and release pipeline" do
     # cli/go.mod — same source of truth as build-cli — and (3) the verify
     # steps assert the binaries are actually inside the packaged app.
     # The setup-go steps (build-cli + build-mac) live in the shared module.
-    setup_go = build_workflow.scan(%r{uses: actions/setup-go@\S+\s+with:\s+go-version-file: cli/go\.mod})
-    expect(setup_go.length).to be >= 2
-    # setup-go's default cache expects go.sum at the repo root; ours is under
-    # cli/, so every setup-go step must point the cache there or it caches
-    # nothing (with a warning) on every release run.
-    expect(build_workflow.scan("cache-dependency-path: cli/go.sum").length).to be >= 2
+    jobs = YAML.safe_load(build_workflow).fetch("jobs")
+    setup = jobs.transform_values do |job|
+      Array(job["steps"]).select { |step| step["uses"].to_s.start_with?("actions/setup-go@") }
+    end
+    %w[build-cli build-mac].each { |job| expect(setup.fetch(job)).not_to be_empty }
+    setup.each do |job, steps|
+      steps.each do |step|
+        expect(step.fetch("with")).to include("go-version-file" => "cli/go.mod", "cache-dependency-path" => "cli/go.sum"),
+          "#{job} must use the CLI toolchain and dependency cache"
+      end
+    end
 
     mac_job = build_workflow[/^  build-mac:[\s\S]*\z/]
-    expect(mac_job).to include("go-version-file: cli/go.mod")
 
     # Layer (1) only arms itself when the workflow declares a release build:
     # stage-cli's hard-fail and the DMG's release naming both key on

@@ -41,30 +41,39 @@ RSpec.describe Deploy::Shell do
   end
 
   describe "the read/write declaration" do
+    # Even a regression in the read guard must never contact a real cluster.
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @kubectl = File.join(dir, "kubectl")
+        File.symlink("/bin/echo", @kubectl)
+        example.run
+      end
+    end
+
     # Intent and argv have to agree. The bash implementation could only guess
     # from argv, because shadowing `kubectl` as a function gave it no caller
     # context; declaring intent lets the guess become an assertion instead.
     it "refuses to issue a mutating verb as a read" do
-      expect { shell(dry_run: true).read(%w[kubectl -n syrus delete job/x]) }
-        .to raise_error(Deploy::Failure, /kubectl delete was issued as a read/)
+      expect { shell(dry_run: true).read([ @kubectl, *%w[-n syrus delete job/x] ]) }
+        .to raise_error(Deploy::Failure) { |error| expect(error.detail.split).to include(@kubectl, "syrus", "delete") }
     end
 
     # Global flags take values, so the verb is not the first bare argument.
     it "finds the verb past leading flags and their values" do
-      expect { shell(dry_run: true).read(%w[kubectl -n syrus --context prod patch cronjob x]) }
-        .to raise_error(Deploy::Failure, /kubectl patch/)
+      expect { shell(dry_run: true).read([ @kubectl, *%w[-n syrus --context prod patch cronjob x] ]) }
+        .to raise_error(Deploy::Failure) { |error| expect(error.detail.split).to include(@kubectl, "syrus", "patch") }
     end
 
     # The consequential default: a subcommand nobody has classified must not be
     # assumed safe.
     it "treats an unrecognised verb as a mutation" do
-      expect { shell(dry_run: true).read(%w[kubectl -n syrus some-future-verb thing]) }
-        .to raise_error(Deploy::Failure, /was issued as a read/)
+      expect { shell(dry_run: true).read([ @kubectl, *%w[-n syrus some-future-verb thing] ]) }
+        .to raise_error(Deploy::Failure) { |error| expect(error.detail.split).to include(@kubectl, "syrus", "some-future-verb") }
     end
 
     it "lets every read verb through" do
       described_class::KUBECTL_READ_VERBS.each do |verb|
-        expect { shell(dry_run: true).read([ "/bin/echo", "kubectl", "-n", "x", verb ]) }.not_to raise_error
+        expect(shell(dry_run: true).read([ @kubectl, "-n", "x", verb ]).out.split).to include(verb)
       end
     end
   end

@@ -39,12 +39,12 @@ RSpec.describe "desktop IPC channel parity" do
       "(dead handler or a rename that missed a preload): #{unused.join(', ')}"
   end
 
-  it "scanned a plausible number of channels on both sides" do
-    # If either regex drifts from the source style (quote change, helper
-    # wrapper, renamed import), both sets could silently collapse to empty
-    # and the parity checks above would pass vacuously. 52 channels exist at
-    # the time of writing; >= 50 leaves headroom without tracking the count.
-    expect(invoked_channels.size).to be >= 50
-    expect(handled_channels.size).to be >= 50
+  it "recognizes every IPC call on both sides of the bridge" do
+    [ [ preloads, "ipcRenderer.invoke" ], [ main, "ipcMain.handle" ] ].each do |source, api|
+      calls = source.lines.grep(/#{Regexp.escape(api)}\s*\(/).reject { |line| line.strip.start_with?("//") }
+      expect(calls).not_to be_empty
+      expect(calls).to all(match(/#{Regexp.escape(api)}\("[^"]+"/))
+    end
+    expect(invoked_channels).to include("get-credentials", "shell:get-state")
   end
 end
