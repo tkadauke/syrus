@@ -41,6 +41,7 @@ RSpec.describe Syrus::Host::PublicApis do
   end
 
   it "rebuilds aliases and contracts without duplicates on every prepare pass" do
+    registered_names = Syrus::Host.apis.map(&:name).uniq
     2.times { described_class.install! }
 
     contracts = [
@@ -49,6 +50,7 @@ RSpec.describe Syrus::Host::PublicApis do
     ]
     names = Syrus::Host.apis.map(&:name)
     expect(names).to eq(names.uniq)
+    expect(names).to match_array(registered_names)
     contracts.flat_map(&:keys).each do |name|
       expect(names).to include("Syrus::Host::#{name}")
     end
