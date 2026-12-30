@@ -79,6 +79,8 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
                                 payload: "image", verification_state: "unverified")
     engine = Class.new(RuntimeImages::WorkerCache::Engine) do
       def pull(reference, timeout:, auth: nil)
+        raise "scanner pull received credentials from a provider without a pull grant" unless auth.nil?
+
         @reference = reference
       end
 
