@@ -1,16 +1,23 @@
 import { jsonResponse } from "@app/testSupport"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import CoverageSparkline from "./CoverageSparkline"
 
 function renderSparkline(repositoryId = 42) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = () => (
     <QueryClientProvider client={queryClient}>
       <CoverageSparkline repository={{ id: repositoryId }} />
     </QueryClientProvider>
   )
+  const result = render(view())
+  async function waitForTrend(status: "success" | "error") {
+    await waitFor(() => expect(queryClient.getQueryCache().getAll().map((query) => query.state.status)).toContain(status))
+    // Read the settled result even if React Query has batched its notification.
+    result.rerender(view())
+  }
+  return { container: result.container, waitForTrend }
 }
 
 describe("CoverageSparkline", () => {
@@ -30,8 +37,7 @@ describe("CoverageSparkline", () => {
 
     renderSparkline()
 
-    expect(await screen.findByTestId("coverage-sparkline")).toBeInTheDocument()
-    expect(screen.getByRole("img")).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: /coverage trend/i })).toBeInTheDocument()
     expect(screen.getByText("85.5%")).toBeInTheDocument()
   })
 
@@ -44,10 +50,10 @@ describe("CoverageSparkline", () => {
       })
     )
 
-    const { container } = renderSparkline()
+    const { container, waitForTrend } = renderSparkline()
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByTestId("coverage-sparkline")).not.toBeInTheDocument()
+    await waitForTrend("success")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -60,10 +66,10 @@ describe("CoverageSparkline", () => {
       })
     )
 
-    const { container } = renderSparkline()
+    const { container, waitForTrend } = renderSparkline()
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByTestId("coverage-sparkline")).not.toBeInTheDocument()
+    await waitForTrend("success")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -72,17 +78,17 @@ describe("CoverageSparkline", () => {
 
     const { container } = renderSparkline()
 
-    expect(screen.queryByTestId("coverage-sparkline")).not.toBeInTheDocument()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 
   it("renders nothing when the request errors", async () => {
     vi.spyOn(window, "fetch").mockRejectedValue(new Error("network error"))
 
-    const { container } = renderSparkline()
+    const { container, waitForTrend } = renderSparkline()
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByTestId("coverage-sparkline")).not.toBeInTheDocument()
+    await waitForTrend("error")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -98,10 +104,10 @@ describe("CoverageSparkline", () => {
       })
     )
 
-    const { container } = renderSparkline()
+    const { container, waitForTrend } = renderSparkline()
 
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(screen.queryByTestId("coverage-sparkline")).not.toBeInTheDocument()
+    await waitForTrend("success")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
 })

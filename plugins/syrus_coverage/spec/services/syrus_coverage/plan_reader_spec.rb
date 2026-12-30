@@ -40,13 +40,18 @@ RSpec.describe SyrusCoverage::PlanReader do
   end
 
   describe ".for_job" do
-    it "resolves through RepoDefaultBranchSyrusYml.for_job" do
-      job = instance_double(Job)
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(loaded(note: "no .syrus.yml"))
+    it "returns nil when the default branch has no configuration" do
+      job = Factories.job_record
+      stub_repository_content(job.repository, files: {})
 
-      result = described_class.for_job(job)
+      expect(described_class.for_job(job)).to be_nil
+    end
 
-      expect(result).to be_nil
+    it "reads the configured source from the job's default branch" do
+      job = Factories.job_record
+      stub_repository_content(job.repository, files: { ".syrus.yml" => "coverage:\n  sources: [{ artifact: report.info, format: lcov }]" })
+
+      expect(described_class.for_job(job).sources.sole.artifact).to eq("report.info")
     end
   end
 end

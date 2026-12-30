@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../../../support/snapshot_factory"
 
 RSpec.describe "API: GET /api/v1/app/repositories/:repository_id/coverage_trend", type: :request do
   let(:user) { Factories.user }
@@ -11,19 +12,14 @@ RSpec.describe "API: GET /api/v1/app/repositories/:repository_id/coverage_trend"
 
   def create_snapshot(branch: "main", lines_pct: 80.0, branches_pct: 60.0, functions_pct: 90.0, created_at: Time.current, project_id: nil)
     job = Factories.job(repository: repository)
-    workflow = job.workflows.first
-    snap = SyrusCoverage::Snapshot.create!(
-      repository: repository,
-      workflow: workflow,
-      sha: SecureRandom.hex(10),
+    SyrusCoverageFactories.snapshot(
+      job: job, created_at: created_at,
       branch: branch,
       project_id: project_id,
       lines_pct: lines_pct,
       branches_pct: branches_pct,
       functions_pct: functions_pct
     )
-    snap.update_columns(created_at: created_at)
-    snap
   end
 
   it "returns 200 with correct shape when snapshots exist" do
@@ -75,7 +71,7 @@ RSpec.describe "API: GET /api/v1/app/repositories/:repository_id/coverage_trend"
 
   it "respects the days param" do
     sign_in_as(user)
-    old_snap = create_snapshot(created_at: 40.days.ago)
+    old_snap = create_snapshot(created_at: 15.days.ago)
     new_snap = create_snapshot(created_at: 5.days.ago)
 
     get "/api/v1/app/repositories/#{repository.id}/coverage_trend", params: { days: 10 }
@@ -84,6 +80,7 @@ RSpec.describe "API: GET /api/v1/app/repositories/:repository_id/coverage_trend"
     body = parse_body
     expect(body["days"]).to eq(10)
     trend_dates = body["trend"].map { |row| row["date"] }
+    expect(trend_dates).to include(new_snap.created_at.to_date.to_s)
     expect(trend_dates).not_to include(old_snap.created_at.to_date.to_s)
   end
 

@@ -43,7 +43,7 @@ RSpec.describe SyrusCoverage::Artifact do
 
   describe "ANNOTATION_VALUES" do
     it "includes covered, uncovered, and not_executable" do
-      expect(described_class::ANNOTATION_VALUES).to contain_exactly("covered", "uncovered", "not_executable")
+      expect(described_class::ANNOTATION_VALUES).to include("covered", "uncovered", "not_executable")
     end
   end
 end

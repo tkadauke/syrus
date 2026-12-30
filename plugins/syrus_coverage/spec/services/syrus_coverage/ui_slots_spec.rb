@@ -2,14 +2,14 @@ require "rails_helper"
 
 RSpec.describe SyrusCoverage::UiSlots do
   let(:job) { Factories.job }
-  let(:workflow) { job.workflows.first || Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "succeeded") }
+  let(:workflow) { job.workflows.first }
 
   it "contributes nothing to the job slot when no workflow has a coverage artifact" do
     expect(described_class.ui_slots(slot: "job.detail", context: { job: job })).to eq([])
   end
 
   it "contributes the card with a trimmed artifact once coverage was recorded" do
-    workflow.update!(artifacts: { "coverage" => { "summary" => { "lines_pct" => 90.0 }, "diff_annotations" => { "a.rb" => {} }, "pr_comment_body" => "x" } })
+    SyrusCoverage::Artifact.write!(workflow, { "summary" => { "lines_pct" => 90.0 }, "diff_annotations" => { "a.rb" => {} }, "pr_comment_body" => "x" })
 
     panel = described_class.ui_slots(slot: "job.detail", context: { job: job.reload }).sole
 
