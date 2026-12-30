@@ -26,6 +26,10 @@ models:
       probes share a registration. Dispatch checks the source pointer under
       lock. Expiry represents the queued or running timeout with grace. The agent retry
       service spec injects stale pre-lock evidence and an intervening retry.
+      For automatic switches, the identities denote provider keys. The
+      locked check rebuilds account and model selection. Source currency,
+      configuration, route permission and circuit health are observations
+      exercised by spec/services/work_engine/ladder_step_retry_spec.rb.
   mirrors:
   - path: app/services/app/provider_availability.rb
     owner: ProviderAvailability

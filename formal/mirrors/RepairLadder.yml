@@ -22,6 +22,9 @@ models:
       wait clamp (`wait_time_bound`) is RepairLadder::WAIT_CAP, applied to each
       probe wait by ProbeWait.decide (formal/SyrusModel/ProbeWait.lean). The planner and the executor read the same cursor under the
       Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
+      The deploy_fix fixture crosses missing, blank, dev and two distinct ASCII
+      revisions with zero or one prior charge. The same spec compares the
+      revision predicate, reconciler scheduling and persisted terminal history.
       Terminal history and selection are checked separately by RepairSelection.
       '
   mirrors:
