@@ -19,7 +19,7 @@ type StartupAssetProgress = {
 const ORIGIN = "https://syrus.test"
 
 function loadWorker(options: { fetch?: typeof fetch; clients?: FakeClient[]; caches?: Record<string, unknown> } = {}) {
-  const source = template.replace(/<%=.*?%>/g, "stub")
+  const source = template.replace(/<%=.*?%>/g, (tag) => tag.includes("pwa_unavailable_path") ? `${ORIGIN}/unavailable` : "stub")
   const scope: Record<string, unknown> = {}
   const listeners: Record<string, (event: unknown) => void> = {}
   const clients = options.clients ?? []
@@ -86,11 +86,23 @@ describe("service worker fallback policy", () => {
     }
   })
 
-  it("caches nothing but the fallback document", () => {
-    // One cache.add, of the fallback, and no precache manifest, cache.put, or
-    // asset globs.
-    expect(template.match(/cache\.add/g) ?? []).toHaveLength(1)
-    expect(template).not.toMatch(/addAll|cache\.put|\.put\(/)
+  it("caches nothing but the fallback document", async () => {
+    const stored = new Set<string>()
+    const store = async (request: RequestInfo | URL) => {
+      stored.add(request instanceof Request ? request.url : new URL(String(request), ORIGIN).href)
+    }
+    const cache = {
+      add: store,
+      addAll: (requests: RequestInfo[]) => Promise.all(requests.map(store)),
+      put: store
+    }
+    const worker = loadWorker({ caches: { open: async () => cache } })
+    worker.scope.skipWaiting = async () => {}
+    const installation: Promise<unknown>[] = []
+    worker.listeners.install({ waitUntil: (work: Promise<unknown>) => installation.push(work) })
+    await Promise.all(installation)
+
+    expect(stored).toEqual(new Set([`${ORIGIN}/unavailable`]))
   })
 })
 
@@ -282,10 +294,11 @@ describe("service worker startup asset progress", () => {
   })
 
   it("lets a network failure reach the page as it would without the worker", async () => {
-    const fetchImpl = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")))
+    const failure = new TypeError("Failed to fetch")
+    const fetchImpl = vi.fn(() => Promise.reject(failure))
     const worker = loadWorker({ fetch: fetchImpl as unknown as typeof fetch })
 
-    await expect(progress(worker).countAssetFetch({ request: new Request(ENTRY) })).rejects.toThrow("Failed to fetch")
+    await expect(progress(worker).countAssetFetch({ request: new Request(ENTRY) })).rejects.toBe(failure)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

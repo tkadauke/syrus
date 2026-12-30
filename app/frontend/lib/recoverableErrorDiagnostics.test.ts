@@ -1,3 +1,4 @@
+import { fireEvent, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   buildRecoverableErrorPayload,
@@ -19,7 +20,7 @@ describe("recoverable error diagnostics", () => {
     window.history.replaceState(null, "", "/chats/shared/private-token?secret=hidden")
     document.body.innerHTML = '<button data-testid="send-control" type="submit">Secret draft text</button>'
     installRecoverableErrorInteractionCapture()
-    document.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    fireEvent.click(screen.getByRole("button", { name: "Secret draft text" }))
 
     const payload = buildRecoverableErrorPayload(new Error("recoverable"), { componentStack: "\n at ChatComposer" })
     expect(payload.component_stack).toBe("at ChatComposer")

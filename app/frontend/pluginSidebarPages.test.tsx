@@ -1,15 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { beforeAll, describe, expect, it, vi } from "vitest"
-import * as sidebarPagesApi from "./api/sidebarPages"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { jsonResponse } from "./testSupport"
 import { PluginSidebarPageRoute, pluginSidebarComponentFor } from "./pluginSidebarPages"
+
+afterEach(() => vi.restoreAllMocks())
 
 beforeAll(async () => {
   await import("./builtInPluginContributions")
 })
-
-vi.mock("./api/sidebarPages", () => ({ fetchSidebarPluginPages: vi.fn() }))
 
 describe("plugin sidebar page registry", () => {
   it("discovers representative migrated plugin sidebar components by component key", () => {
@@ -22,7 +22,7 @@ describe("plugin sidebar page registry", () => {
   })
 
   it("renders a native unavailable notice when a sidebar plugin page is disabled or missing", async () => {
-    vi.mocked(sidebarPagesApi.fetchSidebarPluginPages).mockResolvedValue({ pages: [] })
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ pages: [] }))
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -37,12 +37,12 @@ describe("plugin sidebar page registry", () => {
     expect(screen.queryByText("sidebar_pages.unavailable_heading")).not.toBeInTheDocument()
   })
 
-  it("keeps hard-loaded plugin paths out of the generic shell while declarations load", async () => {
-    let resolvePages: (payload: Awaited<ReturnType<typeof sidebarPagesApi.fetchSidebarPluginPages>>) => void = () => {}
-    vi.mocked(sidebarPagesApi.fetchSidebarPluginPages).mockReturnValue(
-      new Promise((resolve) => {
-        resolvePages = resolve
-      })
+  // A cold worker may need to transform the entire lazy plugin before the page appears.
+  it("keeps hard-loaded plugin paths out of the generic shell while declarations load", { timeout: 60_000 }, async () => {
+    let resolvePages!: (response: Response) => void
+    const declarations = new Promise<Response>((resolve) => { resolvePages = resolve })
+    vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/api/v1/app/sidebar_pages") ? declarations : jsonResponse({})
     )
 
     render(
@@ -58,7 +58,7 @@ describe("plugin sidebar page registry", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument()
     expect(screen.queryByText("Generic shell")).not.toBeInTheDocument()
 
-    resolvePages({
+    resolvePages(jsonResponse({
       pages: [
         {
           id: "coworkers.index",
@@ -76,9 +76,9 @@ describe("plugin sidebar page registry", () => {
           order: 45
         }
       ]
-    })
+    }))
 
-    expect(await screen.findByRole("heading", { name: "New coworker" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "New coworker" }, { timeout: 55_000 })).toBeInTheDocument()
     expect(screen.queryByText("Generic shell")).not.toBeInTheDocument()
   })
 })

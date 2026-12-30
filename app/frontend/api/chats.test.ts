@@ -14,6 +14,12 @@ import {
   uploadChatAttachment
 } from "./chats"
 
+function chatCreationBody(calls: Parameters<typeof fetch>[]) {
+  const request = calls.find(([url, init]) => String(url) === "/api/v1/app/chats" && init?.method === "POST")
+  expect(request, "Expected a chat creation POST").toBeDefined()
+  return JSON.parse(String(request?.[1]?.body))
+}
+
 describe("chat API", () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -33,17 +39,11 @@ describe("chat API", () => {
 
     await createChat({ repositoryId: "7", text: "Plan this", chatProvider: "codex" })
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/chats",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          repository_id: "7",
-          chat_provider: "codex",
-          chat_message: { text: "Plan this" }
-        })
-      })
-    )
+    expect(chatCreationBody(fetchMock.mock.calls)).toMatchObject({
+      repository_id: "7",
+      chat_provider: "codex",
+      chat_message: { text: "Plan this" }
+    })
   })
 
   it("posts the selected provider when creating an empty chat", async () => {
@@ -51,22 +51,19 @@ describe("chat API", () => {
 
     await createEmptyChat(7, "claude")
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/chats",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          repository_id: 7,
-          chat_provider: "claude"
-        })
-      })
-    )
+    expect(chatCreationBody(fetchMock.mock.calls)).toMatchObject({
+      repository_id: 7,
+      chat_provider: "claude"
+    })
   })
 
   it("uploads attachment bytes separately and sends only their id", async () => {
     const fetchMock = vi.spyOn(window, "fetch")
-    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 9, name: "notes.txt", mime_type: "text/plain", size: 5, url: "/notes" }))
-    fetchMock.mockResolvedValueOnce(jsonResponse({ messages: [] }))
+    fetchMock.mockImplementation(async (url) =>
+      url === "/api/v1/app/chats/4/attachments"
+        ? jsonResponse({ id: 9, name: "notes.txt", mime_type: "text/plain", size: 5, url: "/notes" })
+        : jsonResponse({ messages: [] })
+    )
     const file = new File(["hello"], "notes.txt", { type: "text/plain" })
 
     const uploaded = await uploadChatAttachment(4, file)
@@ -74,12 +71,12 @@ describe("chat API", () => {
       { id: uploaded.id, name: uploaded.name, mimeType: uploaded.mime_type, size: uploaded.size, url: uploaded.url }
     ])
 
-    const uploadRequest = fetchMock.mock.calls[0]
-    expect(uploadRequest[0]).toBe("/api/v1/app/chats/4/attachments")
-    expect((uploadRequest[1]?.body as FormData).get("file")).toBe(file)
-    expect(fetchMock.mock.calls[1][1]).toEqual(
-      expect.objectContaining({ body: JSON.stringify({ chat_message: { text: "Inspect", attachments: [{ id: 9 }] } }) })
-    )
+    const upload = fetchMock.mock.calls.find(([url]) => url === "/api/v1/app/chats/4/attachments")
+    expect((upload?.[1]?.body as FormData).get("file")).toBe(file)
+    const message = fetchMock.mock.calls.find(([url]) => url === "/api/v1/app/chats/4/message")
+    const body = JSON.parse(String(message?.[1]?.body))
+    expect(body.chat_message.text).toBe("Inspect")
+    expect(body.chat_message.attachments).toEqual([{ id: 9 }])
   })
 
   it("posts null when creating an explicitly repositoryless empty chat", async () => {
@@ -87,16 +84,10 @@ describe("chat API", () => {
 
     await createEmptyChat(null, "claude")
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/chats",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          repository_id: null,
-          chat_provider: "claude"
-        })
-      })
-    )
+    expect(chatCreationBody(fetchMock.mock.calls)).toMatchObject({
+      repository_id: null,
+      chat_provider: "claude"
+    })
   })
 
   it.each([null, ""])("posts null when creating an explicitly repositoryless message chat from %j", async (repositoryId) => {
@@ -104,16 +95,10 @@ describe("chat API", () => {
 
     await createChat({ repositoryId, text: "Plan this" })
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/chats",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          repository_id: null,
-          chat_message: { text: "Plan this" }
-        })
-      })
-    )
+    expect(chatCreationBody(fetchMock.mock.calls)).toMatchObject({
+      repository_id: null,
+      chat_message: { text: "Plan this" }
+    })
   })
 
   it.each([null, ""])("posts null when creating an explicitly repositoryless group chat from %j", async (repositoryId) => {
@@ -121,16 +106,10 @@ describe("chat API", () => {
 
     await createGroupChat([5], repositoryId)
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/chats",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          participant_user_ids: [5],
-          repository_id: null
-        })
-      })
-    )
+    expect(chatCreationBody(fetchMock.mock.calls)).toMatchObject({
+      participant_user_ids: [5],
+      repository_id: null
+    })
   })
 
   it("adds selected chat type filters to the recent chats query string", async () => {
@@ -170,7 +149,9 @@ describe("chat API", () => {
 
     await fetchChats({ unread_only: true }, 42)
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/chats?unread_only=1&active_chat_id=42", expect.anything())
+    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin))
+      .find((url) => url.pathname === "/api/v1/app/chats")
+    expect(Object.fromEntries(request!.searchParams)).toMatchObject({ unread_only: "1", active_chat_id: "42" })
   })
 
   it("includes active work in job dependency searches", async () => {
@@ -178,7 +159,9 @@ describe("chat API", () => {
 
     await searchChatJobs("running job")
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/jobs?q=running+job&fields=picker&include_active_work=true&limit=10", expect.anything())
+    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin))
+      .find((url) => url.pathname === "/api/v1/app/jobs")
+    expect(Object.fromEntries(request!.searchParams)).toMatchObject({ q: "running job", fields: "picker", include_active_work: "true", limit: "10" })
   })
 
   it("loads whiteboard files separately from the scene", async () => {
