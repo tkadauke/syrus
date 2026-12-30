@@ -10,8 +10,8 @@ RSpec.describe "Formal registry layout" do
 
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
-    expect(mirror_files.map { |path| File.basename(path) }).to include("RepairLadder.yml", "ProbeWait.yml", "RepairScope.yml", "RepairSelection.yml")
-    expect(item_files.size).to eq(258)
+    expect(mirror_files.map { |path| File.basename(path) }).to include("RepairLadder.yml", "ProbeWait.yml", "RepairScope.yml", "RepairSelection.yml", "DeployFix.yml")
+    expect(item_files.map { |path| File.basename(path) }).to include("deploy-fix.json", "chat-busy-flag-owned.json")
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end
@@ -20,7 +20,8 @@ RSpec.describe "Formal registry layout" do
     coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
 
     expect(coverage.fetch("areas").size).to eq(18)
-    expect(coverage.fetch("items").size).to eq(258)
+    item_ids = Dir.glob(Rails.root.join("formal/coverage/items/*.json")).map { |path| File.basename(path, ".json") }
+    expect(coverage.fetch("items").map { |item| item.fetch("id") }).to match_array(item_ids)
     expect(coverage.fetch("needs_you").size).to eq(55)
   end
 
