@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
 import writePreviewFileToolCard, { examples } from "./write_preview_file"
@@ -29,7 +29,9 @@ describe("write_preview_file tool card", () => {
 
     expect(screen.getByText("Wrote file")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Panel #7" })).toHaveAttribute("href", "/chats/8?workspace=preview%3A7")
-    expect(screen.getAllByText("index.html")).toHaveLength(2)
+    expect(screen.getByTitle("index.html")).toHaveTextContent("index.html")
+    fireEvent.click(screen.getByText("Written content"))
+    expect(within(screen.getByRole("group")).getByText("index.html")).toBeVisible()
     expect(screen.getByText("12 bytes")).toBeInTheDocument()
     expect(screen.getByText("2")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open mockup" })).toHaveAttribute("href", "/mockups/MOCKUP-7")
@@ -106,7 +108,9 @@ describe("write_preview_file tool card", () => {
     { content: [{ type: "text", text: JSON.stringify({ panel_id: "7", path: "styles.css" }) }] }
   ])("renders provider-agnostic result envelopes", (parsedResult) => {
     render(<>{writePreviewFileToolCard.renderExpanded(context({ input: { content: "body {}" }, parsedResult }))}</>)
-    expect(screen.getAllByText("styles.css")).toHaveLength(2)
+    expect(screen.getByTitle("styles.css")).toHaveTextContent("styles.css")
+    fireEvent.click(screen.getByText("Written content"))
+    expect(within(screen.getByRole("group")).getByText("styles.css")).toBeVisible()
     expect(screen.getByText("7 bytes")).toBeInTheDocument()
   })
 

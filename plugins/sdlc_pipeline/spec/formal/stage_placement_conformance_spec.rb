@@ -17,33 +17,31 @@ require "rails_helper"
 # configure, which no column may read.
 RSpec.describe "StagePlacement model conformance" do
   cases = FormalConformance.cases("stage_placement")
-  states = %w[backlog needs_triage triaging blocked_by_epic queued running implemented coding failed
-              no_change_needed approved landing closed]
+  states = Job.aasm.states.map { |state| state.name.to_s }
   # [successful reason, unsuccessful reason, unconfigured deployment status]
   passes = Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.zip([ nil, "obsolete", "emergency_landed" ], [ false, false, true ])
 
   let(:user) { Factories.user }
-  let(:deployment_stages) {
-    [
-      SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: nil, tag_pattern: nil),
-      SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: nil, tag_pattern: nil)
-    ]
-  }
+  let(:repository) { Factories.repository(user:) }
 
   before do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(double(stages: deployment_stages))
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          tag: staging
+        - name: production
+          tag: production
+    YAML
   end
 
   it "covers every state, landed commit, closure outcome and pair of deployment statuses" do
     expect(cases.map { |c| c.values_at("state", "landed_sha", "successful_closure", "staging", "production") })
       .to match_array(states.product([ true, false ], [ true, false ], [ true, false ], [ true, false ]))
-    expect(states).to match_array(Job.aasm.states.map { |state| state.name.to_s })
-    expect(Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.size).to eq(passes.size)
+    expect(passes.map(&:first)).to match_array(Epic::SUCCESSFUL_JOB_CLOSURE_REASONS)
   end
 
   passes.each do |successful, unsuccessful, unconfigured|
     it "agrees with the model with closure reasons #{successful} / #{unsuccessful.inspect}#{' and an unconfigured stage' if unconfigured}" do
-      repository = Factories.repository(user: user)
       jobs = cases.each_with_index.to_h do |example, index|
         job = Factories.job_record(
           repository:, user:, issue_number: index + 1, state: example.fetch("state"),
@@ -56,12 +54,6 @@ RSpec.describe "StagePlacement model conformance" do
         JobDeploymentStageStatus.create!(job:, stage_name: "canary", reached_at: 1.hour.ago, tag_sha: "sha#{index}") if unconfigured
         [ job.id, example ]
       end
-
-      # Placement is the contract under test. Load the complete persisted
-      # fixture once instead of making every drill-down page repeat the same
-      # visibility query and Active Record materialization.
-      loaded_jobs = Job.where(repository_id: repository.id).includes(:epic, :deployment_stage_statuses).to_a
-      allow_any_instance_of(SdlcPipeline::Projection).to receive(:load_jobs).and_return(loaded_jobs)
 
       keys = SdlcPipeline::Projection.new(repository:, user:).call.fetch(:stages).map { |stage| stage.fetch(:key) }
       placements = keys.flat_map do |key|

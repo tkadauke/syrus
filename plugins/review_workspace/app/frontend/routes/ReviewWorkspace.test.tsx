@@ -395,9 +395,12 @@ describe("ReviewWorkspaceRoute", () => {
 
     fireEvent.keyDown(window, { key: "?", shiftKey: true })
     const help = within(screen.getByRole("dialog"))
-    expect(help.getByText("Approve for landing").closest("li")?.querySelector("kbd")).toHaveTextContent("A")
-    expect(help.getByText("Give feedback").closest("li")?.querySelector("kbd")).toHaveTextContent("F")
-    expect(help.getByText("Defer for this session").closest("li")?.querySelector("kbd")).toHaveTextContent("D")
+    const shortcuts = help.getAllByRole("listitem")
+    for (const [action, key] of [["Approve for landing", "A"], ["Give feedback", "F"], ["Defer for this session", "D"]]) {
+      const row = shortcuts.find((item) => within(item).queryByText(action))
+      expect(row, action).toBeDefined()
+      expect(within(row!).getByText(key)).toBeInTheDocument()
+    }
     fireEvent.keyDown(window, { key: "d" })
     fireEvent.keyDown(window, { key: "Escape" })
 
@@ -879,7 +882,9 @@ describe("ReviewWorkspaceRoute", () => {
     expect(dialog).toHaveClass("rounded-t-2xl", "bg-surface", "pb-[max(1.25rem,env(safe-area-inset-bottom))]")
     expect(screen.getByTestId("mobile-approval-backdrop")).toHaveClass("fixed", "inset-0", "z-[70]")
     expect(actionBar).toHaveClass("max-lg:grid-cols-4")
-    expect(within(actionBar!).getAllByRole("button")).toHaveLength(3)
+    for (const name of ["Approve", "Give feedback", "Defer for this session"]) {
+      expect(within(actionBar!).getByRole("button", { name })).toBeInTheDocument()
+    }
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus()
     expect(document.body.style.overflow).toBe("hidden")
 
@@ -959,16 +964,21 @@ describe("ReviewWorkspaceRoute", () => {
     let card = screen.getByTestId("mobile-review-card")
     fireEvent.pointerDown(card, { button: 0, clientX: 150, clientY: 300, pointerId: 2, pointerType: "mouse" })
     fireEvent.pointerUp(card, { button: 0, clientX: 153, clientY: 260, pointerId: 2, pointerType: "mouse" })
-    expect(screen.getAllByText("1 of 2 ready now")).toHaveLength(2)
+    function expectPosition(position: string) {
+      const labels = screen.getAllByText(position)
+      expect(labels.some((label) => label.getAttribute("aria-live") === "polite")).toBe(true)
+      expect(labels.some((label) => !label.hasAttribute("aria-live"))).toBe(true)
+    }
+    expectPosition("1 of 2 ready now")
     fireEvent.pointerDown(card, { button: 0, clientX: 150, clientY: 300, pointerId: 3, pointerType: "mouse" })
     fireEvent.pointerMove(card, { button: 0, clientX: 150, clientY: 210, pointerId: 3, pointerType: "mouse" })
     fireEvent.pointerUp(card, { button: 0, clientX: 150, clientY: 210, pointerId: 3, pointerType: "mouse" })
-    await waitFor(() => expect(screen.getAllByText("2 of 2 ready now")).toHaveLength(2))
+    await waitFor(() => expectPosition("2 of 2 ready now"))
     card = screen.getByTestId("mobile-review-card")
     fireEvent.pointerDown(card, { button: 0, clientX: 150, clientY: 200, pointerId: 4, pointerType: "mouse" })
     fireEvent.pointerMove(card, { button: 0, clientX: 150, clientY: 290, pointerId: 4, pointerType: "mouse" })
     fireEvent.pointerUp(card, { button: 0, clientX: 150, clientY: 290, pointerId: 4, pointerType: "mouse" })
-    await waitFor(() => expect(screen.getAllByText("1 of 2 ready now")).toHaveLength(2))
+    await waitFor(() => expectPosition("1 of 2 ready now"))
   })
 
   it("opens details on long press and cancels the press after movement", async () => {
@@ -981,10 +991,10 @@ describe("ReviewWorkspaceRoute", () => {
     const card = screen.getByTestId("mobile-review-card")
     fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 5, pointerType: "touch" })
     fireEvent.pointerMove(card, { clientX: 120, clientY: 200, pointerId: 5, pointerType: "touch" })
-    act(() => vi.advanceTimersByTime(600))
+    act(() => vi.runOnlyPendingTimers())
     expect(screen.queryByRole("dialog", { name: "Job details" })).not.toBeInTheDocument()
     fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 6, pointerType: "touch" })
-    act(() => vi.advanceTimersByTime(600))
+    act(() => vi.runOnlyPendingTimers())
     expect(screen.getByRole("dialog", { name: "Job details" })).toBeInTheDocument()
     expect(screen.getByText("Canonical review evidence for Job 42")).toBeInTheDocument()
     vi.useRealTimers()
@@ -1460,7 +1470,11 @@ describe("ReviewWorkspaceRoute", () => {
           })
       )
     }
-    const rowText = (id: string) => document.querySelector(`[data-brief-row="${id}"]`)?.textContent
+    function rowText(label: string) {
+      const brief = within(screen.getByRole("region", { name: "Decision brief" }))
+      const index = brief.getAllByRole("term").findIndex((term) => term.textContent === label)
+      return brief.getAllByRole("definition")[index]?.textContent
+    }
 
     it("renders a full brief with only present signals and canonical links", async () => {
       mockDetail(
@@ -1482,16 +1496,16 @@ describe("ReviewWorkspaceRoute", () => {
       )
       mockList({ files_changed: 3, additions: 10, deletions: 2 })
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      await waitFor(() => expect(rowText("scope")).toContain("3 files"))
-      expect(rowText("scope")).toContain("+10")
-      expect(rowText("readiness")).toContain("Ready to approve")
-      expect(rowText("checks")).toContain("Passing")
-      expect(rowText("adversarial")).toContain("1 non-blocking")
-      expect(rowText("security")).toContain("Ran, no findings")
-      expect(rowText("tests")).toContain("2 steps")
-      expect(rowText("visual")).toContain("1 screenshots")
-      expect(rowText("epic")).toContain("EPIC-9")
+      await screen.findByRole("region", { name: "Decision brief" })
+      await waitFor(() => expect(rowText("Changes")).toContain("3 files"))
+      expect(rowText("Changes")).toContain("+10")
+      expect(rowText("Decision")).toContain("Ready to approve")
+      expect(rowText("Checks")).toContain("Passing")
+      expect(rowText("Adversarial review")).toContain("1 non-blocking")
+      expect(rowText("Security review")).toContain("Ran, no findings")
+      expect(rowText("Test plan")).toContain("2 steps")
+      expect(rowText("Visual evidence")).toContain("1 screenshots")
+      expect(rowText("Epic")).toContain("EPIC-9")
       const links = within(screen.getByRole("navigation", { name: "Job context" }))
       expect(links.getByRole("link", { name: "Open JOB-42" })).toHaveAttribute("href", "/jobs/JOB-42")
       expect(links.getByRole("link", { name: "Open EPIC-9" })).toHaveAttribute("href", "/epics/EPIC-9")
@@ -1506,12 +1520,12 @@ describe("ReviewWorkspaceRoute", () => {
       mockDetail({ job: { id: 42, summary_state: "implemented", pr_checks: null }, workflows: [{ id: 1, artifacts: {} }] })
       mockList(null)
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      expect(rowText("scope")).toBeUndefined()
-      expect(rowText("checks")).toBeUndefined()
-      expect(rowText("tests")).toBeUndefined()
-      expect(rowText("epic")).toBeUndefined()
-      expect(rowText("reviews")).toContain("None recorded")
+      await screen.findByRole("region", { name: "Decision brief" })
+      expect(rowText("Changes")).toBeUndefined()
+      expect(rowText("Checks")).toBeUndefined()
+      expect(rowText("Test plan")).toBeUndefined()
+      expect(rowText("Epic")).toBeUndefined()
+      expect(rowText("Reviews")).toContain("None recorded")
       expect(screen.queryByText(/no findings/i)).not.toBeInTheDocument()
       expect(screen.queryByText(/backend/i)).not.toBeInTheDocument()
       const links = within(screen.getByRole("navigation", { name: "Job context" }))
@@ -1532,11 +1546,11 @@ describe("ReviewWorkspaceRoute", () => {
       })
       mockList()
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      expect(rowText("readiness")).toContain("Ready to approve")
-      expect(rowText("checks")).toContain("Failing: rspec")
-      expect(rowText("security")).toContain("Blocking findings")
-      expect(rowText("adversarial")).toBeUndefined()
+      await screen.findByRole("region", { name: "Decision brief" })
+      expect(rowText("Decision")).toContain("Ready to approve")
+      expect(rowText("Checks")).toContain("Failing: rspec")
+      expect(rowText("Security review")).toContain("Blocking findings")
+      expect(rowText("Adversarial review")).toBeUndefined()
     })
 
     it("does not present review evidence from a superseded commit as current", async () => {
@@ -1548,9 +1562,9 @@ describe("ReviewWorkspaceRoute", () => {
       })
       mockList(null, "h2")
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      expect(rowText("adversarial")).toBeUndefined()
-      expect(rowText("reviews_unconfirmed")).toContain("Not confirmed for the current commit")
+      await screen.findByRole("region", { name: "Decision brief" })
+      expect(rowText("Adversarial review")).toBeUndefined()
+      expect(rowText("Reviews")).toContain("Not confirmed for the current commit")
       expect(screen.queryByText(/no findings/i)).not.toBeInTheDocument()
     })
 
@@ -1558,9 +1572,9 @@ describe("ReviewWorkspaceRoute", () => {
       mockDetail({ workflows: [{ id: 1, artifacts: { security_review_iterations: [{ iteration: 1, verdict: "approved" }] } }] })
       mockList(null, null)
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      expect(rowText("security")).toBeUndefined()
-      expect(rowText("reviews_unconfirmed")).toBeTruthy()
+      await screen.findByRole("region", { name: "Decision brief" })
+      expect(rowText("Security review")).toBeUndefined()
+      expect(rowText("Reviews")).toBeTruthy()
     })
 
     it("keeps unknown and pending checks and skipped reviews honest", async () => {
@@ -1570,21 +1584,21 @@ describe("ReviewWorkspaceRoute", () => {
       })
       mockList()
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      expect(rowText("checks")).toContain("Unknown")
-      expect(rowText("adversarial")).toContain("Skipped")
+      await screen.findByRole("region", { name: "Decision brief" })
+      expect(rowText("Checks")).toContain("Unknown")
+      expect(rowText("Adversarial review")).toContain("Skipped")
     })
 
     it("isolates every context link from swipe gestures", async () => {
       mockDetail({ epic: { id: 9, display_number: "EPIC-9", title: "Big", epic_path: "/epics/EPIC-9" } })
       mockList()
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
+      await screen.findByRole("region", { name: "Decision brief" })
       const nav = screen.getByRole("navigation", { name: "Job context" })
-      const targets = [...nav.querySelectorAll("a, button")]
-      expect(targets).toHaveLength(4)
-      for (const target of targets) {
-        expect(target).toHaveAttribute("data-review-gesture-exempt")
+      const links = within(nav)
+      for (const name of ["Open JOB-42", "Open EPIC-9", /PR #7/]) expect(links.getByRole("link", { name })).toBeInTheDocument()
+      expect(links.getByRole("button", { name: "Full diff and details" })).toBeInTheDocument()
+      for (const target of [...links.getAllByRole("link"), ...links.getAllByRole("button")]) {
         fireEvent.pointerDown(target, { clientX: 80, clientY: 200, pointerId: 21, pointerType: "touch" })
         fireEvent.pointerMove(target, { clientX: 200, clientY: 200, pointerId: 21, pointerType: "touch" })
         fireEvent.pointerUp(target, { clientX: 200, clientY: 200, pointerId: 21, pointerType: "touch" })
@@ -1605,9 +1619,9 @@ describe("ReviewWorkspaceRoute", () => {
       })
       mockList({ files_changed: 1, additions: 1, deletions: 1 })
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
-      for (const row of document.querySelectorAll("[data-brief-row] dd")) expect(row).toHaveClass("break-words", "min-w-0")
-      expect(screen.getByTestId("mobile-context-links")).toHaveClass("flex-wrap")
+      const brief = await screen.findByRole("region", { name: "Decision brief" })
+      for (const row of within(brief).getAllByRole("definition")) expect(row).toHaveClass("break-words", "min-w-0")
+      expect(screen.getByRole("navigation", { name: "Job context" })).toHaveClass("flex-wrap")
     })
   })
 
@@ -1641,7 +1655,7 @@ describe("ReviewWorkspaceRoute", () => {
       expect(window.localStorage.getItem(KEY)).toBe("1")
       first.unmount()
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
+      await screen.findByRole("region", { name: "Decision brief" })
       expect(screen.queryByTestId("mobile-gesture-coach")).not.toBeInTheDocument()
     })
 
@@ -1668,7 +1682,7 @@ describe("ReviewWorkspaceRoute", () => {
       window.localStorage.setItem(KEY, "1")
       mockJobs()
       renderRoute("/review/JOB-42")
-      await screen.findByTestId("mobile-decision-brief")
+      await screen.findByRole("region", { name: "Decision brief" })
       expect(screen.queryByTestId("mobile-gesture-coach")).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole("button", { name: "Job details" }))
       fireEvent.click(await screen.findByRole("button", { name: "Gesture help" }))

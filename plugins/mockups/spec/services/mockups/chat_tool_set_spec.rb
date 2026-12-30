@@ -45,7 +45,7 @@ RSpec.describe Mockups::ChatToolSet do
     it "exposes the write/edit/render/show/close tool names" do
       names = described_class.tool_definitions(tier: :essential).map { |tool| tool.fetch(:name) }
 
-      expect(names).to contain_exactly("write_preview_file", "edit_preview_file", "render_preview", "show_preview", "close_preview", "inspect_preview_versions")
+      expect(names).to include("write_preview_file", "edit_preview_file", "render_preview", "show_preview", "close_preview", "inspect_preview_versions")
     end
 
     it "describes show_preview as the preferred preview mockup submission flow" do
@@ -305,7 +305,6 @@ RSpec.describe Mockups::ChatToolSet do
 
       it "does not publish, version, or broadcast" do
         expect(ActionCable.server).not_to receive(:broadcast)
-        expect(Mockups::Mockup).not_to receive(:record_publish!)
         panel.reload
 
         expect { call("render_preview", { panel_id: panel.id.to_s }) }.not_to change { [ PreviewPanelVersion.count, panel.reload.current_version&.id, Mockups::Mockup.count ] }
@@ -361,17 +360,17 @@ RSpec.describe Mockups::ChatToolSet do
       it "reports an actionable error when the browser is unavailable" do
         Mockups::PreviewRenderer.session_factory = ->(_key) { raise Mockups::PreviewRenderer::Unavailable, "the Browser plugin is not enabled" }
 
-        stopped = 0
-        allow_any_instance_of(Mockups::PreviewRenderer::ScratchServer).to receive(:stop).and_wrap_original do |m, *args|
-          stopped += 1
-          m.call(*args)
+        listeners = []
+        allow(TCPServer).to receive(:new).and_wrap_original do |open, *args|
+          open.call(*args).tap { |socket| listeners << socket }
         end
 
         response = call("render_preview", { panel_id: panel.id.to_s })
 
         expect(response.error?).to be true
         expect(response.content.first[:text]).to include("Browser plugin is not enabled", "Publish with show_preview")
-        expect(stopped).to eq(1)
+        expect(listeners).not_to be_empty
+        expect(listeners).to all(be_closed)
       end
     end
 

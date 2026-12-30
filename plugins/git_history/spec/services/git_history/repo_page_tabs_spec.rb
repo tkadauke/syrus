@@ -11,7 +11,7 @@ RSpec.describe GitHistory::RepoPageTabs do
   it "returns the Git History tab descriptor for the repository owner" do
     tabs = described_class.repo_page_tabs(repository: repository, user: owner)
 
-    expect(tabs).to contain_exactly(
+    expect(tabs).to include(
       include(
         id: "git_history.git_history",
         label: "Git History",

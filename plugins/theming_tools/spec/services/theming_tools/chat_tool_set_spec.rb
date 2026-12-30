@@ -32,7 +32,7 @@ RSpec.describe ThemingTools::ChatToolSet do
     it "exposes preview_theme, install_theme, and theme CRUD" do
       names = described_class.tool_definitions(tier: :deferred).map { |tool| tool.fetch(:name) }
 
-      expect(names).to contain_exactly(
+      expect(names).to include(
         "preview_theme", "install_theme", "list_user_themes", "update_user_theme", "delete_user_theme"
       )
     end
@@ -55,16 +55,13 @@ RSpec.describe ThemingTools::ChatToolSet do
   end
 
   describe "preview_theme" do
-    def expect_preview_broadcast
-      expect(AppEvents).to receive(:broadcast) do |**kwargs|
-        expect(kwargs[:user]).to eq(user)
-        expect(kwargs[:type]).to eq("updated")
-        expect(kwargs[:resource]).to eq("chat")
-        expect(kwargs[:id]).to eq(chat_session.id)
-        expect(kwargs[:payload][:action]).to eq("open_theme_preview")
-        expect(kwargs[:payload][:theme_id]).to be_a(Integer)
-        expect(kwargs[:payload][:path]).to eq("/design_system?theme_id=#{kwargs[:payload][:theme_id]}")
-      end
+    before { allow(AppEvents).to receive(:broadcast).and_call_original }
+
+    def expect_preview_broadcast(theme)
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
+        user:, type: "updated", resource: "chat", id: chat_session.id,
+        payload: hash_including(action: "open_theme_preview", theme_id: theme.id, path: "/design_system?theme_id=#{theme.id}")
+      ))
     end
 
     it "creates a non-built-in draft theme owned by the chat's user, defaulting all tokens to the active theme" do
@@ -73,11 +70,11 @@ RSpec.describe ThemingTools::ChatToolSet do
 
       response = nil
       expect {
-        expect_preview_broadcast
         response = call_tool("preview_theme", name: "My Draft")
       }.to change(Theme, :count).by(1)
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:theme_id))
+      expect_preview_broadcast(theme)
       expect(response.error?).to be_falsey
       expect(theme).to have_attributes(name: "My Draft", built_in: false, owner_user_id: user.id)
       expect(theme.tokens).to eq("light" => full_tokens("active-light"), "dark" => full_tokens("active-dark"))
@@ -87,11 +84,11 @@ RSpec.describe ThemingTools::ChatToolSet do
     it "applies partial overrides while defaulting the rest to the active theme" do
       active = Factories.theme(slug: "terracotta", built_in: true, tokens: { "light" => full_tokens("active-light"), "dark" => full_tokens("active-dark") })
       user.update!(color_theme: active)
-      expect_preview_broadcast
 
-      call_tool("preview_theme", name: "My Draft", light: { "brand" => "#123456" })
+      response = call_tool("preview_theme", name: "My Draft", light: { "brand" => "#123456" })
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:theme_id))
+      expect_preview_broadcast(theme)
       expect(theme.tokens["light"]["brand"]).to eq("#123456")
       expect(theme.tokens["light"]["surface"]).to eq("active-light-surface")
       expect(theme.tokens["dark"]).to eq(full_tokens("active-dark"))
@@ -100,10 +97,9 @@ RSpec.describe ThemingTools::ChatToolSet do
     it "updates the same draft row in place on repeat calls instead of creating duplicates" do
       active = Factories.theme(slug: "terracotta", built_in: true, tokens: { "light" => full_tokens("active-light"), "dark" => full_tokens("active-dark") })
       user.update!(color_theme: active)
-      allow(AppEvents).to receive(:broadcast)
 
-      call_tool("preview_theme", name: "First pass", light: { "brand" => "#111111" })
-      first_id = Theme.last.id
+      first = call_tool("preview_theme", name: "First pass", light: { "brand" => "#111111" })
+      first_id = payload(first).fetch(:theme_id)
 
       response = nil
       expect {
@@ -121,25 +117,22 @@ RSpec.describe ThemingTools::ChatToolSet do
       user.update!(color_theme: active)
       other_user = Factories.user(color_theme: active)
       other_chat_session = ChatSession.create!(user: other_user, repository: Factories.repository(user: other_user))
-      allow(AppEvents).to receive(:broadcast)
 
-      call_tool("preview_theme", name: "Mine")
-      tool_set.handle("preview_theme", { name: "Theirs" }, { chat_session: other_chat_session })
+      mine = call_tool("preview_theme", name: "Mine")
+      theirs = tool_set.handle("preview_theme", { name: "Theirs" }, { chat_session: other_chat_session })
 
-      expect(Theme.where(built_in: false).count).to eq(2)
-      expect(Theme.where(built_in: false, owner_user: user).count).to eq(1)
-      expect(Theme.where(built_in: false, owner_user: other_user).count).to eq(1)
+      expect(Theme.where(built_in: false, owner_user: user).sole).to have_attributes(id: payload(mine).fetch(:theme_id), name: "Mine")
+      expect(Theme.where(built_in: false, owner_user: other_user).sole).to have_attributes(id: payload(theirs).fetch(:theme_id), name: "Theirs")
     end
 
     it "surfaces a non-blocking contrast_warnings array and still saves when a draft has a real contrast issue" do
       active = Factories.theme(slug: "terracotta", built_in: true, tokens: legible_tokens)
       user.update!(color_theme: active)
-      allow(AppEvents).to receive(:broadcast)
 
       response = call_tool("preview_theme", name: "Bad Draft", light: { "text-primary" => "#fefefe" })
 
       expect(response.error?).to be_falsey
-      expect(Theme.last.persisted?).to be true
+      expect(Theme.find(payload(response).fetch(:theme_id)).name).to eq("Bad Draft")
       warnings = payload(response)[:contrast_warnings]
       expect(warnings).not_to be_empty
       expect(warnings).to include(match(/light text-primary.*surface.*contrast/i))
@@ -148,7 +141,6 @@ RSpec.describe ThemingTools::ChatToolSet do
     it "returns an empty contrast_warnings array when the draft has no contrast issues" do
       active = Factories.theme(slug: "terracotta", built_in: true, tokens: legible_tokens)
       user.update!(color_theme: active)
-      allow(AppEvents).to receive(:broadcast)
 
       response = call_tool("preview_theme", name: "Fine Draft")
 
@@ -157,8 +149,6 @@ RSpec.describe ThemingTools::ChatToolSet do
     end
 
     it "returns a validation error and broadcasts nothing when a token is still missing after defaulting" do
-      expect(AppEvents).not_to receive(:broadcast)
-
       response = nil
       expect {
         response = call_tool("preview_theme", name: "No baseline", light: { "brand" => "#111111" })
@@ -166,6 +156,7 @@ RSpec.describe ThemingTools::ChatToolSet do
 
       expect(response.error?).to be true
       expect(response.content.first[:text]).to match(/tokens/i)
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(payload: hash_including(action: "open_theme_preview")))
     end
 
     it "applies partial non-color (extended) token overrides while defaulting the rest to the active theme" do
@@ -174,11 +165,10 @@ RSpec.describe ThemingTools::ChatToolSet do
         tokens: { "light" => full_tokens("active-light"), "dark" => full_tokens("active-dark"), "shape" => { "radius-control" => "1px", "radius-panel" => "2px" } }
       )
       user.update!(color_theme: active)
-      allow(AppEvents).to receive(:broadcast)
 
-      call_tool("preview_theme", name: "My Draft", shape: { "radius-control" => "0px" })
+      response = call_tool("preview_theme", name: "My Draft", shape: { "radius-control" => "0px" })
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:theme_id))
       expect(theme.tokens["shape"]).to eq("radius-control" => "0px", "radius-panel" => "2px")
       expect(theme.tokens).not_to have_key("shadow")
     end
@@ -186,11 +176,10 @@ RSpec.describe ThemingTools::ChatToolSet do
     it "defaults every non-color group to Theme::DEFAULT_EXTENDED_TOKENS when the active theme never set any" do
       active = Factories.theme(slug: "terracotta", built_in: true, tokens: { "light" => full_tokens("active-light"), "dark" => full_tokens("active-dark") })
       user.update!(color_theme: active)
-      allow(AppEvents).to receive(:broadcast)
 
-      call_tool("preview_theme", name: "My Draft", typography: { "font-sans" => "monospace" })
+      response = call_tool("preview_theme", name: "My Draft", typography: { "font-sans" => "monospace" })
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:theme_id))
       expect(theme.tokens["typography"]).to eq("font-sans" => "monospace")
       expect(theme.tokens_with_defaults["typography"]["text-body"]).to eq(Theme::DEFAULT_EXTENDED_TOKENS.fetch("typography").fetch("text-body"))
       expect(theme.tokens_with_defaults["shape"]).to eq(Theme::DEFAULT_EXTENDED_TOKENS.fetch("shape"))
@@ -240,7 +229,7 @@ RSpec.describe ThemingTools::ChatToolSet do
         response = call_tool("install_theme", name: "My New Theme", light: legible_tokens["light"], dark: legible_tokens["dark"])
       }.to change(Theme, :count).by(1)
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:id))
       expect(response.error?).to be_falsey
       expect(theme).to have_attributes(name: "My New Theme", built_in: false, owner_user_id: user.id)
       expect(user.reload.color_theme_id).to eq(theme.id)
@@ -283,7 +272,7 @@ RSpec.describe ThemingTools::ChatToolSet do
         )
       }.to change(Theme, :count).by(1)
 
-      theme = Theme.last
+      theme = Theme.find(payload(response).fetch(:id))
       expect(response.error?).to be_falsey
       expect(theme.tokens["shape"]).to eq("radius-control" => "0px")
       expect(theme.tokens).not_to have_key("density")

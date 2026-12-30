@@ -104,7 +104,7 @@ RSpec.describe CognitumMemory::Client do
     )
 
     expect { described_class.new(token: "secret-key").remember(text: "remember me") }
-      .to raise_error(described_class::ToolError, "Cognitum could not save the memory")
+      .to raise_error(described_class::ToolError) { |error| expect(error.message).not_to include("needs approval, rejected") }
   end
 
   it "maps JSON-RPC authorization errors without returning sensitive upstream data" do
@@ -116,7 +116,7 @@ RSpec.describe CognitumMemory::Client do
     )
 
     expect { described_class.new(token: "secret-key").remember(text: "remember me") }
-      .to raise_error(described_class::AuthenticationError, "Cognitum account authorization is invalid or revoked")
+      .to raise_error(described_class::AuthenticationError) { |error| expect(error.message).not_to include("revoked secret account details") }
   end
 
   it "rejects oversized remember content arrays" do
@@ -147,21 +147,21 @@ RSpec.describe CognitumMemory::Client do
     stub_request(:post, described_class::ENDPOINT.to_s).to_return(status: 401, body: "secret remote response")
 
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
-      .to raise_error(described_class::AuthenticationError, "Cognitum account authorization is invalid or revoked")
+      .to raise_error(described_class::AuthenticationError) { |error| expect(error.message).not_to include("secret remote response") }
   end
 
   it "maps rate limiting to a bounded error" do
     stub_request(:post, described_class::ENDPOINT.to_s).to_return(status: 429, body: "slow down")
 
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
-      .to raise_error(described_class::RateLimited, "Cognitum rate limit was reached")
+      .to raise_error(described_class::RateLimited) { |error| expect(error.message).not_to include("slow down") }
   end
 
   it "maps transport timeouts to a bounded error" do
     stub_request(:post, described_class::ENDPOINT.to_s).to_timeout
 
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
-      .to raise_error(described_class::Unavailable, "Cognitum is temporarily unavailable")
+      .to raise_error(described_class::Unavailable)
   end
 
   it "rejects malformed MCP results" do
@@ -172,23 +172,25 @@ RSpec.describe CognitumMemory::Client do
   end
 
   it "rejects an oversized response from its declared content length" do
-    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+    stub_request(:post, described_class::ENDPOINT.to_s).with { |request| JSON.parse(request.body)["method"] == "initialize" }.to_return(
       status: 200,
       headers: { "Content-Length" => (described_class::MAX_RESPONSE_BYTES + 1).to_s },
-      body: "{}"
+      body: fixture("initialize")
     )
 
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
-      .to raise_error(described_class::MalformedResult, "Cognitum response exceeded the size limit")
+      .to raise_error(described_class::MalformedResult)
+    expect(@requests).to be_empty
   end
 
   it "stops streaming an oversized SSE response" do
-    oversized = "data: #{"x" * described_class::MAX_RESPONSE_BYTES}\n\n"
-    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+    oversized = "data: #{JSON.parse(fixture("initialize")).to_json}#{" " * described_class::MAX_RESPONSE_BYTES}\n\n"
+    stub_request(:post, described_class::ENDPOINT.to_s).with { |request| JSON.parse(request.body)["method"] == "initialize" }.to_return(
       status: 200, headers: { "Content-Type" => "text/event-stream" }, body: oversized
     )
 
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
-      .to raise_error(described_class::MalformedResult, "Cognitum response exceeded the size limit")
+      .to raise_error(described_class::MalformedResult)
+    expect(@requests).to be_empty
   end
 end

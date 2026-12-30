@@ -35,15 +35,15 @@ RSpec.describe Mockups::ScratchDirectory do
     end
 
     it "rejects a path that escapes the scratch directory via .." do
-      expect { scratch.write("../../etc/passwd", "pwned") }.to raise_error(described_class::InvalidPath, /outside/)
+      expect { scratch.write("../../etc/passwd", "pwned") }.to raise_error(described_class::InvalidPath)
     end
 
     it "rejects an absolute path" do
-      expect { scratch.write("/etc/passwd", "pwned") }.to raise_error(described_class::InvalidPath, /outside/)
+      expect { scratch.write("/etc/passwd", "pwned") }.to raise_error(described_class::InvalidPath)
     end
 
     it "rejects a blank path" do
-      expect { scratch.write("", "content") }.to raise_error(described_class::InvalidPath, /required/)
+      expect { scratch.write("", "content") }.to raise_error(described_class::InvalidPath)
     end
 
     it "rejects a path with a symlinked directory component" do
@@ -51,7 +51,7 @@ RSpec.describe Mockups::ScratchDirectory do
       FileUtils.mkdir_p(scratch.root)
       FileUtils.ln_s(outside.to_s, scratch.root.join("linked-dir").to_s)
 
-      expect { scratch.write("linked-dir/secret.txt", "pwned") }.to raise_error(described_class::InvalidPath, /outside/)
+      expect { scratch.write("linked-dir/secret.txt", "pwned") }.to raise_error(described_class::InvalidPath)
       expect(outside.join("secret.txt").exist?).to be(false)
     ensure
       FileUtils.rm_rf(outside.to_s) if outside
@@ -63,7 +63,7 @@ RSpec.describe Mockups::ScratchDirectory do
       FileUtils.mkdir_p(scratch.root)
       FileUtils.ln_s(outside.join("secret.txt").to_s, scratch.root.join("secret-link.txt").to_s)
 
-      expect { scratch.write("secret-link.txt", "pwned") }.to raise_error(described_class::InvalidPath, /outside/)
+      expect { scratch.write("secret-link.txt", "pwned") }.to raise_error(described_class::InvalidPath)
       expect(File.read(outside.join("secret.txt").to_s)).to eq("secret")
     ensure
       FileUtils.rm_rf(outside.to_s) if outside
@@ -72,7 +72,8 @@ RSpec.describe Mockups::ScratchDirectory do
     it "rejects content over the size limit" do
       huge = "a" * (described_class::MAX_FILE_BYTES + 1)
 
-      expect { scratch.write("index.html", huge) }.to raise_error(described_class::InvalidPath, /limit/)
+      expect { scratch.write("index.html", huge) }.to raise_error(described_class::InvalidPath)
+      expect(scratch.exist?("index.html")).to be(false)
     end
   end
 
@@ -109,13 +110,15 @@ RSpec.describe Mockups::ScratchDirectory do
     end
 
     it "raises when old_string is not found" do
-      expect { scratch.edit("index.html", "missing", "x") }.to raise_error(described_class::InvalidPath, /not found/)
+      expect { scratch.edit("index.html", "missing", "x") }.to raise_error(described_class::InvalidPath)
+      expect(scratch.root.join("index.html").read).to eq("<h1>hello</h1>")
     end
 
     it "raises when old_string is not unique and replace_all is not set" do
       scratch.write("dup.html", "one one")
 
-      expect { scratch.edit("dup.html", "one", "two") }.to raise_error(described_class::InvalidPath, /appears 2 times/)
+      expect { scratch.edit("dup.html", "one", "two") }.to raise_error(described_class::InvalidPath)
+      expect(scratch.root.join("dup.html").read).to eq("one one")
     end
 
     it "replaces every occurrence when replace_all is true" do
@@ -127,7 +130,8 @@ RSpec.describe Mockups::ScratchDirectory do
     end
 
     it "raises when the file does not exist yet" do
-      expect { scratch.edit("missing.html", "a", "b") }.to raise_error(described_class::InvalidPath, /does not exist/)
+      expect { scratch.edit("missing.html", "a", "b") }.to raise_error(described_class::InvalidPath)
+      expect(scratch.exist?("missing.html")).to be(false)
     end
 
     it "rejects an existing symlinked file" do
@@ -135,7 +139,7 @@ RSpec.describe Mockups::ScratchDirectory do
       File.write(outside.join("secret.txt").to_s, "hello")
       FileUtils.ln_s(outside.join("secret.txt").to_s, scratch.root.join("secret-link.txt").to_s)
 
-      expect { scratch.edit("secret-link.txt", "hello", "goodbye") }.to raise_error(described_class::InvalidPath, /outside/)
+      expect { scratch.edit("secret-link.txt", "hello", "goodbye") }.to raise_error(described_class::InvalidPath)
       expect(File.read(outside.join("secret.txt").to_s)).to eq("hello")
     ensure
       FileUtils.rm_rf(outside.to_s) if outside

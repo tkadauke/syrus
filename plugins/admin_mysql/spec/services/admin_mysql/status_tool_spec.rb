@@ -1,28 +1,28 @@
 require "rails_helper"
+require_relative "../../support/mysql_diagnostics"
 
 RSpec.describe AdminMysql::StatusTool do
+  include MysqlDiagnostics
+  let!(:admin) { Factories.user(admin: true) }
   it "refuses direct invocation from a non-admin context" do
-    context = instance_double(McpToolContext, user: instance_double(User, admin?: false))
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    expect(AdminMysql::Inspector).not_to receive(:new)
+    chat = ChatSession.create!(user: Factories.user(admin: false))
+    stub_mysql
 
-    response = described_class.call(server_context: { run_id: 1 })
+    response = described_class.call(server_context: { chat_session: chat })
 
+    expect_no_mysql_access
     expect(response.error?).to be(true)
     expect(response.content.first[:text]).to include("Unauthorized")
   end
 
   it "reads status when invoked from an admin context" do
-    context = instance_double(McpToolContext, user: instance_double(User, admin?: true))
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    payload = { process_list: [] }
-    inspector = instance_double(AdminMysql::Inspector, snapshot: payload)
-    allow(AdminMysql::Inspector).to receive(:new).and_return(inspector)
+    chat = ChatSession.create!(user: admin)
+    stub_mysql(processes: status_processes)
 
-    response = described_class.call(server_context: { run_id: 1 }, limit: 5)
+    response = described_class.call(server_context: { chat_session: chat }, limit: 5)
 
     expect(response.error?).to be(false)
-    expect(response.content.first[:text]).to eq(JSON.pretty_generate(payload))
-    expect(inspector).to have_received(:snapshot).with(limit: 5)
+    payload = JSON.parse(response.content.first.fetch(:text))
+    expect(payload.fetch("process_list").pluck("id")).to eq([ 6, 5, 4, 3, 2 ])
   end
 end
