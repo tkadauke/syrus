@@ -75,7 +75,12 @@ RSpec.describe Jobs::ApprovalCommand do
 
   it "checks auto-merge eligibility after locking and reloading the Job" do
     expect(job.repository).to be_auto_merge_enabled
-    Repository.find(repository.id).update!(auto_merge_enabled: false)
+    # Simulate the repository setting changing while approval waits for the row lock.
+    allow(job).to receive(:reload).and_call_original
+    allow(job).to receive(:reload).with(hash_including(lock: true)).and_wrap_original do |reload, **options|
+      Repository.find(repository.id).update!(auto_merge_enabled: false)
+      reload.call(**options)
+    end
 
     expect { described_class.call(job:, user:, require_auto_merge: true) }
       .to raise_error(described_class::AutoMergeDisabled)
