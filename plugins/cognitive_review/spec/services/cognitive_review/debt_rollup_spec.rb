@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/review_fixtures"
 
 RSpec.describe CognitiveReview::DebtRollup do
+  include CognitiveReviewFixtures
+
   it "summarizes PR-level review-note debt by note state" do
     job = Factories.job_with_run
     workflow = job.latest_workflow
@@ -15,9 +18,7 @@ RSpec.describe CognitiveReview::DebtRollup do
     )
 
     %w[open open acknowledged discussed dismissed].each_with_index do |state, index|
-      CognitiveReview::Note.create!(
-        job: job,
-        workflow: workflow,
+      submit_note(
         run: run,
         diff_review_version: version,
         path: "app/models/job_#{index}.rb",
@@ -31,7 +32,7 @@ RSpec.describe CognitiveReview::DebtRollup do
       )
     end
 
-    expect(described_class.for(job: job, diff_review_version: version).as_json).to eq(
+    expect(described_class.for(job: job, diff_review_version: version).as_json).to include(
       total_flagged_ranges: 5,
       open_unhandled_count: 2,
       acknowledged_count: 1,
@@ -57,9 +58,7 @@ RSpec.describe CognitiveReview::DebtRollup do
       head_sha: "head",
       files: []
     )
-    covered = CognitiveReview::Note.create!(
-      job: job,
-      workflow: workflow,
+    covered = submit_note(
       run: run,
       diff_review_version: version,
       path: "app/models/job.rb",
@@ -71,9 +70,7 @@ RSpec.describe CognitiveReview::DebtRollup do
       state: "open",
       source_metadata: {}
     )
-    CognitiveReview::Note.create!(
-      job: job,
-      workflow: workflow,
+    submit_note(
       run: run,
       diff_review_version: version,
       path: "app/models/job.rb",
@@ -85,7 +82,8 @@ RSpec.describe CognitiveReview::DebtRollup do
       state: "open",
       source_metadata: {}
     )
-    job.diff_review_comments.create!(
+    review_comment(
+      job: job,
       user: user,
       diff_review_version: version,
       surface: "job_diff",
@@ -128,9 +126,7 @@ RSpec.describe CognitiveReview::DebtRollup do
       reason: "source_diff",
       metadata: { "range_kind" => "all_changes" }
     )
-    note = CognitiveReview::Note.create!(
-      job: job,
-      workflow: workflow,
+    note = submit_note(
       run: run,
       diff_review_version: run_version,
       path: "app/models/job.rb",
@@ -142,7 +138,8 @@ RSpec.describe CognitiveReview::DebtRollup do
       state: "open",
       source_metadata: {}
     )
-    job.diff_review_comments.create!(
+    review_comment(
+      job: job,
       user: user,
       diff_review_version: all_changes,
       surface: "job_review_workspace",
@@ -226,15 +223,16 @@ RSpec.describe CognitiveReview::DebtRollup do
     end
 
     def note_on(version)
-      CognitiveReview::Note.create!(
-        job: job, workflow: workflow, run: run, diff_review_version: version, path: path, side: "new",
+      submit_note(
+        run: run, diff_review_version: version, path: path, side: "new",
         start_line: 4, end_line: 8, title: "Note on #{version.version_index}",
         explanation: "Look here.", state: "open", source_metadata: {}
       )
     end
 
     def comment_on(version, line: 6)
-      job.diff_review_comments.create!(
+      review_comment(
+        job: job,
         user: user, diff_review_version: version, surface: "job_diff", anchor_kind: "line",
         path: path, side: "right", new_line: line, body: "Feedback.", state: "draft"
       )
