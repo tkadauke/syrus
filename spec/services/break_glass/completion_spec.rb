@@ -23,6 +23,7 @@ RSpec.describe BreakGlass::Completion do
     expect(handler).not_to receive(:commit_agent_changes)
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
       expect(error.problem.code).to eq("break_glass_invalid_state")
+      expect(handler.class.recovery_for(error.problem.code)).to have_attributes(with: :escalate, automatic: false)
       expect(error.evidence.fetch(:violations)).to include(:diagnose_reconcile)
     end
   end

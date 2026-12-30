@@ -21,7 +21,7 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: call
-    sha: 8ae354c8bd800a7c
+    sha: 185e2af98b118c14
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore
