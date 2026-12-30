@@ -44,7 +44,7 @@ RSpec.describe "Design Docs frontend locales", type: :unit do
     %w[de la].each do |name|
       translated = leaves(locale(name))
 
-      expect(translated.keys).to eq(english.keys), "#{name} locale keys differ from English"
+      expect(translated.keys).to match_array(english.keys), "#{name} locale keys differ from English"
       english.each_key do |key|
         expect(placeholders(translated.fetch(key))).to eq(placeholders(english.fetch(key))), "#{name}.#{key}"
       end

@@ -13,7 +13,9 @@ RSpec.describe "Design doc ownership authorization model conformance" do
   end
 
   it "matches visibility, policy decisions, and real write/suggest routing" do
-    expect(cases.size).to eq(256)
+    flags = %w[admin archived collaborator has_markdown owner public_doc repository_access]
+    inputs = cases.map { |example| example.fetch_values("actor", *flags) }
+    expect(inputs).to match_array(%w[user agent].product(*Array.new(flags.size, [ true, false ])))
 
     users = {
       owner: Factories.user(email_address: "owner@example.com"),

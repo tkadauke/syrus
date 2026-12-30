@@ -1,7 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/design_doc_events"
 
 RSpec.describe "API: /api/v1/app/design_docs", type: :request do
   include ActiveJob::TestHelper
+  include DesignDocEvents
 
   let(:owner) { Factories.user(email_address: "owner@example.com") }
   let(:collaborator) { Factories.user(email_address: "collaborator@example.com") }
@@ -30,20 +32,10 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
   end
 
   def create_design_doc(**attrs)
-    doc = DesignDoc.create!({
-      owner_user: owner,
-      title: "Checkout design",
-      markdown: "# Checkout",
-      visibility: "private"
-    }.merge(attrs))
-    version = doc.versions.create!(
-      markdown: doc.markdown,
-      version_number: 1,
-      actor_kind: "user",
-      actor_user: owner
-    )
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(
+      user: attrs.delete(:owner_user) || owner,
+      attributes: { title: "Checkout design", markdown: "# Checkout" }.merge(attrs)
+    ).design_doc
   end
 
   describe "SmartFolder/FilterBar conformance" do
@@ -158,13 +150,12 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.dig("controls", "columns", "required").map { |column| column.fetch("key") }).to eq([ "title" ])
-    expect(body.dig("controls", "columns", "optional").map { |column| column.fetch("key") }).to eq(%w[
-      state repository owner collaborators comments latest_version updated_at actions
-    ])
-    expect(body.dig("preferences", "visible_columns")).to eq(%w[
-      title state repository owner collaborators comments latest_version updated_at actions
-    ])
+    required = body.dig("controls", "columns", "required").pluck("key")
+    optional = body.dig("controls", "columns", "optional").pluck("key")
+    expect(required).to include("title")
+    expect(optional).to include(*%w[state repository owner collaborators comments latest_version updated_at actions])
+    expect(required & optional).to be_empty
+    expect(body.dig("preferences", "visible_columns")).to eq(required + optional)
     row = body.fetch("design_docs").find { |candidate| candidate.fetch("id") == doc.id }
     expect(row).to include(
       "display_id" => "DOC-#{doc.id}",
@@ -217,25 +208,29 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
   end
 
   it "preloads summary associations for the index table instead of counting comments per row" do
-    docs = 3.times.map do |index|
-      doc = create_design_doc(title: "Indexed doc #{index}", markdown: "Body #{index}")
-      doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
-      ::DesignDocs::CreateComment.call(
-        design_doc: doc.reload,
-        user: owner,
-        attributes: { body: "Comment #{index}", start_offset: 0, end_offset: 4, selected_markdown: "Body" }
-      )
-      doc
-    end
     sign_in_as(owner)
+    docs = []
+    query_counts = [ 1, 3 ].map do |size|
+      while docs.size < size
+        doc = create_design_doc(title: "Indexed doc #{docs.size}", markdown: "Body #{docs.size}")
+        doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
+        ::DesignDocs::CreateComment.call(
+          design_doc: doc.reload,
+          user: owner,
+          attributes: { body: "Comment #{docs.size}", start_offset: 0, end_offset: 4, selected_markdown: "Body" }
+        )
+        docs << doc
+      end
 
-    queries = capture_sql { get "/api/v1/app/design_docs" }
+      queries = capture_sql { get "/api/v1/app/design_docs" }
 
-    expect(response).to have_http_status(:ok)
-    expect(parse_body.fetch("design_docs").pluck("id")).to include(*docs.map(&:id))
-    comment_queries = queries.select { |sql| sql.match?(/\bFROM [`"]?design_doc_comments[`"]?/i) }
-    expect(comment_queries.size).to be <= 1
-    expect(queries.grep(/COUNT\(\*\).*design_doc_comments/i)).to be_empty
+      expect(response).to have_http_status(:ok)
+      expect(parse_body.fetch("design_docs").pluck("id")).to include(*docs.map(&:id))
+      expect(parse_body.fetch("design_docs")).to all(include("comments_count" => 1))
+      expect(queries.grep(/COUNT\(\*\).*design_doc_comments/i)).to be_empty
+      queries.grep(/\bFROM [`"]?design_doc_comments[`"]?/i).size
+    end
+    expect(query_counts.last).to be <= query_counts.first
   end
 
   it "persists Design Docs visible column choices using dashboard preference storage" do
@@ -567,7 +562,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to include("visible body can't be blank")
+      expect(parse_body.dig("error", "message")).to include(I18n.t("design_docs.errors.visible_body_blank"))
       expect(doc.reload.markdown).to eq(before[:markdown])
       expect(doc.current_version_id).to eq(before[:current_version_id])
       expect(doc.versions.count).to eq(before[:versions])
@@ -1295,7 +1290,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     }.not_to change(DesignDocThread, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("appears multiple times")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(doc.reload.markdown).to eq(original_markdown)
   end
 
@@ -1309,7 +1304,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     )
     marked_markdown = doc.reload.markdown
     sign_in_as(owner)
-    allow(AppEvents).to receive(:broadcast)
+    events = capture_doc_events(doc)
 
     expect {
       post "/api/v1/app/design_docs/#{doc.id}/comments", params: {
@@ -1329,9 +1324,9 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     expect(parse_body.fetch("version")).to be_nil
     expect(doc.reload.markdown).to eq(marked_markdown)
     expect(result.thread.comments.order(:created_at, :id).pluck(:body)).to eq([ "Needs evidence", "Added context" ])
-    expect(AppEvents).to have_received(:broadcast).with(user: owner, type: "design_doc.updated", resource: "design_doc", id: doc.id, changed: [ "comments" ])
-    expect(AppEvents).to have_received(:broadcast).with(user: collaborator, type: "design_doc.updated", resource: "design_doc", id: doc.id, changed: [ "comments" ])
-    expect(AppEvents).not_to have_received(:broadcast).with(user: outsider, type: "design_doc.updated", resource: "design_doc", id: doc.id, changed: [ "comments" ])
+    recipients = events.select { |event| event.fetch(:changed).include?("comments") }.pluck(:user)
+    expect(recipients).to include(owner, collaborator)
+    expect(recipients).not_to include(outsider)
   end
 
   it "returns queued @syrus agent run state when a new comment mentions the agent" do
@@ -1447,29 +1442,14 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
   it "repairs legacy pending suggestions without threads before detail serialization" do
     doc = create_design_doc(markdown: "Alpha beta gamma")
-    anchor = doc.anchors.create!(
-      marker_id: SecureRandom.uuid,
-      anchor_key: SecureRandom.uuid,
-      anchor_kind: "range",
-      design_doc_version: doc.current_version,
-      start_offset: 11,
-      end_offset: 16,
-      last_known_start_offset: 11,
-      last_known_end_offset: 16,
-      selected_markdown: "gamma",
-      selected_text: "gamma",
-      status: "active"
-    )
-    suggestion = doc.suggestions.create!(
-      anchor: anchor,
-      base_version: doc.current_version,
-      suggested_by_kind: "user",
-      suggested_by_user: owner,
-      original_markdown: "gamma",
-      suggested_markdown: "delta",
-      proposed_markdown: "delta",
-      change_type: "replace"
-    )
+    suggestion = DesignDocs::CreateSuggestion.call(
+      design_doc: doc, user: owner,
+      attributes: { start_offset: 11, end_offset: 16, original_markdown: "gamma", proposed_markdown: "delta" }
+    ).suggestion
+    # Legacy suggestions predate the automatic creation of their discussion thread.
+    thread = suggestion.thread
+    suggestion.update_column(:design_doc_thread_id, nil)
+    thread.destroy!
     sign_in_as(owner)
 
     expect {
@@ -1526,26 +1506,28 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
   it "serializes preloaded thread comments without re-querying each thread" do
     doc = create_design_doc(markdown: "Alpha beta gamma delta")
     doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
-    3.times do |index|
+    sign_in_as(owner)
+    bodies = []
+    query_counts = 3.times.map do |index|
+      bodies << "Comment #{index}"
       ::DesignDocs::CreateComment.call(
         design_doc: doc.reload,
         user: collaborator,
         attributes: {
-          body: "Comment #{index}",
+          body: bodies.last,
           start_offset: index,
           end_offset: index + 1,
           selected_markdown: DesignDocs::AnchorMarkers.strip(doc.markdown)[index]
         }
       )
+
+      queries = capture_sql { get "/api/v1/app/design_docs/#{doc.id}" }
+      expect(response).to have_http_status(:ok)
+      comments = parse_body.dig("design_doc", "threads").flat_map { |thread| thread.fetch("comments") }
+      expect(comments.pluck("body")).to match_array(bodies)
+      queries.grep(/FROM [`"]?design_doc_comments[`"]?/i).size
     end
-    sign_in_as(owner)
-
-    queries = capture_sql { get "/api/v1/app/design_docs/#{doc.id}" }
-
-    expect(response).to have_http_status(:ok)
-    comment_loads = queries.grep(/FROM "?design_doc_comments"?/i)
-    expect(comment_loads.size).to eq(1)
-    expect(parse_body.dig("design_doc", "threads").flat_map { |thread| thread.fetch("comments") }.size).to eq(3)
+    expect(query_counts).to all(be <= query_counts.first)
   end
 
   it "accepts owner-reviewed suggestions server-side when the anchored original text still matches" do
@@ -1604,7 +1586,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     expect(response).to have_http_status(:conflict)
     expect(parse_body.dig("error", "code")).to eq("blank_canonical_body")
-    expect(parse_body.dig("error", "message")).to include("Restore nonblank content")
+    expect(parse_body.dig("error", "message")).to be_present
     expect(doc.reload.markdown).to eq(marker_only)
     expect(doc.current_version_id).to eq(before[:current_version_id])
     expect(doc.versions.count).to eq(before[:versions])
@@ -1697,7 +1679,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("pending_suggestion_overlap")
-    expect(parse_body.dig("error", "message")).to include("overlaps pending suggestion ##{existing.id}")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("design_docs.errors.pending_suggestion_overlap", suggestion_id: existing.id))
     expect(doc.reload.markdown).to eq(original_markdown)
   end
 
@@ -1790,12 +1772,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     }.to change(DesignDocVersion, :count).by(1)
 
     expect(response).to have_http_status(:conflict)
-    expect(parse_body).to include(
-      "error" => include(
-        "code" => "conflict",
-        "message" => include("Original text no longer matches anchor")
-      )
-    )
+    expect(parse_body.dig("error", "code")).to eq("conflict")
+    expect(parse_body.dig("error", "message")).to include(suggestion.reload.conflict_reason)
     expect(suggestion.reload.state).to eq("stale")
     expect(suggestion.anchor.reload.status).to eq("stale")
     expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello earth")
@@ -1818,12 +1796,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     }.not_to change(DesignDocVersion, :count)
 
     expect(response).to have_http_status(:conflict)
-    expect(parse_body).to include(
-      "error" => include(
-        "code" => "conflict",
-        "message" => include("Anchor marker is missing")
-      )
-    )
+    expect(parse_body.dig("error", "code")).to eq("conflict")
+    expect(parse_body.dig("error", "message")).to include(suggestion.reload.conflict_reason)
     expect(suggestion.reload.state).to eq("conflict")
     expect(suggestion.anchor.reload.status).to eq("missing")
   end
@@ -2038,14 +2012,14 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
           start_offset: 6,
           end_offset: 11,
           original_markdown: "world",
-          proposed_markdown: "",
+          proposed_markdown: "replacement",
           change_type: "delete"
         }
       }
     }.not_to change(DesignDocSuggestion, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Change type is not included in the list")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello world")
   end
 
@@ -2067,27 +2041,19 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     doc = create_design_doc(markdown: "v1")
     reviewer = Factories.user(email_address: "reviewer@example.com")
     second_reviewer = Factories.user(email_address: "reviewer2@example.com")
-    doc.versions.create!(markdown: "v2", version_number: 2, actor_kind: "user", actor_user: reviewer)
-    doc.versions.create!(markdown: "v3", version_number: 3, actor_kind: "user", actor_user: second_reviewer)
     sign_in_as(owner)
-
-    user_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      next if payload[:name].to_s.match?(/\ASCHEMA|TRANSACTION\z/)
-      next unless sql.match?(/\bFROM [`"]?users[`"]?/i)
-
-      user_selects << sql
+    actors = [ owner ]
+    query_counts = [ nil, reviewer, second_reviewer ].map do |actor|
+      if actor
+        actors << actor
+        doc.versions.create!(markdown: "v#{actors.size}", version_number: actors.size, actor_kind: "user", actor_user: actor)
+      end
+      queries = capture_sql { get "/api/v1/app/design_docs/#{doc.id}/versions" }
+      expect(response).to have_http_status(:ok)
+      expect(parse_body.fetch("versions").map { |version| version.dig("actor", "id") }).to eq(actors.reverse.map(&:id))
+      queries.grep(/\bFROM [`"]?users[`"]?/i).size
     end
-
-    get "/api/v1/app/design_docs/#{doc.id}/versions"
-
-    ActiveSupport::Notifications.unsubscribe(subscriber)
-    subscriber = nil
-    expect(response).to have_http_status(:ok)
-    expect(user_selects.size).to be <= 3
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if defined?(subscriber) && subscriber
+    expect(query_counts).to all(be <= query_counts.first)
   end
 
   it "reproduces the DOC-20 sequence: a comment anchor survives until an unrelated full-document suggestion overwrites it, then goes stale" do

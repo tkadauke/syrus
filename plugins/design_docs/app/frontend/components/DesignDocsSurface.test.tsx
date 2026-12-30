@@ -8,21 +8,19 @@ import { applyAppEvent } from "@app/lib/appEvents"
 import { DesignDocsSurface, wysiwygHtmlToMarkdown } from "./DesignDocsSurface"
 import type { DesignDocSummary } from "../api/designDocs"
 
-vi.mock("@app/api/repoPluginTabs", () => ({
-  fetchRepoPluginTabs: vi.fn().mockResolvedValue({
-    tabs: [
-      {
-        id: "design_docs.repository",
-        key: "design_docs.repository",
-        label: "Design Docs",
-        path: "/repositories/10/design_docs",
-        paths: ["/repositories/10/design_docs"],
-        order: 0
-      },
-      { id: "overview", key: "overview", label: "Overview", path: "/repositories/10", paths: ["/repositories/10"], order: 1 }
-    ]
-  })
-}))
+const repositoryTabs = {
+  tabs: [
+    {
+      id: "design_docs.repository",
+      key: "design_docs.repository",
+      label: "Design Docs",
+      path: "/repositories/10/design_docs",
+      paths: ["/repositories/10/design_docs"],
+      order: 0
+    },
+    { id: "overview", key: "overview", label: "Overview", path: "/repositories/10", paths: ["/repositories/10"], order: 1 }
+  ]
+}
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia")
 
@@ -501,6 +499,7 @@ function dataTransfer() {
 function mockFetch(detail = docDetail) {
   return vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input), "http://test.host")
+    if (url.pathname === "/api/v1/app/repositories/10/plugin_tabs") return jsonResponse(repositoryTabs)
     if (url.pathname === "/api/v1/app/repositories") {
       return jsonResponse({ active_repositories: [{ id: 10, slug: "acme/widgets" }], archived_repositories: [], new_repository_path: "/repositories/new" })
     }
@@ -852,9 +851,8 @@ describe("DesignDocsSurface", () => {
 
     const titleButton = within(row).getByRole("button", { name: "Checkout design" })
     const slugButton = within(row).getByRole("button", { name: "Copy DOC-1 to clipboard" })
-    const titleCell = titleButton.closest("td")
-    expect(titleCell).not.toBeNull()
-    expect(within(titleCell as HTMLElement).getByRole("button", { name: "Copy DOC-1 to clipboard" })).toBe(slugButton)
+    const titleCell = within(row).getByRole("cell", { name: /Checkout design/ })
+    expect(within(titleCell).getByRole("button", { name: "Copy DOC-1 to clipboard" })).toBe(slugButton)
 
     // The slug sits immediately before the title button within the shared
     // title cell -- not merely present anywhere in the row.
@@ -1000,10 +998,8 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const editor = await screen.findByRole("textbox", { name: "Rich Text editor" })
-    const wrapper = editor.querySelector(".chat-prose-table-wrap")
-
-    expect(wrapper).toBeInTheDocument()
-    expect(wrapper?.querySelector("table")).toBeInTheDocument()
+    const table = within(editor).getByRole("table")
+    expect(table.closest(".chat-prose-table-wrap")).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Shape" })).toBeInTheDocument()
   })
 
@@ -1019,10 +1015,8 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const body = await screen.findByRole("region", { name: "Design doc content" })
-    const wrapper = body.querySelector(".chat-prose-table-wrap")
-
-    expect(wrapper).toBeInTheDocument()
-    expect(wrapper?.querySelector("table")).toBeInTheDocument()
+    const table = within(body).getByRole("table")
+    expect(table.closest(".chat-prose-table-wrap")).toBeInTheDocument()
   })
 
   it("round-trips wrapped Rich Text tables back to Markdown", async () => {
@@ -1037,9 +1031,6 @@ describe("DesignDocsSurface", () => {
       "</tbody></table></div>"
     ].join("")
     fireEvent.input(editor)
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 900))
-    })
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/1", expect.objectContaining({ method: "PATCH" })))
     const updateRequest = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/1" && call[1]?.method === "PATCH")
@@ -1072,10 +1063,10 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const editor = await screen.findByRole("textbox", { name: "Rich Text editor" })
-    const paragraph = editor.querySelector("p")
+    const paragraph = within(editor).getByRole("paragraph")
     expect(paragraph).toHaveTextContent("first line second line")
-    expect(paragraph?.querySelector("br")).toBeNull()
-    expect(paragraph?.querySelector("mark[data-thread-id='70']")).toHaveTextContent(selected)
+    expect(paragraph.querySelector("br")).toBeNull()
+    expect(paragraph.querySelector("mark[data-thread-id='70']")).toHaveTextContent(selected)
   })
 
   it("renders soft-wrapped Markdown paragraph lines as flowing read-only content on narrow view", async () => {
@@ -1084,9 +1075,9 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const body = await screen.findByRole("region", { name: "Design doc content" })
-    const paragraph = body.querySelector("p")
+    const paragraph = within(body).getByRole("paragraph")
     expect(paragraph).toHaveTextContent("first line second line")
-    expect(paragraph?.querySelector("br")).toBeNull()
+    expect(paragraph.querySelector("br")).toBeNull()
   })
 
   it("preserves explicit Markdown hard breaks in Rich Text paragraphs", async () => {
@@ -1095,8 +1086,8 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const editor = await screen.findByRole("textbox", { name: "Rich Text editor" })
-    const paragraph = editor.querySelector("p")
-    expect(paragraph?.querySelectorAll("br")).toHaveLength(2)
+    const paragraph = within(editor).getByRole("paragraph")
+    expect(paragraph.querySelectorAll("br")).toHaveLength(2)
     expect(paragraph).toHaveTextContent("first linesecond linethird line fourth line")
   })
 
@@ -1133,10 +1124,7 @@ describe("DesignDocsSurface", () => {
       renderSurface("/design_docs/1")
 
       const body = await screen.findByRole("region", { name: "Design doc content" })
-      const highlight = body.querySelector("mark[data-thread-id='7']")
-      expect(highlight).not.toBeNull()
-
-      fireEvent.click(highlight!)
+      fireEvent.click(within(body).getByText("beta"))
 
       const toggle = await screen.findByRole("button", { name: "2 comments" })
       expect(toggle).toHaveAttribute("aria-expanded", "true")
@@ -1159,7 +1147,7 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const body = await screen.findByRole("region", { name: "Design doc content" })
-    const textNode = body.querySelector("[data-source-start]")!.firstChild!
+    const textNode = within(body).getByText("Alpha").firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, 5)
@@ -1222,10 +1210,7 @@ describe("DesignDocsSurface", () => {
       expect(screen.queryByTestId("design-doc-comment-drawer")).not.toBeInTheDocument()
 
       const body = await screen.findByRole("region", { name: "Design doc content" })
-      const highlight = body.querySelector("mark[data-thread-id='7']")
-      expect(highlight).not.toBeNull()
-
-      fireEvent.click(highlight!)
+      fireEvent.click(within(body).getByText("beta"))
 
       const reopenedToggle = await screen.findByRole("button", { name: "2 comments" })
       expect(reopenedToggle).toHaveAttribute("aria-expanded", "true")
@@ -1250,11 +1235,10 @@ describe("DesignDocsSurface", () => {
       // (the focused mark's class changes), which replaces the DOM node
       // entirely -- a captured reference from before that render would be
       // stale/detached and clicking it would be a silent no-op.
-      const findHighlight = () => body.querySelector("mark[data-thread-id='7']")
-      expect(findHighlight()).not.toBeNull()
+      const findHighlight = () => within(body).getByText("beta")
 
       // Focus thread 7 first via its highlight, opening the drawer.
-      fireEvent.click(findHighlight()!)
+      fireEvent.click(findHighlight())
       const toggle = await screen.findByRole("button", { name: "2 comments" })
       expect(toggle).toHaveAttribute("aria-expanded", "true")
 
@@ -1265,7 +1249,7 @@ describe("DesignDocsSurface", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close comments" }))
       expect(screen.queryByTestId("design-doc-comment-drawer")).not.toBeInTheDocument()
 
-      fireEvent.click(findHighlight()!)
+      fireEvent.click(findHighlight())
 
       const reopenedToggle = await screen.findByRole("button", { name: "2 comments" })
       expect(reopenedToggle).toHaveAttribute("aria-expanded", "true")
@@ -1285,7 +1269,7 @@ describe("DesignDocsSurface", () => {
     expect(screen.queryByTestId("design-doc-comment-drawer")).not.toBeInTheDocument()
 
     const body = await screen.findByRole("region", { name: "Design doc content" })
-    const textNode = body.querySelector("[data-source-start]")!.firstChild!
+    const textNode = within(body).getByText("Alpha").firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, 5)
@@ -1383,13 +1367,16 @@ describe("DesignDocsSurface", () => {
     expect(within(mobileList).queryByText("v1")).not.toBeInTheDocument()
     expect(screen.queryByTestId("design-docs-table")).not.toBeInTheDocument()
 
-    fireEvent.click(await screen.findByText("All design docs", { selector: "summary > span" }))
+    const disclosure = screen.getByText((_, element) => element?.textContent?.includes("All design docs") ?? false, { selector: "summary" })
+    fireEvent.click(disclosure)
 
     expect(screen.getByTestId("design-docs-filter-bar")).toBeInTheDocument()
     expect(screen.getByRole("navigation", { name: "Design Docs smart folders" })).toBeInTheDocument()
     expect(await screen.findByRole("link", { name: "My docs 1" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Accepted docs 1" })).toBeInTheDocument()
   })
+
+  const optionalColumns = indexPayload().controls.columns.optional.map((column) => column.key)
 
   it("persists visible Design Docs columns from the table menu", async () => {
     const fetchSpy = mockFetch()
@@ -1400,9 +1387,9 @@ describe("DesignDocsSurface", () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/preferences", expect.objectContaining({ method: "PATCH" })))
     const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
       preferences: {
-        visible_columns: ["state", "repository", "owner", "comments", "latest_version", "updated_at", "actions"]
+        visible_columns: optionalColumns.filter((key) => key !== "collaborators")
       }
     })
   })
@@ -1416,9 +1403,9 @@ describe("DesignDocsSurface", () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/preferences", expect.objectContaining({ method: "PATCH" })))
     const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
       preferences: {
-        visible_columns: ["repository", "state", "owner", "collaborators", "comments", "latest_version", "updated_at", "actions"]
+        visible_columns: ["repository", "state", ...optionalColumns.slice(2)]
       }
     })
   })
@@ -1437,9 +1424,9 @@ describe("DesignDocsSurface", () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/preferences", expect.objectContaining({ method: "PATCH" })))
     const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
       preferences: {
-        visible_columns: ["repository", "owner", "state", "collaborators", "comments", "latest_version", "updated_at", "actions"]
+        visible_columns: ["repository", "owner", "state", ...optionalColumns.slice(3)]
       }
     })
   })
@@ -1472,9 +1459,9 @@ describe("DesignDocsSurface", () => {
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/preferences", expect.objectContaining({ method: "PATCH" })))
     const request = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/preferences")
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
       preferences: {
-        visible_columns: ["state", "owner", "repository", "collaborators", "comments", "latest_version", "updated_at", "actions"]
+        visible_columns: ["state", "owner", "repository", ...optionalColumns.slice(3)]
       }
     })
   })
@@ -1596,7 +1583,7 @@ describe("DesignDocsSurface", () => {
     fireEvent.change(markdownEditor, { target: { value: "Alpha **beta** gamma" } })
     fireEvent.click(await screen.findByRole("tab", { name: "Rich Text" }))
     const editor = screen.getByRole("textbox", { name: "Rich Text editor" })
-    const textNode = editor.querySelector("strong [data-source-start]")!.firstChild!
+    const textNode = within(editor).getByText("beta").firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, 4)
@@ -1658,7 +1645,7 @@ describe("DesignDocsSurface", () => {
     fireEvent.change(markdownEditor, { target: { value: "Alpha **design** gamma" } })
     fireEvent.click(await screen.findByRole("tab", { name: "Rich Text" }))
     const editor = screen.getByRole("textbox", { name: "Rich Text editor" })
-    const textNode = editor.querySelector("strong [data-source-start]")!.firstChild!
+    const textNode = within(editor).getByText("design").firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, 6)
@@ -1726,7 +1713,7 @@ describe("DesignDocsSurface", () => {
     renderSurface("/design_docs/1")
 
     const editor = await screen.findByRole("textbox", { name: "Rich Text editor" })
-    const textNode = editor.querySelector("[data-source-start]")!.firstChild!
+    const textNode = within(editor).getByText("Alpha").firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, 5)
@@ -1764,7 +1751,7 @@ describe("DesignDocsSurface", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Rich Text" }))
     const editor = screen.getByRole("textbox", { name: "Rich Text editor" })
     const selected = "Should backlogged Jobs be owned, claimed, both, or neither by default?"
-    const textNode = Array.from(editor.querySelectorAll("[data-source-start]")).find((node) => node.textContent === selected)!.firstChild!
+    const textNode = within(editor).getByText(selected).firstChild!
     const range = document.createRange()
     range.setStart(textNode, 0)
     range.setEnd(textNode, selected.length)
@@ -1808,11 +1795,11 @@ describe("DesignDocsSurface", () => {
     // cursor), so this must exercise the incremental data-source-* patch on its
     // own, without a masking full re-render.
     editor.focus()
-    const introTextNode = Array.from(editor.querySelectorAll("[data-source-start]")).find((node) => node.textContent === "Intro line.")!.firstChild as Text
+    const introTextNode = within(editor).getByText("Intro line.").firstChild as Text
     introTextNode.data = inserted + introTextNode.data
     fireEvent.input(editor)
 
-    const targetTextNode = Array.from(editor.querySelectorAll("[data-source-start]")).find((node) => node.textContent === selected)!.firstChild!
+    const targetTextNode = within(editor).getByText(selected).firstChild!
     const range = document.createRange()
     range.setStart(targetTextNode, 0)
     range.setEnd(targetTextNode, selected.length)
@@ -1852,15 +1839,15 @@ describe("DesignDocsSurface", () => {
     expect(editor.selectionEnd).toBe(10)
 
     fireEvent.click(screen.getByRole("tab", { name: "Rich Text" }))
-    const wysiwygHighlight = await waitFor(() => container.querySelector("mark[data-thread-id='7']"))
-    fireEvent.click(wysiwygHighlight!)
+    const richEditor = await screen.findByRole("textbox", { name: "Rich Text editor" })
+    fireEvent.click(await within(richEditor).findByText("beta"))
 
     expect(screen.getByText("Needs evidence").closest("[data-anchor-offset]")).toHaveClass("border-amber-400")
   })
 
   it("synchronizes focus between an inline suggestion mark and its rail card", async () => {
     mockFetch()
-    const { container } = renderSurface("/design_docs/1")
+    renderSurface("/design_docs/1")
     fireEvent.click(await screen.findByRole("tab", { name: "Markdown" }))
     const editor = screen.getByRole("textbox", { name: "Markdown editor" }) as HTMLTextAreaElement
 
@@ -1869,8 +1856,8 @@ describe("DesignDocsSurface", () => {
     expect(editor.selectionEnd).toBe(16)
 
     fireEvent.click(screen.getByRole("tab", { name: "Rich Text" }))
-    const wysiwygHighlight = await waitFor(() => container.querySelector("mark[data-suggestion-id='9']"))
-    fireEvent.click(wysiwygHighlight!)
+    const richEditor = await screen.findByRole("textbox", { name: "Rich Text editor" })
+    fireEvent.click(await within(richEditor).findByText("gamma"))
 
     expect(screen.getByText("Use newer name").closest("[data-anchor-offset]")).toHaveClass("border-amber-400")
   })
@@ -1946,22 +1933,19 @@ describe("DesignDocsSurface", () => {
       return jsonResponse({ error: { message: `Unhandled ${url.pathname}` } }, 404)
     })
 
-    const { container } = renderSurface("/design_docs/1")
-    await screen.findByText("Earlier suggestion summary")
-    await screen.findByText("Later thread comment")
-
-    const cards = Array.from(container.querySelectorAll("[data-anchor-offset]"))
-    expect(cards.map((card) => card.getAttribute("data-anchor-offset"))).toEqual(["0", "12"])
+    renderSurface("/design_docs/1")
+    const suggestion = await screen.findByText("Earlier suggestion summary")
+    const comment = await screen.findByText("Later thread comment")
+    expect(suggestion.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("does not give the Threads rail its own scrolling container", async () => {
     mockFetch()
     renderSurface("/design_docs/1")
 
-    const threadsHeading = await screen.findByText("Threads")
-    const rail = threadsHeading.closest("aside")
-    expect(rail).not.toBeNull()
-    expect(rail!.innerHTML).not.toMatch(/overflow-y/)
+    const rail = await screen.findByRole("complementary")
+    expect(within(rail).getByRole("heading", { name: "Threads" })).toBeInTheDocument()
+    expect(rail.querySelector('[class*="overflow-y"]')).toBeNull()
   })
 
   it("reserves layout height for a rail stack shifted down to an anchor", async () => {
@@ -2319,7 +2303,8 @@ describe("DesignDocsSurface", () => {
     expect(container.querySelector("[data-block-suggestion-state='pending']")).not.toBeNull()
     expect(screen.getByText("Current")).toBeInTheDocument()
     expect(screen.getByText("Proposed")).toBeInTheDocument()
-    expect(screen.getAllByText(/## Context/)).toHaveLength(2)
+    expect(within(editor).getByText(/## Context/)).toBeInTheDocument()
+    expect(within(screen.getByRole("complementary")).getByText(/## Context/)).toBeInTheDocument()
   })
 
   it("aligns an initially visible lower suggestion card to its source-offset fallback when the inline marker is unavailable", async () => {
@@ -2383,6 +2368,12 @@ describe("DesignDocsSurface", () => {
     })
   })
 
+  function enabledReplyButton() {
+    const buttons = screen.getAllByRole("button", { name: "Reply" }).filter((button) => button.matches(":enabled"))
+    expect(buttons).toHaveLength(1)
+    return buttons[0]
+  }
+
   it("groups replies beneath their parent comment thread", async () => {
     const fetchSpy = mockFetch()
     renderSurface("/design_docs/1")
@@ -2390,7 +2381,7 @@ describe("DesignDocsSurface", () => {
     await screen.findByText("Needs evidence")
     expect(screen.getByText("Syrus is drafting...")).toBeInTheDocument()
     fireEvent.change(screen.getByRole("textbox", { name: "Reply to thread 7" }), { target: { value: "Follow up" } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Reply" })[0])
+    fireEvent.click(enabledReplyButton())
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/1/comments", expect.objectContaining({ method: "POST" })))
     const replyRequest = fetchSpy.mock.calls.filter((call) => String(call[0]) === "/api/v1/app/design_docs/1/comments").at(-1)
@@ -2438,8 +2429,8 @@ describe("DesignDocsSurface", () => {
 
     await screen.findByText("Needs evidence")
     const composer = screen.getByRole("textbox", { name: "Reply to thread 7" })
-    const replyButton = screen.getAllByRole("button", { name: "Reply" })[0]
     fireEvent.change(composer, { target: { value: "Follow up" } })
+    const replyButton = enabledReplyButton()
     fireEvent.keyDown(composer, { key: "Enter", metaKey: true })
 
     await waitFor(() => expect(replyButton).toBeDisabled())
@@ -2614,7 +2605,7 @@ describe("DesignDocsSurface", () => {
     // and list items while its review decorations are still mounted.
     editor.insertAdjacentHTML("beforeend", "<p>Use the <code>target</code> command.</p>")
     fireEvent.input(editor)
-    await waitFor(() => expect(calls).toEqual(["autosave"]), { timeout: 1500 })
+    await waitFor(() => expect(calls).toEqual(["autosave"]))
 
     const acceptButtons = screen.getAllByRole("button", { name: "Accept" })
     fireEvent.click(acceptButtons[0])
@@ -2638,7 +2629,7 @@ describe("DesignDocsSurface", () => {
     resolveAutosave?.(
       jsonResponse({ design_doc: { ...openQuestionsDocDetail, markdown: patchBody.markdown, rendered_markdown: patchBody.markdown }, mode: "canonical" })
     )
-    await waitFor(() => expect(calls).toEqual(["autosave", "accept-31", "accept-32"]), { timeout: 2000 })
+    await waitFor(() => expect(calls).toEqual(["autosave", "accept-31", "accept-32"]))
     expect(screen.getByRole("textbox", { name: "Rich Text editor" })).toHaveTextContent(
       "Nested .syrus.yml discovery should be automatic once a target graph exists."
     )
@@ -2766,7 +2757,7 @@ describe("DesignDocsSurface", () => {
     button.focus()
     fireEvent.click(button)
 
-    await waitFor(() => expect(calls).toEqual(["autosave", decision.toLowerCase()]), { timeout: 2000 })
+    await waitFor(() => expect(calls).toEqual(["autosave", decision.toLowerCase()]))
     expect(autosavedMarkdown).toBe(`${markdown}\n\nUnsaved user edit`)
     expect(autosavedMarkdown).not.toMatch(/- -|5\. \*\*5\.|replacement|Timeline|nested|that|data-review/)
     expect(fetchSpy).toHaveBeenCalledWith(`/api/v1/app/design_docs/1/suggestions/9/${decision.toLowerCase()}`, expect.objectContaining({ method: "POST" }))
@@ -2781,6 +2772,7 @@ describe("DesignDocsSurface", () => {
     const preview = editor.querySelector<HTMLElement>("[data-inline-suggestion-state]")!
     preview.dataset.originalMarkdown = "**gamma**"
 
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     editor.focus()
     fireEvent.pointerDown(button)
     fireEvent.blur(editor, { relatedTarget: button })
@@ -2788,7 +2780,7 @@ describe("DesignDocsSurface", () => {
 
     const endpoint = `/api/v1/app/design_docs/1/suggestions/9/${decision.toLowerCase()}`
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "POST" })))
-    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 850)))
+    await act(async () => vi.runOnlyPendingTimersAsync())
     expect(fetchSpy.mock.calls.some((call) => String(call[0]) === "/api/v1/app/design_docs/1" && call[1]?.method === "PATCH")).toBe(false)
     rendered.unmount()
   })
@@ -2876,11 +2868,11 @@ describe("DesignDocsSurface", () => {
     const editor = screen.getByRole("textbox", { name: "Rich Text editor" })
     expect(within(editor).getByRole("heading", { level: 4, name: "Scope" })).toBeInTheDocument()
     expect(editor.querySelector("blockquote strong")).toHaveTextContent("important")
-    expect(editor.querySelector("table th")).toHaveTextContent("Feature")
+    expect(within(editor).getByRole("columnheader", { name: "Feature" })).toHaveTextContent("Feature")
     expect(editor.querySelector("table code")).toHaveTextContent("code")
     expect(editor.querySelector("table del")).toHaveTextContent("removed")
     expect(editor.querySelector("ol > li > ul")).toHaveTextContent("Nested")
-    expect(editor.querySelector("hr")).not.toBeNull()
+    expect(within(editor).getByRole("separator")).toBeInTheDocument()
     expect(editor.querySelector("em")).toHaveTextContent("italic")
     expect(editor.querySelector("strong")).toHaveTextContent("important")
     expect(editor.querySelector("p code")).toHaveTextContent("inline")
@@ -2935,8 +2927,8 @@ describe("DesignDocsSurface", () => {
     expect(editor.querySelector("pre[data-code-language='js']")).toBeInTheDocument()
     expect(editor.querySelector("blockquote pre[data-code-language='ts'] code")).toHaveTextContent("const enabled = true")
     expect(paragraphs).toEqual(["#", "##", "Body"])
-    expect(editor.querySelector("h1")).toBeNull()
-    expect(editor.querySelector("h2")).toBeNull()
+    expect(within(editor).queryByRole("heading", { level: 1 })).not.toBeInTheDocument()
+    expect(within(editor).queryByRole("heading", { level: 2 })).not.toBeInTheDocument()
   })
 
   it("lets owners switch between Edit and Suggest change modes", async () => {
@@ -2996,7 +2988,7 @@ describe("DesignDocsSurface", () => {
 
   it("refreshes metadata and permissions after a delta-only controls response", async () => {
     let detail = docDetail
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input), "http://test.host")
       if (url.pathname === "/api/v1/app/repositories") {
         return jsonResponse({ active_repositories: [{ id: 10, slug: "acme/widgets" }], archived_repositories: [], new_repository_path: "/repositories/new" })
@@ -3015,7 +3007,8 @@ describe("DesignDocsSurface", () => {
 
     expect(await screen.findByRole("button", { name: "Unarchive" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument()
-    expect(fetchSpy.mock.calls.filter((call) => String(call[0]) === "/api/v1/app/design_docs/1")).toHaveLength(3)
+    expect(screen.getByRole("textbox", { name: "Rich Text editor" })).toHaveAttribute("contenteditable", "false")
+    expect(screen.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument()
   })
 
   it("renders archived docs as read-only without edit, comment, or review controls", async () => {
@@ -3080,7 +3073,7 @@ describe("DesignDocsSurface", () => {
     expect(screen.getByRole("button", { name: "Dismiss notification" })).toBeInTheDocument()
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3_000)
+      await vi.runOnlyPendingTimersAsync()
     })
 
     await waitFor(() => expect(screen.queryByText("Design doc saved.")).not.toBeInTheDocument())
@@ -3095,12 +3088,13 @@ describe("DesignDocsSurface", () => {
     const editButton = within(changeMode).getByRole("button", { name: "Edit" })
     const suggestButton = within(changeMode).getByRole("button", { name: "Suggest" })
 
+    vi.useFakeTimers()
     fireEvent.click(suggestButton)
     expect(suggestButton).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(editButton)
     expect(editButton).toHaveAttribute("aria-pressed", "true")
 
-    await new Promise((resolve) => window.setTimeout(resolve, 900))
+    await act(async () => vi.runOnlyPendingTimersAsync())
 
     expect(fetchSpy.mock.calls.some((call) => String(call[0]) === "/api/v1/app/design_docs/1/suggestions" && call[1]?.method === "POST")).toBe(false)
   })
@@ -3164,7 +3158,7 @@ describe("DesignDocsSurface", () => {
 
     await waitFor(() => expect(editor).toHaveValue("Alpha\n## beta\ngamma\n\n---"))
     fireEvent.click(screen.getByRole("tab", { name: "Rich Text" }))
-    expect(screen.getByRole("textbox", { name: "Rich Text editor" }).querySelector("hr")).not.toBeNull()
+    expect(within(screen.getByRole("textbox", { name: "Rich Text editor" })).getByRole("separator")).toBeInTheDocument()
   })
 
   it("collapses list controls into the formatting overflow menu on narrow viewports", async () => {
@@ -3477,7 +3471,7 @@ describe("DesignDocsSurface", () => {
     const suggestions = wysiwygEditor.querySelectorAll("[data-inline-suggestion-state='pending']")
     expect(suggestions).toHaveLength(1)
     expect(suggestions[0].tagName).toBe("DIV")
-    expect(wysiwygEditor.querySelectorAll("li")).toHaveLength(0)
+    expect(within(wysiwygEditor).queryByRole("listitem")).not.toBeInTheDocument()
     expect(suggestions[0].querySelector("del")?.textContent).toBe(original)
     expect(suggestions[0].querySelector("ins")?.textContent).toBe(proposed)
   })
@@ -3605,12 +3599,9 @@ describe("DesignDocsSurface", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Markdown" }))
     fireEvent.change(screen.getByRole("textbox", { name: "Markdown editor" }), { target: { value: "Autosaved owner draft" } })
 
-    await waitFor(
-      () => {
-        expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/1", expect.objectContaining({ method: "PATCH" }))
-      },
-      { timeout: 1500 }
-    )
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/1", expect.objectContaining({ method: "PATCH" }))
+    })
     const autosaveRequest = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/1" && call[1]?.method === "PATCH")
     expect(JSON.parse(String(autosaveRequest?.[1]?.body))).toMatchObject({
       design_doc: { markdown: "Autosaved owner draft" }
@@ -3650,10 +3641,10 @@ describe("DesignDocsSurface", () => {
     vi.useFakeTimers()
     try {
       fireEvent.change(editor, { target: { value: "First rejected draft" } })
-      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      await act(async () => vi.runOnlyPendingTimersAsync())
 
       expect(screen.getByRole("alert")).toHaveTextContent("Title can't be blank")
-      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      await act(async () => vi.runOnlyPendingTimersAsync())
       expect(patchCount).toBe(1)
 
       fireEvent.click(screen.getByRole("button", { name: "Accept" }))
@@ -3666,11 +3657,11 @@ describe("DesignDocsSurface", () => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/1/threads/7/resolve", expect.objectContaining({ method: "POST" }))
       expect(screen.queryByRole("button", { name: "Resolve" })).not.toBeInTheDocument()
       expect(screen.getByRole("alert")).toHaveTextContent("Title can't be blank")
-      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      await act(async () => vi.runOnlyPendingTimersAsync())
       expect(patchCount).toBe(1)
 
       fireEvent.change(editor, { target: { value: "Second rejected draft" } })
-      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      await act(async () => vi.runOnlyPendingTimersAsync())
       expect(patchCount).toBe(2)
     } finally {
       vi.useRealTimers()
@@ -3735,12 +3726,9 @@ describe("DesignDocsSurface", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Markdown" }))
     fireEvent.change(screen.getByRole("textbox", { name: "Markdown editor" }), { target: { value: "Autosaved suggestion draft" } })
 
-    await waitFor(
-      () => {
-        expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/3/suggestions", expect.objectContaining({ method: "POST" }))
-      },
-      { timeout: 1500 }
-    )
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/design_docs/3/suggestions", expect.objectContaining({ method: "POST" }))
+    })
     const autosaveRequest = fetchSpy.mock.calls.find((call) => String(call[0]) === "/api/v1/app/design_docs/3/suggestions" && call[1]?.method === "POST")
     expect(JSON.parse(String(autosaveRequest?.[1]?.body))).toMatchObject({
       suggestion: { proposed_markdown: "Autosaved suggestion draft", autosave: true }

@@ -3,10 +3,10 @@ require "rails_helper"
 RSpec.describe DesignDocs::EnsureSuggestionThreads do
   let(:owner) { Factories.user(email_address: "owner@example.com") }
   let(:doc) do
-    doc = DesignDoc.create!(owner_user: owner, title: "Directory RFC", markdown: "Alpha beta gamma delta", visibility: "private")
-    version = doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(
+      user: owner,
+      attributes: { title: "Directory RFC", markdown: "Alpha beta gamma delta" }
+    ).design_doc
   end
 
   def suggest!

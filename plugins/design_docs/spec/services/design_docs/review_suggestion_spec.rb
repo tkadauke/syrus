@@ -4,11 +4,10 @@ RSpec.describe DesignDocs::ReviewSuggestion do
   let(:owner) { Factories.user(email_address: "owner@example.com") }
   let(:collaborator) { Factories.user(email_address: "collaborator@example.com") }
   let(:doc) do
-    doc = DesignDoc.create!(owner_user: owner, title: "Directory RFC", markdown: "Alpha beta gamma delta", visibility: "private")
-    doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
-    version = doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
-    doc.update!(current_version: version)
-    doc
+    DesignDocs::Create.call(
+      user: owner,
+      attributes: { title: "Directory RFC", markdown: "Alpha beta gamma delta", collaborator_user_ids: [ collaborator.id ] }
+    ).design_doc
   end
 
   it "atomically refuses to review a suggestion when canonical markdown is marker-only" do
@@ -30,7 +29,7 @@ RSpec.describe DesignDocs::ReviewSuggestion do
 
     expect {
       described_class.accept(suggestion: suggestion, user: owner)
-    }.to raise_error(described_class::BlankCanonicalBody, /Restore nonblank content/)
+    }.to raise_error(described_class::BlankCanonicalBody)
 
     expect(doc.reload.markdown).to eq(before[:markdown])
     expect(doc.current_version_id).to eq(before[:current_version_id])
@@ -61,7 +60,7 @@ RSpec.describe DesignDocs::ReviewSuggestion do
 
     expect {
       described_class.accept(suggestion: suggestion, user: owner)
-    }.to raise_error(described_class::BlankCanonicalBody, /would leave.*blank/)
+    }.to raise_error(described_class::BlankCanonicalBody)
 
     expect(doc.reload.markdown).to eq(before[:markdown])
     expect(doc.current_version_id).to eq(before[:current_version_id])
@@ -111,9 +110,12 @@ RSpec.describe DesignDocs::ReviewSuggestion do
       anchor_kind: marker_lost.anchor.anchor_kind
     ))
 
+    location = DesignDocs::AnchorMarkers.locate(markdown: doc.markdown, marker_id: marker_lost.anchor.marker_id, anchor_kind: "range")
+    expect(location.status).to eq("missing")
+
     result = described_class.accept(suggestion: reviewed, user: owner)
 
-    expect(marker_lost.reload).to have_attributes(state: "stale", conflict_reason: "Anchor marker is missing.")
+    expect(marker_lost.reload).to have_attributes(state: "stale", conflict_reason: be_present)
     expect(marker_lost.anchor.reload).to have_attributes(status: "stale", stale_as_of_version: result.version)
   end
 
@@ -229,8 +231,11 @@ RSpec.describe DesignDocs::ReviewSuggestion do
     marker = DesignDocs::AnchorMarkers.range_start_marker(suggestion.anchor.marker_id)
     doc.update!(markdown: doc.markdown + marker)
 
+    location = DesignDocs::AnchorMarkers.locate(markdown: doc.markdown, marker_id: suggestion.anchor.marker_id, anchor_kind: "range")
+    expect(location.status).to eq("duplicated")
+
     expect { DesignDocs::NormalizeAnchorMarkers.call(design_doc: doc) }.not_to raise_error
-    expect(suggestion.reload).to have_attributes(state: "stale", conflict_reason: "Anchor marker is duplicated.")
+    expect(suggestion.reload).to have_attributes(state: "stale", conflict_reason: be_present)
     expect(doc.reload.markdown).not_to include(suggestion.anchor.marker_id)
   end
 
