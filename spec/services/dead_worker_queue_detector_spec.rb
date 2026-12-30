@@ -13,10 +13,10 @@ RSpec.describe DeadWorkerQueueDetector do
 
   after { clear_solid_queue_test_tables! }
 
-  def ready_job(queue:, created_at: 10.minutes.ago)
+  def ready_job(queue:, target: run, created_at: 10.minutes.ago)
     SolidQueue::Job.create!(
       class_name: "RunJob", queue_name: queue,
-      arguments: JSON.generate("arguments" => [ run.id ]),
+      arguments: JSON.generate("arguments" => [ target.id ]),
       created_at: created_at, updated_at: created_at
     ).tap do |queue_job|
       SolidQueue::ReadyExecution.create!(job: queue_job, queue_name: queue, priority: 0, created_at: created_at)
@@ -55,15 +55,14 @@ RSpec.describe DeadWorkerQueueDetector do
     Run.insert_all!(301.times.map.with_index do |_, index|
       attributes.merge("created_at" => 20.minutes.ago + index.seconds, "updated_at" => 20.minutes.ago + index.seconds)
     end)
-    run.update_columns(created_at: Time.current, updated_at: Time.current)
-    expected = described_class::Result.new(
-      job_id: job.id, job_slug: job.slug, workflow_id: run.workflow.id,
-      workflow_slug: run.workflow.slug, run_id: run.id, queue_name: "worker-gone",
-      age_seconds: 600, claim_state: "ready", run_state: "queued",
-      workflow_affinity_present: false
-    )
-    allow_any_instance_of(described_class).to receive(:detect) { |_, candidate| candidate.id == run.id ? expected : nil }
+    # Give the stranded Run the last primary key as well as the latest timestamp.
+    stranded = Factories.job.initial_run
+    stranded.update!(state: "queued", started_at: nil)
+    ready_job(queue: "worker-gone", target: stranded)
 
-    expect(described_class.call).to eq([ expected ])
+    expect(described_class.call.sole).to have_attributes(
+      run_id: stranded.id, job_id: stranded.job_id, workflow_id: stranded.workflow.id,
+      queue_name: "worker-gone", claim_state: "ready", run_state: "queued"
+    )
   end
 end

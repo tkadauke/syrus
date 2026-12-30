@@ -1,56 +1,61 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe AutoMergeGate do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
   let(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.for(repository:, user:) }
 
   def pr(labels: [], mergeable_state: "clean", state: "open", head_sha: "abc")
-    OpenStruct.new(
+    {
       state: state,
       mergeable_state: mergeable_state,
-      labels: labels.map { |name| OpenStruct.new(name: name) },
-      head: OpenStruct.new(sha: head_sha)
-    )
+      labels: labels.map { |name| { name: name } },
+      head: { sha: head_sha }
+    }
   end
 
   def comment(body:, created_at: Time.current, association: "OWNER")
-    OpenStruct.new(
+    {
       id: SecureRandom.random_number(10_000),
       body: body,
       created_at: created_at,
       author_association: association,
-      user: OpenStruct.new(login: "operator")
-    )
+      user: { login: "operator" }
+    }
   end
 
   def commit(date:)
-    OpenStruct.new(
+    {
       sha: SecureRandom.hex(20),
-      commit: OpenStruct.new(committer: OpenStruct.new(date: date), author: OpenStruct.new(date: date))
-    )
+      commit: { committer: { date: date }, author: { date: date } }
+    }
   end
 
   def review(state:, commit_id: "abc", association: "MEMBER", login: "reviewer", type: "User")
-    OpenStruct.new(
+    {
       state: state,
       commit_id: commit_id,
       author_association: association,
-      user: OpenStruct.new(login: login, type: type)
-    )
+      user: { login: login, type: type }
+    }
+  end
+
+  def github(path, body)
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/#{path}")
+      .with(query: hash_including({}))
+      .to_return(body: body.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   before do
-    allow(client).to receive(:pull_request).and_return(pr)
-    allow(client).to receive(:pr_reviews).and_return([])
-    allow(client).to receive(:pr_issue_comments).and_return([])
-    allow(client).to receive(:pr_commits).and_return([])
+    github("pulls/7", pr)
+    github("pulls/7/reviews", [])
+    github("issues/7/comments", [])
+    github("pulls/7/commits", [])
   end
 
   it "allows a formal APPROVED review when the PR is clean" do
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+    github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -59,7 +64,7 @@ RSpec.describe AutoMergeGate do
   end
 
   it "blocks when a reviewer's approval is superseded by requested changes" do
-    allow(client).to receive(:pr_reviews).and_return([
+    github("pulls/7/reviews", [
       review(state: "APPROVED"),
       review(state: "CHANGES_REQUESTED")
     ])
@@ -67,11 +72,11 @@ RSpec.describe AutoMergeGate do
     result = described_class.new(job: job, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("not approved")
+    expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
   end
 
   it "blocks a dismissed approval" do
-    allow(client).to receive(:pr_reviews).and_return([
+    github("pulls/7/reviews", [
       review(state: "APPROVED"),
       review(state: "DISMISSED")
     ])
@@ -82,7 +87,7 @@ RSpec.describe AutoMergeGate do
   end
 
   it "ignores commented reviews when selecting a reviewer's latest state" do
-    allow(client).to receive(:pr_reviews).and_return([
+    github("pulls/7/reviews", [
       review(state: "APPROVED"),
       review(state: "COMMENTED")
     ])
@@ -93,7 +98,7 @@ RSpec.describe AutoMergeGate do
   end
 
   it "blocks an approval for an earlier head commit" do
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED", commit_id: "old-head") ])
+    github("pulls/7/reviews", [ review(state: "APPROVED", commit_id: "old-head") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -101,7 +106,7 @@ RSpec.describe AutoMergeGate do
   end
 
   it "blocks an approval from a reviewer without write access" do
-    allow(client).to receive(:pr_reviews).and_return([
+    github("pulls/7/reviews", [
       review(state: "APPROVED", association: "CONTRIBUTOR")
     ])
 
@@ -172,7 +177,7 @@ RSpec.describe AutoMergeGate do
       expect(described_class.syrus_side_approval?(job.reload)).to be(false), "expected no approval from :#{state}"
       result = described_class.new(job: job, client: client).evaluate
       expect(result).not_to be_approved
-      expect(result.reason).to include("not approved")
+      expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
     end
   end
 
@@ -184,17 +189,17 @@ RSpec.describe AutoMergeGate do
     result = described_class.new(job: job.reload, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("not approved")
+    expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
   end
 
   describe "a recorded GitHub-review approval" do
     before do
-      allow(client).to receive(:pull_request).and_return(pr(head_sha: "rebased-head"))
+      github("pulls/7", pr(head_sha: "rebased-head"))
     end
 
     it "survives a rebase: the approving review of the pre-rebase head still approves the landing" do
       job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
-      allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
+      github("pulls/7/reviews", [ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
 
       result = described_class.new(job: job.reload, client: client).evaluate
 
@@ -205,17 +210,17 @@ RSpec.describe AutoMergeGate do
 
     it "does not approve an implemented Job from a review of an earlier head" do
       job.update_columns(state: "implemented", approved_at: 1.hour.ago, approved_via: "github_review")
-      allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
+      github("pulls/7/reviews", [ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
 
       result = described_class.new(job: job.reload, client: client).evaluate
 
       expect(result).not_to be_approved
-      expect(result.reason).to include("not approved")
+      expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
     end
 
     it "is withdrawn once the reviewer dismisses the review" do
       job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
-      allow(client).to receive(:pr_reviews).and_return([
+      github("pulls/7/reviews", [
         review(state: "APPROVED", commit_id: "pre-rebase-head"),
         review(state: "DISMISSED", commit_id: "pre-rebase-head")
       ])
@@ -223,12 +228,12 @@ RSpec.describe AutoMergeGate do
       result = described_class.new(job: job.reload, client: client).evaluate
 
       expect(result).not_to be_approved
-      expect(result.reason).to include("not approved")
+      expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
     end
 
     it "is withdrawn while another reviewer requests changes" do
       job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
-      allow(client).to receive(:pr_reviews).and_return([
+      github("pulls/7/reviews", [
         review(state: "APPROVED", commit_id: "pre-rebase-head"),
         review(state: "CHANGES_REQUESTED", commit_id: "rebased-head", login: "second-reviewer")
       ])
@@ -245,17 +250,17 @@ RSpec.describe AutoMergeGate do
         review(state: "APPROVED", commit_id: "rebased-head", login: "renovate[bot]", type: "User"),
         review(state: "APPROVED", commit_id: "pre-rebase-head", login: "ci-helper", type: "Bot")
       ].each do |bot_review|
-        allow(client).to receive(:pr_reviews).and_return([ bot_review ])
+        github("pulls/7/reviews", [ bot_review ])
 
         result = described_class.new(job: job.reload, client: client).evaluate
 
-        expect(result).not_to be_approved, "expected #{bot_review.user.login}'s review not to approve"
+        expect(result).not_to be_approved, "expected #{bot_review.dig(:user, :login)}'s review not to approve"
       end
     end
   end
 
   it "does not count a bot's approving review of the current head" do
-    allow(client).to receive(:pr_reviews).and_return([
+    github("pulls/7/reviews", [
       review(state: "APPROVED", login: "syrus-app[bot]", type: "Bot")
     ])
 
@@ -272,11 +277,11 @@ RSpec.describe AutoMergeGate do
     result = described_class.new(job: job.reload, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("not approved")
+    expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
   end
 
   it "allows a write-access slash approval from the PR author of record" do
-    allow(client).to receive(:pr_issue_comments).and_return([ comment(body: "/approve") ])
+    github("issues/7/comments", [ comment(body: "/approve") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -284,18 +289,18 @@ RSpec.describe AutoMergeGate do
   end
 
   it "blocks slash approval from readers" do
-    allow(client).to receive(:pr_issue_comments).and_return([ comment(body: "/approve", association: "CONTRIBUTOR") ])
+    github("issues/7/comments", [ comment(body: "/approve", association: "CONTRIBUTOR") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("not approved")
+    expect(result).to have_attributes(outcome: :blocked, approved: false, pr: be_present)
   end
 
   it "blocks stale slash approval when a later commit exists" do
     approved_at = 10.minutes.ago
-    allow(client).to receive(:pr_issue_comments).and_return([ comment(body: "/approve", created_at: approved_at) ])
-    allow(client).to receive(:pr_commits).and_return([ commit(date: 1.minute.ago) ])
+    github("issues/7/comments", [ comment(body: "/approve", created_at: approved_at) ])
+    github("pulls/7/commits", [ commit(date: 1.minute.ago) ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -303,8 +308,8 @@ RSpec.describe AutoMergeGate do
   end
 
   it "respects the opt-out label" do
-    allow(client).to receive(:pull_request).and_return(pr(labels: [ AutoMergeGate::OPT_OUT_LABEL ]))
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+    github("pulls/7", pr(labels: [ AutoMergeGate::OPT_OUT_LABEL ]))
+    github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -314,28 +319,28 @@ RSpec.describe AutoMergeGate do
 
   it "requires the per-repository opt-in" do
     repository.update!(auto_merge_enabled: false)
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+    github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("repository")
+    expect(result).to have_attributes(outcome: :blocked, pr: nil)
   end
 
   it "blocks until dependencies are satisfied" do
     prerequisite = Factories.job(user: user, repository: repository, issue_number: 99)
     JobDependency.create!(job: job, depends_on_job: prerequisite, source: "manual")
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+    github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
     expect(result).not_to be_merge_ready
-    expect(result.reason).to include("dependencies")
+    expect(result).to have_attributes(outcome: :blocked, pr: nil)
   end
 
   it "reports a closed PR as closed" do
-    allow(client).to receive(:pull_request).and_return(pr(state: "closed"))
-    allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+    github("pulls/7", pr(state: "closed"))
+    github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
     result = described_class.new(job: job, client: client).evaluate
 
@@ -355,14 +360,14 @@ RSpec.describe AutoMergeGate do
     "unstable" => :ready
   }.each do |mergeable_state, outcome|
     it "returns #{outcome.inspect} for mergeable_state=#{mergeable_state.inspect}" do
-      allow(client).to receive(:pull_request).and_return(pr(mergeable_state: mergeable_state))
-      allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED") ])
+      github("pulls/7", pr(mergeable_state: mergeable_state))
+      github("pulls/7/reviews", [ review(state: "APPROVED") ])
 
       result = described_class.new(job: job, client: client).evaluate
 
       expect(result.outcome).to eq(outcome)
       expect(result.merge_ready?).to eq(outcome == :ready)
-      expect(result.reason).to include(mergeable_state) unless outcome == :ready
+      expect(result.pr.mergeable_state).to eq(mergeable_state)
     end
   end
 end

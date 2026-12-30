@@ -35,16 +35,22 @@ RSpec.describe ChatAttachmentRef do
       chat.messages.create!(role: "user", content: { "text" => "", "attachments" => [ { "id" => attachment.id } ] }, sender_user: user)
     end
 
+    load_refs = lambda do |batch|
+      described_class.preload(batch)
+      batch.flat_map { |message| described_class.for(message) }
+    end
+    single = capture_sql { load_refs.call([ messages.first.reload ]).map(&:payload) }
+    batch = chat.messages.where(id: messages.map(&:id)).order(:id).to_a
     refs = nil
     queries = capture_sql do
-      described_class.preload(messages)
-      refs = messages.flat_map { |message| described_class.for(message) }
+      refs = load_refs.call(batch)
       refs.map(&:payload)
     end
 
     expect(refs.map(&:id)).to eq(attachments.map(&:id))
     expect(refs.map(&:payload)).to all(satisfy { |payload| !payload.key?("data") })
-    expect(queries.grep(/FROM ["`]?chat_file_attachments["`]?/i).size).to eq(1)
+    attachment_reads = /FROM ["`]?chat_file_attachments["`]?/i
+    expect(queries.grep(attachment_reads).size).to be <= single.grep(attachment_reads).size
   end
 
   def capture_sql

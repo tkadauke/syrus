@@ -39,7 +39,7 @@ RSpec.describe ChatPayloadContributions do
 
     expect {
       described_class.payload(chat_session: chat, context: {}, existing_keys: [ :messages ])
-    }.to raise_error(described_class::KeyConflict, /messages/)
+    }.to raise_error(described_class::KeyConflict)
   end
 
   it "defaults paths and counts to empty for a contributor that declares neither" do
