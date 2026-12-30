@@ -657,6 +657,29 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(user.reload.github_token).to eq("ghp_existing")
   end
 
+  it "probes the selected repository for an unsaved fine-grained GitHub token" do
+    sign_in_as(user)
+    json = { "Content-Type" => "application/json" }
+    repo = "https://api.github.com/repos/acme/selected"
+    stub_request(:get, "https://api.github.com/user")
+      .with(headers: { "Authorization" => "token github_pat_unsaved" })
+      .to_return(headers: json, body: { login: "ada" }.to_json)
+    stub_request(:get, repo).to_return(headers: json, body: { default_branch: "main" }.to_json)
+    stub_request(:get, "#{repo}/git/refs/heads/main").to_return(headers: json, body: { object: { sha: "base123" } }.to_json)
+    checks = stub_request(:get, "#{repo}/commits/base123/check-runs")
+      .with(headers: { "Authorization" => "token github_pat_unsaved" })
+      .to_return(status: 403, headers: json, body: { message: "Forbidden" }.to_json)
+
+    post "/api/v1/app/credentials/test_github_token", params: { github_token: "github_pat_unsaved", probe_repository: "acme/selected" }
+
+    expect(response).to have_http_status(:ok)
+    expect(checks).to have_been_requested
+    expect(parse_body.fetch("credential_test")).to include(
+      "ok" => false, "details" => include("probed_repository" => "acme/selected", "missing_repository_permissions" => %w[checks:read])
+    )
+    expect(user.reload.github_token).to eq("ghp_existing")
+  end
+
   it "preflights whether claude already works on this machine" do
     sign_in_as(user)
     stub_successful_cli("claude")
@@ -770,6 +793,12 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(nil)
     workflow = blocked_workflow("codex")
     workflow.update!(provider_account: user.default_provider_account("codex"))
+    other_account = ProviderAccount.create!(
+      user: user, provider_key: "codex", authentication_kind: "api_key", position: 1,
+      credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "second-key" }
+    )
+    other_workflow = blocked_workflow("codex")
+    other_workflow.update!(provider_account: other_account)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
     post "/api/v1/app/credentials/codex_oauth_start"
     state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
@@ -799,6 +828,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(ProviderAvailabilityEvidence.find_by!(account_id: account.public_id, source: "credential_recheck").status).to eq("available")
     expect(workflow.reload.provider_account).to eq(account)
     expect(WorkflowPhaseAdmissionJob).to have_been_enqueued.with(workflow.id).at_least(:once)
+    expect(WorkflowPhaseAdmissionJob).not_to have_been_enqueued.with(other_workflow.id)
   end
 
   it "names an OAuth-connected Codex subscription after the id_token email" do

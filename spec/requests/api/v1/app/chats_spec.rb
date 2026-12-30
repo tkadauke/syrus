@@ -4986,38 +4986,54 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       chat.messages.create!(role: index.even? ? "user" : "assistant", content: { "text" => "Message #{index}" })
     end
     tool_message = chat.messages.create!(role: "tool_use", tool_use_id: "tool-1", tool_name: "mcp__syrus-chat-sidecar__pause_landing_queue", content: { "name" => "pause_landing_queue" })
-    3.times do |index|
-      participant = Factories.user
-      chat.chat_participants.create!(user: participant, role: index.zero? ? "owner" : "member", joined_at: (index + 1).minutes.ago)
-    end
+    chat.chat_participants.create!(user: Factories.user, role: "member")
     chat.proposals.create!(slug: "optimize-chat", title: "Optimize chat", body: "Trim payload SQL.", repository: repository)
     chat.pending_actions.create!(action: "pause_landing_queue", state: "pending", tool_use_id: "tool-1")
     chat.chat_goals.create!(prompt: "Keep improving chat performance.", completion_condition: "Payload is fast.", mode_snapshot: { "mode" => "planning" })
     chat.scratchpad_items.create!(content: "Follow-up note", position: 0)
     chat.queued_messages.create!(content: { "text" => "Queued follow-up" })
-    3.times do |index|
-      chat.agent_questions.create!(questions: [ { "question" => "Historical #{index}?" } ], asked_at: (index + 1).hours.ago, answered_at: Time.current)
-    end
+    chat.agent_questions.create!(questions: [ { "question" => "Earlier?" } ], asked_at: 1.hour.ago, answered_at: Time.current)
     chat.agent_questions.create!(questions: [ { "question" => "Ship it?", "options" => [ "Yes", "No" ] } ], asked_at: Time.current)
     chat.create_whiteboard!(scene_json: { "elements" => [], "appState" => {}, "files" => {} }, version: 1)
     PreviewPanel.create!(chat_session: chat, title: "Payload preview").create_version!("index.html" => "<h1>Preview</h1>")
 
     baseline = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
-    3.times { |index| chat.messages.create!(role: "user", content: { "text" => "More #{index}" }) }
+    expect(response).to have_http_status(:ok)
+    3.times do |index|
+      chat.messages.create!(role: "user", content: { "text" => "More #{index}" })
+      chat.chat_participants.create!(user: Factories.user, role: "member")
+      chat.agent_questions.create!(questions: [ { "question" => "Historical #{index}?" } ], asked_at: (index + 2).hours.ago, answered_at: Time.current)
+      chat.proposals.create!(slug: "proposal-#{index}", title: "Proposal #{index}", body: "More work", repository: repository)
+      tool = chat.messages.create!(role: "tool_use", tool_use_id: "extra-#{index}", tool_name: tool_message.tool_name, content: tool_message.content)
+      chat.pending_actions.create!(action: "pause_landing_queue", state: "pending", tool_use_id: tool.tool_use_id, chat_message_id: tool.id)
+      chat.chat_goals.create!(prompt: "Earlier goal #{index}", status: "completed")
+      chat.scratchpad_items.create!(content: "Note #{index}", position: index + 1)
+    end
     queries = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
 
     expect(response).to have_http_status(:ok)
     body = parse_body
     expect(body["messages"].pluck("id")).to match_array(chat.messages.ids)
-    expect(body.dig("chat", "participants").size).to eq(4)
+    expect(body.dig("chat", "participants").pluck("id")).to match_array(chat.chat_participants.pluck(:user_id))
     anchored = body["messages"].find { |message| message["id"] == tool_message.id }
     expect(anchored["pending_action"]).to include("action" => "pause_landing_queue")
-    expect(body["scratchpad_items"]).to contain_exactly(include("content" => "Follow-up note"))
+    expect(body["scratchpad_items"].pluck("content")).to match_array(chat.scratchpad_items.pluck(:content))
     expect(body["queued_messages"]).to contain_exactly(include("text" => "Queued follow-up"))
     expect(body["agent_questions"]).to contain_exactly(include("questions" => [ include("question" => "Ship it?") ]))
     expect(body).not_to have_key("whiteboard")
     expect(body["preview_panels"]).to contain_exactly(include("title" => "Payload preview"))
 
+    expect(body.fetch("chat")).to include(
+      "pending_proposal_count" => chat.proposals.count + chat.pending_actions.count,
+      "active_goal" => include("id" => chat.active_goal.id)
+    )
+
+    # The heavy chat currently needs five association reads and one summary query.
+    # Allow one extra read, but never load the same participants or questions twice.
+    fixed_reads = queries.grep(/FROM ["`]?chat_(?:goals|scratchpad_items|agent_questions|participants)\b/i)
+    expect(fixed_reads.size).to be <= 7
+    member_reads = fixed_reads.grep(/FROM ["`]?chat_(?:agent_questions|participants)\b/i)
+    expect(member_reads).to eq(member_reads.uniq)
     expect_batched_reads(baseline, queries, %w[
       chat_proposals chat_pending_actions chat_goals chat_scratchpad_items chat_agent_questions chat_participants
     ])
