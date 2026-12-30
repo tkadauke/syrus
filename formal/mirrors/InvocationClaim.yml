@@ -1,6 +1,10 @@
 models:
 - model: InvocationClaim.lean
   mirrors:
+  - path: app/services/permissions/request_resource.rb
+    owner: RequestResource
+    method: current?
+    sha: 767a6c7d3f92fee3
   - path: app/models/authorized_invocation.rb
     owner: AuthorizedInvocation
     method: claim!
@@ -16,11 +20,11 @@ models:
   - path: app/services/pending_actions/authorized_tool_call.rb
     owner: AuthorizedToolCall
     method: origin_resumable?
-    sha: 5e37e19da8fa000d
+    sha: 65a0ff678b58ab27
   - path: app/services/pending_actions/authorized_tool_call.rb
     owner: AuthorizedToolCall
     method: revalidate_authority
-    sha: a13473eb6d887773
+    sha: a1ebcec2c92e2c07
   conformance:
     mode: pending
     note: claim is a pure transition over (state, fingerprint match, origin resumable,
