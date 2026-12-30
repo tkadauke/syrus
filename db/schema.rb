@@ -2327,6 +2327,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.index ["replaces_id"], name: "index_incident_decision_requests_on_replaces_id", unique: true
   end
 
+  create_table "incident_media", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.string "upload_key", null: false
+    t.string "fingerprint"
+    t.index ["timeline_entry_id"], name: "index_incident_media_on_timeline_entry_id", unique: true
+    t.index ["upload_key"], name: "index_incident_media_on_upload_key", unique: true
+  end
+
   create_table "incident_mentions", force: :cascade do |t|
     t.integer "timeline_entry_id", null: false
     t.bigint "user_id", null: false
