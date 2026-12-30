@@ -50,6 +50,7 @@ module BreakGlass
       subject = effect.subject
       values = effect.inverse.dup
       if values.key?("cancellation")
+        restore_columns(subject.job, { state: values.delete("parent_state") }) if values.key?("parent_state")
         # Attribution is first-write-wins. Remove only a new event.
         subject.workflow_artifact_values.where(key: "cancellation").delete_all unless values.delete("cancellation")
         owner = values.delete("owner")

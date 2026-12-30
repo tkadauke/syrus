@@ -654,6 +654,8 @@ def breakGlassEffects : Model :=
     (BreakGlass.stateTools.flatMap fun tool =>
       let fields := if tool == "job_transition" then BreakGlass.jobEvents ++ ["reset_from_scratch"]
         else if tool == "set_column" then BreakGlass.columns ++ ["state"]
+        else if tool == "workflow_transition" then BreakGlass.workflowEvents ++
+          ["start", "succeed", "fail", "block", "resume_from_answer", "reopen", "destroy"]
         else if tool.endsWith "_transition" then ["cancel", "destroy"]
         else [""]
       let representative := fields.headD ""
@@ -662,7 +664,7 @@ def breakGlassEffects : Model :=
          ⟨tool, representative, [1], false, true, true⟩,
          ⟨tool, representative, [1], true, false, true⟩] ++
         (if tool == "retire_work_unit" then [⟨tool, representative, [1, 2], true, true, true⟩] else []) ++
-        (if tool == "set_column" then [⟨tool, representative, [1], true, true, false⟩] else []))
+        (if tool == "set_column" || tool == "workflow_transition" then [⟨tool, representative, [1], true, true, false⟩] else []))
 
 structure CompletionInput where
   typed : Bool
@@ -2172,7 +2174,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 56, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 65, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel
