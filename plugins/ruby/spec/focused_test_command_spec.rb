@@ -27,7 +27,7 @@ RSpec.describe Ruby::FocusedTestCommand do
           #!/bin/sh
           echo "${0##*/} $*"
           if [ "${0##*/}" != rails ]; then
-            test "$BUNDLE_PATH" = "$PWD/vendor/bundle" && test "$BUNDLE_APP_CONFIG" = "$PWD/.bundle" || exit 2
+            printf '%s\t%s\t%s\n' "${0##*/} $*" "$BUNDLE_PATH" "$BUNDLE_APP_CONFIG" >> bundler_paths
           fi
           if [ "$1" = check ]; then exit 1; fi
           echo "$RAILS_ENV $RUN_CI_ONLY_SPECS $COVERAGE $TEST_ENV_NUMBER" >> environments
@@ -43,6 +43,12 @@ RSpec.describe Ruby::FocusedTestCommand do
       expect(stdout.lines(chomp: true)).to eq([
         "bundle check", "bundle install --jobs 1", "rails db:test:prepare", "#{runner} --tag #{tag} #{file}"
       ])
+      # The install fallback would mask a path error reported via bundle check's exit status.
+      root.join("bundler_paths").each_line(chomp: true) do |line|
+        invocation, bundle_path, app_config = line.split("\t", -1)
+        expect(bundle_path).to eq(root.realpath.join("vendor/bundle").to_s), "Wrong BUNDLE_PATH for #{invocation}"
+        expect(app_config).to eq(root.realpath.join(".bundle").to_s), "Wrong BUNDLE_APP_CONFIG for #{invocation}"
+      end
       environment = root.join("environments").readlines(chomp: true).uniq.sole
       expect(environment).to match(/\Atest #{ci} false _syrus_flaky_\w+\z/) unless number
       expect(environment).to eq("test #{ci} false #{number}") if number
