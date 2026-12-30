@@ -126,11 +126,14 @@ RSpec.describe Workflows::LocalModeHandoff do
       end
 
       it "posts a passive failure report to the linked chat without queueing a chat-agent turn" do
+        waiting = chat.chat_queued_messages.create!(content: { "text" => "Review my changes" })
+
         expect {
           expect { described_class.after_fail(workflow) }
             .to change { chat.messages.where(role: "system").count }.by(1)
             .and change { chat.chat_queued_messages.count }.by(0)
         }.not_to have_enqueued_job(ChatTurnJob)
+        expect(chat.chat_queued_messages.pending).to include(waiting)
 
         msg = chat.messages.where(role: "system").last
         expect(msg.content["source"]).to eq("grader_report")
