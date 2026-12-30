@@ -76,15 +76,15 @@ describe("Kubernetes cluster tool cards", () => {
     expect(entry?.owner).toEqual({ ownerType: "plugin", ownerName: "k8s_cluster" })
     expect(eventExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["healthy", "warning_heavy", "empty", "error"]))
     expect(secretExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["healthy", "warning_heavy", "empty", "error"]))
-    expect(deletePodExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["successful_action", "validation_failure", "api_failure", "permission_denied"]))
-    expect(scaleDeploymentExamples.map((example) => example.id)).toEqual(expect.arrayContaining([
-      "successful_action",
-      "no_op",
-      "validation_failure",
-      "api_failure",
-      "permission_denied"
-    ]))
-    expect(setNodeCordonExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"]))
+    expect(deletePodExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "validation_failure", "api_failure", "permission_denied"])
+    )
+    expect(scaleDeploymentExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"])
+    )
+    expect(setNodeCordonExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["successful_action", "no_op", "validation_failure", "api_failure", "permission_denied"])
+    )
     expect(kubectlExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["successful_get", "policy_denied"]))
   })
 
