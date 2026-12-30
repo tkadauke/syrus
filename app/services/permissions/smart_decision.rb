@@ -33,6 +33,8 @@ module Permissions
         request.pending? && request.actionable? && item.actionable? && item.prerequisites.all?(&:approved?)
     end
 
+    def allows_duration?(duration) = candidate_durations.include?(duration)
+
     # Payload shared by every surface; nil when only Allow once / Deny apply.
     # The adaptive action is the longest safe authority at the request's own
     # breadth -- the named resource when there is one, otherwise the tool.
@@ -151,7 +153,7 @@ module Permissions
         next false if duration_above_request?(duration)
 
         case duration
-        when "job" then request.origin_type == "Job"
+        when "job" then request.origin_type == "Job" || (request.origin_type == "Run" && RequestLifetime.job_id(request).present?)
         when "chat_session" then request.chat_session_id.present?
         else true
         end

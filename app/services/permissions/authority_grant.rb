@@ -118,13 +118,17 @@ module Permissions
         end
       end
 
+      def persist!(scope, effects:)
+        build_record(scope, effects:).tap(&:save!)
+      end
+
       def lease_attributes(scope, effects: @descriptor.effects)
         {
           owner_user: @owner, issued_by_user: @actor, subject_selector_type: @subject_selector_type,
           subject_selector_id: @subject_selector_id, subject_repository: @subject_repository,
           capability: @descriptor.capability,
           operation: granted_operation, resource_type: @descriptor.resource_scope.type.to_s,
-          resource_scope: scope, constraints: @constraints, effects:,
+          resource_scope: scope, constraints: @constraints, effects: effects.map(&:to_s),
           duration_kind: duration.to_s, source: @source, expires_at: @expires_at, max_uses: @max_uses
         }
       end
@@ -144,14 +148,14 @@ module Permissions
       private
 
       def duration = :chat_session
-      def persist!(scope, effects:) = PermissionLease.create!(lease_attributes(scope, effects:).merge(chat_session: @lifecycle.fetch(:chat_session)))
+      public def build_record(scope, effects:) = PermissionLease.new(lease_attributes(scope, effects:).merge(chat_session: @lifecycle.fetch(:chat_session)))
     end
 
     class JobScope < Base
       private
 
       def duration = :job
-      def persist!(scope, effects:) = PermissionLease.create!(lease_attributes(scope, effects:).merge(job: @lifecycle.fetch(:job)))
+      public def build_record(scope, effects:) = PermissionLease.new(lease_attributes(scope, effects:).merge(job: @lifecycle.fetch(:job)))
     end
 
     class Permanent < Base
@@ -166,8 +170,8 @@ module Permissions
       def duration = :permanent
       def layer = :agent
 
-      def persist!(scope, effects:)
-        PermissionRule.create!(
+      public def build_record(scope, effects:)
+        PermissionRule.new(
           owner_user: @owner, subject_selector_type: @subject_selector_type,
           subject_selector_id: @subject_selector_id, subject_repository: @subject_repository,
           subject_role_keys: [], capability: @descriptor.capability,

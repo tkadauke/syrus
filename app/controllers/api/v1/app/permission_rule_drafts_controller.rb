@@ -20,7 +20,7 @@ module Api
           item = request.authorization_items.find(params.require(:item_id))
           draft = Permissions::RuleDraft.from_request_item(user: Current.user, request:, item:,
             duration: params.require(:duration), policy: params[:policy].presence || "allow",
-            constraints: prefix_constraints(item))
+            constraints: prefix_constraints(item), breadth: params[:breadth].presence)
           render_preview(draft)
         rescue ActionController::ParameterMissing, ArgumentError => error
           render_error("invalid_permission_draft", error.message, status: :unprocessable_entity)
@@ -43,8 +43,10 @@ module Api
         end
 
         def apply
+          source = ChatPendingAction.where(user: Current.user, request_kind: "authorization_request").find(params[:request_id]) if params[:request_id].present?
           rule = apply_draft!
-          render json: { authority: serialize_authority(rule), permissions: Permissions::RulesPayload.new(Current.user).as_json }, status: :created
+          resolved = source ? Permissions::PermanentAuthorityReconciler.call(rule:, source_request: source) : []
+          render json: { additional_resolved: resolved.size, authority: serialize_authority(rule), permissions: Permissions::RulesPayload.new(Current.user).as_json }, status: :created
         rescue ActiveRecord::RecordNotFound
           render_error("not_found", I18n.t("api.permission_rule_drafts.errors.unknown_rule"), status: :not_found)
         rescue Permissions::RuleDraft::Stale => error
@@ -96,7 +98,14 @@ module Api
 
         def render_preview(draft)
           preview = draft.preview
-          return render json: { preview: preview.to_h } if preview.valid?
+          if preview.valid?
+            payload = preview.to_h
+            if params[:request_id].present? && preview.draft[:policy] == "allow"
+              source = ChatPendingAction.where(user: Current.user, request_kind: "authorization_request").find(params[:request_id])
+              payload[:additional_matches] = draft.additional_matches(source)
+            end
+            return render json: { preview: payload }
+          end
 
           # ApiError surfaces error.issues, which the editor renders inline.
           render json: { preview: preview.to_h, error: { code: "invalid_permission_draft",
