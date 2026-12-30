@@ -142,8 +142,6 @@ describe("read_walkthrough_frame tool card", () => {
   it("exports catalog examples using the real content envelope", () => {
     expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["normal_frame", "missing_frame", "capture_error"]))
     const normalFrame = examples.find((example) => example.id === "normal_frame")
-    expect(normalFrame?.parsedResult).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "text" })])
-    )
+    expect(normalFrame?.parsedResult).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "text" })]))
   })
 })
