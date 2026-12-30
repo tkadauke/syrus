@@ -80,7 +80,9 @@ func TestRootCommandSelectsExistingSessionAndRunsREPL(t *testing.T) {
 	t.Setenv("HOME", home)
 	writeRootTestCredentials(t, home, "")
 
-	var streamedBody map[string]any
+	var streamedBody struct {
+		Content string `json:"content"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/app/chats":
@@ -116,7 +118,7 @@ func TestRootCommandSelectsExistingSessionAndRunsREPL(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if streamedBody["content"] != "hello" {
+	if streamedBody.Content != "hello" {
 		t.Fatalf("streamed body = %v", streamedBody)
 	}
 	if got := output.String(); !strings.Contains(got, "Recent sessions:") || !strings.Contains(got, "Earlier question") || !strings.Contains(got, "> ") || !strings.Contains(got, "Ave") {

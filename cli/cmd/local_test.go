@@ -457,7 +457,18 @@ func TestExecuteLocalRunCommandCancelledByContext(t *testing.T) {
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	params, _ := json.Marshal(runCommandParams{Command: "touch started; exec sleep 120"})
+	// Keep a child holding the output pipes after cancellation kills its parent.
+	// Only cleanup releases the child, so waiting for pipe EOF would hang.
+	fifo := filepath.Join(root, "release")
+	if err := exec.Command("mkfifo", fifo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { release.Close() })
+	params, _ := json.Marshal(runCommandParams{Command: `sh -c 'touch started && read signal' < release & wait`})
 
 	done := make(chan map[string]any, 1)
 	go func() { done <- executeLocalRunCommand(ctx, root, params) }()
@@ -473,7 +484,7 @@ func TestExecuteLocalRunCommandCancelledByContext(t *testing.T) {
 			t.Fatalf("expected killed=true on cancellation, got: %v", result)
 		}
 	case <-time.After(time.Minute):
-		t.Fatal("executeLocalRunCommand did not return promptly after cancellation")
+		t.Fatal("cancellation waited for a child holding the output pipes")
 	}
 }
 

@@ -119,8 +119,8 @@ func TestPluginInstallStagesStoredVersionAndConfirms(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/app/admin/plugin_installer/stage_release":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["name"] != "weather" || body["version"] != "1.0.0" || body["registry"] != "partners" {
+			var body struct{ Name, Version, Registry string }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name != "weather" || body.Version != "1.0.0" || body.Registry != "partners" {
 				t.Errorf("unexpected release: %v, %v", body, err)
 			}
 			_, _ = io.WriteString(w, `{"id":10,"name":"weather","action":"update","version":"1.0.0","source":"registry","trust_label":"verified","capability_manifest":{"routes":["/weather"]}}`)

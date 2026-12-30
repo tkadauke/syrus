@@ -405,17 +405,20 @@ func TestJobCreateFailsFastOnInvalidEpicWithoutPrompting(t *testing.T) {
 }
 
 func TestJobActionPostsEndpoint(t *testing.T) {
+	var approval struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/app/jobs/456" {
 			_, _ = w.Write([]byte(`{"job":{"id":456,"entity_revision":13}}`))
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/app/jobs/456/approve" {
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			return
 		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["expected_revision"] != float64(13) {
-			t.Errorf("wrong approval revision: %v, %v", body, err)
+		if err := json.NewDecoder(r.Body).Decode(&approval); err != nil {
+			t.Error(err)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -431,6 +434,9 @@ func TestJobActionPostsEndpoint(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
+	if approval.ExpectedRevision != 13 {
+		t.Fatalf("expected POST /api/v1/app/jobs/456/approve with revision 13, got revision %d", approval.ExpectedRevision)
+	}
 	if got := strings.TrimSpace(output.String()); got != "JOB-456 approved." {
 		t.Fatalf("output = %q", got)
 	}
@@ -438,43 +444,46 @@ func TestJobActionPostsEndpoint(t *testing.T) {
 
 func TestJobActionCommandsPostExpectedEndpoints(t *testing.T) {
 	cases := []struct {
-		args []string
-		path string
-		body string
+		args         []string
+		path         string
+		field, value string
 	}{
-		{[]string{"job", "start", "456"}, "/api/v1/app/jobs/456/start", ""},
-		{[]string{"job", "pause", "456"}, "/api/v1/app/jobs/456/pause", ""},
-		{[]string{"job", "unpause", "456"}, "/api/v1/app/jobs/456/unpause", ""},
-		{[]string{"job", "unapprove", "456"}, "/api/v1/app/jobs/456/unapprove", ""},
-		{[]string{"job", "stop-landing", "456"}, "/api/v1/app/jobs/456/stop_landing", ""},
-		{[]string{"job", "move-to-backlog", "456"}, "/api/v1/app/jobs/456/move_to_backlog", ""},
-		{[]string{"job", "release-from-backlog", "456"}, "/api/v1/app/jobs/456/release_from_backlog", ""},
-		{[]string{"job", "accept-triage", "456"}, "/api/v1/app/jobs/456/accept_triage", ""},
-		{[]string{"job", "reject-triage", "456"}, "/api/v1/app/jobs/456/reject_triage", ""},
-		{[]string{"job", "reopen", "456"}, "/api/v1/app/jobs/456/reopen", ""},
-		{[]string{"job", "close-investigation", "456"}, "/api/v1/app/jobs/456/close_investigation", ""},
-		{[]string{"job", "check-mergeability", "456"}, "/api/v1/app/jobs/456/check_mergeability", ""},
-		{[]string{"job", "recheck-pr-checks", "456"}, "/api/v1/app/jobs/456/recheck_pr_checks", ""},
-		{[]string{"job", "resume", "456", "--source-run", "9"}, "/api/v1/app/jobs/456/resume", `"source_run_id":"9"`},
-		{[]string{"job", "retry-step", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/retry_step", ""},
-		{[]string{"job", "retry-step", "456", "--workflow", "12", "--guidance", "Fix the fixture first"}, "/api/v1/app/jobs/456/workflows/12/retry_step", `"retry_context":"Fix the fixture first"`},
-		{[]string{"job", "push-commits", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/push_commits", ""},
-		{[]string{"job", "stop-run", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/stop", ""},
-		{[]string{"job", "diagnose", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/diagnose", ""},
+		{[]string{"job", "start", "456"}, "/api/v1/app/jobs/456/start", "", ""},
+		{[]string{"job", "pause", "456"}, "/api/v1/app/jobs/456/pause", "", ""},
+		{[]string{"job", "unpause", "456"}, "/api/v1/app/jobs/456/unpause", "", ""},
+		{[]string{"job", "unapprove", "456"}, "/api/v1/app/jobs/456/unapprove", "", ""},
+		{[]string{"job", "stop-landing", "456"}, "/api/v1/app/jobs/456/stop_landing", "", ""},
+		{[]string{"job", "move-to-backlog", "456"}, "/api/v1/app/jobs/456/move_to_backlog", "", ""},
+		{[]string{"job", "release-from-backlog", "456"}, "/api/v1/app/jobs/456/release_from_backlog", "", ""},
+		{[]string{"job", "accept-triage", "456"}, "/api/v1/app/jobs/456/accept_triage", "", ""},
+		{[]string{"job", "reject-triage", "456"}, "/api/v1/app/jobs/456/reject_triage", "", ""},
+		{[]string{"job", "reopen", "456"}, "/api/v1/app/jobs/456/reopen", "", ""},
+		{[]string{"job", "close-investigation", "456"}, "/api/v1/app/jobs/456/close_investigation", "", ""},
+		{[]string{"job", "check-mergeability", "456"}, "/api/v1/app/jobs/456/check_mergeability", "", ""},
+		{[]string{"job", "recheck-pr-checks", "456"}, "/api/v1/app/jobs/456/recheck_pr_checks", "", ""},
+		{[]string{"job", "resume", "456", "--source-run", "9"}, "/api/v1/app/jobs/456/resume", "source_run_id", "9"},
+		{[]string{"job", "retry-step", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/retry_step", "", ""},
+		{[]string{"job", "retry-step", "456", "--workflow", "12", "--guidance", "Fix the fixture first"}, "/api/v1/app/jobs/456/workflows/12/retry_step", "retry_context", "Fix the fixture first"},
+		{[]string{"job", "push-commits", "456", "--workflow", "12"}, "/api/v1/app/jobs/456/workflows/12/push_commits", "", ""},
+		{[]string{"job", "stop-run", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/stop", "", ""},
+		{[]string{"job", "diagnose", "456", "--run", "34"}, "/api/v1/app/jobs/456/runs/34/diagnose", "", ""},
 	}
 
 	for _, tc := range cases {
 		t.Run(strings.Join(tc.args[1:], "_"), func(t *testing.T) {
-			var body string
+			var posted bool
+			var body map[string]json.RawMessage
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost || r.URL.Path != tc.path {
-					t.Fatalf("unexpected request %s %s, want POST %s", r.Method, r.URL.Path, tc.path)
+					t.Errorf("unexpected request %s %s, want POST %s", r.Method, r.URL.Path, tc.path)
+					return
 				}
-				raw, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Fatal(err)
+				posted = true
+				if tc.field != "" {
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
 				}
-				body = string(raw)
 				w.WriteHeader(http.StatusOK)
 			}))
 			defer server.Close()
@@ -489,8 +498,14 @@ func TestJobActionCommandsPostExpectedEndpoints(t *testing.T) {
 			if err := command.Execute(); err != nil {
 				t.Fatalf("Execute returned error: %v", err)
 			}
-			if tc.body != "" && !strings.Contains(body, tc.body) {
-				t.Fatalf("body = %q, want to contain %q", body, tc.body)
+			if !posted {
+				t.Fatalf("missing POST %s", tc.path)
+			}
+			if tc.field != "" {
+				var value string
+				if err := json.Unmarshal(body[tc.field], &value); err != nil || value != tc.value {
+					t.Fatalf("POST %s: %s = %s, want %q", tc.path, tc.field, body[tc.field], tc.value)
+				}
 			}
 		})
 	}

@@ -42,8 +42,10 @@ func inboxActionClient(t *testing.T, path string, revision int64) (*api.Client, 
 			t.Errorf("unexpected inbox action: %s %s", r.Method, r.URL)
 		}
 		if revision != 0 {
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["expected_revision"] != float64(revision) {
+			var body struct {
+				ExpectedRevision int64 `json:"expected_revision"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ExpectedRevision != revision {
 				t.Errorf("approval body = %v, want revision %d (error %v)", body, revision, err)
 			}
 		}

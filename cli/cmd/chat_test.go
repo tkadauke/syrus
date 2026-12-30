@@ -206,7 +206,9 @@ func TestChatListPrintsJSON(t *testing.T) {
 
 func TestChatNewCreatesChatWithRepository(t *testing.T) {
 	var created int
-	var createRepositoryID float64
+	var payload struct {
+		RepositoryID int64 `json:"repository_id"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "application/json")
@@ -217,11 +219,9 @@ func TestChatNewCreatesChatWithRepository(t *testing.T) {
 			w.Write([]byte(`{"repositories":[{"id":7,"slug":"tkadauke/syrus"}]}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/app/chats":
 			created++
-			var payload map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
-			createRepositoryID, _ = payload["repository_id"].(float64)
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{"chat":{"id":99,"title":"syrus","repository":{"id":7,"slug":"tkadauke/syrus"}}}`))
 		default:
@@ -243,8 +243,8 @@ func TestChatNewCreatesChatWithRepository(t *testing.T) {
 	if strings.TrimSpace(output.String()) != "99" {
 		t.Fatalf("output = %q", output.String())
 	}
-	if createRepositoryID != 7 {
-		t.Fatalf("repository_id = %v", createRepositoryID)
+	if payload.RepositoryID != 7 {
+		t.Fatalf("repository_id = %v", payload.RepositoryID)
 	}
 	if created != 1 {
 		t.Fatalf("expected one new chat, got %d", created)
