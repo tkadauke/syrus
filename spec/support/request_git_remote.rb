@@ -11,7 +11,7 @@ module RequestGitRemote
     ENV["SYRUS_DATA_ROOT"] = previous
   end
 
-  def create_remote(repository, branches: [], config: nil)
+  def create_remote(repository, branches: [], config: nil, remote_operations: [])
     remote = File.join(ENV.fetch("SYRUS_DATA_ROOT"), "remote")
     git = GitRunner.new
     git.run("init", "-b", repository.default_branch, remote)
@@ -25,6 +25,7 @@ module RequestGitRemote
     # command boundary so clones and fetches operate on local files.
     allow(GitRunner).to receive(:command).and_wrap_original do |command, args|
       if args.first.in?(%w[clone fetch])
+        remote_operations << args.first
         args = args.map do |value|
           next value unless value.to_s.start_with?("https://")
           raise "Unexpected Git remote" unless value == repository.authenticated_push_url("ghp_test")
@@ -40,7 +41,8 @@ module RequestGitRemote
   def with_landed_commit(job)
     with_local_git do
       job.user.update!(github_token: "ghp_test")
-      sha = create_remote(job.repository, config: "grade:\n  - name: smoke\n    run: bin/smoke\n    phases: [unland]\n")
+      remote_operations = []
+      sha = create_remote(job.repository, remote_operations: remote_operations, config: "grade:\n  - name: smoke\n    run: bin/smoke\n    phases: [unland]\n")
       # TargetGraph reads a working tree. A bare clone alone has no
       # checked-out configuration for the unland grader selection.
       clone = RepositoryBareClone.new(job.repository)
@@ -48,7 +50,7 @@ module RequestGitRemote
       File.write(clone.path.join(".syrus.yml"), clone.read_from_default_branch(".syrus.yml"))
       job.update!(landed_sha: sha)
       LandedCommit.create!(landable: job, sha: sha, kind: "implementation", position: 0)
-      yield sha
+      yield sha, remote_operations
     end
   end
 end
