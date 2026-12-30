@@ -607,20 +607,35 @@ RSpec.describe "Filters::Chips" do
       expect(result).not_to include(not_eligible)
     end
 
-    it "awaiting_approval: excludes jobs with any active workflows" do
-      ready = Factories.job_record(repository: repo, issue_number: 31, state: "implemented")
-      queued_feedback = Factories.job_record(repository: repo, issue_number: 32, state: "implemented")
-      running_retry = Factories.job_record(repository: repo, issue_number: 33, state: "implemented")
-      completed_feedback = Factories.job_record(repository: repo, issue_number: 34, state: "implemented")
+    # Regression: Jobs with a rebase waiting on the in-flight workflow limit,
+    # or still finishing review steps, counted as busy and vanished from the
+    # approval folders, though the approve action accepts them.
+    # Regression: Jobs whose rebase waited on the in-flight workflow limit, or
+    # that were still finishing review steps, counted as busy and vanished
+    # from the approval folders, though the approve action and the Review
+    # workspace both accepted them.
+    it "awaiting_approval: holds exactly the Jobs the approve action accepts, whatever work is in flight" do
+      repo.update_columns(auto_merge_enabled: true)
+      ready = Factories.job_record(repository: repo, issue_number: 40, state: "implemented")
+      waiting_rebase = Factories.job_record(repository: repo, issue_number: 41, state: "implemented")
+      running_work = Factories.job_record(repository: repo, issue_number: 42, state: "implemented")
+      queued_feedback = Factories.job_record(repository: repo, issue_number: 43, state: "implemented")
+      paused = Factories.job_record(repository: repo, issue_number: 44, state: "implemented")
+      investigation = Factories.job_record(repository: repo, issue_number: 46, state: "implemented")
+      already_approved = Factories.job_record(repository: repo, issue_number: 47, state: "implemented")
+      Factories.job_record(repository: repo, issue_number: 45, state: "approved")
 
+      create_queued_work_unit_for(waiting_rebase, kind: "rebase").update_columns(state: "blocked")
+      create_running_work_unit_for(running_work, kind: "initial")
       create_queued_work_unit_for(queued_feedback, kind: "pr_comment")
-      create_running_work_unit_for(running_retry, kind: "retry")
-      Workflow.create!(job: completed_feedback, trigger_kind: "pr_comment", state: "succeeded")
+      paused.update_columns(manual_paused: true)
+      investigation.update_columns(investigation: true)
+      JobApproval.create!(job: already_approved, user: user, approved_at: Time.current)
 
-      expect(run(field: "attention", op: "is", value: "awaiting_approval")).to contain_exactly(
-        ready,
-        completed_feedback
-      )
+      result = run(field: "attention", op: "is", value: "awaiting_approval")
+      expect(result).to contain_exactly(ready, waiting_rebase, running_work, queued_feedback)
+      expect(Job.where(user: user, state: "implemented").select { |job| Jobs::Approvable.approvable_by?(job, user) } - [ already_approved ])
+        .to match_array(result)
     end
 
     it "matches the dependency chip and Blocked counts to execution, overrides and landing" do

@@ -84,7 +84,7 @@ module Jobs
           raise AutoMergeDisabled, "auto-merge is disabled for #{@job.repository.slug}"
         end
         raise ArgumentError, "job must be in implemented state" unless @job.implemented?
-        raise ArgumentError, "approval is not permitted" unless @user.admin? || @job.can_add_job_approval?(@user)
+        raise ArgumentError, "approval is not permitted" unless Jobs::Approvable.approvable_by?(@job, @user, require_auto_merge: @require_auto_merge)
 
         approval = @job.job_approvals.find_or_initialize_by(user: @user)
         approval_created = approval.new_record?

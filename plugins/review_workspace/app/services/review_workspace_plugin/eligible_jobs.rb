@@ -10,9 +10,7 @@ module ReviewWorkspacePlugin
     def call
       jobs = candidate_scope.includes(:repository, :epic, dependencies: [ :depends_on_job, :depends_on_epic ]).to_a
 
-      jobs
-        .select { |job| approvable_by_user?(job) }
-        .sort_by { |job| ordering_key(job) }
+      jobs.sort_by { |job| ordering_key(job) }
     end
 
     private
@@ -24,21 +22,9 @@ module ReviewWorkspacePlugin
       writable_jobs = Syrus::Host::Jobs.where(user_id: user.id).or(Syrus::Host::Jobs.where(repository_id: writable_repository_ids))
       scoped_writable_jobs = scope.where(id: writable_jobs.select(:id))
 
-      Syrus::Host::Jobs.visible_to(user, scope: scoped_writable_jobs)
-        .where(state: "implemented", investigation: false, manual_paused: false, kind: Syrus::Host::Jobs.user_facing_kinds)
-    end
-
-    def approvable_by_user?(job)
-      job.auto_merge_enabled? && job.may_approve? && job.can_add_job_approval?(user) && !current_approval?(job)
-    end
-
-    def current_approval?(job)
-      approved_at = approvals_by_job_id[job.id]
-      approved_at.present? && (job.approval_withdrawn_at.blank? || approved_at > job.approval_withdrawn_at)
-    end
-
-    def approvals_by_job_id
-      @approvals_by_job_id ||= Syrus::Host::ActivityRecords.job_approvals.where(user:, job_id: candidate_scope.select(:id)).pluck(:job_id, :approved_at).to_h
+      # Which Jobs await approval is core's single definition, shared with
+      # the approve action and the "awaiting approval" filter preset.
+      Syrus::Host::Jobs.awaiting_approval_by(user, scope: Syrus::Host::Jobs.visible_to(user, scope: scoped_writable_jobs))
     end
 
     def ordering_key(job)

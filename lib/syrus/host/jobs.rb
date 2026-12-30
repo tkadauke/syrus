@@ -13,6 +13,10 @@ module Syrus
 
       def self.user_facing_kinds = ::Job::Kind.user_facing_values
 
+      # The Jobs awaiting +user+'s approval, by the definition the approve
+      # action uses, narrowed to +scope+.
+      def self.awaiting_approval_by(user, scope: ::Job.all) = ::Jobs::Approvable.awaiting_approval_by(user, scope)
+
       def self.terminal_states = ::Job::TERMINAL_STATES
       def self.closure_reasons = ::Job::ClosureReason.values
       def self.successful_closure_reasons = ::Job::ClosureReason.successful_values

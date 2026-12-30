@@ -200,7 +200,7 @@ module Filters
               .or(open.where(state: "failed").where.not(id: active_repair_work_job_ids))
               .or(open.where(id: landing_failure_ids))
               .or(open.where(id: needs_review_ids))
-              .or(open.where(id: awaiting_approval_ids))
+              .or(open.where(state: "implemented"))
               .or(open.where(id: landing_attention_ids))
         end
 
@@ -430,12 +430,13 @@ module Filters
           HasLandingFailure.failed_landing_scope(base.open_threads).select(:id)
         end
 
-        def awaiting_approval_ids(base = Job.all)
-          awaiting_approval_scope(base).select(:id)
-        end
-
+        # The Jobs awaiting this user's approval, by the same definition the
+        # approve action and the Review workspace use (Jobs::Approvable).
+        # Work in flight does not hide a Job: excluding Jobs with any active
+        # work dropped every implemented Job whose rebase waited on the
+        # in-flight limit from the approval folders.
         def awaiting_approval_scope(base)
-          base.where(state: "implemented").without_active_runtime_work
+          user ? ::Jobs::Approvable.awaiting_approval_by(user, base) : ::Jobs::Approvable.scope(base)
         end
 
         def unread_feedback_ids(base = Job.all)

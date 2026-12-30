@@ -148,7 +148,10 @@ workflow agents cannot create or revoke delegations.
 The bundled Review Workspace plugin adds a top-level **Review** destination
 with a live badge. It shows only implemented, non-investigation Jobs that the
 signed-in operator can see, modify, and approve now. Runtime work and PR-check
-status remain visible but do not remove an implemented Job. The list puts dependency-ready Jobs first,
+status remain visible but do not remove an implemented Job. The Review list,
+the **Awaiting approval** filter preset, and the approve action share one
+definition of an approvable Job, so a saved folder built on that preset lists
+the same Jobs Review does, and every Job either one lists can be approved. The list puts dependency-ready Jobs first,
 then applies explicit priority, ready age, and Job ID for stable ordering.
 When the Jobs dashboard is available, an optional notice shows the same
 actionable count and links into Review. The Review route remains available

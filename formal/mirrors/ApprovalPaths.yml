@@ -12,7 +12,7 @@ models:
   - path: app/services/jobs/approval_command.rb
     owner: ApprovalCommand
     method: persist
-    sha: 5058816d913b78c7
+    sha: 93e64c108990e9ab
   - path: app/jobs/poll_pull_request_job.rb
     owner: PollPullRequestJob
     method: react_to_upstream_pr_reviews_multi
