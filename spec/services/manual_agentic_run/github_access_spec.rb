@@ -49,6 +49,47 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect(access.collect_audit!(described_class.cleanup(run)).to_json).not_to include("ghs_top_secret")
   end
 
+  it "returns binary streams intact and keeps the audit across a binary Git read" do
+    step.update!(kind: "break_glass_repair")
+    url = "https://github.com/acme/widgets/pull/9"
+    bytes = "https://github.com/acme/widgets\xff\x00\n#{url}\n".b
+    File.write(real_command, <<~RUBY)
+      #!#{RbConfig.ruby}
+      if ARGV.first == "show"
+        STDOUT.binmode.write(#{bytes.dump})
+        STDERR.binmode.write(#{bytes.reverse.dump})
+      end
+    RUBY
+    env = access.environment
+    wrapper = File.join(env.fetch("PATH").split(":").first, "git")
+    expect(Open3.capture3(env, wrapper, "status").last).to be_success
+    out, err, status = Open3.capture3(env, wrapper, "show", "HEAD:image.png", binmode: true)
+    expect(status).to be_success
+    expect(out).to eq(bytes)
+    expect(err).to eq(bytes.reverse)
+    expect(Open3.capture3(env, wrapper, "log").last).to be_success
+
+    access.collect_audit!(described_class.cleanup(run))
+    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to include(
+      include("operation" => [ "status" ], "result" => "succeeded"),
+      include("operation" => [ "show" ], "result" => "succeeded", "provider_object_identifiers" => [ url ]),
+      include("operation" => [ "log" ], "result" => "succeeded"))
+  end
+
+  it "retains recorded commands when wrapper directory cleanup fails" do
+    env = access.environment
+    dir = env.fetch("PATH").split(":").first
+    expect(Open3.capture3(env, File.join(dir, "git"), "status").last).to be_success
+    allow(FileUtils).to receive(:remove_entry_secure).and_call_original
+    allow(FileUtils).to receive(:remove_entry_secure).with(dir).and_raise(Errno::EACCES)
+
+    access.collect_audit!(described_class.cleanup(run))
+    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to include(
+      include("operation" => [ "status" ], "result" => "succeeded"))
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "reaps an in-flight Git command before saving the expired repair's audit" do
     step.update!(kind: "break_glass_repair")
     adapter = AgentProviders.for("codex").new(run:, workspace: instance_double(WorkflowWorkspace, path: Rails.root),

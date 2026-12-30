@@ -139,7 +139,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.cleanup
-    sha: a15382f6cc40871a
+    sha: 2683bc36921ccd5f
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: environment
@@ -147,7 +147,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: write_wrapper
-    sha: ee4dbd7b1b01aed6
+    sha: c0948c75f67df653
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: initialize
@@ -207,7 +207,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: handle
-    sha: 9a45bcb1b1797444
+    sha: 0374ecdf8ee148dc
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: cancelled?
@@ -232,3 +232,15 @@ models:
     owner: CredentialProxy
     method: forward
     sha: 9523552f5f4e7375
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: provider_identifiers
+    sha: e944a77de3cc2e58
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: record
+    sha: 541f394b07fd1b78
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: record_proxy_request
+    sha: 3e3ba6bb628c0814

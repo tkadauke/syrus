@@ -38,11 +38,14 @@ module ManualAgenticRun
 
     def self.cleanup(run)
       broker = REGISTRY_MUTEX.synchronize { REGISTRY.delete(run.id) }
-      broker&.stop
-      broker&.audit_entries || []
-    rescue StandardError => e
-      Rails.logger.warn("[ManualAgenticRun::GithubAccess] cleanup failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
-      []
+      return [] unless broker
+
+      begin
+        broker.stop
+      rescue StandardError => e
+        Rails.logger.warn("[ManualAgenticRun::GithubAccess] cleanup failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
+      end
+      broker.audit_entries
     end
 
     def initialize(run)
@@ -102,11 +105,12 @@ module ManualAgenticRun
     def write_wrapper(dir, name, socket_path)
       source = <<~RUBY
         #!/usr/bin/env ruby
-        require "json"; require "socket"
+        require "base64"; require "json"; require "socket"
         socket = UNIXSocket.new(#{socket_path.inspect})
         socket.puts(JSON.generate(token: ENV["SYRUS_GITHUB_BROKER_TOKEN"], command: #{name.inspect}, args: ARGV, cwd: Dir.pwd))
         response = JSON.parse(socket.read)
-        $stdout.write(response.fetch("stdout", "")); $stderr.write(response.fetch("stderr", ""))
+        $stdout.binmode.write(Base64.strict_decode64(response.fetch("stdout_base64")))
+        $stderr.binmode.write(Base64.strict_decode64(response.fetch("stderr_base64")))
         exit Integer(response.fetch("exit_status", 1))
       RUBY
       File.write(File.join(dir, name), source, mode: "w", perm: 0o700)
@@ -185,7 +189,13 @@ module ManualAgenticRun
         rescue StandardError => e
           { stdout: "", stderr: "Syrus GitHub broker rejected the request: #{e.message}\n", exit_status: rejection_status(e) }
         end
-        client.write(JSON.generate(response))
+        # Git can return arbitrary bytes, including a partial UTF-8 character
+        # at the capture limit. Keep the JSON envelope ASCII-only.
+        client.write(JSON.generate(
+          stdout_base64: Base64.strict_encode64(response.fetch(:stdout)),
+          stderr_base64: Base64.strict_encode64(response.fetch(:stderr)),
+          exit_status: response.fetch(:exit_status)
+        ))
       end
 
       def cancelled? = @stopping == true || @budget&.exhausted? == true
@@ -259,11 +269,18 @@ module ManualAgenticRun
         @proxy.git_environment.merge("GIT_TERMINAL_PROMPT" => "0")
       end
 
+      def provider_identifiers(bytes)
+        bytes.b.scan(%r{https://github\.com/[^\s"']+|\b[0-9a-f]{40}\b}).uniq.filter_map do |match|
+          match.force_encoding(Encoding::UTF_8)
+          match if match.valid_encoding? && !match.match?(/[[:cntrl:]]/)
+        end
+      end
+
       def record(name, args, stdout, status, started)
         entry = { "category" => name == "git" ? (args.first == "push" ? "git_push" : "git_read_or_local") : "gh_#{args.first || 'unknown'}",
           "operation" => name == "gh" ? args.first(2) : args.first(1), "targets" => repo_refs(args), "started_at" => started,
           "finished_at" => Time.now.utc.iso8601, "result" => status.success? ? "succeeded" : "failed", "exit_status" => status.exit_status,
-          "provider_object_identifiers" => stdout.scan(%r{https://github\.com/[^\s]+|\b[0-9a-f]{40}\b}).uniq }
+          "provider_object_identifiers" => provider_identifiers(stdout) }
         @audit_mutex.synchronize { @audit_entries << entry }
       end
 
@@ -275,7 +292,7 @@ module ManualAgenticRun
           "operation" => [ method, path ], "targets" => [ @repository ],
           "started_at" => started_at, "finished_at" => Time.now.utc.iso8601,
           "result" => status.between?(200, 399) ? "succeeded" : "failed", "exit_status" => nil,
-          "provider_object_identifiers" => body.to_s.scan(%r{https://github\.com/[^\s"']+|\b[0-9a-f]{40}\b}).uniq
+          "provider_object_identifiers" => provider_identifiers(body.to_s)
         }
         @audit_mutex.synchronize { @audit_entries << entry }
       end
