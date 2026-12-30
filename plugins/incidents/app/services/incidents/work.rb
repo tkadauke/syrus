@@ -116,7 +116,12 @@ module Incidents
 
         proposal = proposals[item.chat_proposal_id]
         next unless proposal && proposal.repository_id == item.repository_id
-        next if proposal.job_id && !filed.key?(proposal.job_id.to_s)
+        if proposal.job_id
+          target = filed[proposal.job_id.to_s]
+          next unless proposal.state == "confirmed" && proposal.filed_at && target && target[:repository_id] == item.repository_id
+
+          next item.project(FollowUp.outcome(target)).merge(job_id: proposal.job_id, needs_attachment: true)
+        end
 
         item.project(%w[withdrawn rejected].include?(proposal.state) ? "decision_needed" : "proposal_pending")
       end

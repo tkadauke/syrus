@@ -547,9 +547,12 @@ file real impact as a separate linked incident with its own start time.
 In **Work**, link a Job as **Prevention**, then choose **Edit follow-up**
 to assign a responder and due date. In chat, ask for a follow-up Job
 proposal and confirm the usual card. The link appears after filing.
-Work highlights overdue items and reads the current Job outcome. A merge
-closes the follow-up. Cancellation returns it to its owner for a replacement
-or a decision. Responders can explain why no action is needed or personally
+If the proposer leaves before filing, a responder who can see the Job
+can choose **Link filed Job** in Work. Work shows overdue items and the
+current Job outcome even before you link it. Merges, including
+emergency landings and hotfix syncs, close the follow-up. Cancellation
+returns it to its owner for a replacement or a decision.
+Responders can explain why no action is needed or personally
 accept the risk with a reason, even without a linked Job.
 
 Chat agents, coworkers and workflows can propose, revise, withdraw and
