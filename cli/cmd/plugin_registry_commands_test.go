@@ -17,7 +17,7 @@ func servePluginRegistries(t *testing.T, registries []configuredPluginRegistry, 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/app/bootstrap", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{}")) })
 	mux.HandleFunc("GET "+registryEndpoint, func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"registries": registries})
+		json.NewEncoder(w).Encode(map[string][]configuredPluginRegistry{"registries": registries})
 	})
 	if handle != nil {
 		mux.HandleFunc("/", handle)

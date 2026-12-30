@@ -168,11 +168,15 @@ func statusRepository(t *testing.T, branch string, behind int) {
 
 func assertStatusJSON(t *testing.T, output *bytes.Buffer, id int, branch string, behind int) {
 	t.Helper()
-	var got map[string]any
+	var got struct {
+		JobID  *int    `json:"job_id"`
+		Branch *string `json:"branch"`
+		Behind *int    `json:"behind"`
+	}
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["job_id"] != float64(id) || got["branch"] != branch || got["behind"] != float64(behind) {
-		t.Fatalf("status = %v, want job %d on %q behind by %d", got, id, branch, behind)
+	if got.JobID == nil || *got.JobID != id || got.Branch == nil || *got.Branch != branch || got.Behind == nil || *got.Behind != behind {
+		t.Fatalf("status = %v, want job %d on %q behind by %d", output.String(), id, branch, behind)
 	}
 }
