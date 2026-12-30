@@ -16,8 +16,11 @@ module Mcp
     def resolve(tool_name:, chat_session: nil, run: nil)
       tool = actor_tools(chat_session:, run:).find { |candidate| McpToolRegistry.tool_name_for(candidate) == tool_name }
       if tool
-        descriptor = McpToolRegistry.entry_for(tool)&.descriptor ||
-          (tool.capability_descriptor if tool.respond_to?(:capability_descriptor))
+        descriptor = if run
+          workflow_descriptor(tool)
+        else
+          McpToolRegistry.entry_for(tool)&.descriptor || (tool.capability_descriptor if tool.respond_to?(:capability_descriptor))
+        end
         return Resolution.new(tool:, descriptor:) if descriptor
       end
       return if chat_session || run
@@ -26,6 +29,15 @@ module Mcp
       # be described.
       entry = McpToolRegistry.entries(surface: :workflow).find { |candidate| McpToolRegistry.tool_name_for(candidate.tool) == tool_name }
       Resolution.new(tool: entry.tool, descriptor: entry.descriptor) if entry
+    end
+
+    def workflow_descriptor(value)
+      return value.capability_descriptor if value.respond_to?(:capability_descriptor)
+
+      # A scheduled Job runs workflow roles: classify the tool as the workflow
+      # surface registers it, not by whichever surface registered it first.
+      surface_entry = McpToolRegistry.entries(surface: :workflow).find { |entry| entry.tool == value }
+      (surface_entry || McpToolRegistry.entry_for(value))&.descriptor
     end
 
     def actor_tools(chat_session:, run:)

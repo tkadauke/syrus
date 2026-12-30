@@ -4,7 +4,7 @@
 DOC-44: "Scope normalization cannot broaden authority."
 
 `Permissions::PolicyRule#match_status` matches a rule against an invocation:
-same capability and operation (when the rule names them), every selector equal,
+same capability and operation (when the rule names them), every selector matched,
 every constraint satisfied, and the invocation's normalized resource scope
 `equal` to or `narrower` than the rule's (`ResourceScopeSchema#compare`
 normalizes both sides and fails closed on any error). A rule with no resource
@@ -23,6 +23,24 @@ their scope type. No bug found.
 
 namespace SyrusModel
 namespace ScopeMatching
+
+/-- The cross-type branch of selectors_match?. The two possible directions
+    are workflow to repository and repository to workflow. The caller checks
+    that the context role is registered and the context has a repository.
+    Other selector keys still require exact equality, represented by others.
+    Same-type comparisons use equality directly. Scope and constraint checks
+    can only reject additional candidates, so they are omitted here. -/
+def peerMatch (repositoryRule registered others : Bool) (role expected actual repo : Nat)
+    (bound : Option Nat) : Bool :=
+  registered && others && expected == role && actual == role &&
+    (!repositoryRule || bound.isSome) && (bound.isNone || bound == some repo)
+
+theorem repository_peer_bound (registered others : Bool) (role expected actual repo : Nat)
+    (bound : Option Nat)
+    (h : peerMatch true registered others role expected actual repo bound = true) :
+    expected = role ∧ actual = role ∧ bound = some repo := by
+  cases bound <;> simp [peerMatch] at h ⊢
+  exact ⟨h.1.1.2, h.1.2, h.2⟩
 
 /-- A scope as the list of resources it covers. -/
 abbrev Scope := List Nat
