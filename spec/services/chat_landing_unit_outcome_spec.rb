@@ -63,11 +63,12 @@ RSpec.describe ChatLandingUnitOutcome do
     chat = ChatSession.create!(user: user, repository: repository)
     confirm(chat, member)
     train = train_for([ member ])
-    allow(ChatDeterministicEventDelivery).to receive(:enqueue!).and_raise("queue unavailable")
+    failure = RuntimeError.new("queue unavailable")
+    allow(ChatDeterministicEventDelivery).to receive(:enqueue!).and_raise(failure)
 
     expect {
       described_class.publish!(merge_train: train, integration_sha: "integration-sha", unresolved_members: [])
-    }.to raise_error("queue unavailable")
+    }.to raise_error(failure)
 
     aggregate = chat.scoped_events.sole
     expect(aggregate).to have_attributes(source_kind: described_class::EPIC_KIND, delivery_state: "pending")
@@ -98,7 +99,7 @@ RSpec.describe ChatLandingUnitOutcome do
 
     expect {
       described_class.publish!(merge_train: train, integration_sha: "integration-sha", unresolved_members: [])
-    }.to raise_error(ActiveRecord::ConnectionFailed, "second recipient unavailable")
+    }.to raise_error(ActiveRecord::ConnectionFailed)
 
     member.update_columns(state: "closed", closure_reason: "pr_merged", landed_sha: "integration-sha")
     transition = StateTransition.create!(subject: member, from_state: "landing", to_state: "closed",

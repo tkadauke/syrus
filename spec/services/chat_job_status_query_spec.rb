@@ -297,6 +297,7 @@ RSpec.describe ChatJobStatusQuery do
     end
 
     it "preloads workflow state for many jobs without per-job workflow queries" do
+      single = nil
       12.times do |index|
         _, job = confirmed_job_proposal(title: "Proposal Job #{index}", state: "running")
         workflow = Workflow.create!(
@@ -313,14 +314,11 @@ RSpec.describe ChatJobStatusQuery do
           position: 1
         )
         attach_work_unit(workflow, member_jobs: [ job ])
+        single = count_sql { expect(items_for(session).size).to eq(1) } if index.zero?
       end
 
-      sql_count = count_sql { described_class.call(session) }
-
-      # One statement is the main_branch_health plugin's repository-state preload;
-      # two are ChatAssociatedJobs' indexed id lookups, which replaced a full
-      # scan of jobs. The count stays flat in the number of jobs.
-      expect(sql_count).to be <= 15
+      many = count_sql { expect(items_for(session).size).to eq(12) }
+      expect(many).to be <= single
     end
   end
 

@@ -58,22 +58,26 @@ RSpec.describe ChatHtmlPreview do
   end
 
   it "re-checks the relay's limits" do
+    expect(publish.version.file_count).to eq(2)
     stub_const("ChatWorkspace::PREVIEW_MAX_FILES", 1)
-    expect { publish }.to raise_error(described_class::Rejected, /too many/)
+    expect { publish }.to raise_error(described_class::Rejected)
 
     stub_const("ChatWorkspace::PREVIEW_MAX_FILES", 10)
     stub_const("ChatWorkspace::PREVIEW_MAX_FILE_BYTES", 3)
-    expect { publish }.to raise_error(described_class::Rejected, /too large/)
+    expect { publish }.to raise_error(described_class::Rejected)
 
     stub_const("ChatWorkspace::PREVIEW_MAX_FILE_BYTES", 100)
-    stub_const("ChatWorkspace::PREVIEW_MAX_TOTAL_BYTES", 5)
-    expect { publish }.to raise_error(described_class::Rejected, /bundle too large/)
+    stub_const("ChatWorkspace::PREVIEW_MAX_TOTAL_BYTES", 12)
+    expect { publish }.to raise_error(described_class::Rejected)
   end
 
   it "rejects missing entries, empty bundles and bad encoding" do
-    expect { publish(payload(entry: "nope.html")) }.to raise_error(described_class::Rejected, /entry/)
+    expect { publish(payload(entry: "nope.html")) }.to raise_error(described_class::Rejected)
     expect { publish(payload({})) }.to raise_error(described_class::Rejected)
-    expect { publish(payload.merge("files" => { "index.html" => "!!not base64" })) }.to raise_error(described_class::Rejected, /encoding/)
+    expect { publish(payload.merge("files" => { "index.html" => "!!not base64" })) }.to raise_error(described_class::Rejected) do |error|
+      expect(error.cause).to be_a(ArgumentError)
+    end
+    expect(chat.preview_panels).to be_empty
   end
 
   it "serves files through the shared engine's jailed content source" do

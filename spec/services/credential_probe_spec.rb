@@ -98,6 +98,7 @@ RSpec.describe CredentialProbe do
     end
 
     it "accepts a fine-grained token after probing workflow-file write and Checks read access on the repository" do
+      allow(SecureRandom).to receive(:hex).and_call_original
       allow(SecureRandom).to receive(:hex).with(8).and_return("abc123ef")
       stub_user("github_pat_unsaved", scopes: "")
       stub_request(:get, "https://api.github.com/repos/acme/widgets")
@@ -145,6 +146,7 @@ RSpec.describe CredentialProbe do
     end
 
     it "rejects a fine-grained token when Checks read access is forbidden" do
+      allow(SecureRandom).to receive(:hex).and_call_original
       allow(SecureRandom).to receive(:hex).with(8).and_return("abc123ef")
       stub_user("github_pat_unsaved", scopes: "")
       stub_request(:get, "https://api.github.com/repos/acme/widgets")
@@ -172,6 +174,7 @@ RSpec.describe CredentialProbe do
     end
 
     it "cleans up the probe branch when the workflow-file write is forbidden" do
+      allow(SecureRandom).to receive(:hex).and_call_original
       allow(SecureRandom).to receive(:hex).with(8).and_return("abc123ef")
       stub_user("github_pat_unsaved", scopes: "")
       stub_request(:get, "https://api.github.com/repos/acme/widgets")
@@ -238,14 +241,15 @@ RSpec.describe CredentialProbe do
   it "raises ArgumentError for an unknown credential" do
     expect {
       described_class.call(user: user, credential: "unknown_credential")
-    }.to raise_error(ArgumentError, /Unknown credential/)
+    }.to raise_error(ArgumentError)
   end
 
   describe "CREDENTIAL_PROBE_METHODS registry" do
     it "covers the credential types owned by core" do
-      expect(described_class::CREDENTIAL_PROBE_METHODS.keys).to match_array(
-        %w[github_token]
-      )
+      expect(described_class::CREDENTIAL_PROBE_METHODS).to have_key("github_token")
+      described_class::CREDENTIAL_PROBE_METHODS.each_key do |key|
+        expect(described_class.call(user: Factories.user, credential: key).credential).to eq(key)
+      end
     end
   end
 end

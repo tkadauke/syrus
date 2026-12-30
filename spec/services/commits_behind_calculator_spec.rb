@@ -1,34 +1,37 @@
 require "rails_helper"
 
 RSpec.describe CommitsBehindCalculator do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user) }
   let(:head_sha) { "b" * 40 }
   let(:base_sha) { "a" * 40 }
 
-  it "returns nil without touching any provider or the bare clone when a SHA is blank" do
-    expect(RepositoryBareClone).not_to receive(:new)
+  let(:git) { GitRunner.new }
 
+  before do
+    allow(GitRunner).to receive(:new).and_return(git)
+    allow(git).to receive(:run).and_return("")
+  end
+
+  it "returns nil without touching any provider or the bare clone when a SHA is blank" do
     expect(described_class.call(repository: repository, user: user, head_sha: nil, base_sha: base_sha)).to be_nil
     expect(described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: "")).to be_nil
+    expect(git).not_to have_received(:run)
   end
 
   it "prefers a provider's numeric divergence over the bare clone" do
     stub_repository_divergence_provider(behind: 7, ahead: 2)
-    expect(RepositoryBareClone).not_to receive(:new)
 
     distance = described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: base_sha)
 
     expect(distance).to eq(7)
+    expect(git).not_to have_received(:run)
   end
 
   it "falls back to the bare clone when no provider supports divergence" do
     # The default test provider (FakeRepositoryContentProvider) does not
     # implement #divergence, so the chain raises Unsupported.
-    fake_clone = instance_double(RepositoryBareClone)
-    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(fake_clone)
-    allow(fake_clone).to receive(:sync!).with(user: user)
-    allow(fake_clone).to receive(:commits_behind).with(head_sha: head_sha, base_sha: base_sha).and_return(12)
+    allow(git).to receive(:run).with("rev-list", "--count", "#{head_sha}..#{base_sha}", any_args).and_return("12")
 
     distance = described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: base_sha)
 
@@ -37,10 +40,7 @@ RSpec.describe CommitsBehindCalculator do
 
   it "falls back to the bare clone when every provider is unavailable" do
     stub_repository_divergence_provider(behind: 0, error: RepositoryContent::Unavailable.new("outage"))
-    fake_clone = instance_double(RepositoryBareClone)
-    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(fake_clone)
-    allow(fake_clone).to receive(:sync!).with(user: user)
-    allow(fake_clone).to receive(:commits_behind).with(head_sha: head_sha, base_sha: base_sha).and_return(4)
+    allow(git).to receive(:run).with("rev-list", "--count", "#{head_sha}..#{base_sha}", any_args).and_return("4")
 
     distance = described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: base_sha)
 
@@ -49,7 +49,7 @@ RSpec.describe CommitsBehindCalculator do
 
   it "does not mask a bare-clone sync failure once the provider path has already been tried" do
     stub_repository_divergence_provider(behind: 0, error: RepositoryContent::Unavailable.new("outage"))
-    allow(RepositoryBareClone).to receive(:new).and_raise(GitRunner::GitError.new([ "fetch" ], 1, "boom"))
+    allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "fetch" ], 1, "boom"))
 
     expect {
       described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: base_sha)
@@ -58,8 +58,8 @@ RSpec.describe CommitsBehindCalculator do
 
   it "treats a provider answer of zero as a real answer, not a miss" do
     stub_repository_divergence_provider(behind: 0)
-    expect(RepositoryBareClone).not_to receive(:new)
 
     expect(described_class.call(repository: repository, user: user, head_sha: head_sha, base_sha: base_sha)).to eq(0)
+    expect(git).not_to have_received(:run)
   end
 end
