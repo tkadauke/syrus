@@ -38,7 +38,7 @@ module Api
             chat_session.pin_chat_provider!
           end
 
-          user_message = create_user_message(chat_session, message_text) if created_chat || requested_message_text
+          user_message = create_discussion_message(chat_session, message_text) if created_chat || requested_message_text
 
           enqueue_chat_title(chat_session, user_message) if created_chat && user_message
           enqueue_chat_turn(chat_session, user_message) if user_message
@@ -57,14 +57,6 @@ module Api
         def find_job
           scope = Current.user&.admin? ? Job.visible_to(Current.user, scope: Job.all) : policy_scope(Job)
           find_job_by_ref(scope.includes(:repository), params[:job_id])
-        end
-
-        def create_user_message(chat_session, text)
-          chat_session.messages.create!(
-            role: "user",
-            content: { "text" => text },
-            sender_user_id: Current.user.id
-          )
         end
 
         def requested_message(job)

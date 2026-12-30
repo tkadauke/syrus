@@ -58,6 +58,15 @@ RSpec.describe ChatShellCommandJob do
     chat_session.chat_shell_commands.create!(user: user, command: command, started_at: Time.current)
   end
 
+  it "posts unmentioned command results without triggering a group turn" do
+    chat_session.chat_participants.create!(user: Factories.user, role: "member")
+    command = create_command
+    described_class.perform_now(command.id)
+    expect(chat_session.messages.sole.content["chat_shell_command_id"]).to eq(command.id)
+    expect(chat_session.reload).not_to be_turn_in_flight
+    expect(ChatTurnJob).not_to have_been_enqueued
+  end
+
   it "runs on the chat queue" do
     expect(described_class.new.queue_name).to eq("chat")
   end
