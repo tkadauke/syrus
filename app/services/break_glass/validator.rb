@@ -16,7 +16,7 @@ module BreakGlass
       checker = WorkEngine::Reconciler.new(source: "break_glass", job_id: job.id)
       failures << :legal_job_workflow_pairs unless checker.legal_active_workflows?(job, active)
       failures << :running_holds_locks unless units.all?(&:holds_runtime_locks?)
-      cleanup = workflows.any? { |w| w.terminal? && w.terminal_cleanup_active_descendants? }
+      cleanup = stale_descendants?
       failures << :diagnose_reconcile if cleanup || stale_ownership? || stale_runs?
       failures << :terminal_cleanup if cleanup
       failures << :review_head_barrier unless reviewed?
@@ -39,12 +39,31 @@ module BreakGlass
       end
     end
 
+    def active_step_ids
+      @active_step_ids ||= Run.active.where(step_id: Step.where(workflow_id: workflows.map(&:id)).select(:id)).pluck(:step_id).to_set
+    end
+
+    # Match Workflow#stale_terminal_steps, including the retryable queued
+    # tail and the exception for publication steps whose Run already failed.
+    def stale_descendants?
+      failed_publications = workflows.select(&:failed?).flat_map do |workflow|
+        kinds = workflow.work_definition.review_publication_step_kinds
+        workflow.steps.filter_map { |step| step.id if step.queued? && kinds.include?(step.kind) }
+      end
+      return true if failed_publications.any? && Run.exists?(step_id: failed_publications, state: "failed")
+
+      workflows.any? do |workflow|
+        workflow.terminal? && workflow.steps.any? do |step|
+          active_step_ids.include?(step.id) || step.running? || (step.queued? && !workflow.failed?)
+        end
+      end
+    end
+
     def stale_runs?
-      job.runs.active.includes(:step).any? { |run| run.step&.terminal? || run.workflow&.terminal? }
+      workflows.any? { |workflow| workflow.steps.any? { |step| step.terminal? && active_step_ids.include?(step.id) } }
     end
 
     def reviewed?
-      active_step_ids = Run.active.where(step_id: Step.where(workflow_id: workflows.map(&:id)).select(:id)).pluck(:step_id).to_set
       workflows.all? do |workflow|
         workflow.steps.all? do |step|
           next true unless step.running? || active_step_ids.include?(step.id)

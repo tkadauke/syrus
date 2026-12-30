@@ -50,6 +50,7 @@ module Lineage
       ids_by_model[Epic] << epic_id if epic_id
     end
     siblings = active_siblings(ids_by_model[Job].uniq)
+    BreakGlass::Revert.include_targets!(siblings, ids_by_model)
     siblings.each do |workflow|
       ancestry(workflow).each { |klass, id| ids_by_model[klass] << id }
     end
