@@ -66,6 +66,9 @@ RSpec.describe "PreviewCapabilityGrants model conformance", :ci_only do
     expect(chat_grant.repository).to be_nil
     expect(repositoryless_authority.allowed?(capability)).to be(true)
     expect(current_authority.allowed?(capability)).to be(true)
+  ensure
+    # Repository teardown only destroys attached chats in this nontransactional spec.
+    repositoryless_chat&.destroy!
   end
 
   it "allows exactly one of two concurrent consumers to claim a once grant" do
