@@ -20,6 +20,7 @@ module Syrus
       tick_interval: "Optional control-plane tick interval.", prepare_priority: "Ordering priority for prepare contributions.",
       depends_on: "Required plugin names.", optionally_depends_on: "Optional plugin names.", conflicts_with: "Mutually exclusive plugin names.",
       roles: "Process roles in which the plugin may load.",
+      private_transcript_tools: "Tool names whose arguments and results are omitted from chat messages and workflow log entries. Live calls still receive the full payload.",
       hosts: "Qualified extension points this plugin exposes to other plugins.", config_schema: "Operator setting declarations.",
       cli_commands: "Non-interactive server-backed CLI commands: path, summary, handler, arguments, and flags.",
       provides: "Extension-point classes, or one family provider with implements/provisional capabilities and an optional key.", route: "Plugin-owned Rails route (verb, path, controller).",
