@@ -7,3 +7,26 @@ de:
     conflict: Die Anfrage hat sich geändert oder wurde bereits entschieden. Lade die Seite neu.
     invalid: Prüfe die vorgeschlagene Änderung, die Belege und die Begründung.
     last_responder: Behalte mindestens eine menschliche Einsatzkraft mit Zugriff auf ein betroffenes Repository.
+    link: Mit Vorfall verknüpfen
+    propose: Vorfall vorschlagen
+    relations:
+      primary: Hauptursache
+      introduced: Mitursache
+      suspected: Vermutet
+      confirmed: Bestätigt
+      investigated: Untersuchung
+      mitigated: Abmilderung
+      fixed: Behebung
+      prevents: Vorbeugung
+      detected: Erkennung
+      verified_recovery: Bestätigte Wiederherstellung
+      evidence: Beleg
+      explains: Erklärung
+      proposes_prevention: Vorgeschlagene Vorbeugung
+      guides_recovery: Wiederherstellungsanleitung
+      affected: Betroffen
+      implicated: Beteiligt
+      related_to: Verwandt mit
+      duplicate_of: Duplikat von
+      recurred_from: Wiederholung von
+      occurred_during: Aufgetreten während

@@ -2435,6 +2435,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.index ["promotion_revision"], name: "index_incident_timeline_entries_on_promotion_revision", unique: true
   end
 
+  create_table "incident_work_links", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.string "target_type", null: false
+    t.text "target_ref", null: false
+    t.string "target_key", null: false
+    t.string "relationship", null: false
+    t.string "certainty"
+    t.text "rationale"
+    t.boolean "show_recovery", default: false, null: false
+    t.json "author", null: false
+    t.json "removed_by"
+    t.datetime "removed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id"], name: "index_incident_work_links_on_incident_id"
+    t.index ["target_type", "target_key", "removed_at"], name: "idx_incident_work_backlinks"
+  end
+
   create_table "incidents", force: :cascade do |t|
     t.string "title", null: false
     t.string "slug", limit: 120, null: false
