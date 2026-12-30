@@ -1,8 +1,8 @@
 import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
-import { Timeline } from "./Timeline"
+import { Timeline, useTimelineComposer } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
@@ -11,6 +11,11 @@ import RepositoryIncidents from "./repo_tabs/RepositoryIncidents"
 import IncidentPreviewCard from "./slugPreviewCards/INC.IncidentPreviewCard"
 
 const incident = { display_id: "INC-7", title: "Delayed builds", level: "L2", web_path: "/incidents/INC-7" }
+
+function TestTimeline() {
+  const composer = useTimelineComposer()
+  return <Timeline reference="INC-7" composer={composer} />
+}
 
 function visit(path: string) {
   render(
@@ -302,7 +307,7 @@ it("keeps an unsent comment and the current digest page when toggling a highligh
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={["/incidents/INC-7?digest=1&cursor=100/0/3"]}>
-        <Timeline reference="INC-7" />
+        <TestTimeline />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -335,7 +340,7 @@ it.each([false, true])("locks only the edited reply's highlight control until ca
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <Timeline reference="INC-7" />
+        <TestTimeline />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -382,7 +387,7 @@ it("removes current and previous text from the page and query cache after confir
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <Timeline reference="INC-7" />
+        <TestTimeline />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -419,7 +424,7 @@ it("retains the pasted screenshot and retry key after an interrupted comment upl
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <Timeline reference="INC-7" />
+        <TestTimeline />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -454,7 +459,7 @@ it("shows one responsive media card per upload, links to its source and accepts 
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <Timeline reference="INC-7" />
+        <TestTimeline />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -471,4 +476,91 @@ it("shows one responsive media card per upload, links to its source and accepts 
   fireEvent.drop(caption, { dataTransfer: { files: [new File(["clip"], "recording.mp4")] } })
   fireEvent.click(screen.getByRole("button", { name: "Attach file" }))
   await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.body instanceof FormData && init.body.get("body") === "Recording")).toBe(true))
+})
+
+it("retries the same reply upload after a lost response and failed incident refreshes", async () => {
+  const client = new QueryClient()
+  const attempts: FormData[] = []
+  const failed = new Set<string>()
+  let offline = false
+  let revoked = false
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    const path = String(url).split("?")[0]
+    if (init?.method === "POST") {
+      attempts.push(init.body as FormData)
+      if (attempts.length === 1) {
+        offline = true
+        throw new TypeError("Response lost")
+      }
+      return jsonResponse({ media_id: 4, entry_id: 9 })
+    }
+    if (offline) {
+      failed.add(path)
+      throw new TypeError("Offline")
+    }
+    if (revoked) return new Response("", { status: 404 })
+    if (path.endsWith("/timeline"))
+      return jsonResponse({ readers: 2, items: [{ entry_id: 8, operation: "comment", body: "Original", user_id: 1, occurred_at: "2026-01-01T12:00:00Z" }] })
+    return jsonResponse({ incident: { ...incident, repositories: [] } })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[incident.web_path]}>
+        <Routes>
+          <Route path="/incidents/:id" element={<Incidents />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Reply" }))
+  const input = screen.getByLabelText(/Markdown/)
+  const file = new File(["png"], "plot.png", { type: "image/png" })
+  fireEvent.change(input, { target: { value: "Trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [file] } })
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(screen.queryByText(incident.title)).not.toBeInTheDocument())
+  expect(failed.has("/api/v1/app/incidents/INC-7")).toBe(true)
+  expect(failed.has("/api/v1/app/incidents/INC-7/timeline")).toBe(true)
+  offline = false
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("Trace")
+  expect(screen.getByText("plot.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(attempts).toHaveLength(2))
+  expect(attempts[1].get("payload")).toBe(file)
+  expect(attempts[1].get("parent_id")).toBe("8")
+  expect(attempts[1].get("body")).toBe("Trace")
+  expect(attempts[1].get("idempotency_key")).toBeTruthy()
+  expect(attempts[1].get("idempotency_key")).toBe(attempts[0].get("idempotency_key"))
+  await waitFor(() => expect(screen.queryByText("plot.png")).not.toBeInTheDocument())
+  revoked = true
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  await waitFor(() => expect(screen.queryByText(incident.title)).not.toBeInTheDocument())
+  expect(screen.queryByText("Original")).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(/Markdown/)).not.toBeInTheDocument()
+})
+
+it("discards the pending attachment when navigating to a different incident", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const id = String(url).includes("INC-8") ? "INC-8" : "INC-7"
+    return jsonResponse({ incident: { ...incident, display_id: id, title: id, repositories: [] }, readers: 2, items: [] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[incident.web_path]}>
+        <Link to="/incidents/INC-8">Next incident</Link>
+        <Routes>
+          <Route path="/incidents/:id" element={<Incidents />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const input = await screen.findByLabelText(/Markdown/)
+  fireEvent.change(input, { target: { value: "Private trace" } })
+  fireEvent.paste(input, { clipboardData: { files: [new File(["png"], "private.png")] } })
+  expect(screen.getByText("private.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("link", { name: "Next incident" }))
+  await screen.findByRole("heading", { name: "INC-8" })
+  expect(await screen.findByLabelText(/Markdown/)).toHaveValue("")
+  expect(screen.queryByText("private.png")).not.toBeInTheDocument()
 })

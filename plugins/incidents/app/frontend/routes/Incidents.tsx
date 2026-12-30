@@ -3,5 +3,5 @@ import { IncidentDetail, IncidentList } from "../IncidentView"
 
 export default function Incidents() {
   const { id } = useParams()
-  return id ? <IncidentDetail reference={id} /> : <IncidentList />
+  return id ? <IncidentDetail key={id} reference={id} /> : <IncidentList />
 }
