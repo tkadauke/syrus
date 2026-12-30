@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -119,7 +120,7 @@ describe("App dashboard landing queue", () => {
               Accept: "application/json",
               "Content-Type": "application/json"
             }),
-            body: JSON.stringify({ confirmed: true })
+            body: jsonRequestBody({ confirmed: true })
           })
         )
       })
@@ -268,19 +269,20 @@ describe("App dashboard landing queue", () => {
       expect(screen.getByText("Epic: Data Layer")).toBeInTheDocument()
       expect(screen.getByText("standalone")).toBeInTheDocument()
       expect(screen.getByRole("link", { name: "Prepare data layer" })).toHaveAttribute("href", "/app-shell/jobs/2")
-      expect(screen.getByRole("link", { name: "Prepare data layer" }).closest("tr")).toHaveClass("bg-gray-50/70")
-      expect(screen.getByText("Prepare data layer").closest("tr")?.textContent).not.toContain("#1")
+      expect(screen.getByRole("row", { name: /Prepare data layer/ })).toHaveClass("bg-gray-50/70")
+      expect(screen.getByRole("row", { name: /Prepare data layer/ }).textContent).not.toContain("#1")
       const blockerSlugButton = screen.getByRole("button", { name: "Copy JOB-2 to clipboard" })
       expect(blockerSlugButton).toHaveTextContent("JOB-2")
-      expect(blockerSlugButton.parentElement?.tagName).toBe("SPAN")
+      expect(screen.queryByRole("link", { name: /JOB-2/ })).not.toBeInTheDocument()
       fireEvent.click(blockerSlugButton)
       await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-2"))
-      fireEvent.mouseEnter(blockerSlugButton.parentElement!)
+      fireEvent.mouseEnter(blockerSlugButton)
       expect(await screen.findByText("Blocker hover preview body.")).toBeInTheDocument()
 
-      const rowText = Array.from(document.querySelectorAll("tbody tr")).map((row) => row.textContent || "")
-      expect(rowText.findIndex((text) => text.includes("Prepare data layer"))).toBeLessThan(rowText.findIndex((text) => text.includes("Land API surface")))
-      expect(rowText.findIndex((text) => text.includes("Document rollout"))).toBeGreaterThan(rowText.findIndex((text) => text.includes("Land API surface")))
+      const rows = screen.getAllByRole("row")
+      const rowFor = (title: string) => rows.find(row => row.textContent?.includes(title))
+      expect(rowFor("Prepare data layer")).toAppearBefore(rowFor("Land API surface")!)
+      expect(rowFor("Document rollout")).toAppearAfter(rowFor("Land API surface")!)
     } finally {
       restoreMedia()
     }
@@ -395,9 +397,10 @@ describe("App dashboard landing queue", () => {
       expect(screen.getByRole("link", { name: "Prepare data layer" })).toHaveAttribute("href", "/app-shell/jobs/2")
       expect(screen.getByRole("link", { name: "PR #22" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/22")
 
-      const rowText = Array.from(document.querySelectorAll("article")).map((row) => row.textContent || "")
-      expect(rowText.findIndex((text) => text.includes("Prepare data layer"))).toBeLessThan(rowText.findIndex((text) => text.includes("Land API surface")))
-      expect(rowText.findIndex((text) => text.includes("Document rollout"))).toBeGreaterThan(rowText.findIndex((text) => text.includes("Land API surface")))
+      const rows = screen.getAllByRole("article")
+      const rowFor = (title: string) => rows.find(row => row.textContent?.includes(title))
+      expect(rowFor("Prepare data layer")).toAppearBefore(rowFor("Land API surface")!)
+      expect(rowFor("Document rollout")).toAppearAfter(rowFor("Land API surface")!)
       expect(screen.queryByRole("table")).not.toBeInTheDocument()
     } finally {
       restoreMedia()
@@ -535,14 +538,14 @@ describe("App dashboard landing queue", () => {
       )
 
       expect(await screen.findByText("First job")).toBeInTheDocument()
-      expect(screen.getByText("Second job").closest("tr")).not.toHaveClass("border-t-4")
+      expect(screen.getByRole("row", { name: /Second job/ })).not.toHaveClass("border-t-4")
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(
           "/api/v1/app/dashboard/preferences",
           expect.objectContaining({
             method: "PATCH",
-            body: JSON.stringify({
+            body: jsonRequestBody({
               subject: "job",
               active_smart_folder_id: 3,
               sort_column: "created_at",

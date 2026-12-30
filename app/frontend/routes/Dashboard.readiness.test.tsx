@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FullSetupStatusPayload } from "../api/setup"
@@ -82,9 +82,12 @@ describe("ReadinessPanel", () => {
     // problem must stay visible; suppressing it then would be over-gating.
     installShellBridge({ phase: "downloading", percent: 42, outage: false })
 
-    renderPanel(failingReadiness)
+    // Flush the shell snapshot before checking a warning that is also visible on first render.
+    await act(async () => {
+      renderPanel(failingReadiness)
+    })
 
-    await waitFor(() => expect(window.syrusShell?.getState).toHaveBeenCalled())
+    expect(window.syrusShell?.getState).toHaveBeenCalled()
     expect(screen.getByText("GitHub credentials missing.")).toBeInTheDocument()
   })
 })

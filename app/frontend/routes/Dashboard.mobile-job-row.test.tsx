@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -169,7 +169,7 @@ describe("mobile jobs list row", () => {
     expect(row).not.toHaveTextContent(/Prepare|0\/6/)
     expect(screen.getAllByText(/^running$/i)).toHaveLength(1)
     expect(screen.getByText(/^initial$/i).closest(".dashboard-mobile-badges")).toContainElement(screen.getByText("owner/repo"))
-    expect(screen.getByText("JOB-3").closest("div")?.parentElement).toContainElement(row.querySelector("time"))
+    expect(screen.getByText("JOB-3").closest("div")?.parentElement).toContainElement(within(row).getByRole("time"))
   })
 
   it("does not render the workflow count", () => {
@@ -215,8 +215,8 @@ describe("mobile jobs list row", () => {
       })
     ])
 
-    const time = screen.getByRole("article", { name: "Job 3" }).querySelector("time")
-    expect(time?.getAttribute("dateTime")).toBe("2026-07-31T11:30:00Z")
+    const time = within(screen.getByRole("article", { name: "Job 3" })).getByRole("time")
+    expect(time).toHaveAttribute("dateTime", "2026-07-31T11:30:00Z")
   })
 
   it("falls back to the job's started_at when there is no latest workflow start yet", () => {
@@ -229,8 +229,8 @@ describe("mobile jobs list row", () => {
       })
     ])
 
-    const time = screen.getByRole("article", { name: "Job 3" }).querySelector("time")
-    expect(time?.getAttribute("dateTime")).toBe("2026-07-31T11:00:00Z")
+    const time = within(screen.getByRole("article", { name: "Job 3" })).getByRole("time")
+    expect(time).toHaveAttribute("dateTime", "2026-07-31T11:00:00Z")
   })
 
   it("renders a single structural metadata line when nothing needs attention", () => {
