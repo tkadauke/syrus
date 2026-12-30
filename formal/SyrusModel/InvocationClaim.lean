@@ -113,5 +113,20 @@ example :
     (claim ⟨.issued, 1, none⟩ ⟨1, 7, false, true⟩) = (⟨.nonResumable, 1, none⟩, .nonResumable) := by
   decide
 
+/-- A queued workflow call must still belong to its running origin. The
+resource identity is checked independently of the argument fingerprint. -/
+def liveAttempt (a : Attempt) (sameRun runningRun runningStep runningWorkflow openJob sameResource : Bool) : Attempt :=
+  { a with
+    originResumable := a.originResumable && sameRun && runningRun && runningStep && runningWorkflow && openJob
+    authorityHolds := a.authorityHolds && sameResource }
+
+theorem live_claim_requires (i : Inv) (a : Attempt) (r u s w j target : Bool)
+    (h : (claim i (liveAttempt a r u s w j target)).2 = .claimed) :
+    r && u && s && w && j && target := by
+  obtain ⟨_, _, origin, authority⟩ := claim_requires _ _ h
+  simp [liveAttempt] at origin authority
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨⟨⟨origin.1.1.1.1.2, origin.1.1.1.2⟩, origin.1.1.2⟩, origin.1.2⟩, origin.2⟩, authority.2⟩
+
 end InvocationClaim
 end SyrusModel
