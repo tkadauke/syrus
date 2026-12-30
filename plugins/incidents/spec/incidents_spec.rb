@@ -148,7 +148,7 @@ RSpec.describe "Incidents", type: :request do
   it "hides disabled contributions, preserves data and prevents orphaning during retirement" do
     operations = Incidents::PermissionProvider.permission_capability_descriptors.map(&:operation)
     expect(operations).to match_array(%w[
-      list_incident_links link_incident_resource unlink_incident_resource
+      list_outstanding_incident_work propose_incident_follow_up set_incident_disposition list_incident_links link_incident_resource unlink_incident_resource
       connect_incident_chat preview_incident_chat list_incident_media read_incident_media attach_incident_media list_incidents read_incident read_incident_timeline write_incident_timeline
       update_incident request_incident_decision manage_incident_participants
       propose_incident revise_incident_proposal withdraw_incident_proposal incident_proposal_status

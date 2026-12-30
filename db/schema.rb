@@ -2374,6 +2374,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_071035) do
     t.index ["replaces_id"], name: "index_incident_decision_requests_on_replaces_id", unique: true
   end
 
+  create_table "incident_follow_ups", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.integer "work_link_id"
+    t.integer "chat_proposal_id"
+    t.bigint "repository_id"
+    t.bigint "owner_user_id"
+    t.date "due_on"
+    t.string "disposition"
+    t.text "rationale"
+    t.json "author", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_proposal_id"], name: "index_incident_follow_ups_on_chat_proposal_id", unique: true
+    t.index ["incident_id"], name: "index_incident_follow_ups_on_incident_id"
+    t.index ["work_link_id"], name: "index_incident_follow_ups_on_work_link_id", unique: true
+  end
+
   create_table "incident_media", force: :cascade do |t|
     t.integer "timeline_entry_id", null: false
     t.string "upload_key", null: false
