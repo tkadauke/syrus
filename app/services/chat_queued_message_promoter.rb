@@ -19,39 +19,49 @@ class ChatQueuedMessagePromoter
       return false if chat.stop_requested_at?
       return false if chat.turn_in_flight?
       return false if chat.agent_busy?
-      return false unless chat.queued_messages.exists?
-      return false unless ChatQueuePromotionGates.allow?(chat_session: chat)
+      # Ordinary group messages have no turn finisher to resume the queue.
+      # Keep FIFO ownership until one turn starts or the next row must wait.
+      while chat.queued_messages.exists? && ChatQueuePromotionGates.allow?(chat_session: chat)
+        queued_messages = next_promotable_messages(chat)
+        break unless queued_messages
 
-      queued_messages = next_promotable_messages(chat)
-      return false unless queued_messages
+        user_message = promote!(chat, queued_messages)
+        turn_triggered = !user_message.skip_turn_trigger
+        break if turn_triggered
 
-      promoted_role = queued_messages.first.promoted_role
-      mentions = mentions_for(chat, queued_messages.first, promoted_role)
-      turn_triggered = turn_triggered?(chat, queued_messages.first, mentions)
-      mark_loop_turn_started!(queued_messages.first) if turn_triggered
-      user_message = chat.messages.create!(
-        role: promoted_role,
-        content: promoted_content_for(queued_messages),
-        mentions: mentions,
-        sender_user_id: queued_messages.one? ? queued_messages.first.promoted_sender_user_id : nil,
-        client_idempotency_key: queued_messages.one? ? queued_messages.first.client_idempotency_key : nil,
-        skip_turn_trigger: !turn_triggered
-      )
-      delivered_at = Time.current
-      queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
-      link_ingress_receipt!(queued_messages.first, user_message) if queued_messages.one?
-      chat.update!(
-        last_message_at: Time.current,
-        turn_in_flight: turn_triggered
-      )
-      chat.pin_chat_provider!
+        chat.queued_messages.reset
+      end
     end
 
     ChatTurnJob.perform_later(@chat_session.id, user_message.id) if turn_triggered
-    true
+    user_message.present?
   end
 
   private
+
+  def promote!(chat, queued_messages)
+    promoted_role = queued_messages.first.promoted_role
+    mentions = mentions_for(chat, queued_messages.first, promoted_role)
+    turn_triggered = turn_triggered?(chat, queued_messages.first, mentions)
+    mark_loop_turn_started!(queued_messages.first) if turn_triggered
+    user_message = chat.messages.create!(
+      role: promoted_role,
+      content: promoted_content_for(queued_messages),
+      mentions: mentions,
+      sender_user_id: queued_messages.one? ? queued_messages.first.promoted_sender_user_id : nil,
+      client_idempotency_key: queued_messages.one? ? queued_messages.first.client_idempotency_key : nil,
+      skip_turn_trigger: !turn_triggered
+    )
+    delivered_at = Time.current
+    queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
+    link_ingress_receipt!(queued_messages.first, user_message) if queued_messages.one?
+    chat.update!(
+      last_message_at: Time.current,
+      turn_in_flight: turn_triggered
+    )
+    chat.pin_chat_provider!
+    user_message
+  end
 
   def next_promotable_messages(chat)
     MAX_STALE_LOOP_MESSAGES_PER_DELIVERY.times do
@@ -82,7 +92,7 @@ class ChatQueuedMessagePromoter
   # This batches only notices that already flow through chat_queued_messages.
   # Direct ChatWakeupFireJob turns keep their separate per-wakeup semantics.
   def queued_messages_to_promote(chat)
-    queued_messages = chat.queued_messages.to_a
+    queued_messages = chat.queued_messages
     first = queued_messages.first
     return [] unless first
     return [] unless ready_to_promote?(chat, first)

@@ -523,7 +523,7 @@ module Syrus
         ChatPendingActionRecord: [ "Pending chat-action persistence used by permission and coworker plugins; only the listed queries, scopes and checkpoint vocabulary are public.", %w[where none pending NONTERMINAL_CHECKPOINT_STATES] ],
         ChatBridgeThreadRecord: [ "Persists a bridge between chat threads; only basic lookup and creation are public.", %w[find_by create!] ],
         ChatQueuedMessageRecord: [ "Exposes the internal-role metadata key used when a plugin queues a host-delivered chat message.", %w[INTERNAL_ROLE_KEY] ],
-        ChatQueuedMessagePromoter: [ "Promotes one queued chat message when its target chat is idle.", %w[deliver_one_if_idle!] ],
+        ChatQueuedMessagePromoter: [ "Delivers ready messages in order until a turn starts or the queue is blocked or empty.", %w[deliver_one_if_idle!] ],
         ChatSessionCreator: [ "Creates chat sessions through the host lifecycle and safely enqueues their first turn.", %w[new enqueue_turn] ],
         ChatTurnJob: [ "Enqueues a host-managed chat turn.", %w[perform_later] ],
         MentionableResolver: [ "Resolves mention syntax and mention identities through host and plugin providers.", %w[resolve find] ],
