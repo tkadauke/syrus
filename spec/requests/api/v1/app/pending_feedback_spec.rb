@@ -3,17 +3,25 @@ require "rails_helper"
 RSpec.describe "App API pending feedback", type: :request do
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", feedback_policy: "confirm") }
+  let(:job_state) { "implemented" }
   let(:job) do
     Factories.job(
       repository: repo,
       issue_number: 42,
       issue_title: "Fix bridge",
       pr_number: 7,
-      state: "implemented"
+      state: job_state
     )
   end
 
   def parse_body = JSON.parse(response.body)
+
+  def submitted_feedback_for(comment)
+    workflow = job.workflows.find(parse_body.fetch("workflow").fetch("id"))
+    expect(workflow.trigger_kind).to eq("chat_feedback")
+    expect(comment.reload.handling_workflow_id).to eq(workflow.id)
+    workflow
+  end
 
   def next_github_comment_id
     @next_github_comment_id ||= 10_000
@@ -94,26 +102,28 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/apply" do
-    it "submits the comment body as feedback and marks handling active" do
-      comment = make_pr_comment(body: "Add error handling please")
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/apply"
+        it "submits the comment body as feedback and marks handling active" do
+          comment = make_pr_comment(body: "Add error handling please")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to eq("Feedback applied.")
-      submitted_workflow = job.workflows.find(parse_body.fetch("workflow").fetch("id"))
-      expect(submitted_workflow.trigger_kind).to eq("chat_feedback")
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/apply"
 
-      comment.reload
-      expect(comment.actioned_at).to be_nil
-      expect(comment.actioned_by).to eq("operator:apply")
-      expect(comment.handling_state).to eq("active")
-      expect(comment.handling_workflow_id).to eq(submitted_workflow.id)
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to eq("Feedback applied.")
+          workflow = submitted_feedback_for(comment)
+          expect(comment.actioned_at).to be_nil
+          expect(comment.actioned_by).to eq("operator:apply")
+          expect(comment.handling_state).to eq("active")
 
-      expect(comment.reload.handling_workflow.artifacts).to include(
-        "chat_feedback" => "Add error handling please",
-        "feedback_source" => include("action" => "apply", "pr_review_comment_id" => comment.id)
-      )
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Add error handling please",
+            "feedback_source" => include("action" => "apply", "pr_review_comment_id" => comment.id)
+          )
+        end
+      end
     end
 
     it "returns 404 for already-actioned comments" do
@@ -181,24 +191,30 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/replace" do
-    it "submits custom text as feedback and marks handling active" do
-      comment = make_pr_comment(body: "Original reviewer text")
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/replace",
-           params: { body: "Operator's rewritten instruction" }
+        it "submits custom text as feedback and marks handling active" do
+          comment = make_pr_comment(body: "Original reviewer text")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to include("replacement")
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/replace",
+               params: { body: "Operator's rewritten instruction" }
 
-      comment.reload
-      expect(comment.actioned_by).to eq("operator:replace")
-      expect(comment.actioned_at).to be_nil
-      expect(comment.handling_state).to eq("active")
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to include("replacement")
 
-      expect(comment.reload.handling_workflow.artifacts).to include(
-        "chat_feedback" => "Operator's rewritten instruction",
-        "feedback_source" => include("action" => "replace", "pr_review_comment_id" => comment.id)
-      )
+          workflow = submitted_feedback_for(comment)
+          expect(comment.actioned_by).to eq("operator:replace")
+          expect(comment.actioned_at).to be_nil
+          expect(comment.handling_state).to eq("active")
+
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Operator's rewritten instruction",
+            "feedback_source" => include("action" => "replace", "pr_review_comment_id" => comment.id)
+          )
+        end
+      end
     end
 
     it "returns 422 when body is blank" do
@@ -213,34 +229,38 @@ RSpec.describe "App API pending feedback", type: :request do
   end
 
   describe "POST /api/v1/app/jobs/:job_id/pending_feedback/:id/retry" do
-    it "retries failed operator-applied feedback without retyping it" do
-      original = Workflow.create!(
-        job: job,
-        trigger_kind: "chat_feedback",
-        state: "failed",
-        artifacts: {
-          "chat_feedback" => "Original feedback",
-          "feedback_source" => { "pr_review_comment_id" => 123, "action" => "apply" }
-        }
-      )
-      comment = make_pr_comment(
-        handling_workflow: original,
-        handling_state: "failed",
-        handling_failed_at: Time.current,
-        handling_failure_reason: "rate_limit"
-      )
-      original.update!(artifacts: original.artifacts.merge("feedback_source" => { "pr_review_comment_id" => comment.id, "action" => "apply" }))
+    %w[implemented failed].each do |state|
+      context "when the job is #{state}" do
+        let(:job_state) { state }
 
-      post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+        it "retries failed operator-applied feedback without retyping it" do
+          comment = make_pr_comment
+          original = job.workflows.create!(
+            user: job.user,
+            trigger_kind: "chat_feedback",
+            state: "failed",
+            artifacts: {
+              "chat_feedback" => "Original feedback",
+              "feedback_source" => { "pr_review_comment_id" => comment.id, "action" => "apply" }
+            }
+          )
+          comment.mark_handling_started!(workflow: original, by: "operator:apply")
+          comment.mark_handling_failed!(reason: "rate_limit")
 
-      expect(response).to have_http_status(:created)
-      expect(parse_body["message"]).to eq("Retry addressing PR feedback started.")
-      expect(comment.reload.handling_workflow.artifacts).to include(
-        "chat_feedback" => "Original feedback",
-        "feedback_source" => include("action" => "retry", "pr_review_comment_id" => comment.id)
-      )
-      expect(comment.reload.handling_state).to eq("active")
-      expect(comment.actioned_by).to eq("operator:retry")
+          post "/api/v1/app/jobs/#{job.id}/pending_feedback/#{comment.id}/retry"
+
+          expect(response).to have_http_status(:created)
+          expect(parse_body["message"]).to eq("Retry addressing PR feedback started.")
+          workflow = submitted_feedback_for(comment)
+          expect(workflow).not_to eq(original)
+          expect(workflow.artifacts).to include(
+            "chat_feedback" => "Original feedback",
+            "feedback_source" => include("action" => "retry", "pr_review_comment_id" => comment.id)
+          )
+          expect(comment.handling_state).to eq("active")
+          expect(comment.actioned_by).to eq("operator:retry")
+        end
+      end
     end
 
     it "re-dispatches a Workflows::ExternalPrFeedback workflow when the original was external_pr_feedback" do
