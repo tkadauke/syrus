@@ -280,7 +280,9 @@ describe("MemoriesRoute", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Delete" }))
     const confirmation = await screen.findByRole("dialog", { name: "Delete this memory?" })
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/memories/10", expect.objectContaining({ method: "DELETE" }))
-    fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm" }))
+    const confirmDelete = within(confirmation).getByRole("button", { name: "Confirm" })
+    expect(confirmDelete).toHaveClass("bg-danger")
+    fireEvent.click(confirmDelete)
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/memories/10", expect.objectContaining({ method: "DELETE" }))
     })
