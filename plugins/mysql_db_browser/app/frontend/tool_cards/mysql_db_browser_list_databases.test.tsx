@@ -24,11 +24,16 @@ describe("mysql_db_browser_list_databases tool card", () => {
   })
 
   it("registers populated, empty, and error states for catalog review", () => {
-    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["databases_with_system_schemas", "no_visible_databases", "database_list_error"]))
+    expect(examples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["databases_with_system_schemas", "no_visible_databases", "database_list_error"])
+    )
   })
 
   it("resolves the connection label from the populated catalog example's prior calls", () => {
-    const exampleContext = toolCardContextForExample(listDatabasesToolCard.toolName, examples.find((example) => example.id === "databases_with_system_schemas")!)
+    const exampleContext = toolCardContextForExample(
+      listDatabasesToolCard.toolName,
+      examples.find((example) => example.id === "databases_with_system_schemas")!
+    )
 
     render(<>{listDatabasesToolCard.renderExpanded(exampleContext)}</>)
 
