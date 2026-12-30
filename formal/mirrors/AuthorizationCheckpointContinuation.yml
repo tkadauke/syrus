@@ -4,34 +4,35 @@ models:
     mode: interleaving
     spec: spec/formal/authorization_checkpoint_continuation_conformance_spec.rb
     domain: >-
-      One running Run, running Step and Workflow, and one authorization request
+      One running Run, running Step and Workflow, and one tracked authorization request
       checkpointed before the schedule begins. A coordinator decision either
-      dispatches one RunJob or fails synchronously; after successful dispatch,
+      stages an independent response and dispatches one RunJob or fails before
+      another worker claims that response. After successful dispatch,
       any number of duplicate RunJob deliveries may compete to claim the same
       continuation. The orphan classifier may observe any unresolved checkpoint
       state. The model assumes database row-lock serialization and eventual
       delivery of one successfully enqueued RunJob. Provider execution after
       handler invocation, worker death after the claim, cancellation, origin
-      invalidation, multiple authorization requests on one Run, asynchronous
+      invalidation, formatting of combined prompts, legacy unstaged responses, asynchronous
       queue loss after perform_later returns, and failures while restoring the
       database row are outside the model.
   mirrors:
   - path: app/services/authorization_continuations/coordinator.rb
     owner: Coordinator
     method: call
-    sha: 19875dd7146b5c64
+    sha: 40927252a0768e79
   - path: app/services/authorization_continuations/run_origin.rb
     owner: RunOrigin
     method: deliver!
-    sha: 601f3ddc25016dbb
+    sha: 66da5e7a5d4a3a87
   - path: app/services/authorization_continuations/run_origin.rb
     owner: RunOrigin
     method: dispatch!
     sha: 486da98c6d5be5aa
   - path: app/services/authorization_continuations/run_origin.rb
     owner: RunOrigin
-    method: rollback_delivery!
-    sha: 7713f8647ba192d9
+    method: self.claim!
+    sha: 92bf11761e0b3f4a
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     constant: CHECKPOINT_STATES
@@ -71,7 +72,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: claim_authorization_continuation!
-    sha: f20924845b17221d
+    sha: 872f83bc748d1fdf
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: authorization_checkpoint_waiting?
