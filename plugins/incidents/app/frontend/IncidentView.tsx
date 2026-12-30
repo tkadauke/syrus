@@ -1,4 +1,4 @@
-import { Timeline } from "./Timeline"
+import { Timeline, useTimelineComposer } from "./Timeline"
 import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
 import { Participants } from "./Participants"
 import { useState } from "react"
@@ -127,6 +127,7 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
+  const composer = useTimelineComposer()
   const { data, isFetching, isError } = useIncidentData<{ incident: Detail }>(`incidents/${encodeURIComponent(reference)}`)
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
@@ -152,7 +153,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
-      {record.response && <ResponsePanel key={record.display_id} record={record} live={record.response} />}
+      {record.response && <ResponsePanel record={record} live={record.response} />}
       <details>
         <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -165,9 +166,9 @@ export function IncidentDetail({ reference }: { reference: string }) {
         </dl>
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
-      <Timeline key={record.display_id} reference={record.display_id} />
+      <Timeline reference={record.display_id} composer={composer} />
       <Decisions reference={record.display_id} />
-      <Participants key={record.display_id} reference={record.display_id} repositories={record.repositories} />
+      <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
   )
 }
