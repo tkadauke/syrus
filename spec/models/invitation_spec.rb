@@ -15,7 +15,7 @@ RSpec.describe Invitation do
   it "rejects an explicitly unsupported locale when creating an invitation" do
     expect {
       described_class.create!(invited_by: admin, email_address: "guest@example.com", locale: "fr")
-    }.to raise_error(ActiveRecord::RecordInvalid, /Locale/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:locale]).to be_present }
   end
 
   it "auto-generates a token and sets a default expiry on create" do

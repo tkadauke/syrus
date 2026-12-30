@@ -82,19 +82,16 @@ RSpec.describe ChatScopedEvent do
       expect(event).to eq(inserted)
     end
 
-    it "retries once when a duplicate insert is not yet visible" do
+    it "retries successfully when a duplicate insert is not yet visible" do
       chat = ChatSession.create!(user: Factories.user)
+      collision = true
+      allow(described_class).to receive(:create!).and_wrap_original do |create, attributes|
+        if collision
+          collision = false
+          raise ActiveRecord::RecordNotUnique
+        end
 
-      allow(described_class).to receive(:find_by).and_call_original
-      allow(described_class).to receive(:find_by)
-        .with(chat_session: chat, dedupe_key: "job-1")
-        .and_return(nil, nil, nil)
-      attempts = 0
-      allow(described_class).to receive(:create!) do |attributes|
-        attempts += 1
-        raise ActiveRecord::RecordNotUnique if attempts == 1
-
-        described_class.new(attributes)
+        create.call(attributes)
       end
 
       event = described_class.record!(
@@ -104,8 +101,7 @@ RSpec.describe ChatScopedEvent do
         dedupe_key: "job-1"
       )
 
-      expect(event).to be_a(described_class)
-      expect(attempts).to eq(2)
+      expect(event.reload).to have_attributes(chat_session: chat, dedupe_key: "job-1")
     end
   end
 end

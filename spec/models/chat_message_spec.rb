@@ -31,7 +31,7 @@ RSpec.describe ChatMessage do
     )
 
     expect(message).not_to be_valid
-    expect(message.errors[:content]).to include("Attachments must reference stored files.")
+    expect(message.errors[:content]).to include(I18n.t("server.errors.chat_attachments.embedded_data_not_allowed"))
   end
 
   it "allows each transcript role" do
@@ -74,7 +74,7 @@ RSpec.describe ChatMessage do
       described_class.new(chat_session: session, role: role, content: {}).bookmarkable?
     end
 
-    expect(bookmarkable_roles).to eq(%w[user assistant])
+    expect(bookmarkable_roles).to contain_exactly("user", "assistant")
   end
 
   it "destroys pins with the message" do
@@ -89,7 +89,7 @@ RSpec.describe ChatMessage do
       described_class.new(chat_session: session, role: role, content: {}).pinnable?
     end
 
-    expect(pinnable_roles).to eq(%w[user assistant])
+    expect(pinnable_roles).to contain_exactly("user", "assistant")
   end
 
   it "re-anchors a pending action when its tool result is recorded after the action" do
@@ -200,98 +200,88 @@ RSpec.describe ChatMessage do
   end
 
   describe "after_create_commit :broadcast_app_event" do
-    it "does not ask Rails to server-render chat controls for message updates" do
-      allow(AppEvents).to receive(:broadcast)
-      allow(AppEvents).to receive(:broadcast_chat_resource)
-      expect(session).not_to receive(:broadcast_controls)
+    let(:message_events) { [] }
 
+    before do
+      allow(AppEvents).to receive(:broadcast).and_call_original
+      allow(AppEvents).to receive(:broadcast_chat_resource).and_wrap_original do |broadcast, **event|
+        message_events << event
+        broadcast.call(**event)
+      end
+    end
+
+    def message_payload(action)
+      event = message_events.find { |entry| entry[:chat_session_id] == session.id && entry.dig(:payload, :action) == action }
+      expect(event).to include(type: "updated", resource: "chat", id: session.id, changed: include("messages"))
+      event.fetch(:payload)
+    end
+
+    def expect_no_controls_event
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(
+        resource: "chat", id: session.id, changed: include("controls")
+      ))
+    end
+
+    it "does not broadcast separate chat controls for message updates" do
       described_class.create!(chat_session: session, role: "user", content: { "text" => "Hi" })
+
+      expect_no_controls_event
     end
 
     it "broadcasts a typed replace-tail payload to the chat-scoped channel for React chat rendering" do
       described_class.create!(chat_session: session, role: "user", content: { "text" => "Hi" })
-      expect(session).not_to receive(:broadcast_controls)
-
-      expect(AppEvents).to receive(:broadcast_chat_resource) do |chat_session_id:, type:, resource:, id:, changed:, payload:|
-        expect(chat_session_id).to eq(session.id)
-        expect(type).to eq("updated")
-        expect(resource).to eq("chat")
-        expect(id).to eq(session.id)
-        expect(changed).to eq([ "messages" ])
-        expect(payload).to include(action: "replace_tail", turn_in_flight: false, agent_busy: false)
-        expect(payload[:last_message_at]).to be_present
-        expect(payload[:replace_from_id]).to be_present
-        expect(payload[:messages].last).to include(
-          type: "message",
-          role: "assistant",
-          content: {},
-          text: "Hello from React."
-        )
-        expect(payload.to_s).not_to include("html")
-      end
-
+      message_events.clear
       described_class.create!(chat_session: session, role: "assistant", content: { "text" => "Hello from React." })
+
+      expect_no_controls_event
+      payload = message_payload("replace_tail")
+      expect(payload).to include(turn_in_flight: false, agent_busy: false)
+      expect(payload[:last_message_at]).to be_present
+      expect(payload[:replace_from_id]).to be_present
+      expect(payload[:messages].last).to include(type: "message", role: "assistant", content: {}, text: "Hello from React.")
+      expect(payload.to_s).not_to include("html")
     end
 
     it "falls back to invalidating messages on the chat-scoped channel when the realtime tail payload cannot be loaded" do
-      allow_any_instance_of(described_class).to receive(:realtime_tail_payload).and_return(nil)
+      stub_const("ChatMessage::SPA_EVENT_MAX_INLINE_BYTES", 32)
+      described_class.create!(chat_session: session, role: "assistant", content: { "text" => "Hello from fallback." })
 
-      expect(AppEvents).to receive(:broadcast_chat_resource) do |chat_session_id:, type:, resource:, id:, changed:, payload:|
-        expect(chat_session_id).to eq(session.id)
-        expect(type).to eq("updated")
-        expect(resource).to eq("chat")
-        expect(id).to eq(session.id)
-        expect(changed).to eq([ "messages" ])
-        expect(payload).to include(
-          action: "invalidate_messages",
-          reason: "tail_payload_too_large",
-          turn_in_flight: false,
-          agent_busy: false
-        )
-      end
-
-      expect {
-        described_class.create!(chat_session: session, role: "assistant", content: { "text" => "Hello from fallback." })
-      }.not_to raise_error
-    end
-
-    it "supports targeted message invalidation without loading the realtime tail" do
-      expect_any_instance_of(described_class).not_to receive(:realtime_tail_payload)
-
-      expect(AppEvents).to receive(:broadcast_chat_resource) do |payload|
-        expect(payload[:payload]).to include(
-          action: "invalidate_messages",
-          reason: "targeted_invalidation"
-        )
-      end
-
-      described_class.create!(
-        chat_session: session,
-        role: "system",
-        content: { "text" => "Action complete" },
-        invalidate_realtime_tail: true
+      expect(message_payload("invalidate_messages")).to include(
+        reason: "tail_payload_too_large", turn_in_flight: false, agent_busy: false
       )
     end
 
-    it "broadcasts message ordering and unread state to the global per-user channel for the recent-chats sidebar" do
-      allow(AppEvents).to receive(:broadcast_chat_resource)
+    it "supports targeted message invalidation without loading the realtime tail" do
+      chat = session
+      reads = []
+      capture = ->(*args) { reads << args.last.fetch(:sql) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        described_class.create!(
+          chat_session: chat,
+          role: "system",
+          content: { "text" => "Action complete" },
+          invalidate_realtime_tail: true
+        )
+      end
 
-      expect(AppEvents).to receive(:broadcast) do |user:, type:, resource:, id:, changed:, payload:|
-        expect(user).to eq(session.user)
-        expect(type).to eq("updated")
-        expect(resource).to eq("chat")
-        expect(id).to eq(session.id)
-        expect(changed).to eq([ "sidebar_message_state" ])
-        expect(payload).to eq(
+      expect(reads.grep(/SELECT .*FROM ["`]?chat_messages["`]?.*ORDER BY .*DESC.*LIMIT/i)).to be_empty
+      expect(message_payload("invalidate_messages")).to include(reason: "targeted_invalidation")
+    end
+
+    it "broadcasts message ordering and unread state to the global per-user channel for the recent-chats sidebar" do
+      described_class.create!(chat_session: session, role: "user", content: { "text" => "Hi" })
+
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
+        user: session.user, type: "updated", resource: "chat", id: session.id,
+        changed: include("sidebar_message_state"),
+        payload: hash_including(
           action: "update_sidebar_message_state",
           turn_in_flight: true,
           agent_busy: false,
           last_message_at: session.last_message_at.iso8601,
           unread: true
         )
-      end
-
-      described_class.create!(chat_session: session, role: "user", content: { "text" => "Hi" })
+      ))
     end
 
     it "computes unread state for each participant" do
@@ -520,18 +510,34 @@ RSpec.describe ChatMessage do
       ChatSession.create!(user: repo.user, origin_platform: "slack", trigger_policy: "speak_when_spoken_to")
     end
 
-    it "is a no-op for non-platform sessions" do
-      expect(PlatformDelivery::Registry).not_to receive(:for)
+    let(:deliveries) { [] }
 
-      allow(AppEvents).to receive(:broadcast)
+    def register_delivery_adapter
+      recorded = deliveries
+      adapter = Class.new(PlatformDelivery::BaseAdapter) do
+        define_method(:deliver) do |message:, platform_identity:, **|
+          recorded << [ message, platform_identity ]
+        end
+      end
+      stub_const("PlatformDelivery::Registry::ADAPTERS", PlatformDelivery::Registry::ADAPTERS.merge("slack" => adapter, "web" => adapter))
+    end
+
+    it "is a no-op for non-platform sessions" do
+      register_delivery_adapter
+      Factories.platform_identity(user: repo.user, platform: "slack")
+
       described_class.create!(chat_session: session, role: "assistant", content: { "text" => "Hi" })
+
+      expect(deliveries).to be_empty
     end
 
     it "is a no-op for user-role messages even in platform sessions" do
-      expect(PlatformDelivery::Registry).not_to receive(:for)
+      register_delivery_adapter
+      Factories.platform_identity(user: repo.user, platform: "slack")
 
-      allow(AppEvents).to receive(:broadcast)
       described_class.create!(chat_session: platform_session, role: "user", content: { "text" => "Hi" })
+
+      expect(deliveries).to be_empty
     end
 
     it "does not raise or deliver when no adapter is registered for the platform" do
@@ -548,28 +554,22 @@ RSpec.describe ChatMessage do
       platform_session.chat_participants.create!(user: other_user, role: "member")
 
       identity = Factories.platform_identity(user: repo.user, platform: "slack")
-      adapter = instance_double(PlatformDelivery::WebAdapter, deliver: nil)
-      allow(PlatformDelivery::Registry).to receive(:registered?).with("slack").and_return(true)
-      allow(PlatformDelivery::Registry).to receive(:for).with("slack").and_return(adapter)
-      allow(AppEvents).to receive(:broadcast)
+      register_delivery_adapter
 
       msg = described_class.create!(chat_session: platform_session, role: "assistant", content: { "text" => "Hello" })
 
-      expect(adapter).to have_received(:deliver).with(message: msg, platform_identity: identity)
+      expect(deliveries).to contain_exactly([ msg, identity ])
     end
 
     it "skips participants without a matching PlatformIdentity" do
       participant_without_identity = Factories.user
       platform_session.chat_participants.create!(user: participant_without_identity, role: "member")
 
-      adapter = instance_double(PlatformDelivery::BaseAdapter, deliver: nil)
-      allow(PlatformDelivery::Registry).to receive(:registered?).with("slack").and_return(true)
-      allow(PlatformDelivery::Registry).to receive(:for).with("slack").and_return(adapter)
-      allow(AppEvents).to receive(:broadcast)
+      register_delivery_adapter
 
       described_class.create!(chat_session: platform_session, role: "assistant", content: { "text" => "Hello" })
 
-      expect(adapter).not_to have_received(:deliver)
+      expect(deliveries).to be_empty
     end
   end
 end

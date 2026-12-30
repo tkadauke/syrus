@@ -19,7 +19,6 @@ RSpec.describe AgentQuestion do
 
   it "accepts choice, multi-select, and free-text answers, with first answer winning" do
     record = question
-    allow(AgentQuestions::Resume).to receive(:call)
 
     expect(record.answer!(answers: [ "A custom choice", [ "Web", "CLI" ], "Keep compatibility" ], answered_by: user, source: "web")).to eq(true)
     expect(record.answer!(answers: [ "Fast", [ "CLI" ], "Overwrite" ], answered_by: user, source: "mobile")).to eq(false)
@@ -35,7 +34,6 @@ RSpec.describe AgentQuestion do
     run.update!(state: "awaiting_answer")
     run.step.update!(state: "awaiting_answer")
     run.create_provider_session!(session_id: "provider-session", transcript_jsonl: "")
-    allow(run).to receive(:reenqueue!)
 
     expect(record.answer!(answers: [ "Careful", [ "Web" ], "None" ], answered_by: user, source: "chat_tool")).to eq(true)
 
@@ -66,7 +64,6 @@ RSpec.describe AgentQuestion do
     record = question
     run.update!(state: "awaiting_answer")
     run.step.update!(state: "awaiting_answer")
-    allow(run).to receive(:reenqueue!)
 
     record.answer!(answers: [ "Careful", [ "Web" ], "Compatibility" ], answered_by: user, source: "web")
 
@@ -96,7 +93,6 @@ RSpec.describe AgentQuestion do
     attach_work_unit(workflow, state: "blocked")
     workflow.set_artifact!("cannot_proceed", { "reason" => "Cannot fetch the base", "run_id" => run.id, "step_id" => run.step_id })
     question = AgentQuestion.create!(run: run, questions: [ { "question" => "Cannot fetch the base. How should I continue?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
-    allow_any_instance_of(Run).to receive(:reenqueue!)
 
     expect(question.answer!(answers: [ "Use the fetched ref" ], answered_by: user, source: "web")).to eq(true)
 
@@ -114,7 +110,6 @@ RSpec.describe AgentQuestion do
     other = { "reason" => "Other run", "run_id" => run.id + 1_000 }
     workflow.set_artifact!("cannot_proceed", other)
     question = AgentQuestion.create!(run: run, questions: [ { "question" => "Next?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
-    allow_any_instance_of(Run).to receive(:reenqueue!)
 
     question.answer!(answers: [ "Go" ], answered_by: user, source: "web")
 
@@ -126,25 +121,25 @@ RSpec.describe AgentQuestion do
     job = run.job
     job.update_columns(state: "running")
     workflow.update_columns(state: "running", started_at: 1.minute.ago)
-    run.step.update_columns(state: "running", started_at: 1.minute.ago)
-    run.update_columns(state: "running", started_at: 1.minute.ago)
-    run.create_provider_session!(session_id: "blocked-provider-session", transcript_jsonl: "")
-    unit = attach_work_unit(workflow, state: "running")
-    runner = RunJob.new
-    runner.instance_variable_set(:@run, run)
-    runner.instance_variable_set(:@step, run.step)
-    runner.instance_variable_set(:@workflow, workflow)
-    allow(runner).to receive(:log)
+    handler = Class.new(Steps::Base) do
+      def call
+        run.create_provider_session!(session_id: "blocked-provider-session", transcript_jsonl: "")
+        workflow.set_artifact!("cannot_proceed", { "reason" => "A credential is missing", "run_id" => run.id, "step_id" => step.id })
+        raise Steps::Base::CannotProceed, "A credential is missing"
+      end
+    end
+    allow(Steps).to receive(:handler_for).and_call_original
+    allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
+    unit = workflow.work_unit || attach_work_unit(workflow, state: "running")
 
-    runner.send(:block_after_cannot_proceed!, "A credential is missing")
+    RunJob.perform_now(run.id)
 
     record = run.agent_questions.active.sole
     expect(record.questions.sole.fetch("question")).to include("A credential is missing")
     expect(run.reload).to be_blocked
     expect(workflow.reload).to be_blocked
     expect(unit.reload).to be_blocked
-    expect(workflow.send(:cleanup_blocked_by_active_descendants?)).to eq(true)
-    allow_any_instance_of(Run).to receive(:reenqueue!)
+    expect(workflow.cleanup_workspace!).to be(false)
 
     expect(record.answer!(answers: [ "Use the repository credential" ], answered_by: user, source: "chat_tool")).to eq(true)
 
