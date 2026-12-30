@@ -2,6 +2,8 @@ require "rails_helper"
 
 RSpec.describe SyrusBrowser::Configuration do
   describe ".endpoint" do
+    before { allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original if defined?(PluginRuntime::Services) }
+
     it "delegates to PluginRuntime::Services for the browser service name" do
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("browser").and_return("http://browser-service:8080")
 

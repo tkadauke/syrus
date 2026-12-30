@@ -1,9 +1,10 @@
 require "rails_helper"
+require_relative "../../support/browser_mcp"
 
 RSpec.describe SyrusBrowser::EmulateTool do
-  let(:run) { instance_double(Run, id: 42) }
-  let(:session) { instance_double(SyrusBrowser::Session, call_tool: nil, close: nil) }
-  let(:ctx) { { run_id: 42 } }
+  let(:run) { Factories.job_with_run.runs.sole }
+  include_context "browser MCP transport"
+  let(:ctx) { { run_id: run.id } }
   let(:state) { SyrusBrowser::EmulationPresets::IPHONE_15_PRO }
 
   def upstream_response(state_hash)
@@ -13,17 +14,13 @@ RSpec.describe SyrusBrowser::EmulateTool do
 
   def sent_patch
     code = nil
-    expect(session).to have_received(:call_tool) { |name:, arguments:| code = arguments["code"]; expect(name).to eq("browser_run_code_unsafe") }
+    expect(client).to have_received(:call_tool) { |name:, arguments:| code = arguments["code"]; expect(name).to eq("browser_run_code_unsafe") }
     JSON.parse(code[/const patch = (.*);\n/, 1])
   end
 
   before do
-    allow(Mcp::Tools).to receive(:run_from_context).with(ctx).and_return(run)
-    SyrusBrowser::SessionRegistry.session_factory = ->(_run_id) { session }
-    allow(session).to receive(:call_tool).and_return(upstream_response(JSON.parse(JSON.generate(state))))
+    allow(client).to receive(:call_tool).and_return(upstream_response(JSON.parse(JSON.generate(state))))
   end
-
-  after { SyrusBrowser::SessionRegistry.reset! }
 
   it "declares the browser_emulate tool name with no required fields" do
     expect(described_class.tool_name).to eq("browser_emulate")
@@ -60,7 +57,7 @@ RSpec.describe SyrusBrowser::EmulateTool do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("unknown preset", "iphone-15-pro")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
@@ -103,14 +100,14 @@ RSpec.describe SyrusBrowser::EmulateTool do
         response = described_class.call(**args, server_context: ctx)
 
         expect(response).to be_error
-        expect(session).not_to have_received(:call_tool)
+        expect(client).not_to have_received(:call_tool)
       end
     end
   end
 
   describe "upstream failures" do
     it "surfaces an unsupported-browser error from the upstream tool" do
-      allow(session).to receive(:call_tool).and_return(
+      allow(client).to receive(:call_tool).and_return(
         "result" => { "isError" => true, "content" => [ { "type" => "text", "text" => "CDP emulation is unsupported by this browser" } ] }
       )
 
@@ -121,7 +118,7 @@ RSpec.describe SyrusBrowser::EmulateTool do
     end
 
     it "errors instead of reporting success when the browser never confirms the state" do
-      allow(session).to receive(:call_tool).and_return("result" => { "content" => [ { "type" => "text", "text" => "ok" } ] })
+      allow(client).to receive(:call_tool).and_return("result" => { "content" => [ { "type" => "text", "text" => "ok" } ] })
 
       expect(described_class.call(preset: "desktop", server_context: ctx)).to be_error
     end
@@ -131,7 +128,7 @@ RSpec.describe SyrusBrowser::EmulateTool do
     described_class.call(color_scheme: "dark", server_context: ctx)
 
     expect(sent_patch).not_to have_key("viewport")
-    expect(session).to have_received(:call_tool) do |name:, arguments:|
+    expect(client).to have_received(:call_tool) do |name:, arguments:|
       expect(arguments["code"]).to include("page.viewportSize()")
     end
   end
@@ -139,7 +136,7 @@ RSpec.describe SyrusBrowser::EmulateTool do
   it "embeds the CDP safe-area command in the generated script" do
     described_class.call(preset: "iphone-15-pro", server_context: ctx)
 
-    expect(session).to have_received(:call_tool) do |name:, arguments:|
+    expect(client).to have_received(:call_tool) do |name:, arguments:|
       expect(name).to eq("browser_run_code_unsafe")
       expect(arguments["code"]).to include("Emulation.setSafeAreaInsetsOverride", "newCDPSession")
       # CDP rejects maxTouchPoints: 0, so it may only accompany enabled: true.

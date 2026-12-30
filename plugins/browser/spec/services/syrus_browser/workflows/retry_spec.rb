@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../support/browser_workflow_steps"
 
 RSpec.describe Workflows::Retry do
+  include BrowserWorkflowSteps
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(user: user, repository: repository, state: "open") }
@@ -26,9 +28,7 @@ RSpec.describe Workflows::Retry do
   it "materializes the standard chain with always present" do
     workflow = described_class.instantiate(job: job)
 
-    expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-      %w[ prepare implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-    )
+    expect_workflow_steps(workflow, %w[ prepare implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
   end
 
   context "when formatters, generated, and grade are all unconfigured" do
@@ -41,9 +41,7 @@ RSpec.describe Workflows::Retry do
     it "materializes a bare implement step with no format/generate/grader steps at all" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement dependency_audit summarize test_plan pr_open ])
     end
   end
 
@@ -60,9 +58,7 @@ RSpec.describe Workflows::Retry do
     it "inserts a review-first visual_review loop before the grader retry chain, with no redundant implement" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
       expect(workflow.steps.where(kind: "implement").count).to eq(1)
     end
   end
@@ -77,9 +73,7 @@ RSpec.describe Workflows::Retry do
     it "inserts a review-first adversarial_review loop before the grader retry chain, with no redundant implement" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement adversarial_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement adversarial_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
       expect(workflow.steps.where(kind: "implement").count).to eq(1)
     end
 
@@ -110,9 +104,7 @@ RSpec.describe Workflows::Retry do
     it "places adversarial review before visual review and the grader retry chain, with no redundant implement" do
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare implement adversarial_review visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare implement adversarial_review visual_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
       expect(workflow.steps.where(kind: "implement").count).to eq(1)
     end
 
@@ -126,7 +118,9 @@ RSpec.describe Workflows::Retry do
       expect(adversarial.loop_id).to be_present
       expect(visual.loop_id).to be_present
       expect(grader.loop_id).to be_present
-      expect([ adversarial.loop_id, visual.loop_id, grader.loop_id ].uniq.size).to eq(3)
+      loop_ids = [ adversarial.loop_id, visual.loop_id, grader.loop_id ]
+      expect(loop_ids).to all(be_present)
+      expect(loop_ids).to eq(loop_ids.uniq)
     end
   end
 

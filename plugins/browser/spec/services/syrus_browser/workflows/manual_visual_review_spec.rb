@@ -17,7 +17,7 @@ RSpec.describe Workflows::ManualVisualReview do
     end
 
     it "omits prepare when the job has a skip_prepare reason" do
-      allow(job).to receive(:skip_prepare?).and_return(true)
+      job.update!(skip_prepare: true)
       expect(described_class.steps_for(job)).to eq(%w[visual_review])
     end
   end

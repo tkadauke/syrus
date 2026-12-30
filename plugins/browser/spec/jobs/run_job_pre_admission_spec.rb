@@ -8,12 +8,13 @@ RSpec.describe RunJob, "browser pre-admission", :ci_only do
 
   before do
     AppSetting.current.update!(workflow_admission_control_enabled: true)
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     @data_root = Dir.mktmpdir("syrus-browser-run-job")
     ENV["SYRUS_DATA_ROOT"] = @data_root
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(@data_root)
   end
 
@@ -83,11 +84,7 @@ RSpec.describe RunJob, "browser pre-admission", :ci_only do
       ".syrus.yml" => visual_review_config("app/frontend/**"),
       "app/frontend/routes/card.tsx" => "export const card = true\n"
     )
-    decision = RunHostAdmission::Decision.new(
-      action: "defer", reason: "local_worker_pressure_critical", delay: 30.seconds,
-      details: { "hostname" => "worker-a" }
-    )
-    allow(RunHostAdmission).to receive(:call).with(run: run, queue_name: "runs").and_return(decision)
+    record_critical_worker_pressure!
 
     expect { described_class.perform_now(run.id) }.to have_enqueued_job(described_class).with(run.id).on_queue("runs")
 

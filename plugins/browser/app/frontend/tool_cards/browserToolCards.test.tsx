@@ -34,53 +34,39 @@ afterEach(async () => {
 
 describe("browser tool cards", () => {
   it("registers under the exact Browser MCP tool names", () => {
-    const cards: ToolCardRenderer[] = [
-      browserNavigateToolCard,
-      browserSnapshotToolCard,
-      browserScreenshotToolCard,
-      browserResizeToolCard,
-      browserEmulateToolCard,
-      browserWaitForToolCard,
-      browserCloseToolCard,
-      browserClickToolCard,
-      browserFillToolCard,
-      browserEvaluateToolCard,
-      browserHoverToolCard,
-      browserPressKeyToolCard,
-      browserDragToolCard,
-      browserDropToolCard,
-      browserFileUploadToolCard
-    ]
+    const cards: Record<string, ToolCardRenderer> = {
+      browser_navigate: browserNavigateToolCard,
+      browser_snapshot: browserSnapshotToolCard,
+      browser_screenshot: browserScreenshotToolCard,
+      browser_resize: browserResizeToolCard,
+      browser_emulate: browserEmulateToolCard,
+      browser_wait_for: browserWaitForToolCard,
+      browser_close: browserCloseToolCard,
+      browser_click: browserClickToolCard,
+      browser_fill: browserFillToolCard,
+      browser_evaluate: browserEvaluateToolCard,
+      browser_hover: browserHoverToolCard,
+      browser_press_key: browserPressKeyToolCard,
+      browser_drag: browserDragToolCard,
+      browser_drop: browserDropToolCard,
+      browser_file_upload: browserFileUploadToolCard
+    }
 
-    expect(cards.map((card) => card.toolName)).toEqual([
-      "browser_navigate",
-      "browser_snapshot",
-      "browser_screenshot",
-      "browser_resize",
-      "browser_emulate",
-      "browser_wait_for",
-      "browser_close",
-      "browser_click",
-      "browser_fill",
-      "browser_evaluate",
-      "browser_hover",
-      "browser_press_key",
-      "browser_drag",
-      "browser_drop",
-      "browser_file_upload"
-    ])
+    for (const [name, card] of Object.entries(cards)) {
+      expect(card.toolName).toBe(name)
+    }
   })
 
   it("summarizes and renders a successful navigation with page identity", () => {
     const resultBody = ["- Page URL: http://127.0.0.1:3001/dashboard", "- Page Title: Dashboard"].join("\n")
     const toolContext = context({
       toolName: "browser_navigate",
-      input: { url: "http://127.0.0.1:3001/dashboard" },
+      input: { url: "http://127.0.0.1:3001/start" },
       resultBody
     })
 
     expect(browserNavigateToolCard.collapsedSummary?.(toolContext)).toBe(
-      "Navigate http://127.0.0.1:3001/dashboard · Dashboard (http://127.0.0.1:3001/dashboard) · success"
+      "Navigate http://127.0.0.1:3001/start · Dashboard (http://127.0.0.1:3001/dashboard) · success"
     )
 
     render(<>{browserNavigateToolCard.renderExpanded(toolContext)}</>)
@@ -88,7 +74,8 @@ describe("browser tool cards", () => {
     expect(screen.getByText("Navigate")).toBeInTheDocument()
     expect(screen.getByText("success")).toBeInTheDocument()
     expect(screen.getByText("Dashboard")).toBeInTheDocument()
-    expect(screen.getAllByText("http://127.0.0.1:3001/dashboard")).toHaveLength(2)
+    expect(screen.getByText("http://127.0.0.1:3001/start")).toBeVisible()
+    expect(screen.getByText("http://127.0.0.1:3001/dashboard")).toBeVisible()
   })
 
   it("summarizes and renders navigation errors", () => {
@@ -123,9 +110,16 @@ describe("browser tool cards", () => {
 
     expect(browserSnapshotToolCard.collapsedSummary?.(toolContext)).toBe("Snapshot · Settings (http://127.0.0.1:3001/settings) · success")
 
-    render(<>{browserSnapshotToolCard.renderExpanded(toolContext)}</>)
-
-    expect(screen.getAllByText("Snapshot")).toHaveLength(2)
+    // Distinguish the action and the metadata label even when both translate to “Snapshot”.
+    const label = i18n.t("browser:rows.snapshot")
+    try {
+      i18n.addResource("en", "browser", "rows.snapshot", "Snapshot type")
+      render(<>{browserSnapshotToolCard.renderExpanded(toolContext)}</>)
+      expect(screen.getByText("Snapshot")).toBeVisible()
+      expect(screen.getByText("Snapshot type")).toBeVisible()
+    } finally {
+      i18n.addResource("en", "browser", "rows.snapshot", label)
+    }
     expect(screen.getByText("accessibility tree")).toBeInTheDocument()
     expect(screen.getByText("Settings")).toBeInTheDocument()
   })
@@ -240,7 +234,7 @@ describe("browser tool cards", () => {
     render(<>{browserResizeToolCard.renderExpanded(toolContext)}</>)
 
     expect(screen.getByText("Resize")).toBeInTheDocument()
-    expect(screen.getAllByText("390x844")).toHaveLength(1)
+    expect(screen.getByText("390x844")).toBeVisible()
   })
 
   it("summarizes emulate outcomes from the preset in the tool input", () => {
@@ -296,7 +290,7 @@ describe("browser tool cards", () => {
     expect(screen.getByText("Click")).toBeInTheDocument()
     expect(screen.getByText("Submit button")).toBeInTheDocument()
     expect(screen.getByText("Submitted")).toBeInTheDocument()
-    expect(screen.getAllByText("http://127.0.0.1:3001/submitted")).toHaveLength(1)
+    expect(screen.getByText("http://127.0.0.1:3001/submitted")).toBeVisible()
   })
 
   it("summarizes fill interactions without exposing the filled text in the collapsed row", () => {

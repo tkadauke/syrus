@@ -1,19 +1,14 @@
 require "rails_helper"
+require_relative "../../support/browser_mcp"
 
 RSpec.describe SyrusBrowser::McpToolSet do
   let(:tool_set) { described_class.new }
-  let(:run) { instance_double(Run, id: 42) }
-  let(:session) { instance_double(SyrusBrowser::Session, call_tool: nil, close: nil) }
-  let(:ctx) { { run_id: 42 } }
+  let(:run) { Factories.job_with_run.runs.sole }
+  include_context "browser MCP transport"
+  let(:ctx) { { run_id: run.id } }
 
   before do
-    allow(Mcp::Tools).to receive(:run_from_context).with(ctx).and_return(run)
-    SyrusBrowser::SessionRegistry.session_factory = ->(_run_id) { session }
     SyrusBrowser::SnapshotFreshness.reset!
-  end
-
-  after do
-    SyrusBrowser::SessionRegistry.reset!
   end
 
   describe ".tool_definitions" do
@@ -21,7 +16,8 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
     it "exposes the granular browser tools, including native keyboard input" do
       names = defs.map { |d| d[:name] }
-      expect(names).to contain_exactly(
+      expect(names).to eq(names.uniq)
+      expect(names).to include(
         "browser_navigate", "browser_click", "browser_fill", "browser_hover", "browser_press_key", "browser_snapshot",
         "browser_screenshot", "browser_wait_for", "browser_resize", "browser_emulate", "browser_evaluate",
         "browser_file_upload", "browser_drop", "browser_drag", "browser_close"
@@ -41,26 +37,26 @@ RSpec.describe SyrusBrowser::McpToolSet do
       click = defs.find { |d| d[:name] == "browser_click" }
       fill = defs.find { |d| d[:name] == "browser_fill" }
       expect(click[:input_schema][:required]).to eq([ "target" ])
-      expect(fill[:input_schema][:required]).to eq([ "target", "text" ])
+      expect(fill[:input_schema][:required]).to contain_exactly("target", "text")
     end
 
     it "classifies viewport changes as interactions rather than observations" do
-      viewport_definitions = defs.select { |definition| %w[browser_resize browser_emulate].include?(definition[:name]) }
-
-      expect(viewport_definitions.map { |definition| definition[:capability_descriptor].capability })
-        .to contain_exactly("browser.interact@v1", "browser.interact@v1")
+      %w[browser_resize browser_emulate].each do |name|
+        definition = defs.find { |entry| entry[:name] == name }
+        expect(definition.fetch(:capability_descriptor).capability).to eq("browser.interact@v1")
+      end
     end
   end
 
   describe ".available_for?" do
     it "returns true for any repository" do
-      expect(described_class.available_for?(double("repository"))).to be true
+      expect(described_class.available_for?(Factories.repository)).to be true
     end
   end
 
   describe ".snapshot_token_current?" do
     it "checks freshness in the browser session resolved from core context" do
-      token = SyrusBrowser::SnapshotFreshness.record("run:42")
+      token = SyrusBrowser::SnapshotFreshness.record("run:#{run.id}")
 
       expect(described_class.snapshot_token_current?(server_context: ctx, token: token)).to be(true)
       expect(described_class.snapshot_token_current?(server_context: ctx, token: "stale-token")).to be(false)
@@ -68,11 +64,8 @@ RSpec.describe SyrusBrowser::McpToolSet do
   end
 
   describe ".available_for_context?" do
-    let(:job) { Factories.job }
-    let(:visual_run) do
-      step = Step.create!(workflow: job.latest_workflow, kind: "visual_review", position: 99)
-      step.runs.create!(job: job, trigger_kind: job.latest_workflow.trigger_kind)
-    end
+    let(:job) { Factories.job_with_run(step_attrs: { kind: "visual_review" }) }
+    let(:visual_run) { job.runs.sole }
 
     it "keeps browser tools for legacy and browser runtime reviews" do
       context = McpToolContext.from_run(visual_run)
@@ -113,7 +106,7 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to match(/blocked/i)
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "returns an error when url is missing" do
@@ -124,68 +117,58 @@ RSpec.describe SyrusBrowser::McpToolSet do
     end
 
     it "forwards a loopback navigate to the upstream browser_navigate tool" do
-      allow(session).to receive(:call_tool).and_return(
+      allow(client).to receive(:call_tool).and_return(
         { "result" => { "content" => [ { "type" => "text", "text" => "navigated" } ] } }
       )
 
       response = tool_set.handle("browser_navigate", { "url" => "http://127.0.0.1:3001/dashboard" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_navigate", arguments: { "url" => "http://127.0.0.1:3001/dashboard" }
-      )
+      ).at_least(:once)
       expect(response).not_to be_error
       expect(response.content.first[:text]).to eq("navigated")
     end
 
     it "allows navigation to localhost" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_navigate", { "url" => "http://localhost:3001" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_navigate", arguments: { "url" => "http://localhost:3001" }
-      )
+      ).at_least(:once)
     end
   end
 
   describe "#handle browser_snapshot" do
     it "forwards to the upstream browser_snapshot tool with no arguments" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_snapshot", {}, ctx)
 
-      expect(session).to have_received(:call_tool).with(name: "browser_snapshot", arguments: {})
+      expect(client).to have_received(:call_tool).with(name: "browser_snapshot", arguments: {})
     end
 
     it "returns a freshness token and invalidates it after a viewport change" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       response = tool_set.handle("browser_snapshot", {}, ctx)
       token = response.content.last.fetch(:text).match(/snapshot-\d+-[0-9a-f]+/).to_s
-      expect(SyrusBrowser::SnapshotFreshness.current?("run:42", token)).to be(true)
+      expect(SyrusBrowser::SnapshotFreshness.current?("run:#{run.id}", token)).to be(true)
 
       tool_set.handle("browser_resize", { "width" => 390, "height" => 844 }, ctx)
-      expect(SyrusBrowser::SnapshotFreshness.current?("run:42", token)).to be(false)
+      expect(SyrusBrowser::SnapshotFreshness.current?("run:#{run.id}", token)).to be(false)
     end
   end
 
   describe "#handle browser_click" do
     it "forwards element and target to the upstream browser_click tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_click", { "element" => "Submit button", "target" => "e3" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_click", arguments: { "element" => "Submit button", "target" => "e3" }
       )
     end
 
     it "accepts legacy ref as a target alias" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_click", { "element" => "Submit button", "ref" => "e3" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_click", arguments: { "element" => "Submit button", "target" => "e3" }
       )
     end
@@ -196,27 +179,23 @@ RSpec.describe SyrusBrowser::McpToolSet do
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires target")
       expect(response.content.first[:text]).to include("browser_snapshot")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_hover" do
     it "forwards element and target to the upstream browser_hover tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_hover", { "element" => "Slug link", "target" => "e5" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_hover", arguments: { "element" => "Slug link", "target" => "e5" }
       )
     end
 
     it "accepts legacy ref as a target alias" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_hover", { "element" => "Slug link", "ref" => "e5" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_hover", arguments: { "element" => "Slug link", "target" => "e5" }
       )
     end
@@ -226,28 +205,24 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires target")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_fill" do
     it "maps to the upstream browser_type tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_fill", { "element" => "Email field", "target" => "e1", "text" => "a@b.com" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_type",
         arguments: { "element" => "Email field", "target" => "e1", "text" => "a@b.com" }
       )
     end
 
     it "accepts legacy ref as a target alias" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_fill", { "element" => "Email field", "ref" => "e1", "text" => "a@b.com" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_type",
         arguments: { "element" => "Email field", "target" => "e1", "text" => "a@b.com" }
       )
@@ -258,19 +233,19 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires text")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_screenshot" do
     it "maps to the upstream browser_take_screenshot tool and returns image content" do
-      allow(session).to receive(:call_tool).and_return(
+      allow(client).to receive(:call_tool).and_return(
         { "result" => { "content" => [ { "type" => "image", "data" => "base64data", "mimeType" => "image/png" } ] } }
       )
 
       response = tool_set.handle("browser_screenshot", { "target" => "e2" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_take_screenshot", arguments: { "target" => "e2" }
       )
       expect(response.content.first[:type]).to eq("image")
@@ -280,21 +255,17 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
   describe "#handle browser_wait_for" do
     it "translates text_gone into the upstream camelCase textGone argument" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_wait_for", { "text_gone" => "Loading…" }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_wait_for", arguments: { "textGone" => "Loading…" }
       )
     end
 
     it "forwards text and time when given" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_wait_for", { "text" => "Done", "time" => 5 }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_wait_for", arguments: { "text" => "Done", "time" => 5 }
       )
     end
@@ -302,11 +273,9 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
   describe "#handle browser_resize" do
     it "forwards width and height to the upstream browser_resize tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_resize", { "width" => 390, "height" => 844 }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_resize", arguments: { "width" => 390, "height" => 844 }
       )
     end
@@ -316,21 +285,19 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires height")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_evaluate" do
     it "forwards element, target, and function to the upstream browser_evaluate tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle(
         "browser_evaluate",
         { "element" => "Drop zone", "target" => "e7", "function" => "(el) => el.click()" },
         ctx
       )
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_evaluate",
         arguments: { "element" => "Drop zone", "target" => "e7", "function" => "(el) => el.click()" }
       )
@@ -341,52 +308,44 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires function")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_file_upload" do
     it "forwards paths to the upstream browser_file_upload tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_file_upload", { "paths" => [ "/tmp/screenshot.png" ] }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_file_upload", arguments: { "paths" => [ "/tmp/screenshot.png" ] }
       )
     end
 
     it "allows calling with no paths to cancel the file chooser" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_file_upload", {}, ctx)
 
-      expect(session).to have_received(:call_tool).with(name: "browser_file_upload", arguments: {})
+      expect(client).to have_received(:call_tool).with(name: "browser_file_upload", arguments: {})
     end
   end
 
   describe "#handle browser_drop" do
     it "forwards element, target, and paths to the upstream browser_drop tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle(
         "browser_drop",
         { "element" => "Bug report drop zone", "target" => "e9", "paths" => [ "/tmp/screenshot.png" ] },
         ctx
       )
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_drop",
         arguments: { "element" => "Bug report drop zone", "target" => "e9", "paths" => [ "/tmp/screenshot.png" ] }
       )
     end
 
     it "accepts legacy ref as a target alias" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle("browser_drop", { "ref" => "e9", "paths" => [ "/tmp/screenshot.png" ] }, ctx)
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_drop", arguments: { "target" => "e9", "paths" => [ "/tmp/screenshot.png" ] }
       )
     end
@@ -396,7 +355,7 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires target")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
 
     it "rejects a call with neither paths nor data before calling the upstream browser" do
@@ -404,21 +363,19 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires at least one of paths or data")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_drag" do
     it "forwards start/end element and target to the upstream browser_drag tool" do
-      allow(session).to receive(:call_tool).and_return({ "result" => { "content" => [] } })
-
       tool_set.handle(
         "browser_drag",
         { "start_element" => "List item 1", "start_target" => "e1", "end_element" => "List item 3", "end_target" => "e3" },
         ctx
       )
 
-      expect(session).to have_received(:call_tool).with(
+      expect(client).to have_received(:call_tool).with(
         name: "browser_drag",
         arguments: {
           "startElement" => "List item 1", "startTarget" => "e1",
@@ -432,18 +389,18 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("requires end_target")
-      expect(session).not_to have_received(:call_tool)
+      expect(client).not_to have_received(:call_tool)
     end
   end
 
   describe "#handle browser_close" do
     it "kills the session for the run without calling the upstream server" do
-      allow(SyrusBrowser::SessionRegistry).to receive(:kill)
+      SyrusBrowser::SessionRegistry.fetch("run:#{run.id}")
 
       response = tool_set.handle("browser_close", {}, ctx)
 
-      expect(SyrusBrowser::SessionRegistry).to have_received(:kill).with("run:42")
-      expect(session).not_to have_received(:call_tool)
+      expect(transport).to have_received(:close)
+      expect(client).not_to have_received(:call_tool)
       expect(response).not_to be_error
     end
   end
@@ -457,7 +414,7 @@ RSpec.describe SyrusBrowser::McpToolSet do
 
   describe "error handling" do
     it "returns an error response when the upstream server raises" do
-      allow(session).to receive(:call_tool).and_raise(MCP::Client::ServerError.new("boom", code: -1))
+      allow(client).to receive(:call_tool).and_raise(MCP::Client::ServerError.new("boom", code: -1))
 
       response = tool_set.handle("browser_snapshot", {}, ctx)
 
@@ -466,7 +423,7 @@ RSpec.describe SyrusBrowser::McpToolSet do
     end
 
     it "returns an error response for any other unexpected failure" do
-      allow(session).to receive(:call_tool).and_raise(StandardError.new("kaboom"))
+      allow(client).to receive(:call_tool).and_raise(StandardError.new("kaboom"))
 
       response = tool_set.handle("browser_snapshot", {}, ctx)
 

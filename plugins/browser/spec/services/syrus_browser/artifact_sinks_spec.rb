@@ -63,8 +63,7 @@ RSpec.describe SyrusBrowser::ArtifactSinks do
     end
 
     it "never touches ChatMediaLibrary" do
-      expect(ChatMediaLibrary).not_to receive(:materialize_captured_image!)
-      described_class.new.capture(bytes: png_bytes, content_type: "image/png", title: "x")
+      expect { described_class.new.capture(bytes: png_bytes, content_type: "image/png", title: "x") }.not_to change(Document, :count)
     end
   end
 
@@ -72,11 +71,11 @@ RSpec.describe SyrusBrowser::ArtifactSinks do
     it "materializes a chat media Document via ChatMediaLibrary" do
       sink = described_class.new(chat_session)
 
-      expect(ChatMediaLibrary).to receive(:materialize_captured_image!).with(
-        chat_session, bytes: png_bytes, content_type: "image/png", title: "browser_screenshot capture"
-      )
+      document = sink.capture(bytes: png_bytes, content_type: "image/png", title: "browser_screenshot capture")
 
-      sink.capture(bytes: png_bytes, content_type: "image/png", title: "browser_screenshot capture")
+      expect(chat_session.chat_attachments.where(attachable: document)).to exist
+      expect(document).to have_attributes(title: "browser_screenshot capture", content_type: "image/png")
+      expect(document.file.download).to eq(png_bytes)
     end
 
     it "actually creates the Document + ChatAttachment end to end" do
@@ -91,8 +90,7 @@ RSpec.describe SyrusBrowser::ArtifactSinks do
     it "is a no-op when there is no chat session (defensive fallback)" do
       sink = described_class.new(nil)
 
-      expect(ChatMediaLibrary).not_to receive(:materialize_captured_image!)
-      expect(sink.capture(bytes: png_bytes, content_type: "image/png", title: "x")).to be_nil
+      expect { expect(sink.capture(bytes: png_bytes, content_type: "image/png", title: "x")).to be_nil }.not_to change(Document, :count)
     end
 
     it "stamps the runtime session's latest_frame_url/at when given a runtime_session" do

@@ -1,10 +1,14 @@
 require "rails_helper"
 
 RSpec.describe SyrusBrowser::SessionRegistry do
-  let(:fake_session) { instance_double(SyrusBrowser::Session, close: nil) }
+  let(:transports) { {} }
 
   before do
-    described_class.session_factory = ->(_run_id) { fake_session }
+    described_class.session_factory = lambda do |key|
+      transport = StringIO.new
+      transports[key] = transport
+      SyrusBrowser::Session.new(key, transport: transport)
+    end
   end
 
   after do
@@ -13,53 +17,42 @@ RSpec.describe SyrusBrowser::SessionRegistry do
 
   describe ".fetch" do
     it "spawns a session on first fetch for a run" do
-      expect(described_class.fetch(1)).to eq(fake_session)
+      expect(described_class.fetch(1)).to be_a(SyrusBrowser::Session)
+      expect(transports.fetch(1)).not_to be_closed
     end
 
     it "reuses the same session across calls for the same run" do
-      spawn_count = 0
-      described_class.session_factory = ->(_run_id) {
-        spawn_count += 1
-        fake_session
-      }
+      session = described_class.fetch(1)
 
-      described_class.fetch(1)
-      described_class.fetch(1)
-
-      expect(spawn_count).to eq(1)
+      expect(described_class.fetch(1)).to equal(session)
     end
 
     it "spawns a distinct session per run" do
-      other_session = instance_double(SyrusBrowser::Session, close: nil)
-      calls = { 1 => fake_session, 2 => other_session }
-      described_class.session_factory = ->(run_id) { calls.fetch(run_id) }
+      first = described_class.fetch(1)
+      second = described_class.fetch(2)
 
-      expect(described_class.fetch(1)).to eq(fake_session)
-      expect(described_class.fetch(2)).to eq(other_session)
+      expect(second).not_to equal(first)
+      expect(transports.fetch(2)).not_to equal(transports.fetch(1))
     end
   end
 
   describe ".kill" do
     it "closes and forgets the session for that run" do
       described_class.fetch(1)
+      described_class.fetch(2)
 
-      expect(fake_session).to have_received(:close).exactly(0).times
+      expect(transports.fetch(1)).not_to be_closed
       described_class.kill(1)
-      expect(fake_session).to have_received(:close)
+      expect(transports.fetch(1)).to be_closed
+      expect(transports.fetch(2)).not_to be_closed
     end
 
     it "spawns a fresh session on the next fetch after kill" do
-      spawn_count = 0
-      described_class.session_factory = ->(_run_id) {
-        spawn_count += 1
-        fake_session
-      }
-
-      described_class.fetch(1)
+      original = described_class.fetch(1)
       described_class.kill(1)
-      described_class.fetch(1)
 
-      expect(spawn_count).to eq(2)
+      expect(described_class.fetch(1)).not_to equal(original)
+      expect(transports.fetch(1)).not_to be_closed
     end
 
     it "is a no-op for a run with no session" do
@@ -69,25 +62,14 @@ RSpec.describe SyrusBrowser::SessionRegistry do
 
   describe ".kill_all" do
     it "closes every tracked session and clears the registry" do
-      session_a = instance_double(SyrusBrowser::Session, close: nil)
-      session_b = instance_double(SyrusBrowser::Session, close: nil)
-      calls = { 1 => session_a, 2 => session_b }
-      described_class.session_factory = ->(run_id) { calls.fetch(run_id) }
-
-      described_class.fetch(1)
-      described_class.fetch(2)
+      sessions = [ 1, 2 ].index_with { |key| described_class.fetch(key) }
       described_class.kill_all
 
-      expect(session_a).to have_received(:close)
-      expect(session_b).to have_received(:close)
-
-      spawn_count = 0
-      described_class.session_factory = ->(_run_id) {
-        spawn_count += 1
-        fake_session
-      }
-      described_class.fetch(1)
-      expect(spawn_count).to eq(1)
+      expect(transports.values).to all(be_closed)
+      sessions.each do |key, original|
+        expect(described_class.fetch(key)).not_to equal(original)
+        expect(transports.fetch(key)).not_to be_closed
+      end
     end
   end
 end

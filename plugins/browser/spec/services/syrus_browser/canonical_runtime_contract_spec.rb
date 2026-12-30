@@ -14,7 +14,7 @@ RSpec.describe "Browser canonical Runtime Session contract" do
 
     def stop
       @server.close
-      @thread.join(2)
+      raise "form fixture server never stopped" unless @thread.join(60)
     rescue IOError
       nil
     end
@@ -85,8 +85,8 @@ RSpec.describe "Browser canonical Runtime Session contract" do
     RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: chat_workspace,
       provider_key: "browser", display_name: "Browser", state: "running", primary: true)
   end
-  let(:job) { Factories.job(repository: repository, user: user) }
-  let(:run) { job.initial_run.tap { |value| value.step.update_column(:kind, "visual_review") } }
+  let(:job) { Factories.job_with_run(repository: repository, user: user, step_attrs: { kind: "visual_review" }) }
+  let(:run) { job.runs.sole }
   let(:run_runtime) do
     RuntimeSession.create!(repository: repository, job: job, workflow: run.workflow, run: run,
       workspace_ref: run_workspace, provider_key: "browser", display_name: "Browser", state: "running", primary: true)
@@ -101,11 +101,13 @@ RSpec.describe "Browser canonical Runtime Session contract" do
     # permission prompt. Keep authorization local instead of depending on a
     # preceding spec having disabled permission enforcement globally.
     allow(Permissions::Enforcement).to receive(:disabled?).and_return(true)
-    allow(Mcp::Tools).to receive(:run_from_context).with({ run_id: run.id }).and_return(run)
+    allow(MCP::Client).to receive(:new).and_call_original
     SyrusBrowser::SessionRegistry.session_factory = lambda do |session_key|
-      browser_sessions[session_key] = instance_double(SyrusBrowser::Session,
-        call_tool: { "result" => { "content" => [ { "type" => "text", "text" => "ok" } ] } },
-        close: nil)
+      transport = instance_spy(MCP::Client::Stdio)
+      client = instance_spy(MCP::Client, call_tool: { "result" => { "content" => [ { "type" => "text", "text" => "ok" } ] } })
+      allow(MCP::Client).to receive(:new).with(transport: transport).and_return(client)
+      browser_sessions[session_key] = client
+      SyrusBrowser::Session.new(session_key, transport: transport)
     end
     RuntimeControlLease.acquire!(runtime_session: chat_runtime, owner: "agent", mode: "input", reason: "acceptance flow")
     RuntimeControlLease.acquire!(runtime_session: run_runtime, owner: "agent", mode: "input", reason: "acceptance flow")
@@ -158,22 +160,14 @@ RSpec.describe "Browser canonical Runtime Session contract" do
     skip_without_real_browser_runtime!
     SyrusBrowser::SessionRegistry.reset!
     SyrusBrowser::SessionRegistry.session_factory = ->(session_key) { SyrusBrowser::Session.spawn_stdio(session_key) }
-    launcher = instance_double(Syrus::Host::PreviewProcessLauncher)
-    allow(Syrus::Host::PreviewProcessLauncher).to receive(:new).and_return(launcher)
 
     real_surfaces.each_value.with_index do |surface, index|
       runtime = surface.fetch(:runtime)
       log_path = File.join(runtime.workspace_ref, "preview.log")
       server = FormFixtureServer.new(log_path)
-      allow(launcher).to receive(:launch!).with(key: runtime.workspace_ref, port: server.port).and_return(
-        Syrus::Host::PreviewProcessLauncher::Result.new(pid: 101 + index, port: server.port,
-          url: "http://127.0.0.1:#{server.port}", reused: false)
-      )
-      source = double(log_paths: [ "preview.log" ])
-      allow(Syrus::Host::PreviewCommandSource).to receive(:new).with(runtime.workspace_ref).and_return(double(resolve: source))
-
-      expect(provider.start_session(runtime.workspace_ref, port: server.port)).to include(port: server.port)
+      File.write(File.join(runtime.workspace_ref, ".syrus.yml"), "preview:\n  start: npm run dev\n  logs: [preview.log]\n")
       Mcp::Tools::AgentPreviewRegistry.register(key: runtime.workspace_ref, pid: 101 + index, port: server.port)
+      expect(provider.start_session(runtime.workspace_ref, port: server.port)).to include(port: server.port)
       provider.launch(runtime.id, path: "/form")
       snapshot = provider.inspect(runtime.id)
       refs = refs_from(snapshot.fetch(:content))

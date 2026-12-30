@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../support/browser_workflow_steps"
 
 RSpec.describe Workflows::CodingHandoff do
+  include BrowserWorkflowSteps
   include ActiveJob::TestHelper
 
   let(:user) { Factories.user }
@@ -38,9 +40,7 @@ RSpec.describe Workflows::CodingHandoff do
       allow(AppSetting).to receive(:grade_max_iterations).and_return(5)
       workflow = described_class.instantiate(job: job)
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-        %w[ prepare grader_fanout grader_collect summarize test_plan pr_open ]
-      )
+      expect_workflow_steps(workflow, %w[ prepare grader_fanout grader_collect summarize test_plan pr_open ])
       expect(workflow.chain_template).to match([
         { "type" => "step", "kind" => "prepare" },
         { "type" => "retry_until", "max_iterations" => 5, "repair_first" => false,
@@ -52,7 +52,7 @@ RSpec.describe Workflows::CodingHandoff do
     end
 
     it "omits prepare when job has skip_prepare_reason" do
-      allow(job).to receive(:skip_prepare?).and_return(true)
+      job.update!(skip_prepare: true)
       kinds = described_class.steps_for(job)
       expect(kinds).not_to include("prepare")
       expect(kinds.first).to be_a(Workflows::RetryUntil)
@@ -83,10 +83,8 @@ RSpec.describe Workflows::CodingHandoff do
         allow(AppSetting).to receive(:grade_max_iterations).and_return(5)
         workflow = described_class.instantiate(job: job)
 
-        expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-          %w[ prepare adversarial_review grader_fanout grader_collect summarize test_plan pr_open ]
-        )
-        expect(workflow.steps.where(kind: "coding_handoff_fix").count).to eq(0)
+        expect_workflow_steps(workflow, %w[ prepare adversarial_review grader_fanout grader_collect summarize test_plan pr_open ])
+        expect(workflow.steps.where(kind: "coding_handoff_fix")).to be_empty
         expect(workflow.chain_template).to include(
           { "type" => "loop", "max_iterations" => 2, "steps" => %w[ coding_handoff_fix adversarial_review ] }
         )
@@ -104,9 +102,7 @@ RSpec.describe Workflows::CodingHandoff do
         allow(AppSetting).to receive(:grade_max_iterations).and_return(5)
         workflow = described_class.instantiate(job: job)
 
-        expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-          %w[ prepare visual_review grader_fanout grader_collect summarize test_plan pr_open ]
-        )
+        expect_workflow_steps(workflow, %w[ prepare visual_review grader_fanout grader_collect summarize test_plan pr_open ])
       end
 
       context "and adversarial review is also enabled" do
@@ -119,9 +115,7 @@ RSpec.describe Workflows::CodingHandoff do
         it "places the visual_review loop after the adversarial_review loop and before the grader retry chain" do
           workflow = described_class.instantiate(job: job)
 
-          expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-            %w[ prepare adversarial_review visual_review grader_fanout grader_collect summarize test_plan pr_open ]
-          )
+          expect_workflow_steps(workflow, %w[ prepare adversarial_review visual_review grader_fanout grader_collect summarize test_plan pr_open ])
         end
       end
     end
@@ -181,18 +175,17 @@ RSpec.describe Workflows::CodingHandoff do
     end
 
     it "keeps linked_chat_id available while reporting success and clears it afterward" do
-      allow(GraderChatReporter).to receive(:report_success) do |workflow:, chat:|
-        expect(workflow.job.reload.linked_chat_id).to eq(chat.id)
-      end
-      allow(ChatCodingWorkspaceReclaimJob).to receive(:perform_later) do |chat_id|
-        expect(chat_id).to eq(chat.id)
+      allow(GraderChatReporter).to receive(:report_success).and_wrap_original do |report, **options|
         expect(job.reload.linked_chat_id).to eq(chat.id)
+        report.call(**options)
+      end
+      allow(ChatCodingWorkspaceReclaimJob).to receive(:perform_later).and_wrap_original do |enqueue, *args|
+        expect(job.reload.linked_chat_id).to eq(chat.id)
+        enqueue.call(*args)
       end
 
-      described_class.after_success(workflow)
-
-      expect(GraderChatReporter).to have_received(:report_success).with(workflow: workflow, chat: chat)
-      expect(ChatCodingWorkspaceReclaimJob).to have_received(:perform_later).with(chat.id)
+      expect { described_class.after_success(workflow) }.to have_enqueued_job(ChatCodingWorkspaceReclaimJob).with(chat.id)
+      expect(chat.messages.where(role: "system").map(&:content)).to include(include("source" => "grader_report"))
       expect(job.reload.linked_chat_id).to be_nil
     end
 
@@ -255,13 +248,15 @@ RSpec.describe Workflows::CodingHandoff do
       end
 
       it "posts a passive failure report to the originating chat" do
-        expect(ChatQueuedMessagePromoter).not_to receive(:deliver_one_if_idle!)
+        queued = chat.chat_queued_messages.create!(content: { "text" => "Continue the discussion" })
 
         expect {
           described_class.after_fail(workflow)
         }.to change { chat.messages.where(role: "system").count }.by(1)
           .and change { chat.chat_queued_messages.count }.by(0)
 
+        expect(queued.reload.delivered_at).to be_nil
+        expect(chat.reload).not_to be_turn_in_flight
         msg = chat.messages.where(role: "system").last
         expect(msg.content["source"]).to eq("grader_report")
         expect(msg.content["text"]).to include("no chat-agent action is required")
