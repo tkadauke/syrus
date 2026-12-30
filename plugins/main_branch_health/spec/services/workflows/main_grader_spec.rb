@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/unpaused_main_health_transitions"
 
 RSpec.describe Workflows::MainGrader do
   include ActiveJob::TestHelper
@@ -174,16 +175,7 @@ RSpec.describe Workflows::MainGrader do
       expect(Notification.where(user: user, kind: "main_recovered")).to be_present
     end
 
-    it "does not supersede a preflight repair when health is unchanged" do
-      repository.update!(grader_health: "healthy", ci_health: "healthy")
-      repair = Factories.job_record(repository: repository, kind: "direct", issue_number: nil,
-                                    system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR, issue_title: Job::MAIN_BRANCH_REPAIR_TITLE)
-      Workflows::MainBranchRepair.instantiate(job: repair)
-
-      described_class.after_success(workflow)
-
-      expect(repair.reload).not_to be_closed
-    end
+    it_behaves_like "unpaused main health transitions"
 
     it "keeps landing paused when graders recover while CI remains unknown" do
       repository.update!(landing_paused: true, grader_health: "unknown", ci_health: "unknown")
