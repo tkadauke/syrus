@@ -301,6 +301,11 @@ class Workflow < ApplicationRecord
   # runs immediately. If the process dies before it runs, the workspace prune
   # job removes the directory as it does any incomplete cleanup.
   def cleanup_workspace_after_commit!
+    # A break-glass tool commits before the repair is validated. Its inverse
+    # can reopen this Workflow but cannot recreate a deleted checkout. Leave
+    # terminal workspaces to the prune job, which rechecks eligibility.
+    return if StateTransition.current_reason_metadata[:break_glass_run]
+
     ActiveRecord.after_all_transactions_commit do
       cleanup_workspace!
     rescue StandardError => e

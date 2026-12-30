@@ -70,9 +70,7 @@ module BreakGlass
           check_scope!(workflow, unit)
           before = snapshot
           BreakGlassEffect.record!(run:, subject:, tool: self.class.tool_name, before:, inverse: before) do
-            apply!
-            subject.reload(lock: true)
-            snapshot
+            apply_and_snapshot!(before)
           end
         end
       end
@@ -83,6 +81,12 @@ module BreakGlass
 
       def holder = subject
       def snapshot = subject.slice(:state)
+
+      def apply_and_snapshot!(_before)
+        apply!
+        subject.reload(lock: true)
+        snapshot
+      end
 
       # JSON's default millisecond precision loses part of database timestamps.
       def projection(record, *columns)
@@ -181,6 +185,21 @@ module BreakGlass
 
       private
 
+      # AASM callbacks can save more than once, so saved_changes only sees
+      # part of the event. Compare the two locked reads and extend the journal
+      # in place before record! persists it. Keep unrelated data out of both
+      # projections. Audit timestamps and revision counters must never rewind.
+      def apply_and_snapshot!(before)
+        original = subject.attributes.deep_dup
+        after = super
+        current = subject.attributes
+        changed = subject.class.column_names.select do |column|
+          column != "updated_at" && column != "entity_revision" && original[column] != current[column]
+        end
+        before.merge!(projection(original, *changed))
+        after.merge!(projection(current, *changed))
+      end
+
       def apply!(**options)
         event = args.fetch(:event)
         raise Refused.new(:unknown_event) unless self.class.events.include?(event)
@@ -194,11 +213,6 @@ module BreakGlass
       transition Job, JobStateRepair::ForceTransition::ALLOWED_EVENTS
 
       private
-
-      def snapshot
-        projection(subject, :state, :approved_at, :approved_via, :approved_by_user_id, :approval_evidence,
-          :approval_withdrawn_at, :landing_failure_reason)
-      end
 
       def apply!
         event = args.fetch(:event)
