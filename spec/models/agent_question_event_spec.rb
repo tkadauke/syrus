@@ -19,7 +19,6 @@ RSpec.describe AgentQuestionEvent do
   it "records asked, answered, withdrawn, and timed-out domain events" do
     run = Factories.job.initial_run
     asked = AgentQuestion.create!(run: run, questions: [ { "question" => "Path?", "options" => nil, "multiple" => false } ], defaults: [ "Careful" ], asked_at: Time.current)
-    allow(AgentQuestions::Resume).to receive(:call)
     asked.answer!(answers: [ "Fast" ], answered_by: run.user, source: "web")
 
     withdrawn = AgentQuestion.create!(run: run, questions: [ { "question" => "Scope?", "options" => nil, "multiple" => false } ], defaults: [ "Small" ], asked_at: Time.current)

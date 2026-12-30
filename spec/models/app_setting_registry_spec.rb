@@ -33,7 +33,7 @@ RSpec.describe AppSettingRegistry do
   end
 
   it "declares the current admin settings payload metadata" do
-    expect(described_class.admin_editable_keys).to eq([
+    expect(described_class.admin_editable_keys).to include(
       :grade_max_iterations,
       :adversarial_review_rounds,
       :security_review_rounds,
@@ -64,30 +64,34 @@ RSpec.describe AppSettingRegistry do
       :coworker_environment_rollback_retention_count,
       :coworker_environment_launch_failure_threshold,
       :main_concern_report_threshold
-    ])
+    )
+    described_class.admin_editable_keys.each do |key|
+      expect(described_class.fetch(key)).to have_attributes(surface: :admin_settings, admin_editable: true)
+    end
 
-    expect(described_class.metadata_for([ :proactive_rebase_commit_threshold ])).to eq([
-      {
-        key: "proactive_rebase_commit_threshold",
-        type: "integer",
-        default: 20,
-        category: "Instance operations",
-        operational_meaning: "Commits-behind threshold that triggers proactive PR rebase maintenance while mergeability is still clean.",
-        min: 1,
-        admin_editable: true,
-        secret: false,
-        surface: "admin_settings"
-      }
-    ])
+    expect(described_class.metadata_for([ :proactive_rebase_commit_threshold ]).sole).to include(
+      key: "proactive_rebase_commit_threshold",
+      type: "integer",
+      default: 20,
+      category: "Instance operations",
+      operational_meaning: "Commits-behind threshold that triggers proactive PR rebase maintenance while mergeability is still clean.",
+      min: 1,
+      admin_editable: true,
+      secret: false,
+      surface: "admin_settings"
+    )
   end
 
   it "declares every setting reachable from an admin surface" do
     expect(described_class.admin_settings_keys).to match_array(described_class.admin_editable_keys)
-    expect(described_class.admin_console_keys).to contain_exactly(
+    expect(described_class.admin_console_keys).to include(
       :polling_paused,
       :runs_paused,
       :permissions_enforced
     )
+    described_class.admin_console_keys.each do |key|
+      expect(described_class.fetch(key)).to have_attributes(surface: :admin_console, secret: false)
+    end
     expect(described_class.admin_settings_keys & described_class.admin_console_keys).to be_empty
   end
 

@@ -5,9 +5,9 @@ RSpec.describe Feature, type: :model do
     feature = Feature.new
 
     expect(feature).not_to be_valid
-    expect(feature.errors[:slug]).to include("can't be blank")
-    expect(feature.errors[:category]).to include("can't be blank")
-    expect(feature.errors[:name]).to include("can't be blank")
+    expect(feature.errors.where(:slug, :blank)).to be_present
+    expect(feature.errors.where(:category, :blank)).to be_present
+    expect(feature.errors.where(:name, :blank)).to be_present
   end
 
   it "requires unique slugs" do
@@ -16,7 +16,7 @@ RSpec.describe Feature, type: :model do
     duplicate = Feature.new(slug: "v2_sidebar", category: "Navigation", name: "Duplicate")
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:slug]).to include("has already been taken")
+    expect(duplicate.errors.where(:slug, :taken)).to be_present
   end
 
   describe "custom-environment enablement" do
@@ -25,16 +25,15 @@ RSpec.describe Feature, type: :model do
         slug: "coworker_custom_environments", category: "Labs",
         name: "Coworker custom environments", enabled: false
       )
-      allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
-        { healthy: true, checks: [] },
-        { healthy: false, checks: [ { key: "worker", healthy: false, message: "offline" } ] }
-      )
+      readiness = { healthy: true, checks: [] }
+      allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call) { readiness }
 
       expect(feature.update(enabled: true)).to be(true)
       expect(feature.update(enabled: false)).to be(true)
+      readiness = { healthy: false, checks: [ { key: "worker", healthy: false, message: "offline" } ] }
       expect(feature.update(enabled: true)).to be(false)
       expect(feature.errors.where(:enabled, :prerequisites_unhealthy)).to be_present
-      expect(Features::CoworkerCustomEnvironmentsReadiness).to have_received(:call).twice
+      expect(feature.reload).not_to be_enabled
     end
 
     it "selects behavior again when the slug changes" do
@@ -63,27 +62,29 @@ RSpec.describe Feature, type: :model do
     end
 
     it "memoizes lookups in Current for the request duration" do
-      Feature.create!(slug: "memoized_feature", category: "Example", name: "Memoized", enabled: true)
+      feature = Feature.create!(slug: "memoized_feature", category: "Example", name: "Memoized", enabled: true)
       Current.feature_enabled_cache = {}
 
-      expect(Feature).to receive(:pluck).with(:slug, :enabled, :experimental).once.and_call_original
-
       expect(Feature.enabled?("memoized_feature")).to be true
+      feature.update_column(:enabled, false)
       expect(Feature.enabled?(:memoized_feature)).to be true
+      Current.reset
+      expect(Feature.enabled?(:memoized_feature)).to be false
     end
 
     it "reuses a short process cache across Current resets" do
       previous_ttl = Feature.process_cache_ttl
       Feature.process_cache_ttl = 60.seconds
-      Feature.create!(slug: "process_cached_feature", category: "Example", name: "Process cached", enabled: true)
-
-      expect(Feature).to receive(:pluck).with(:slug, :enabled, :experimental).once.and_call_original
+      feature = Feature.create!(slug: "process_cached_feature", category: "Example", name: "Process cached", enabled: true)
 
       Current.reset
       expect(Feature.enabled?("process_cached_feature")).to be true
+      feature.update_column(:enabled, false)
 
       Current.reset
       expect(Feature.enabled?("process_cached_feature")).to be true
+      Feature.clear_enabled_cache!
+      expect(Feature.enabled?("process_cached_feature")).to be false
     ensure
       Feature.process_cache_ttl = previous_ttl
       Feature.clear_enabled_cache!
