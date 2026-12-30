@@ -172,8 +172,8 @@ associations:
   - MergeTrain.jobs has_many {"through":"members"}
   - MergeTrain.members has_many {"class_name":"MergeTrainMember"}
   - MobileDevice.live_activities has_many {}
-  - Monitors::Incident.investigation has_one {"class_name":"Monitors::Investigation","foreign_key":"incident_id"}
-  - Monitors::Monitor.incidents has_many {"class_name":"Monitors::Incident","foreign_key":"monitor_id"}
+  - Monitors::Failure.investigation has_one {"class_name":"Monitors::Investigation","foreign_key":"incident_id"}
+  - Monitors::Monitor.failures has_many {"class_name":"Monitors::Failure","foreign_key":"monitor_id"}
   - Monitors::Monitor.runs has_many {"class_name":"Monitors::Run","foreign_key":"monitor_id"}
   - Monitors::Monitor.versions has_many {"class_name":"Monitors::MonitorVersion","foreign_key":"monitor_id"}
   - Monitors::Run.step_results has_many {"class_name":"Monitors::StepResult","foreign_key":"run_id"}
@@ -629,7 +629,7 @@ optional_attributes:
   - mcp_startup_phase_events app_revision(varchar) hostname(varchar) pid(INTEGER) provider(varchar) server_name(varchar) tier(varchar)
   - mcp_tool_usages backtrace_excerpt(TEXT) completed_at(datetime(6)) error_class(varchar) error_message_summary(varchar(512)) input_bytes(INTEGER) provider(varchar) result_bytes(INTEGER) server_name(varchar) started_at(datetime(6))
   - memory_purge_operations completed_at(datetime(6)) last_error(TEXT) overridden_at(datetime(6)) override_reason(TEXT)
-  - merge_train_members reason(varchar(500))
+  - merge_train_members head_sha(varchar) reason(varchar(500))
   - merge_trains branch_cleanup_attempted_at(datetime(6)) branch_deleted_at(datetime(6)) failure_code(varchar) failure_reason(varchar(500)) finished_at(datetime(6)) integration_branch(varchar) integration_sha(varchar)
   - metric_counter_contributors last_error(varchar(500)) last_error_at(datetime(6)) last_success_at(datetime(6))
   - metric_counter_totals labels(json)
@@ -646,7 +646,7 @@ optional_attributes:
   - monitors_shared_modules description(varchar)
   - monitors_step_results started_at(datetime(6))
   - monitors_targets observed_revision(varchar) observed_revision_at(datetime(6)) revision_source(json)
-  - mysql_connections credentials(TEXT) default_database(varchar)
+  - mysql_connections credentials(TEXT) default_database(varchar) default_schema(varchar) search_path(json)
   - mysql_query_audits duration_ms(INTEGER) error_message(TEXT) row_count(INTEGER)
   - notifications pr_url(varchar) read_at(datetime(6)) target_path(varchar)
   - observability_event_filings issue_url(TEXT)

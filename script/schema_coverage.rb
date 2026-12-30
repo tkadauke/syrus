@@ -132,6 +132,10 @@ class SchemaCoverage
     if model.respond_to?(:aasm)
       @rules.domain(table, model.aasm.attribute_name.to_s, model.aasm.states.map { |state| state.name.to_s }, "#{model.name}.aasm")
     end
+    # A scoped subclass can narrow the domain for its own rows only.
+    # DatabaseProfile, for example, also stores non-MySQL profiles.
+    return if model.base_class != model && model.base_class.table_name == table && model.default_scopes?
+
     model.validators.grep(ActiveModel::Validations::InclusionValidator).each do |validator|
       next if validator.options.keys.intersect?(%i[if unless on])
       values = validator.options[:in]

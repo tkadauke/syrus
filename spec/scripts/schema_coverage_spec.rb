@@ -127,6 +127,18 @@ RSpec.describe SchemaCoverage do
     expect { generator.generate }.to raise_error("Unclassified table items")
   end
 
+  it "uses the shared profile domain even when a scoped subclass accepts only MySQL" do
+    file = File.expand_path("../../db/invariant_candidates/sqlite.json", __dir__)
+    candidate = JSON.parse(File.read(file)).fetch("rules").find { |rule| rule.fetch("id") == "mysql_connections_domain_engine" }
+    db.execute_batch(<<~SQL)
+      CREATE TABLE mysql_connections (id INTEGER, engine TEXT);
+      INSERT INTO mysql_connections VALUES (1, 'mysql'), (2, 'postgresql'), (3, 'unknown');
+    SQL
+    expect(db.execute(candidate.fetch("sql"))).to eq([ [ 3 ] ])
+  ensure
+    db.close
+  end
+
   it "links every committed candidate to classified evidence and keeps releases separate" do
     root = File.expand_path("../../db/invariant_candidates", __dir__)
     coverage = JSON.parse(File.read("#{root}/coverage.json"))
