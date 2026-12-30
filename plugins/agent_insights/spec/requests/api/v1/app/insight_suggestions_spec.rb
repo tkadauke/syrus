@@ -779,7 +779,7 @@ RSpec.describe "App API insight suggestions", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
-    it "soft-deletes the target memory when accepting a remove_memory suggestion" do
+    def create_removal_suggestion
       memory = ::AgentMemory::Entry.create!(
         user: user,
         kind: "project_fact",
@@ -787,12 +787,29 @@ RSpec.describe "App API insight suggestions", type: :request do
         scope_id: repository.id,
         content: "Old bug still exists."
       )
-      suggestion = create_suggestion(
+      create_suggestion(
         proposal_type: "remove_memory",
         target_memory: memory,
         stale_memory_text: memory.content,
         stale_memory_evidence: "Current specs cover the fixed path."
       )
+    end
+
+    it "tells the user whether acceptance removed the memory or it was already gone" do
+      active = create_removal_suggestion
+      obsolete = create_removal_suggestion
+      obsolete.target_memory.soft_delete_by!(user)
+
+      patch "/api/v1/app/insight_suggestions/#{active.id}", params: { action_type: "accept" }, as: :json
+      expect(parse_body.fetch("message")).to eq("Memory removed and suggestion accepted.")
+
+      patch "/api/v1/app/insight_suggestions/#{obsolete.id}", params: { action_type: "accept" }, as: :json
+      expect(parse_body.fetch("message")).to eq("Memory was already removed and suggestion accepted.")
+    end
+
+    it "soft-deletes the target memory when accepting a remove_memory suggestion" do
+      suggestion = create_removal_suggestion
+      memory = suggestion.target_memory
 
       expect {
         patch "/api/v1/app/insight_suggestions/#{suggestion.id}",
@@ -808,19 +825,8 @@ RSpec.describe "App API insight suggestions", type: :request do
     end
 
     it "accepts a remove_memory suggestion when the target memory was already deleted" do
-      memory = ::AgentMemory::Entry.create!(
-        user: user,
-        kind: "project_fact",
-        scope: "repository",
-        scope_id: repository.id,
-        content: "Already gone."
-      )
-      suggestion = create_suggestion(
-        proposal_type: "remove_memory",
-        target_memory: memory,
-        stale_memory_text: memory.content,
-        stale_memory_evidence: "Current code disagrees with this memory."
-      )
+      suggestion = create_removal_suggestion
+      memory = suggestion.target_memory
       memory.soft_delete_by!(user)
 
       expect {
