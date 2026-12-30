@@ -230,12 +230,12 @@ RSpec.describe "API: /api/v1/app/admin/settings", type: :request do
     expect(parse_body.dig("settings", "workflow_admission_control_enabled")).to be true
     expect(parse_body.dig("settings", "workflow_admission_policy")).to eq("whole_workflow")
 
-    expect(WorkflowAdmissionControlWakeup).to receive(:call)
     expect {
       patch "/api/v1/app/admin/settings", params: {
         app_setting: { workflow_admission_control_enabled: false }
       }
     }.to change { AdminAction.where(action: "disable_workflow_admission_control").count }.by(1)
+      .and have_enqueued_job(LandingQueueProcessorJob)
 
     expect(response).to have_http_status(:ok)
     setting = AppSetting.current.reload
@@ -248,16 +248,15 @@ RSpec.describe "API: /api/v1/app/admin/settings", type: :request do
   it "audits enabling workflow admission control" do
     sign_in_as(admin)
     AppSetting.current.update!(workflow_admission_control_enabled: false)
-    allow(WorkflowAdmissionControlWakeup).to receive(:call)
 
     expect {
       patch "/api/v1/app/admin/settings", params: {
         app_setting: { workflow_admission_control_enabled: true }
       }
     }.to change { AdminAction.where(action: "enable_workflow_admission_control").count }.by(1)
+      .and have_enqueued_job(LandingQueueProcessorJob)
 
     expect(AppSetting.current.reload.workflow_admission_control_enabled).to be true
-    expect(WorkflowAdmissionControlWakeup).to have_received(:call)
   end
 
   it "updates workflow admission policy without treating it as a kill-switch audit" do

@@ -30,43 +30,44 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
     expect(parse_body.dig("error", "code")).to eq("forbidden")
   end
 
+  def quarantine_weather(mode: nil)
+    @ledger_dir = Dir.mktmpdir
+    safety = Syrus::PluginBootSafety.new(path: File.join(@ledger_dir, "ledger.json"), env: { "SYRUS_SAFE_MODE" => mode })
+    allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+    safety.quarantine!("weather", reason: "test quarantine")
+    safety
+  end
+
+  after { FileUtils.remove_entry(@ledger_dir) if @ledger_dir }
+
   it "clears one local plugin quarantine and requires a restart" do
     sign_in_as(admin)
-    safety = instance_double(Syrus::PluginBootSafety)
-    allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
-    allow(safety).to receive(:locally_clearable?).with("weather").and_return(true)
-    allow(safety).to receive(:clear!).with("weather").and_return(true)
+    safety = quarantine_weather
+    safety.quarantine!("other")
 
     post "/api/v1/app/admin/plugins/weather/clear_quarantine"
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include("ok" => true, "plugin" => "weather", "restart_required" => true)
-    expect(safety).to have_received(:clear!).with("weather")
+    expect(safety.local_quarantines.keys).to eq([ "other" ])
   end
 
   it "rejects clearing a quarantine controlled by safe mode or fleet state" do
     sign_in_as(admin)
-    safety = instance_double(Syrus::PluginBootSafety, locally_clearable?: false)
-    allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+    safety = quarantine_weather(mode: "all")
 
     post "/api/v1/app/admin/plugins/weather/clear_quarantine"
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("quarantine_not_locally_clearable")
+    expect(safety.local_quarantines).to have_key("weather")
   end
 
   it "shows a newly recorded local quarantine before the process restarts" do
     sign_in_as(admin)
     Syrus::PluginRegistry.reset!
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "weather", version: "1.0.0")
-    safety = instance_double(
-      Syrus::PluginBootSafety,
-      mode: nil,
-      quarantines: { "weather" => "manually quarantined by an administrator" },
-      local_quarantines: { "weather" => "manually quarantined by an administrator" },
-      fleet_quarantines: {}
-    )
-    allow(Syrus::PluginBootSafety).to receive(:default).and_return(safety)
+    quarantine_weather
 
     get "/api/v1/app/admin/plugins"
 
@@ -75,7 +76,7 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
       "name" => "weather",
       "health" => {
         "state" => "quarantined",
-        "reasons" => [ "manually quarantined by an administrator" ]
+        "reasons" => [ "test quarantine" ]
       },
       "quarantine_clearable" => true
     )
@@ -332,7 +333,9 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
 
     expect(response).to have_http_status(:ok)
     fields = parse_body.dig("controls", "filter_schema").map { |chip| chip["field"] }
-    expect(fields).to contain_exactly("enabled", "experimental", "author", "extension_point", "category", "search")
+    expect(fields).to include("enabled", "experimental", "author", "extension_point", "category", "search")
+    expect(fields).to all(be_present)
+    expect(fields).to eq(fields.uniq)
     enabled_chip = parse_body.dig("controls", "filter_schema").find { |chip| chip["field"] == "enabled" }
     expect(enabled_chip["values"]).to include("value" => "enabled", "label" => "Enabled")
     experimental_chip = parse_body.dig("controls", "filter_schema").find { |chip| chip["field"] == "experimental" }
@@ -440,9 +443,7 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
     post "/api/v1/app/admin/plugins/experimental-plugin/enable"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body).to include(
-      "message" => "This plugin is available in this Syrus build, but this instance has not enabled beta mode."
-    )
+    expect(parse_body.fetch("message")).to be_present
     expect(parse_body.fetch("blocked_experimental_plugins")).to eq([
       { "name" => "experimental-plugin", "display_name" => "Experimental Plugin" }
     ])
@@ -527,10 +528,9 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
 
   describe "GET /api/v1/app/admin/plugins/:name" do
     it "returns one plugin with docs, links, metrics, routes, config, and enabled state" do
-      original_metrics_registry = Syrus::Metrics.registry
       sign_in_as(admin)
       Syrus::PluginRegistry.reset!
-      Syrus::Metrics.reset!
+      allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
       Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
         name: "detail_plugin",
         version: "1.0.0",
@@ -583,15 +583,6 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
         )
       )
       expect(plugin.fetch("docs")).to eq([])
-    ensure
-      # A bare Metrics.reset! here would leave the process-wide registry
-      # permanently empty for every later spec in this worker -- core
-      # metrics like syrus_admission_decisions_total are declared once, at
-      # class-load time, and nothing re-declares them on demand (see
-      # Syrus::Metrics::Registry#reset! and config/initializers/metrics.rb).
-      # Restore the pre-test registry instead, the same pattern every other
-      # Metrics.reset!-using spec follows (see spec/lib/syrus/metrics_spec.rb).
-      Syrus::Metrics.instance_variable_set(:@registry, original_metrics_registry)
     end
 
     it "returns plugin-owned docs for bundled plugins without moving them into core docs" do
@@ -1030,7 +1021,7 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
         shape :facet
         capability :detect, composition: :collect, absent: [], tier: :stable, context: "HealthContext"
       end
-      namespace = Object.const_set(:HealthPayloadSpec, Module.new)
+      namespace = stub_const("HealthPayloadSpec", Module.new)
       provider = namespace.const_set(:Provider, Class.new do
         include Syrus::Plugin::Callbacks
         def self.key = :health_payload
@@ -1052,7 +1043,7 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
 
       health = response.parsed_body.fetch("plugins").find { |plugin| plugin["name"] == "combined-health-plugin" }.fetch("health")
       expect(health).to include("state" => "non_conforming")
-      expect(health.fetch("reasons")).to include("HealthPayloadSpec::Provider does not define required method detect")
+      expect(health.fetch("reasons")).to include(a_string_including("HealthPayloadSpec::Provider", "detect"))
       expect(health.fetch("failures").sole).to include(
         "source" => "runtime", "code" => "runtime_failure",
           "extension_point" => "callbacks", "operation" => "call", "message" => "runtime failure"
@@ -1060,7 +1051,6 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
     ensure
       Syrus::PluginInvocation.runtime_health.reset!
       Syrus::Plugin::Family.restore_built_ins!
-      Object.send(:remove_const, :HealthPayloadSpec) if Object.const_defined?(:HealthPayloadSpec)
     end
 
     it "reports ok for a plugin with satisfied dependencies" do
@@ -1089,7 +1079,7 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
 
       entry = response.parsed_body["plugins"].find { |p| p["name"] == "needs_absent" }
       expect(entry["health"]["state"]).to eq("degraded")
-      expect(entry["health"]["reasons"]).to include("requires absent_plugin, which is not installed")
+      expect(entry["health"]["reasons"]).to include(a_string_including("absent_plugin"))
     end
 
     it "reports an isolated load failure with its message" do

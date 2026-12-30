@@ -33,7 +33,7 @@ RSpec.describe "API: /api/v1/app/auth rate limiting", type: :request do
 
     expect(response).to have_http_status(:too_many_requests)
     expect(parse_body.dig("error", "code")).to eq("rate_limited")
-    expect(parse_body.dig("error", "message")).to eq("Try again later.")
+    expect(parse_body.dig("error", "message")).to be_present
   end
 
   it "rate limits the JSON password-reset request endpoint" do

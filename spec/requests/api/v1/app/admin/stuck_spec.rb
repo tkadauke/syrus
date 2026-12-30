@@ -5,6 +5,8 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
     JSON.parse(response.body)
   end
 
+  before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
+
   let(:admin) { Factories.user }
   let(:non_admin) do
     admin
@@ -70,7 +72,7 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
   it "uses a fresh stuck snapshot instead of recomputing the reconciler on normal page loads" do
     sign_in_as(admin)
-    snapshot = Admin::StuckItemsCache::Snapshot.new(
+    snapshot = Admin::StuckItemsCache.write(
       items: [ {
         "kind" => "cached_stuck_item",
         "severity" => "warn",
@@ -82,10 +84,9 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
       } ],
       captured_at: Time.current
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(snapshot)
-    expect(Admin::StuckItems).not_to receive(:all)
+    metrics = capture_performance_budget { get "/api/v1/app/admin/stuck", params: { include_diagnostics: true } }
 
-    get "/api/v1/app/admin/stuck", params: { include_diagnostics: true }
+    expect(metrics.fetch(:queries).grep(/FROM ["\x60]?(runs|workflows|work_units)\b/i)).to be_empty
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["items"]).to eq(snapshot.items)
@@ -95,29 +96,27 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
   it "refreshes an expired snapshot before evaluating its conditional GET" do
     sign_in_as(admin)
     captured_at = Time.current
-    Admin::StuckItemsCache.write(items: [], captured_at: captured_at, force: true)
+    Admin::StuckItemsCache.write(items: [ { "kind" => "expired" } ], captured_at: captured_at, force: true)
 
     get "/api/v1/app/admin/stuck"
     etag = response.headers.fetch("ETag")
 
     travel_to(captured_at + Admin::StuckItemsCache::STALE_AFTER + 1.second) do
-      expect(Admin::StuckItems).to receive(:all).and_return([])
-
       get "/api/v1/app/admin/stuck", headers: { "If-None-Match" => etag }
     end
 
     expect(response).to have_http_status(:ok)
     expect(response.headers.fetch("ETag")).not_to eq(etag)
+    expect(parse_body.fetch("items")).to be_empty
     expect(Time.iso8601(parse_body.dig("snapshot", "captured_at"))).to be > captured_at
   end
 
   it "paginates stuck items 50 at a time" do
     sign_in_as(admin)
-    snapshot = Admin::StuckItemsCache::Snapshot.new(
+    Admin::StuckItemsCache.write(
       items: 51.times.map { |index| { "kind" => "cached_stuck_item", "ordinal" => index + 1 } },
       captured_at: Time.current
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(snapshot)
 
     get "/api/v1/app/admin/stuck", params: { page: 2 }
 
@@ -139,7 +138,7 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
   it "filters and sorts cached stuck items before pagination" do
     sign_in_as(admin)
-    snapshot = Admin::StuckItemsCache::Snapshot.new(
+    Admin::StuckItemsCache.write(
       items: [
         { "kind" => "stale_run", "severity" => "warn", "attention_state" => "waiting", "detail" => "later", "age_label" => "2m", "run_id" => 2, "workflow_id" => nil, "job_id" => nil },
         { "kind" => "stale_run", "severity" => "alarm", "attention_state" => "auto_repairable", "detail" => "earlier", "age_label" => "1m", "run_id" => 1, "workflow_id" => nil, "job_id" => nil },
@@ -147,7 +146,6 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
       ],
       captured_at: Time.current
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(snapshot)
     q = Filters::QueryParam.encode("and" => [ { "field" => "kind", "op" => "is", "value" => "stale_run" } ])
 
     get "/api/v1/app/admin/stuck", params: { q: q, sort: "severity", direction: "asc" }
@@ -162,7 +160,7 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
   it "filters cached stuck items by status using the serialized attention state" do
     sign_in_as(admin)
-    snapshot = Admin::StuckItemsCache::Snapshot.new(
+    Admin::StuckItemsCache.write(
       items: [
         { "kind" => "stale_run", "severity" => "warn", "attention_state" => "waiting", "detail" => "later", "age_label" => "2m", "run_id" => 2, "workflow_id" => nil, "job_id" => nil },
         { "kind" => "stale_run", "severity" => "alarm", "attention_state" => "auto_repairable", "detail" => "earlier", "age_label" => "1m", "run_id" => 1, "workflow_id" => nil, "job_id" => nil },
@@ -170,7 +168,6 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
       ],
       captured_at: Time.current
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(snapshot)
     q = Filters::QueryParam.encode("and" => [ { "field" => "status", "op" => "is", "value" => "waiting" } ])
 
     get "/api/v1/app/admin/stuck", params: { q: q }
@@ -183,7 +180,7 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
   it "sorts cached stuck item ages by seconds instead of age label text" do
     sign_in_as(admin)
-    snapshot = Admin::StuckItemsCache::Snapshot.new(
+    Admin::StuckItemsCache.write(
       items: [
         { "kind" => "day_old", "severity" => "warn", "attention_state" => "waiting", "age_label" => "1d", "age_seconds" => 1.day.to_i, "run_id" => 1 },
         { "kind" => "hour_old", "severity" => "warn", "attention_state" => "waiting", "age_label" => "2h", "age_seconds" => 2.hours.to_i, "run_id" => 2 },
@@ -193,7 +190,6 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
       ],
       captured_at: Time.current
     )
-    allow(Admin::StuckItemsCache).to receive(:read).and_return(snapshot)
 
     get "/api/v1/app/admin/stuck", params: { sort: "age", direction: "asc" }
 

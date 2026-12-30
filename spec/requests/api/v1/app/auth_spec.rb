@@ -289,7 +289,8 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     }.not_to change(User, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Email address has already been taken")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(parse_body.dig("error", "message")).to include(User.human_attribute_name(:email_address), I18n.t("errors.messages.taken"))
   end
 
   it "rejects a blank email address" do
@@ -302,7 +303,8 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Email address can't be blank")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(parse_body.dig("error", "message")).to include(User.human_attribute_name(:email_address), I18n.t("errors.messages.blank"))
   end
 
   it "rejects a malformed email address" do
@@ -315,7 +317,8 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Email address is invalid")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(parse_body.dig("error", "message")).to include(User.human_attribute_name(:email_address), I18n.t("errors.messages.invalid"))
   end
 
   it "blocks closed sign-up without an invitation" do
@@ -343,10 +346,10 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     }.to have_enqueued_mail(PasswordsMailer, :reset)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to match(/Password reset instructions/)
+    expect(parse_body["message"]).to eq(I18n.t("api.auth.password_reset_sent"))
 
     I18n.with_locale(:la) { perform_enqueued_jobs }
-    expect(ActionMailer::Base.deliveries.last.subject).to eq("Passwort zurücksetzen")
+    expect(ActionMailer::Base.deliveries.last.subject).to eq(I18n.t("passwords_mailer.reset.subject", locale: :de))
   end
 
   it "validates a reset token without consuming it and permits repeated checks" do
@@ -383,11 +386,7 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     user.sessions.create!
     user.generate_api_token!
     token = user.password_reset_token
-    remote_connections = instance_double(ActionCable::RemoteConnections)
-    remote_connection = instance_double(ActionCable::RemoteConnections::RemoteConnection)
-    allow(ActionCable.server).to receive(:remote_connections).and_return(remote_connections)
-    allow(remote_connections).to receive(:where).with(current_user: user).and_return(remote_connection)
-    allow(remote_connection).to receive(:disconnect).with(reconnect: false)
+    allow(ActionCable.server).to receive(:broadcast).and_call_original
 
     patch "/api/v1/app/auth/passwords/#{token}", params: {
       password: "newsecret",
@@ -398,20 +397,22 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
     expect(user.sessions.reload).to be_empty
     expect(user.reload.api_token).to be_nil
-    expect(remote_connection).to have_received(:disconnect).with(reconnect: false)
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      "action_cable/#{user.to_gid_param}", hash_including(type: "disconnect", reconnect: false)
+    ).at_least(:once)
   end
 
   it "succeeds and fences old realtime credentials when eager disconnect fails" do
     user = Factories.user(password: "oldsecret")
     token = user.password_reset_token
-    cable_connection = ApplicationCable::Connection.allocate
-    cable_connection.current_user = user
-    cable_connection.instance_variable_set(:@credential_password_digest, user.password_digest)
-    remote_connections = instance_double(ActionCable::RemoteConnections)
-    remote_connection = instance_double(ActionCable::RemoteConnections::RemoteConnection)
-    allow(ActionCable.server).to receive(:remote_connections).and_return(remote_connections)
-    allow(remote_connections).to receive(:where).with(current_user: user).and_return(remote_connection)
-    allow(remote_connection).to receive(:disconnect).and_raise("remote disconnect unavailable")
+    api_token = user.generate_api_token!
+    env = Rack::MockRequest.env_for("/cable", "HTTP_AUTHORIZATION" => "Bearer #{api_token}")
+    cable_connection = ApplicationCable::Connection.new(ActionCable.server, Rails.application.env_config.merge(env))
+    cable_connection.connect
+    expect(cable_connection.credentials_current?).to be(true)
+    allow(ActionCable.server).to receive(:broadcast).and_call_original
+    allow(ActionCable.server).to receive(:broadcast).with("action_cable/#{user.to_gid_param}", any_args)
+      .and_raise("remote disconnect unavailable")
 
     patch "/api/v1/app/auth/passwords/#{token}", params: {
       password: "newsecret",
@@ -419,25 +420,34 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     }, as: :json
 
     expect(response).to have_http_status(:ok)
+    expect(ActionCable.server).to have_received(:broadcast).with("action_cable/#{user.to_gid_param}", any_args).at_least(:once)
     expect(cable_connection.credentials_current?).to be(false)
     expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
+  ensure
+    cable_connection&.disconnect
   end
 
   it "lets only the lock winner use a concurrently presented token" do
     user = Factories.user(password: "oldsecret")
     token = user.password_reset_token
-    expect(User).to receive(:find_by_password_reset_token!).with(token).and_return(user).ordered
-    expect(User).to receive(:find_by_password_reset_token!).with(token)
-      .and_raise(ActiveSupport::MessageVerifier::InvalidSignature).ordered
+    # Let another reset win after the initial lookup but before the row lock.
+    winner = false
+    consume = lambda do |*, payload|
+      next if winner || payload[:name] != "User Load"
 
-    patch "/api/v1/app/auth/passwords/#{token}", params: {
-      password: "newsecret",
-      password_confirmation: "newsecret"
-    }, as: :json
+      winner = true
+      user.update!(password: "winnersecret", password_confirmation: "winnersecret")
+    end
+    ActiveSupport::Notifications.subscribed(consume, "sql.active_record") do
+      patch "/api/v1/app/auth/passwords/#{token}", params: {
+        password: "newsecret",
+        password_confirmation: "newsecret"
+      }, as: :json
+    end
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("invalid_token")
-    expect(User.authenticate_by(email_address: user.email_address, password: "oldsecret")).to eq(user)
+    expect(User.authenticate_by(email_address: user.email_address, password: "winnersecret")).to eq(user)
   end
 
   it "rejects a blank password without destroying sessions or consuming the reset token" do
