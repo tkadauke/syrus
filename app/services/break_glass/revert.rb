@@ -29,7 +29,7 @@ module BreakGlass
     end
 
     def call
-      effects = BreakGlassEffect.where(run_id: @workflow.runs.select(:id)).order(id: :desc)
+      effects = BreakGlassEffect.where(run_id: @workflow.runs.select(:id)).order(id: :desc).preload(:subject)
       effects.filter_map do |effect|
         if effect.inverse.key?("restore_refs") || effect.tool == "github"
           @github.call(effect.inverse)
@@ -47,7 +47,7 @@ module BreakGlass
     # Inverses are projections produced by StateTools. Restore only those
     # columns, without firing new AASM events or scheduling replacement work.
     def restore(effect)
-      subject = effect.subject
+      subject = effect.subject || raise(ActiveRecord::RecordNotFound)
       values = effect.inverse.dup
       if values.key?("cancellation")
         restore_columns(subject.job, { state: values.delete("parent_state") }) if values.key?("parent_state")
@@ -77,12 +77,13 @@ module BreakGlass
     end
 
     def restore_columns(record, attributes)
-      # update_columns bypasses Revisionable. A restored snapshot must sort
-      # after the transition it undoes in the entity store.
+      # A cancellation may also touch a preloaded subject. Increment the
+      # persisted revision so both paths share the same ordering.
+      model = record.class
       if record.has_attribute?(:entity_revision)
-        attributes = attributes.merge("entity_revision" => record.entity_revision + 1)
+        attributes = attributes.merge("entity_revision" => model.arel_table[:entity_revision] + 1)
       end
-      raise ActiveRecord::RecordNotFound unless record.update_columns(attributes)
+      raise ActiveRecord::RecordNotFound unless model.where(id: record.id).update_all(attributes) == 1
     end
 
     def restore_rows(scope, rows)

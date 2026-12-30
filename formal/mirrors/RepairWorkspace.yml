@@ -102,7 +102,7 @@ models:
   - path: app/services/steps/push.rb
     owner: Push
     method: call
-    sha: 6fe7c71c5410857c
+    sha: 18ca843270036e21
   - path: app/services/workflows/base.rb
     owner: Base
     method: self.skip_push?
