@@ -109,15 +109,24 @@ RSpec.describe BreakGlass::Fence do
       performed_at: Time.current)
   end
 
-  it "records the expected post-write SHA for conditional REST ref restoration" do
+  it "refuses REST ref updates before a racing fast-forward can be attributed to the repair" do
     record_intervention
-    old = "1" * 40
-    tip = "2" * 40
-    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: { object: { sha: old } }.to_json) }
-    journal.call(method: "PATCH", path: "/repos/#{job.repository.slug}/git/refs/heads/topic", body: { sha: tip }.to_json) do
-      double(success?: true, status: 200)
+    path = "/repos/#{job.repository.slug}/git/refs/heads/topic"
+    remote = "a" * 40
+    journal = BreakGlass::GithubWrite.new(run) do
+      snapshot = double(success?: true, body: { object: { sha: remote } }.to_json)
+      remote = "c" * 40
+      snapshot
     end
-    expect(BreakGlassEffect.sole.inverse).to eq("restore_refs" => { "refs/heads/topic" => { "sha" => old, "expected" => tip } })
+    [ false, true ].each do |force|
+      expect do
+        journal.call(method: "PATCH", path:, body: { sha: "b" * 40, force: }.to_json) do
+          raise "REST update forwarded without an expected old tip"
+        end
+      end.to raise_error(BreakGlass::GithubWrite::NoInverse)
+    end
+    expect(remote).to eq("a" * 40)
+    expect(BreakGlassEffect.where(run:)).to be_empty
   end
 
   it "records only the edited fields and a compensating request for each successful GitHub write" do
@@ -149,6 +158,62 @@ RSpec.describe BreakGlass::Fence do
       double(success?: true, status: 200, body: '[{"name":"trigger"},{"name":"extra"}]')
     end
     expect(BreakGlassEffect.sole.inverse).to include("expected" => { "labels" => %w[extra trigger] })
+  end
+
+  it "records incomplete compensation when a maintainer removes a trigger before the addition reaches GitHub" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"trigger"}]}') }
+    journal.call(method: "POST", path:, body: '{"labels":["extra"]}') do
+      double(success?: true, status: 200, body: '[{"name":"extra"}]')
+    end
+    effect = BreakGlassEffect.where(run:).sole
+    expect(effect.after_value.fetch("fields")).to eq("labels" => [ "extra" ])
+    expect_any_instance_of(BreakGlass::GithubInverse).not_to receive(:client)
+    expect(BreakGlass::Revert.new(workflow).call).to eq([
+      { effect_id: effect.id, error: "BreakGlass::GithubInverse::ResourceChanged" }
+    ])
+  end
+
+  it "refuses to remove an unrelated label added during a single-label deletion" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels/needs%20review"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"needs review"}]}') }
+    journal.call(method: "DELETE", path:, body: "") do
+      double(success?: true, status: 200, body: '[{"name":"external"}]')
+    end
+    expect(BreakGlassEffect.where(run:).sole.inverse.fetch("expected")).to be_nil
+  end
+
+  it "can restore a single removed label when the response matches the requested change" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels/needs%20review"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"needs review"}]}') }
+    journal.call(method: "DELETE", path:, body: "") do
+      double(success?: true, status: 200, body: "[]")
+    end
+    expect(BreakGlassEffect.where(run:).sole.inverse.fetch("expected")).to eq("labels" => [])
+  end
+
+  it "refuses an empty label addition before it can clear the set" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"trigger"}]}') }
+    expect do
+      journal.call(method: "POST", path:, body: '{"labels":[]}') { raise "sent" }
+    end.to raise_error(BreakGlass::GithubWrite::NoInverse)
+  end
+
+  it "compares whole-set replacements and removals with their requested result" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"trigger"}]}') }
+    journal.call(method: "PUT", path:, body: '{"labels":["replacement"]}') do
+      double(success?: true, status: 200, body: '[{"name":"replacement"}]')
+    end
+    journal.call(method: "DELETE", path:, body: "") { double(success?: true, status: 204) }
+    expect(BreakGlassEffect.where(run:).order(:id).map { |effect| effect.inverse.fetch("expected") })
+      .to eq([ { "labels" => [ "replacement" ] }, { "labels" => [] } ])
   end
 
   it "uses the created comment id and both Git tips for compensation" do

@@ -325,8 +325,11 @@ break-glass run automatically.
 
 Syrus records who confirmed manual and break-glass runs. For break-glass
 writes, it also records how to undo each change. The GitHub broker supports
-issue and PR edits, labels, new comments, branch updates, and Git pushes.
-It refuses writes for which it cannot record an inverse.
+issue and PR edits, labels, new comments and Git pushes. Use an authorized
+Git push for branch updates. The broker refuses REST ref updates because
+they cannot require an exact starting commit. If GitHub returns a label
+set inconsistent with the requested change, Syrus records the response
+and leaves the labels for manual review during rollback.
 
 Run a separate worker built from your matching worker image with
 `docker build -f Dockerfile.break-glass --build-arg WORKER_IMAGE=<worker-image> -t syrus-worker-break-glass .`.
