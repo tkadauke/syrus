@@ -96,15 +96,22 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     owner = Factories.user(email_address: "unland-owner@example.com")
     shared_repository = Factories.repository(user: owner, owner: "shared", name: "unland-read-only")
     shared_repository.repository_memberships.create!(user: user, role: "read")
-    epic = Factories.epic(user: owner, repository: shared_repository, state: "done")
+    epic = Factories.epic(user: owner, repository: shared_repository, state: "in_progress")
+    child = Factories.job_record(user: owner, repository: shared_repository, epic: epic, state: "closed", closure_reason: "pr_merged")
+    epic.auto_complete! unless epic.reload.done?
     enable_unlanding!
+    user.update!(github_token: "ghp_test")
     sign_in_as(user)
 
-    get "/api/v1/app/epics/#{epic.id}/unland"
+    with_landed_commit(child) do |_sha, remote_operations|
+      expect {
+        get "/api/v1/app/epics/#{epic.id}/unland"
+      }.not_to change { remote_operations.dup }
 
-    expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "code")).to eq("forbidden")
-    expect(epic.rollback_jobs).to be_empty
+      expect(response).to have_http_status(:forbidden)
+      expect(parse_body.dig("error", "code")).to eq("forbidden")
+      expect(epic.rollback_jobs).to be_empty
+    end
 
     get "/api/v1/app/epics/#{epic.id}"
     expect(response).to have_http_status(:ok)
@@ -573,9 +580,13 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("provider_availability", "codex")).to include("provider" => "codex", "state" => "available")
-    # Count availability evidence reads separately from unrelated request bookkeeping.
-    evidence_reads = /FROM ["`]?provider_availability_evidences/i
-    expect(queries.grep(evidence_reads).size).to be <= baseline.grep(evidence_reads).size
+    # Default account resolution precedes the evidence cache, so repeated
+    # lookups can still issue one account query per child on a cache hit.
+    %w[provider_accounts provider_availability_evidences].each do |table|
+      reads = /FROM ["`]?#{table}\b/i
+      expect(queries.grep(reads).size).to be <= baseline.grep(reads).size,
+        "Expected #{table} reads to stay bounded as children were added"
+    end
   end
 
   it "includes aggregate deployment_stages on the epic payload for a done epic with landed jobs" do
