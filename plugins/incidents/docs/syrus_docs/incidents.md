@@ -328,7 +328,8 @@ HTTP or HTTPS. All incident readers can see these addresses. Never include
 credentials. Syrus does not fetch external previews.
 
 Opening a linked failure loads it even after it leaves the recent history list.
-Link each confirmed failure separately. Select **Show recovery time** to
+Link each confirmed failure separately. Check the failure number and outcome
+in **Work** before unlinking failures from the same step. Select **Show recovery time** to
 display its closure time when the monitor recovers. Acknowledgement and
 recovery leave incident decisions to the responders. From a planned event,
 file real impact separately with **File an incident during this plan**.

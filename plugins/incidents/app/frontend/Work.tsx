@@ -30,12 +30,12 @@ type Page = {
   relations: Record<string, string[]>
 }
 
-function AttributionLine({ row }: { row: Attribution }) {
+function AttributionLine({ row, relationId }: { row: Attribution; relationId?: string }) {
   const { t } = useT("incidents")
   const author = row.author
   return (
     <p className="text-sm text-text-secondary">
-      {t("relations." + row.relationship)} {row.certainty && <strong>· {t("relations." + row.certainty)}</strong>} ·{" "}
+      <span id={relationId}>{t("relations." + row.relationship)}</span> {row.certainty && <strong>· {t("relations." + row.certainty)}</strong>} ·{" "}
       {author.coworker_id ? t("coworker", { user: author.coworker_id }) : t(author.actor_kind === "human" ? "human" : "agentAuthor", { user: author.user_id })}
       {" · "}
       <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time>
@@ -198,8 +198,8 @@ export function Work({ reference, planned, source }: { reference: string; planne
       <ul className="divide-y divide-border">
         {data.links.map((row) => (
           <li key={row.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
-            <AttributionLine row={row} />
-            <a className="text-brand hover:underline" href={row.target.path} rel="noreferrer">
+            <AttributionLine row={row} relationId={`work-relation-${row.id}`} />
+            <a id={`work-target-${row.id}`} className="text-brand hover:underline" href={row.target.path} rel="noreferrer">
               {t("resources." + row.target_type)} · {row.target.title}
             </a>
             {row.target.state && <StatusPill state={row.target.state} />}
@@ -213,8 +213,13 @@ export function Work({ reference, planned, source }: { reference: string; planne
             <OtherIncidents endpoint={endpoint} id={row.id} />
             {data.responding && (
               <div>
-                <Button variant="secondary" disabled={change.isPending} onClick={() => change.mutate({ link_id: row.id })}>
-                  {t("unlink")}
+                <Button
+                  variant="secondary"
+                  aria-labelledby={`unlink-${row.id} work-target-${row.id} work-relation-${row.id}`}
+                  disabled={change.isPending}
+                  onClick={() => change.mutate({ link_id: row.id })}
+                >
+                  <span id={`unlink-${row.id}`}>{t("unlink")}</span>
                 </Button>
               </div>
             )}
