@@ -17,17 +17,34 @@ RSpec.describe BreakGlass::GithubInverse do
       .to raise_error(ArgumentError)
   end
 
-  it "restores an accepted push and refuses to overwrite a later push" do
+  it "leases each ref at the accepted tip and reports a racing push without forcing over it" do
     old = "1" * 40
     tip = "2" * 40
-    inverse = { "restore_refs" => { "refs/heads/topic" => { "sha" => old, "expected" => tip } } }
-    allow(client).to receive(:ref).with(repository.slug, "heads/topic")
-      .and_return(double(object: double(sha: tip)), double(object: double(sha: "3" * 40)))
-    expect(client).to receive(:update_ref).with(repository.slug, "heads/topic", old, true).once
-    replay.call(inverse)
-    inverse.fetch("restore_refs")["refs/heads/created"] = { "sha" => "0" * 40, "expected" => tip }
-    allow(client).to receive(:ref).with(repository.slug, "heads/created").and_return(double(object: double(sha: tip)))
-    expect(client).to receive(:delete_ref).with(repository.slug, "heads/created")
-    expect { replay.call(inverse) }.to raise_error(described_class::RefChanged)
+    zero = "0" * 40
+    allow(client).to receive(:repository).with(repository.slug).and_return(double(node_id: "repo"))
+    calls = []
+    expect(client).to receive(:post).with("/graphql", anything).exactly(3).times do |_, body|
+      input = JSON.parse(body).dig("variables", "input")
+      calls << input.fetch("refUpdates").sole
+      # The provider compares the tip inside the mutation. A racing push
+      # wins the first comparison, while the other inverses still run.
+      if calls.one?
+        { errors: [ { type: "UNPROCESSABLE" } ] }
+      else
+        { data: { updateRefs: { clientMutationId: input.fetch("clientMutationId") } } }
+      end
+    end
+    updates = { "refs/heads/topic" => { "sha" => old, "expected" => tip },
+      "refs/heads/created" => { "sha" => zero, "expected" => tip },
+      "refs/heads/deleted" => { "sha" => old, "expected" => zero } }
+    expect { replay.call("restore_refs" => updates) }.to raise_error(described_class::RefChanged)
+    expect(calls).to eq(updates.map do |name, change|
+      { "name" => name, "beforeOid" => change["expected"], "afterOid" => change["sha"], "force" => true }
+    end)
+  end
+
+  it "refuses a legacy unconditional ref patch" do
+    expect { replay.call("method" => "PATCH", "path" => "/repos/#{repository.slug}/git/refs/heads/main") }
+      .to raise_error(described_class::RefChanged)
   end
 end
