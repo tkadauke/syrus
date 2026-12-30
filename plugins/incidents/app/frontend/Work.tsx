@@ -1,3 +1,4 @@
+import { Prevention, type PreventionPage } from "./Prevention"
 import { StatusPill } from "@app/components/StatusPill"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -23,7 +24,7 @@ type Row = Attribution & {
   rationale?: string
   target: { title: string; path: string; state?: string; closure_reason?: string; recovered_at?: string }
 }
-type Page = {
+type Page = PreventionPage & {
   links: Row[]
   incoming: (Attribution & { display_id: string; path: string; title: string })[]
   responding: boolean
@@ -193,6 +194,7 @@ export function Work({ reference, planned, source }: { reference: string; planne
           </form>
         </Card>
       )}
+      {data.follow_ups && <Prevention page={data} endpoint={endpoint} />}
       {change.isError && <p role="alert">{t("workError")}</p>}
       {!data.links.length && !data.incoming.length && <p>{t("noLinks")}</p>}
       <ul className="divide-y divide-border">

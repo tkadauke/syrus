@@ -579,6 +579,14 @@ shows it even after it leaves the monitor’s recent history.
 External URLs are shared with the incident audience. From an L4 exercise,
 file real impact as a separate linked incident with its own start time.
 
+In **Work**, link a Job as **Prevention**, then choose **Edit follow-up**
+to assign a responder and due date. In chat, ask for a follow-up Job
+proposal and confirm the usual card. The link appears after filing.
+Work highlights overdue items and reads the current Job outcome. A merge
+closes the follow-up. Cancellation returns it to its owner for a replacement
+or a decision. Responders can explain why no action is needed or personally
+accept the risk with a reason, even without a linked Job.
+
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card
 or open **Filing requests** in Incidents. Both show the same decision.

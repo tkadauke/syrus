@@ -194,4 +194,107 @@ RSpec.describe "Incident work", type: :request do
     expect(JSON.parse(result.content.first.fetch(:text)).fetch("links")).to be_empty
     expect(tools.handle("link_incident_resource", args.merge(cause), chat_session: chat)).to be_error
   end
+
+  let(:chat) { ChatSession.create!(user: user, repository: repo) }
+  let(:tools) { Incidents::ChatToolSet.new }
+  let(:assignment) { { owner_user_id: user.id, due_on: Date.yesterday.iso8601 } }
+
+  def invoke(name, **params)
+    tools.handle(name, params.merge(incident: incident.display_id), chat_session: chat)
+  end
+
+  def outstanding
+    JSON.parse(invoke("list_outstanding_incident_work").content.first.fetch(:text)).fetch("follow_ups")
+  end
+
+  it "binds only this chat's normal pending Job, without inferring priority or allowing confirmation" do
+    result = Mcp::Tools::ProposeJobTool.call(repo: repo.slug, title: "Prevent stalls", description: "Add regression",
+      planned_execution: { capabilities: { os: [ "linux" ] } }, server_context: { chat_session: chat })
+    expect(result).not_to be_error
+    proposal = chat.proposals.sole
+    args = assignment.merge(proposal_slug: proposal.slug)
+    name = "propose_incident_follow_up"
+    expect(invoke(name, **args, priority: "urgent")).to be_error
+    expect(invoke(name, **args, confirm: true)).to be_error
+    foreign = ChatSession.create!(user: user, repository: repo)
+    expect(tools.handle(name, args.merge(incident: incident.display_id), chat_session: foreign)).to be_error
+    2.times { expect(invoke(name, **args)).not_to be_error }
+    expect(proposal.reload).to have_attributes(priority: "medium", state: "proposed", job_id: nil)
+    expect(outstanding.sole).to include("status" => "proposal_pending", "overdue" => true)
+    Incidents::FollowUpFiling.attach(job_id: job.id)
+    expect(Incidents::WorkLink.count).to eq(0)
+
+    filed = ChatProposalFiler.new(user: user, repository: repo).file!([ proposal ]).jobs.sole
+    2.times { Incidents::FollowUpFiling.attach(job_id: filed.id) }
+    expect(Incidents::WorkLink.sole).to have_attributes(target_ref: filed.id.to_s, relationship: "prevents")
+    expect(outstanding.sole).to include("status" => "pending", "job_id" => filed.id, "owner_user_id" => user.id)
+  end
+
+  it "uses live outcomes and returns cancelled prevention to its owner until a reasoned decision" do
+    fix = Factories.job_record(repository: repo)
+    id = link(source.merge(target_ref: fix.id.to_s, relationship: "prevents"))
+    args = assignment.merge(link_id: id, disposition: "track")
+    expect(invoke("set_incident_disposition", **args, due_on: "2026-02-30")).to be_error
+    expect(invoke("set_incident_disposition", **args)).not_to be_error
+    expect(outstanding.sole).to include("status" => "pending", "overdue" => true)
+    fix.update_columns(state: "closed", closure_reason: "pr_merged")
+    expect(outstanding).to be_empty
+    get path
+    expect(response.parsed_body["follow_ups"].sole["status"]).to eq("merged")
+    fix.update_columns(closure_reason: "cancelled")
+    expect(outstanding.sole).to include("status" => "cancelled", "decision_needed" => true, "owner_user_id" => user.id)
+    expect(invoke("set_incident_disposition", link_id: id, disposition: "no_action", rationale: " ")).to be_error
+    expect(invoke("set_incident_disposition", link_id: id, disposition: "no_action", rationale: "Covered elsewhere")).not_to be_error
+    expect(outstanding).to be_empty
+    get path
+    expect(response.parsed_body["follow_ups"].sole).to include("status" => "no_action", "rationale" => "Covered elsewhere")
+  end
+
+  it "requires a human to accept risk and hides restricted Job decisions" do
+    id = link(source.merge(relationship: "prevents"))
+    args = { link_id: id, disposition: "accepted_risk", rationale: "Limited exposure" }
+    expect(invoke("set_incident_disposition", **args.except(:link_id))).to be_error
+    expect(Incidents::FollowUp.count).to eq(0)
+    expect(invoke("set_incident_disposition", **args)).to be_error
+    post "#{path}/disposition", params: args.except(:rationale), as: :json
+    expect(response.status).to eq(422)
+    post "#{path}/disposition", params: args, as: :json
+    expect(response.status).to eq(200)
+    get path
+    expect(response.parsed_body["follow_ups"].sole).to include("status" => "accepted_risk", "owner_user_id" => user.id)
+    expect(outstanding).to be_empty
+    reader = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    sign_in_as(reader)
+    get path
+    expect(response.parsed_body.fetch("follow_ups")).to be_empty
+    post "#{path}/disposition", params: args, as: :json
+    expect(response.status).to eq(404)
+  end
+
+  it "atomically replaces cancelled prevention only with a readable Job" do
+    old = Factories.job_record(repository: repo)
+    old.update_columns(state: "closed", closure_reason: "cancelled")
+    id = link(source.merge(target_ref: old.id.to_s, relationship: "prevents"))
+    args = assignment.merge(link_id: id, disposition: "track")
+    expect(invoke("set_incident_disposition", **args, replacement_job_id: job.id)).to be_error
+    expect(outstanding.sole.fetch("status")).to eq("cancelled")
+    fix = Factories.job_record(repository: repo, issue_number: 61)
+    expect(invoke("set_incident_disposition", **args, replacement_job_id: fix.id)).not_to be_error
+    expect(outstanding.sole).to include("job_id" => fix.id, "owner_user_id" => user.id)
+    get path
+    expect(response.parsed_body["follow_ups"].pluck("status")).to contain_exactly("replaced", "pending")
+  end
+
+  it "returns a withdrawn proposal for a decision without attaching a Job" do
+    proposal = chat.proposals.create!(kind: "job", repository: repo, title: "Guard", body: "Add test", slug: "guard")
+    expect(invoke("propose_incident_follow_up", **assignment, proposal_slug: proposal.slug)).not_to be_error
+    proposal.update!(state: "withdrawn")
+    item = outstanding.sole
+    expect(item.fetch("decision_needed")).to be(true)
+    expect(invoke("set_incident_disposition", follow_up_id: item.fetch("id"), disposition: "no_action", rationale: "Covered")).not_to be_error
+    expect(outstanding).to be_empty
+    expect(Incidents::WorkLink.count).to eq(0)
+  end
 end
