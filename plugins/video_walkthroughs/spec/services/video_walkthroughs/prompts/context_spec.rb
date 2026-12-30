@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe VideoWalkthroughs::Prompts::Context do
   def walkthrough(overrides = {})
-    double(**{ id: 7, duration_seconds: 95 }.merge(overrides))
+    VideoWalkthroughs::Walkthrough.new({ id: 7, duration_seconds: 95 }.merge(overrides))
   end
 
   it "is a SHORT orientation that points the agent at its tools, not an analysis dump" do

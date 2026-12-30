@@ -3,14 +3,12 @@ require "rails_helper"
 RSpec.describe VideoWalkthroughs::Prompts::Report do
   def walkthrough(overrides = {})
     defaults = {
-      id: 7,
-      duration_seconds: 95,
-      analysis_summary: "Tested checkout; Save fails silently.",
-      analysis_sections: [
+      summary: "Tested checkout; Save fails silently.",
+      sections: [
         { "start" => "00:00", "end" => "00:40", "title" => "Checkout", "summary" => "Adds items and pays." },
         { "start" => "00:40", "end" => "01:35", "title" => "Settings", "summary" => "Tries to save preferences." }
       ],
-      analysis_issues: [
+      issues: [
         {
           "title" => "Save button does nothing", "severity" => "high", "surface" => "settings",
           "timestamp" => "01:12", "description" => "Clicking Save shows no feedback.",
@@ -24,13 +22,13 @@ RSpec.describe VideoWalkthroughs::Prompts::Report do
           "timestamp" => "00:20", "description" => "Gray on gray."
         }
       ],
-      analysis_open_questions: [ "Should drafts autosave?" ],
-      analysis_transcript: [
+      open_questions: [ "Should drafts autosave?" ],
+      transcript: [
         { "timestamp" => "00:03", "text" => "Okay, adding a widget to the cart." },
         { "timestamp" => "01:12", "text" => "nothing happens when I hit save" }
       ]
     }
-    double(**defaults.merge(overrides))
+    VideoWalkthroughs::Walkthrough.new(id: 7, duration_seconds: 95, analysis: defaults.merge(overrides).stringify_keys)
   end
 
   it "renders summary, sections, issues with fields, transcript, and open questions" do
@@ -51,8 +49,11 @@ RSpec.describe VideoWalkthroughs::Prompts::Report do
   end
 
   it "orders issues high → medium → low" do
-    text = described_class.new(walkthrough: walkthrough).to_s
-    expect(text.index("Save button does nothing")).to be < text.index("Header contrast is low")
+    row = walkthrough
+    row.analysis["issues"].reverse!
+    row.analysis["issues"] << { "title" => "Missing feedback", "severity" => "medium" }
+    text = described_class.new(walkthrough: row).to_s
+    expect(text).to match(/Save button does nothing.*Missing feedback.*Header contrast is low/m)
   end
 
   # The Save issue at 01:12 with title "Save button does nothing".
@@ -79,13 +80,13 @@ RSpec.describe VideoWalkthroughs::Prompts::Report do
   end
 
   it "omits the OCR guidance when no issue has unreadable text and nothing is attached" do
-    plain = walkthrough(analysis_issues: [ { "title" => "x", "severity" => "low", "description" => "y" } ])
+    plain = walkthrough(issues: [ { "title" => "x", "severity" => "low", "description" => "y" } ])
     text = described_class.new(walkthrough: plain).to_s
     expect(text).not_to include("## Reading small on-screen text")
   end
 
   it "renders an empty-issues walkthrough without inventing problems" do
-    empty = walkthrough(analysis_issues: [], analysis_open_questions: [])
+    empty = walkthrough(issues: [], open_questions: [])
     text = described_class.new(walkthrough: empty).to_s
     expect(text).to include("## Issues found\n(none")
   end
