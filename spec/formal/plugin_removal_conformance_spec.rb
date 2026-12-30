@@ -19,8 +19,11 @@ RSpec.describe "PluginRemoval model conformance" do
   end
 
   it "covers every dependency relation over three plugins and every target" do
-    expect(cases.size).to eq(192)
-    expect(cases.map { |c| c.fetch("depends_on") }.uniq.size).to eq(64)
+    plugins = [ 0, 1, 2 ]
+    relations = edge_sets(plugins.permutation(2).to_a).map do |edges|
+      plugins.map { |plugin| edges.filter_map { |from, to| to if from == plugin } }
+    end
+    expect_input_coverage(cases, depends_on: relations, target: plugins)
   end
 
   cases.each do |example|

@@ -75,8 +75,11 @@ RSpec.describe "WorkspaceLoss model conformance" do
   end
 
   it "covers every realizable input" do
-    expect(cases.size).to eq(480)
-    expect(cases.count { |c| c["workspace_free"] && (c["runs"].empty? || c["runs"].include?("control_unsafe")) }).to eq(0)
+    classes = %w[live grader_stranded control_queued control_replay_safe control_unsafe]
+    expect_input_coverage(cases, flags: %w[workspace_free reconstructed], runs: sequences_of(classes, 0..3)) do |row|
+      runs = row.fetch("runs")
+      !row.fetch("workspace_free") || (runs.any? && !runs.include?("control_unsafe"))
+    end
   end
 
   it "builds every model class as the recovery classifies it" do

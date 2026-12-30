@@ -26,8 +26,9 @@ RSpec.describe "EnablementRead model conformance", :reset_plugin_registry do
   end
 
   it "covers every read sequence, default, record and build mode" do
-    expect(cases.size).to eq(2720)
-    expect(cases.map { |c| c.values_at("build_time", "defaults", "records", "reads") }.uniq.size).to eq(2720)
+    settings = [ true, false ].repeated_permutation(2).to_a
+    expect_input_coverage(cases, flags: %w[build_time], defaults: settings, records: settings,
+      reads: sequences_of(%w[ok no_database no_table transient], 0..Syrus::PluginRegistry::ENABLEMENT_READ_ATTEMPTS))
   end
 
   it "uses the attempt budget the model does" do

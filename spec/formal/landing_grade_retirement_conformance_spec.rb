@@ -104,7 +104,8 @@ RSpec.describe "LandingGradeRetirement model conformance", :real_landing_validat
   end
 
   it "covers every chain and fence combination" do
-    expect(cases.size).to eq(4 * 2 * 3 * 2)
+    expect_input_coverage(cases, flags: %w[base_moved run_active], evidence_binding: %w[none stale integration],
+      chain_shape: %w[ordinary_land land_after_rebase foreign_before_land no_land])
   end
 
   cases.each do |example|

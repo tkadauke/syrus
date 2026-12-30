@@ -44,9 +44,18 @@ RSpec.describe "BuildAdmission model conformance" do
   after { RuntimeImages::Builds.builder = nil }
 
   it "covers every schedule from an empty and a full pool, with blocked picks" do
-    expect(cases.size).to eq(16)
-    expect(cases.map { |c| c["already_in_flight"] }.tally).to eq(0 => 8, 1 => 8)
-    expect(cases.count { |c| c["events"].include?("blocked") }).to eq(12)
+    schedules = [ 0, 1 ].flat_map do |owner|
+      waiter = 1 - owner
+      [ true, false ].repeated_permutation(2).map do |before_check, before_admission|
+        [ owner, (waiter if before_check), owner, (waiter if before_admission), owner, waiter, waiter, waiter ].compact
+      end
+    end
+    expect_input_coverage(cases, already_in_flight: [ 0, 1 ], picks: schedules)
+    cases.each do |row|
+      owner = row.fetch("picks").first
+      uncontended = [ owner ] * 3 + [ 1 - owner ] * 3
+      expect(row.fetch("events").include?("blocked")).to eq(row.fetch("picks") != uncontended)
+    end
   end
 
   cases.each do |example|

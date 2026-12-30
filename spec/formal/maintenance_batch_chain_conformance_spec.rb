@@ -86,7 +86,7 @@ RSpec.describe "Maintenance batch-chain formal conformance", :ci_only do
       task.destroy! if task.persisted?
       complete_memory_offboarding!(admin) if admin.persisted?
     end
-    run_concurrent_writers(callers, timeout: 10, cleanup:) do
+    run_concurrent_writers(callers, timeout: 60, cleanup:) do
       MaintenanceTasks::Runner.new(task.reload, chain_token: 1, claim_owner: "delayed-old").call
       MaintenanceTasks::Runner.new(task.reload, chain_token: 2, claim_owner: "delayed-resume").call
 

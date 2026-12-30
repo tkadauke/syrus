@@ -18,8 +18,12 @@ RSpec.describe "ReadySet model conformance" do
   workflows = cases.group_by { |example| example.fetch("steps") }
 
   it "covers every Workflow of three Step variants and every cursor" do
-    expect(workflows.size).to eq(10**3)
-    expect(workflows.values.map(&:size).uniq).to eq([ 4 ])
+    variants = %w[serial parallel].flat_map do |kind|
+      step = { "kind" => kind, "state" => "queued", "ready" => false, "skippable" => false }
+      [ step, step.merge("ready" => true), step.merge("skippable" => true),
+        step.merge("state" => "running"), step.merge("state" => "succeeded") ]
+    end
+    expect_input_coverage(cases, steps: variants.repeated_permutation(3).to_a, cursor: (0..3).to_a)
   end
 
   workflows.each_with_index do |(steps, examples), index|

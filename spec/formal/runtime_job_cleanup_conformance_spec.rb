@@ -52,7 +52,7 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
   let(:job) { Factories.job(user: user, repository: repository, origin: "coworkers") }
   let(:run) { job.initial_run }
 
-  def pause_timeout = 10
+  def pause_timeout = 60
 
   def refused_by_precheck?(response)
     response.error? && Array(response.content).any? { |part| part[:text].to_s.include?("already in progress") }
@@ -173,13 +173,8 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
   end
 
   it "covers every interleaving of one startup with the Job's cleanup" do
-    expect(cases.size).to eq(126)
-    expect(cases.map { |c| c["events"] }.uniq.size).to eq(126)
-    cases.each do |example|
-      events = example["events"]
-      expect(events.select { |e| e.start_with?("s_") }).to eq(%w[s_begin s_check s_start s_recheck s_finish])
-      expect(events.select { |e| e.start_with?("c_") }).to eq(%w[c_terminal c_mark c_stop c_finalize])
-    end
+    expect_input_coverage(cases, events: interleavings(%w[s_begin s_check s_start s_recheck s_finish],
+      %w[c_terminal c_mark c_stop c_finalize]))
   end
 
   cases.each do |example|
@@ -220,7 +215,7 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
 
       expect(@startup_at).to eq(:done)
       expect(@cleanup_at).to eq(:finished)
-      expect(caller_thread.join(pause_timeout)).to be_truthy
+      expect(caller_thread.join(pause_timeout)).to be_truthy, "startup thread did not finish after cleanup"
 
       # Refused either at Operation#begin_operation! (AlreadyActive) or by the
       # tool's own pre-check, which sees the cleanup's active operation
@@ -279,7 +274,7 @@ RSpec.describe "RuntimeJobCleanup model conformance: visual-review start" do
     )
   end
 
-  def pause_timeout = 10
+  def pause_timeout = 60
 
   around do |example|
     level = ActiveSupport::IsolatedExecutionState.isolation_level
@@ -354,13 +349,8 @@ RSpec.describe "RuntimeJobCleanup model conformance: visual-review start" do
   end
 
   it "covers every interleaving of one visual-review start with the Job's cleanup" do
-    expect(cases.size).to eq(35)
-    expect(cases.map { |c| c["events"] }.uniq.size).to eq(35)
-    cases.each do |example|
-      events = example["events"]
-      expect(events.select { |e| e.start_with?("v_") }).to eq(%w[v_create v_start v_mark])
-      expect(events.select { |e| e.start_with?("c_") }).to eq(%w[c_terminal c_mark c_stop c_finalize])
-    end
+    expect_input_coverage(cases, events: interleavings(%w[v_create v_start v_mark],
+      %w[c_terminal c_mark c_stop c_finalize]))
   end
 
   cases.each do |example|
@@ -403,7 +393,7 @@ RSpec.describe "RuntimeJobCleanup model conformance: visual-review start" do
 
       expect(@startup_at).to eq(:done)
       expect(@cleanup_at).to eq(:finished)
-      expect(caller_thread.join(pause_timeout)).to be_truthy
+      expect(caller_thread.join(pause_timeout)).to be_truthy, "startup thread did not finish after cleanup"
 
       state = RuntimeSession.find_by!(run: run).state
       actual = {

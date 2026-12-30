@@ -17,8 +17,10 @@ RSpec.describe "ClosureRename model conformance" do
   let(:repository) { Factories.repository(user: user) }
 
   it "covers every reason the model names" do
-    expect(cases.size).to eq(11)
-    expect(cases.map { |c| c.fetch("reason") }.uniq.size).to eq(11)
+    aliases = Job::ClosureReason::LEGACY_ALIASES
+    reasons = cases.pluck("reason")
+    expect(reasons).to match_array(reasons.uniq)
+    expect(reasons).to include(*aliases.keys, *aliases.values, "external_pr_merged")
   end
 
   # A legacy alias the model does not know would be a stored name whose

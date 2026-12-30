@@ -9,7 +9,9 @@ RSpec.describe "BranchTruth publication model conformance" do
   end
 
   it "exhausts every relation, freshness pair, and modeled push form" do
-    expect(cases.size).to eq(180)
+    freshness = %w[unknown stale fresh]
+    expect_input_coverage(cases, local_freshness: freshness, remote_freshness: freshness, push_form: %w[direct configured],
+      relation: %w[absent identical fast_forward rewrite remote_ahead equivalent remote_contains_local local_contains_remote diverged unknown])
   end
 
   cases.each_with_index do |example, index|

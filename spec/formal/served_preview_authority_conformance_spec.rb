@@ -38,8 +38,7 @@ RSpec.describe "ServedPreviewAuthority model conformance" do
   end
 
   it "covers every captured/live grant combination" do
-    expect(cases.size).to eq(16)
-    expect(cases.map { |item| item.slice("token_device", "live_device", "token_asset", "live_asset") }.uniq.size).to eq(16)
+    expect_input_coverage(cases, flags: %w[token_device live_device token_asset live_asset])
   end
 
   cases.each_with_index do |example, index|
