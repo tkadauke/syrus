@@ -2,13 +2,30 @@
 A single decision under the Job fence, after scope and lock checks.
 The six checks are observations of the graph. Inspection exceptions and
 previously recorded violations count as invalid. Journal ids are ordered
-by persistence. Inverse errors include refused conditional ref writes and
-database failures. The model assumes the hold commits and the graph stays
-fenced. Ownership inverses are admitted only without active children, as
+by persistence. Inverse errors include refused conditional ref writes,
+conflicting REST fields and database failures. The model assumes the hold
+commits and the graph stays fenced.
+Ownership inverses are admitted only without active children, as
 checked by BreakGlassEffects.ownerSafe before retirement or cancellation.
 It excludes queue delivery, process termination and other callbacks.
 -/
 namespace SyrusModel.BreakGlass
+
+/-- An up-to-date publication produces no inverse, even if the observed
+    old tip differed. A leased write must actually change the ref. -/
+def journalPush (leaseAccepted changed : Bool) : Bool := leaseAccepted && changed
+
+theorem no_replay_for_noop (accepted : Bool) : journalPush accepted false = false := by
+  simp [journalPush]
+
+/-- REST replay assumes no intervening write between the fresh comparison
+    and the request. Ref updates instead compare inside the provider. -/
+def restoreFields {α : Type} [DecidableEq α] (expected : Option α) (current : α) : Bool :=
+  decide (expected = some current)
+
+theorem refuse_conflict {α : Type} [DecidableEq α] (expected : Option α) (current : α)
+    (different : expected ≠ some current) : restoreFields expected current = false := by
+  simp [restoreFields, different]
 
 structure Validation where
   legalPairs : Bool
@@ -42,7 +59,7 @@ theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal faile
     changed column is restored from the first read. The fixed projection
     also records state and may include unchanged fields. Column ranges over
     persisted subject fields except updated_at and entity_revision, which
-    track write order. Restoring via update_columns bypasses before_save,
+    track write order. Restoring via update_all bypasses before_save,
     so Ruby stamps the next revision explicitly on revisioned records.
     Values include null and assume lossless serialization and SQL writes.
     Break-glass transitions skip immediate workspace teardown because

@@ -1,5 +1,6 @@
 module BreakGlass
   class GithubInverse
+    class ResourceChanged < StandardError; end
     class RefChanged < StandardError; end
     UPDATE_REFS = <<~GRAPHQL.freeze
       mutation($input: UpdateRefsInput!) {
@@ -30,8 +31,19 @@ module BreakGlass
         # replayed safely, even with a fresh read.
         raise RefChanged if path.start_with?("/repos/#{@repository.slug}/git/refs/")
 
-        client.public_send({ "DELETE" => :delete, "PATCH" => :patch, "PUT" => :put }.fetch(inverse.fetch("method")),
-          path, inverse.fetch("body", {}).symbolize_keys)
+        method = { "DELETE" => :delete, "PATCH" => :patch, "PUT" => :put }.fetch(inverse.fetch("method"))
+        return client.delete(path, {}) if method == :delete
+
+        body = inverse.fetch("body")
+        expected = inverse["expected"]
+        raise ResourceChanged unless expected.present? && expected.keys.sort == body.keys.sort
+
+        # Read labels through the issue to avoid paginated label lists.
+        resource = method == :put ? path.delete_suffix("/labels") : path
+        current = GithubWrite.fields(client.get(resource).to_h, body.keys)
+        raise ResourceChanged unless current == expected
+
+        client.public_send(method, path, body.symbolize_keys)
       end
     end
 
