@@ -44,6 +44,39 @@ RSpec.describe "Incident response", type: :request do
     expect(response.status).to eq(expected), response.body
   end
 
+  it "redacts response writes and historical evidence for readers scoped to another repository" do
+    reader = Factories.user(admin: false)
+    other = Factories.repository(user: reader)
+    incident.incident_repositories.create!(repository: other)
+    tools = Incidents::ChatToolSet.new
+    diagnostic = "Probe access_token=synthetic123 https://agent:example456@example.org/log"
+    args = { incident: incident.display_id, operation: "update", proposal: { summary: diagnostic, impact: diagnostic },
+      evidence: diagnostic, rationale: diagnostic, revision: status["revision"], idempotency_key: "probe" }
+    2.times { expect(tools.handle("update_incident", args, { chat_session: chat }).error?).to be_falsey }
+    row = Incidents::DecisionRequest.sole
+    safe = row.evidence
+    expect(safe).to include("Probe", "example.org/log")
+    expect(safe).not_to match(/synthetic123|example456/)
+    expect([ row.rationale, row.proposal["summary"], incident.reload.impact ]).to all(eq(safe))
+
+    # Simulate immutable records written before redaction was introduced.
+    Incidents::DecisionRequest.where(id: row.id).update_all(evidence: diagnostic, rationale: diagnostic,
+      proposal: { "summary" => diagnostic, "impact" => diagnostic })
+    incident.update!(impact: diagnostic)
+    sign_in_as(reader)
+    get path
+    expect(response.parsed_body.dig("incident", "response", "fields", "evidence")).to eq(safe)
+    expect(response.body).not_to match(/synthetic123|example456/)
+    get "/api/v1/app/incident_decisions/#{row.id}"
+    expect(response.parsed_body.dig("decision", "evidence")).to eq(safe)
+    expect(response.body).not_to match(/synthetic123|example456/)
+    session = ChatSession.create!(user: reader, repository: other)
+    result = tools.handle("update_incident", { incident: incident.display_id, operation: "status" }, { chat_session: session })
+    body = result.content.first.fetch(:text)
+    expect(JSON.parse(body).dig("fields", "evidence")).to eq(safe)
+    expect(body).not_to match(/synthetic123|example456/)
+  end
+
   it "rejects whitespace-only chat timestamps but allows clearing a scheduled update" do
     scheduled = 1.hour.from_now.iso8601
     change("update", { next_update: scheduled })

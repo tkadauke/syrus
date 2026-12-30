@@ -29,7 +29,7 @@ module Incidents
     end
 
     def policy
-      DecisionPolicy.for(action).new(incident, proposal)
+      DecisionPolicy.for(action).new(incident, SharedText.fields(proposal))
     end
   end
 end

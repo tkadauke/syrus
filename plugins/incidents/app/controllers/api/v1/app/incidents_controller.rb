@@ -21,8 +21,9 @@ module Api
           render json: { incident: summary(incident).merge(
             response: ::Incidents::ResponseHistory.new(incident).payload.merge(
               responding: ::Incidents::Responder.exists?(incident: incident, user_id: Syrus::Host::Current.interactive_user&.id)),
-            intake: incident.intake, lead_user_id: incident.lead_user_id,
-            impact: incident.impact, objective: incident.objective, repositories: repositories
+            intake: ::Incidents::SharedText.fields(incident.intake), lead_user_id: incident.lead_user_id,
+            impact: ::Incidents::SharedText.redact(incident.impact), objective: ::Incidents::SharedText.redact(incident.objective),
+            repositories: repositories
           ) }
         end
 
@@ -55,7 +56,7 @@ module Api
         def summary(record)
           {
             id: record.id, display_id: record.display_id, slug: record.slug, web_path: record.web_path,
-            title: record.title, level: record.level, planned: record.planned?
+            title: ::Incidents::SharedText.redact(record.title), level: record.level, planned: record.planned?
           }
         end
       end
