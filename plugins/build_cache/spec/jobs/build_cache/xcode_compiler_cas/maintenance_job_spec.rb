@@ -21,14 +21,17 @@ RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
     enqueued_jobs.select { |job| job[:job] == described_class }.pluck(:queue)
   end
 
-  it "fans a reason-required clear out to every live Mac storage root" do
+  it "dispatches a clear once per live Mac storage root, including shared roots" do
     worker("mac-a")
     worker("mac-b")
-    roots = %w[resume-storage-a resume-storage-b]
-    queue_processes("mac-a" => roots + [ "cleanup" ], "mac-b" => [ roots.last ])
+    queue_processes(
+      "mac-a" => %w[resume-storage-a resume-shared cleanup],
+      "mac-b" => %w[resume-storage-b resume-shared]
+    )
 
     described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
 
+    roots = %w[resume-storage-a resume-storage-b resume-shared]
     expect(dispatched_queues).to match_array(roots)
     roots.each do |queue|
       expect(described_class).to have_been_enqueued.on_queue(queue).with("clear", "cache corruption", 7, 11)
