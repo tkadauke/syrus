@@ -8,6 +8,8 @@ models:
       All three-rung availability vectors (skip, wait or run), with zero to
       two charges at positions zero through three. Compare the production
       history fold and lazy selector, including the first operator decision.
+      The deploy_fix fixture also checks that the position-one charge
+      for a defect persists across providers and blocks a second retry.
       The database scope, retry-kind mapping and availability checks produce
       inputs. Their integration is exercised in the relaunch circuit specs.
   mirrors:
