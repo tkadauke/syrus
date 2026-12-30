@@ -9,6 +9,7 @@ module Incidents
     long_description "Incidents gives each record a stable INC reference and a readable address. Readers of any affected repository can open the shared record. Disabling the plugin preserves records and their links."
     homepage "https://github.com/tkadauke/syrus"
     author "Thomas Kadauke"
+    icon_url "/plugin-icons/incidents.svg"
     category "collaboration"
     default_enabled false
     disableable true

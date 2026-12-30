@@ -340,7 +340,8 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
       end
       Incidents::ParticipationEvent.where(incident: incident).delete_all
       Incidents::Responder.where(incident: incident).delete_all
-      incident.destroy!
+      # Another writer may have linked a repository after the association was loaded.
+      incident.reload.destroy!
       repo.destroy!
       extra_repositories.each(&:destroy!)
       users.each { |user| complete_memory_offboarding!(user) }
