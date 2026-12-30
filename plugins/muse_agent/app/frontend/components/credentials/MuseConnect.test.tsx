@@ -5,13 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { MuseConnect } from "./MuseConnect"
 import type { CredentialTestResult } from "@app/api/credentials"
 
-function renderConnect(props: { deferBootstrapRefresh?: boolean; onConnected?: (result: CredentialTestResult) => void; secondaryAction?: React.ReactNode } = {}) {
+function renderConnect(
+  props: { deferBootstrapRefresh?: boolean; onConnected?: (result: CredentialTestResult) => void; secondaryAction?: React.ReactNode } = {}
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <MuseConnect deferBootstrapRefresh={props.deferBootstrapRefresh} onConnected={props.onConnected ?? (() => {})} secondaryAction={props.secondaryAction} />
+        <MuseConnect
+          deferBootstrapRefresh={props.deferBootstrapRefresh}
+          onConnected={props.onConnected ?? (() => {})}
+          secondaryAction={props.secondaryAction}
+        />
       </QueryClientProvider>
     )
   }
