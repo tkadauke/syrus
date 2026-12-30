@@ -61,8 +61,8 @@ test("issue cards, pagination and desktop controls fit at their responsive break
   await signInAsDemo(page)
   await page.goto("/repositories")
   await page.getByRole("link", { name: "demo/syrus-preview" }).click()
-  const title = "Issue " + "x".repeat(90)
-  const label = "unbroken".repeat(8)
+  let title = "Issue " + "x".repeat(90)
+  let label = "unbroken".repeat(8)
   await page.route(/\/api\/v1\/app\/repositories\/\d+\/issues\?/, async (route) => {
     const response = await route.fetch()
     const payload = await response.json()
@@ -96,10 +96,14 @@ test("issue cards, pagination and desktop controls fit at their responsive break
   }
 
   await page.setViewportSize({ width: 768, height: 900 })
-  const cell = page.getByRole("cell").filter({ has: issue })
+  // Short content leaves the column free to collapse if its minimum is lost.
+  title = "Fix typo"
+  label = "bug"
+  await page.reload()
+  const cell = page.getByRole("cell").filter({ has: page.getByRole("link", { name: title }) })
   await expect(cell).toBeVisible()
   expect(await cell.evaluate((node) => node.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))).toBeGreaterThanOrEqual(20)
-  expect(await badge.evaluate((node) => getComputedStyle(node).wordBreak)).not.toBe("break-all")
+  expect(await cell.getByText(label, { exact: true }).evaluate((node) => getComputedStyle(node).wordBreak)).not.toBe("break-all")
 
   await page.setViewportSize({ width: 1440, height: 900 })
   const columns = await page.getByRole("button", { name: "Columns" }).boundingBox()
