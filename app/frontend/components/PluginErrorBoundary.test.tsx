@@ -37,7 +37,12 @@ describe("PluginErrorBoundary", () => {
   // "could not be displayed" instead of rendering once it loaded.
   it("shows a loading state for a suspending plugin component instead of failing", async () => {
     let resolveChunk: (module: { default: () => JSX.Element }) => void = () => {}
-    const Loaded = lazy(() => new Promise<{ default: () => JSX.Element }>((resolve) => { resolveChunk = resolve }))
+    const Loaded = lazy(
+      () =>
+        new Promise<{ default: () => JSX.Element }>((resolve) => {
+          resolveChunk = resolve
+        })
+    )
     render(
       <PluginErrorBoundary pluginName="rails">
         <Loaded />
