@@ -123,7 +123,11 @@ describe("AgentConversationTab", () => {
     const prompt = within(sidebar).getByTestId("run-input-prompt")
     expect(prompt).toHaveTextContent("Input prompt")
     expect(prompt).toHaveTextContent("Implement the greeting helper.")
-    expect(within(prompt).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Add the helper", "Cover it with a spec"])
+    expect(
+      within(prompt)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual(["Add the helper", "Cover it with a spec"])
     expect(prompt.firstElementChild?.nextElementSibling).toHaveClass(
       "min-w-0",
       "overflow-x-hidden",
