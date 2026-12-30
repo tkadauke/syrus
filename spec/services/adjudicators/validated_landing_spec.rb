@@ -14,7 +14,7 @@ RSpec.describe Adjudicators::ValidatedLanding do
 
   it "dismisses when this exact head already graded green" do
     workflow.set_artifact!("head_sha", "abc123")
-    allow(LandingValidationCache).to receive(:valid_head_for?).with(job: job, head_sha: "abc123").and_return(true)
+    LandingValidationCache.record!(workflow:, head_sha: "abc123", base_sha: "base", base_ref: job.effective_base_branch)
 
     verdict = described_class.adjudicate(problem: Problem[:grader_failure], workflow: workflow)
 
@@ -25,7 +25,8 @@ RSpec.describe Adjudicators::ValidatedLanding do
   # A validation for a different head says nothing about this one.
   it "declines when the recorded validation is for another head" do
     workflow.set_artifact!("head_sha", "abc123")
-    allow(LandingValidationCache).to receive(:valid_head_for?).and_return(false)
+    LandingValidationCache.record!(workflow:, head_sha: "def456", base_sha: "base", base_ref: job.effective_base_branch)
+    expect(LandingValidationCache.valid_head_for?(job:, head_sha: "def456")).to be(true)
 
     expect(described_class.adjudicate(problem: Problem[:grader_failure], workflow: workflow)).to be_inconclusive
   end

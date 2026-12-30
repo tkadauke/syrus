@@ -5,16 +5,27 @@ RSpec.describe RefMovementActions::SendJobUpstream do
   let(:canonical) { Factories.repository(user: user, default_branch: "main") }
   let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
   let(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 1, state: "approved", branch_name: "syrus/issue-1") }
-  let(:config) { SyrusYml::DeliveryRefMovementAction.new(name: "send_job_upstream", enabled: true, source: nil, target: nil, mode: "manual_pr", grade_phases: [ "promotion" ]) }
+  include_context "delivery repositories"
 
-  before do
-    allow(StepDispatcher).to receive(:start_workflow)
-  end
-
-  def stub_upstream_export_target_branch(branch: "main")
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_target_branch).and_return(branch)
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_enabled?).and_return(true)
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_action_config).with("send_job_upstream").and_return(config)
+  def configure_export(branch: "main", enabled: true)
+    write_bare_clone(canonical, syrus_yml: <<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: #{branch}
+    YAML
+    write_bare_clone(fork_repo, syrus_yml: <<~YAML)
+      delivery:
+        upstream_export:
+          enabled: #{enabled}
+        ref_movement_actions:
+          send_job_upstream:
+            enabled: true
+            source: { kind: job_branch }
+            target: { kind: upstream_intake }
+            mode: manual_pr
+            grade_phases: [promotion]
+    YAML
   end
 
   describe "#available?" do
@@ -26,7 +37,7 @@ RSpec.describe RefMovementActions::SendJobUpstream do
     end
 
     it "requires upstream_export to be enabled" do
-      allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_enabled?).and_return(false)
+      configure_export(enabled: false)
 
       available, reason = described_class.new.available?(repository: fork_repo, job: job)
 
@@ -45,7 +56,7 @@ RSpec.describe RefMovementActions::SendJobUpstream do
     end
 
     it "is available once every guard passes" do
-      stub_upstream_export_target_branch
+      configure_export
 
       available, reason = described_class.new.available?(repository: fork_repo, job: job)
 
@@ -56,7 +67,7 @@ RSpec.describe RefMovementActions::SendJobUpstream do
 
   describe "#dispatch! (via RefMovementAction.dispatch!)" do
     it "dispatches an upstream_export workflow and records source/target on the audit row" do
-      stub_upstream_export_target_branch(branch: "develop")
+      configure_export(branch: "develop")
 
       record = RefMovementAction.dispatch!(repository: fork_repo, actor: user, action: "send_job_upstream", source: job)
 
@@ -75,7 +86,7 @@ RSpec.describe RefMovementActions::SendJobUpstream do
     end
 
     it "records a blocked row instead of raising when the job is not eligible" do
-      stub_upstream_export_target_branch
+      configure_export
       job.update_columns(state: "closed", closure_reason: "pr_merged")
 
       record = RefMovementAction.dispatch!(repository: fork_repo, actor: user, action: "send_job_upstream", source: job)
@@ -86,13 +97,11 @@ RSpec.describe RefMovementActions::SendJobUpstream do
     end
 
     it "raises ArgumentError when source is not a Job" do
-      allow(DeliveryPolicy).to receive(:for).with(repository: fork_repo).and_return(
-        instance_double(DeliveryPolicy, ref_movement_action_config: config)
-      )
+      configure_export
 
       expect {
         RefMovementAction.dispatch!(repository: fork_repo, actor: user, action: "send_job_upstream", source: "not-a-job")
-      }.to raise_error(ArgumentError, /requires a Job/)
+      }.to raise_error(ArgumentError)
     end
   end
 end

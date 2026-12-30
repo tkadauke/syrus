@@ -9,22 +9,25 @@ RSpec.describe PreviewPanel::ZipExporter do
     cache = ActiveSupport::Cache::MemoryStore.new
     allow(Rails).to receive(:cache).and_return(cache)
 
-    expect(exporter).to receive(:build_zip).once.and_call_original
-
-    expect(exporter.call).to eq(exporter.call)
+    archive = exporter.call
+    # A fresh exporter can still serve this version during a storage outage.
+    allow(ActiveStorage::Blob.service).to receive(:download).and_raise(ActiveStorage::FileNotFoundError)
+    expect(described_class.new(panel.current_version.reload).call).to eq(archive)
+    cache.clear
+    expect { exporter.call }.to raise_error(ActiveStorage::FileNotFoundError)
   end
 
   it "does not retain oversized archives in the shared cache" do
-    version = instance_double(PreviewPanelVersion, id: 123)
-    exporter = described_class.new(version)
+    panel = PreviewPanel::Service.open!(chat_session:, title: "Large", files: { "index.html" => "large" })
     cache = ActiveSupport::Cache::MemoryStore.new
     allow(Rails).to receive(:cache).and_return(cache)
     stub_const("PreviewPanel::ZipExporter::MAX_CACHE_BYTES", 3)
-    allow(exporter).to receive(:build_zip).and_return("large")
 
-    2.times { exporter.call }
+    archive = described_class.new(panel.current_version).call
 
-    expect(exporter).to have_received(:build_zip).twice
+    expect(archive.bytesize).to be > described_class::MAX_CACHE_BYTES
+    allow(ActiveStorage::Blob.service).to receive(:download).and_raise(ActiveStorage::FileNotFoundError)
+    expect { described_class.new(panel.current_version.reload).call }.to raise_error(ActiveStorage::FileNotFoundError)
   end
 
   let(:user) { Factories.user }

@@ -167,10 +167,12 @@ RSpec.describe Repairs::AgentRetry do
 
     it "shares queued and running requests and invokes the provider only once" do
       retry_mode = mode("recheck_external")
-      expect(RecheckAgentJob).to receive(:set).once.and_call_original
-      first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      first = nil
       duplicate = -> { mode("recheck_external").enqueue_probe(actor: user, origin: "mcp_retry_job") }
-      expect(duplicate.call).to eq(first)
+      expect do
+        first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+        expect(duplicate.call).to eq(first)
+      end.to have_enqueued_job(RecheckAgentJob).exactly(:once)
       expect(AgentProviders.for("claude")).to receive(:probe).once do
         expect(duplicate.call).to eq(first)
         ProviderProbes::ResultMapper::Result.new("passed", nil, {})

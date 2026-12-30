@@ -46,7 +46,7 @@ RSpec.describe Signups::Creator do
 
   it "returns an invalid result when a concurrent signup wins the unique email race" do
     AppSetting.current.update!(signups_open: true)
-    user = instance_double(User, save: nil, errors: ActiveModel::Errors.new(User.new))
+    user = User.new(email_address: "guest@example.com")
     allow(User).to receive(:new).and_return(user)
     allow(user).to receive(:save).and_raise(ActiveRecord::RecordNotUnique)
 
@@ -55,6 +55,6 @@ RSpec.describe Signups::Creator do
     )
 
     expect(result.status).to eq(:invalid)
-    expect(result.user.errors[:email_address]).to include("has already been taken")
+    expect(result.user.errors.of_kind?(:email_address, :taken)).to be(true)
   end
 end

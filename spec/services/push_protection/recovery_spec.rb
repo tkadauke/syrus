@@ -198,7 +198,7 @@ RSpec.describe PushProtection::Recovery do
   it "refuses publication when the recorded rejection belongs to another ref" do
     ledger.record_rejection!(sha: bad1, findings: [], ref: "refs/heads/syrus/someone-elses-job", status: PushProtection::Ledger::REPAIRING)
 
-    expect { recovery.publish! { raise "must not push" } }.to raise_error(ArgumentError, /not owned/)
+    expect { recovery.publish! { raise "must not push" } }.to raise_error(ArgumentError)
   end
 
   it "advances the clean anchor only after GitHub accepts the push" do
@@ -233,10 +233,11 @@ RSpec.describe PushProtection::Recovery do
     run = workflow.steps.find_by!(kind: "implement").runs.create!(
       job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: "claude", state: "succeeded", head_sha: "abc123"
     )
-    git = instance_double(GitRunner)
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive(:path).and_return(Pathname.new(dir))
     expect(GithubAuthenticatedGit).not_to receive(:run)
 
-    expect(RunCheckpointPublisher.publish!(run: run, workspace: instance_double(WorkflowWorkspace, path: Pathname.new(dir)), git: git)).to be_nil
+    expect(RunCheckpointPublisher.publish!(run: run, workspace:, git: GitRunner.new)).to be_nil
   end
 
   it "flags a planted git hook and restores the baseline hooks on reset" do

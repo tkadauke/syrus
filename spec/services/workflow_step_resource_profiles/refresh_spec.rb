@@ -270,21 +270,24 @@ RSpec.describe WorkflowStepResourceProfiles::Refresh do
       described_class.new(now: now).refresh_all!
     end
 
-    expect(WorkflowStepResourceProfile.count).to eq(3)
-    expect(profile_writes.size).to eq(1)
+    expect(WorkflowStepResourceProfile.pluck(:repository_id, :step_kind, :grader_name)).to contain_exactly(
+      [ repository.id, "grader", "rspec" ],
+      [ repository.id, "grader", "typecheck" ],
+      [ other_repository.id, "implement", "" ]
+    )
+    # All three profiles fit in one batch. Per-row persistence would triple writes.
+    expect(profile_writes.size).to be <= 1
   end
 
   it "does not pass unique_by to adapters without conflict-target support" do
     resource_summary(repository: repository, duration: 120, step_kind: "grader", grader_name: "rspec")
     allow(WorkflowStepResourceProfile.connection).to receive(:supports_insert_conflict_target?).and_return(false)
-    allow(WorkflowStepResourceProfile).to receive(:upsert_all).and_call_original
+    # Active Record rejects unique_by on this adapter before issuing the write.
 
     described_class.new(now: now).refresh_all!
 
-    expect(WorkflowStepResourceProfile).to have_received(:upsert_all).with(
-      kind_of(Array),
-      record_timestamps: true
-    )
+    profile = WorkflowStepResourceProfile.find_by!(repository:, step_kind: "grader", grader_name: "rspec")
+    expect(profile).to have_attributes(sample_count: 1, created_at: be_present, updated_at: be_present)
   end
 
   it "stores attributed command metrics separately from host-correlated fallback metrics" do
@@ -324,7 +327,8 @@ RSpec.describe WorkflowStepResourceProfiles::Refresh do
       prediction_source: "command_attributed",
       fallback_reason: nil
     )
-    expect(sample_queries.size).to eq(1)
+    # One batch covers all ten spans, even if a join removes the separate read.
+    expect(sample_queries.size).to be <= 1
   end
 
   it "uses bounded effective command-span durations for unfinished terminal spans" do
@@ -374,19 +378,21 @@ RSpec.describe WorkflowStepResourceProfiles::Refresh do
       command_memory: 45.0
     )
 
-    sample_queries = []
+    # Samples between the two commands must never be loaded, even if the
+    # aggregator would discard them afterwards.
+    WorkerHostHealthSample.create!(hostname: "worker-a", role: "worker", version: "test", observed_at: now - 12.hours)
+    rows_loaded = []
     callback = lambda do |_name, _started, _finished, _unique_id, payload|
       sql = payload[:sql].to_s
-      sample_queries << sql if sql.start_with?("SELECT") && sql.include?("worker_host_health_samples")
+      rows_loaded << payload.fetch(:row_count) if sql.start_with?("SELECT") && sql.include?("worker_host_health_samples")
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
       described_class.new(now: now).refresh_all!
     end
 
-    expect(sample_queries.size).to eq(1)
-    expect(sample_queries.first.scan(/\bBETWEEN\b/i).size).to eq(2)
-    expect(sample_queries.first).to match(/\bOR\b/i)
+    # One batch covering both windows, with only the two in-window samples.
+    expect(rows_loaded.sole).to eq(2)
   end
 
   it "excludes retention-limited summaries from aggregate inputs" do
