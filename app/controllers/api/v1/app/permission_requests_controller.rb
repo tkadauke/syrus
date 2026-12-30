@@ -200,9 +200,14 @@ module Api
         end
 
         def request_summary(pending, groups = grouping.group(pending))
+          blocked = pending.filter_map do |request|
+            next unless request.checkpoint_state == "waiting" && Permissions::RequestLifetime.active?(request)
+
+            [ request.origin_type, request.origin_id, request.subject_type, request.subject_id ]
+          end
           {
             pending_count: groups.size, raw_pending_count: pending.size,
-            blocked_agent_count: pending.count { |request| request.checkpoint_state == "waiting" }
+            blocked_agent_count: blocked.uniq.size
           }
         end
       end
