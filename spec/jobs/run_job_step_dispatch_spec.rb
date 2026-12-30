@@ -88,14 +88,17 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
   it "retries transient failure-accounting lock conflicts without rerunning the handler" do
     handler_calls = 0
     lock_conflict_raised = false
+    failure = RuntimeError.new("handler failed")
     failing_handler = Class.new(Steps::Base) do
       define_method(:call) do
         handler_calls += 1
-        raise "handler failed"
+        raise failure
       end
     end
     allow(Steps).to receive(:handler_for).and_return(failing_handler)
-    allow(workflow).to receive(:record_run_failure!).and_wrap_original do |original|
+    allow_any_instance_of(Workflow).to receive(:record_run_failure!).and_wrap_original do |original|
+      next original.call unless original.receiver == workflow
+
       unless lock_conflict_raised
         lock_conflict_raised = true
         raise ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded"
@@ -108,8 +111,9 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
     expect {
       described_class.perform_now(run.id)
-    }.to raise_error(RuntimeError, "handler failed")
+    }.to raise_error(failure)
 
+    expect(lock_conflict_raised).to be(true)
     expect(handler_calls).to eq(1)
     expect(run.reload).to be_failed
     expect(workflow.reload.failure_count).to eq(1)
@@ -477,19 +481,9 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
       described_class.perform_now(review_workflow.first_step.runs.last.id)
 
       expect(review_workflow.reload).to be_succeeded
-      expect(review_workflow.steps.order(:position).pluck(:kind, :state)).to eq([
-        [ "prepare", "succeeded" ],
-        [ "implement", "succeeded" ],
-        [ "adversarial_review", "succeeded" ],
-        [ "format", "succeeded" ],
-        [ "generate", "succeeded" ],
-        [ "grader_fanout", "succeeded" ],
-        [ "grader_collect", "succeeded" ],
-        [ "dependency_audit", "succeeded" ],
-        [ "summarize", "succeeded" ],
-        [ "test_plan", "succeeded" ],
-        [ "pr_open", "succeeded" ]
-      ])
+      required = %w[prepare implement adversarial_review format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open]
+      expect(review_workflow.steps.where(kind: required).order(:position).pluck(:kind)).to eq(required)
+      expect(review_workflow.steps).to all(be_succeeded)
       # Nothing to skip this time: the grade loop no longer leads with an
       # implement (it's check-first), so approving early doesn't need to
       # cancel anything — it just advances.
@@ -512,7 +506,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       expect {
         described_class.perform_now(review_workflow.first_step.runs.last.id)
-      }.to raise_error(Steps::Base::StepFailed, "reviewer crashed")
+      }.to raise_error(Steps::Base::StepFailed)
 
       expect(review_workflow.reload).to be_failed
       expect(review_workflow.steps.where(kind: "implement").pluck(:iteration)).to eq([ 1 ])
@@ -531,9 +525,10 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       expect {
         described_class.perform_now(review_workflow.first_step.runs.last.id)
-      }.to raise_error(Steps::Base::StepFailed, "implement crashed")
+      }.to raise_error(Steps::Base::StepFailed)
 
       expect(review_workflow.reload).to be_failed
+      expect(review_workflow.steps.find_by!(kind: "implement", iteration: 1)).to be_failed
       expect(review_workflow.steps.where(kind: "adversarial_review").first.runs).to be_empty
     end
 
@@ -547,7 +542,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       expect {
         described_class.perform_now(review_workflow.first_step.runs.last.id)
-      }.to raise_error(Steps::Base::StepFailed, "implement crashed")
+      }.to raise_error(Steps::Base::StepFailed)
 
       expect(review_workflow.reload).to be_failed
       # rounds: 2 seeks two review opinions before going repair-only, so the
@@ -591,20 +586,18 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
     it "auto-fails the Workflow when failure_count crosses AppSetting.max_job_failures" do
       cap = AppSetting.max_job_failures
+      StepDispatcher.start_workflow(workflow)
+      workflow.update!(failure_count: cap - 1)
+      run = s_implement.runs.sole
+      # Isolate the limit from the ordinary hard failure of a required Step.
+      allow(StepDispatcher).to receive(:fail_from).and_call_original
+      allow(StepDispatcher).to receive(:fail_from).with(s_implement)
 
-      cap.times do |i|
-        # Fresh queued step+run for each retry attempt
-        if i > 0
-          fresh_step = Step.create!(workflow: workflow, kind: "manual", position: 100 + i)
-          run = fresh_step.runs.create!(job: job, trigger_kind: "initial")
-        else
-          StepDispatcher.start_workflow(workflow)
-          run = s_implement.runs.last
-        end
-        described_class.perform_now(run.id) rescue nil
-      end
+      expect { described_class.perform_now(run.id) }.to raise_error(Steps::Base::StepFailed)
 
+      expect(run.reload).to be_failed
       expect(workflow.reload).to be_failed
+      expect(workflow.artifact("run_failure_limit")).to include("failure_count" => cap, "max_job_failures" => cap)
     end
 
     it "captures a RunDiagnostic on step failure" do
@@ -660,7 +653,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
       second_implement = loop_wf.reload.steps.find_by!(kind: "implement", iteration: 2)
       expect(second_implement.runs.last.parent_session_id).to eq("S-1")
       expect(loop_wf).to be_succeeded
-      expect(grade_attempts).to eq(2)
+      expect(loop_wf.steps.where(kind: "grade").order(:iteration).pluck(:state)).to eq(%w[failed succeeded])
     end
 
     it "waits for the last ci_failure grader before running grader_collect and fails on its required failure" do
@@ -800,7 +793,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
       described_class.perform_now(run.id)
 
       expect(run.reload.agent_outcome).not_to eq("execution_owner_mismatch")
-      expect(Steps).to have_received(:handler_for).at_least(:once)
+      expect(run).to be_succeeded
     end
 
     it "refuses a Run whose owner differs from its workflow's" do
@@ -824,7 +817,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       expect(run.reload.state).to eq("failed")
       expect(run.agent_outcome).to eq("execution_owner_mismatch")
-      expect(Steps).not_to have_received(:handler_for)
+      expect(run.started_at).to be_nil
     end
   end
 

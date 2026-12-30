@@ -32,63 +32,41 @@ RSpec.describe RetentionPolicyPruneJob do
   end
 
   it "re-enqueues only the capped policy when eligible rows remain" do
-    executor = instance_double(RetentionPolicyExecutors::Default)
-    definition = instance_double(RetentionPolicyRegistry::Definition, key: :notification, executor: executor)
-    allow(RetentionPolicyRegistry).to receive(:find).with("notification").and_return(definition)
-    allow(executor).to receive(:call).and_return(
-      RetentionPolicyExecutors::Result.new(deleted_count: 50_000, backlog: true)
-    )
+    stub_const("RetentionPruner::DEFAULT_BATCH_SIZE", 1)
+    stub_const("RetentionPruner::DEFAULT_MAX_BATCHES", 1)
+    user = Factories.user
+    2.times { Notification.create!(user:, kind: "job_failed", body: "Old", created_at: 31.days.ago) }
 
     expect { described_class.perform_now("notification") }
       .to have_enqueued_job(described_class).with("notification").once
   end
 
   it "keeps the originating archive cadence on backlog continuations" do
-    executor = instance_double(RetentionPolicyExecutors::Default)
-    setting = instance_double(RetentionPolicySetting, archive_before_delete?: true)
-    definition = instance_double(
-      RetentionPolicyRegistry::Definition,
-      key: :run_diagnostic,
-      setting: setting,
-      executor: executor
-    )
-    allow(RetentionPolicyRegistry).to receive(:find).with("run_diagnostic").and_return(definition)
-    allow(executor).to receive(:call).and_return(
-      RetentionPolicyExecutors::Result.new(deleted_count: 50_000, backlog: true)
-    )
+    stub_const("RetentionPruner::DEFAULT_BATCH_SIZE", 1)
+    stub_const("RetentionPruner::DEFAULT_MAX_BATCHES", 1)
+    set_retention_archive(:run_diagnostic, true)
+    2.times { RunDiagnostic.create!(run: Factories.run, error_class: "Error", created_at: 31.days.ago) }
 
     expect { described_class.perform_now("run_diagnostic", true) }
       .to have_enqueued_job(described_class).with("run_diagnostic", true).once
   end
 
   it "stops a frequent-sweep job when archiving was enabled while it was queued" do
-    executor = instance_double(RetentionPolicyExecutors::Default)
-    setting = instance_double(RetentionPolicySetting, archive_before_delete?: true)
-    definition = instance_double(
-      RetentionPolicyRegistry::Definition,
-      key: :run_diagnostic,
-      setting: setting,
-      executor: executor
-    )
-    allow(RetentionPolicyRegistry).to receive(:find).with("run_diagnostic").and_return(definition)
+    set_retention_archive(:run_diagnostic, true)
+    old = RunDiagnostic.create!(run: Factories.run, error_class: "Error", created_at: 31.days.ago)
 
-    expect(executor).not_to receive(:call)
     expect(described_class.perform_now("run_diagnostic", false)).to eq(0)
+    expect(RunDiagnostic.exists?(old.id)).to be(true)
+    expect(RetentionArchive.where(retention_key: "run_diagnostic")).to be_empty
   end
 
   it "stops a daily-sweep job when archiving was disabled while it was queued" do
-    executor = instance_double(RetentionPolicyExecutors::Default)
-    setting = instance_double(RetentionPolicySetting, archive_before_delete?: false)
-    definition = instance_double(
-      RetentionPolicyRegistry::Definition,
-      key: :run_diagnostic,
-      setting: setting,
-      executor: executor
-    )
-    allow(RetentionPolicyRegistry).to receive(:find).with("run_diagnostic").and_return(definition)
+    set_retention_archive(:run_diagnostic, false)
+    old = RunDiagnostic.create!(run: Factories.run, error_class: "Error", created_at: 31.days.ago)
 
-    expect(executor).not_to receive(:call)
     expect(described_class.perform_now("run_diagnostic", true)).to eq(0)
+    expect(RunDiagnostic.exists?(old.id)).to be(true)
+    expect(RetentionArchive.where(retention_key: "run_diagnostic")).to be_empty
   end
 
   it "deduplicates overlap by retention key while allowing different keys" do
@@ -105,11 +83,10 @@ RSpec.describe RetentionPolicyPruneJob do
     expect(success_metrics).to include('syrus_retention_prune_backlog{retention_key="notification"} 0')
     expect(success_metrics).to include('syrus_retention_prune_last_success_timestamp_seconds{retention_key="notification"}')
 
-    failing = instance_double(RetentionPolicyRegistry::Definition, key: :failing)
-    allow(RetentionPolicyRegistry).to receive(:find).with("failing").and_return(failing)
-    allow(failing).to receive(:executor).and_raise("broken policy")
-    expect { described_class.perform_now("failing") }.to raise_error("broken policy")
-    expect(Syrus::Metrics.render).to include('syrus_retention_prune_failures_total{retention_key="failing"} 1')
+    error = ActiveRecord::StatementInvalid.new("broken policy")
+    allow(Notification).to receive(RetentionPolicyRegistry.fetch(:notification).scope_name).and_raise(error)
+    expect { described_class.perform_now("notification") }.to raise_error(error)
+    expect(Syrus::Metrics.render).to include('syrus_retention_prune_failures_total{retention_key="notification"} 1')
   end
 
   it "no-ops when a queued plugin policy becomes inactive before execution" do
@@ -131,12 +108,9 @@ RSpec.describe RetentionPolicyPruneJob do
   end
 
   it "propagates one policy failure without consuming another policy's job" do
-    failing = instance_double(RetentionPolicyRegistry::Definition, key: :notification)
-    allow(RetentionPolicyRegistry).to receive(:find).and_call_original
-    allow(RetentionPolicyRegistry).to receive(:find).with("notification").and_return(failing)
-    allow(failing).to receive(:executor).and_raise("broken policy")
-
-    expect { described_class.perform_now("notification") }.to raise_error("broken policy")
+    error = ActiveRecord::StatementInvalid.new("broken policy")
+    allow(Notification).to receive(RetentionPolicyRegistry.fetch(:notification).scope_name).and_raise(error)
+    expect { described_class.perform_now("notification") }.to raise_error(error)
     expect { described_class.perform_now("run_resource_summary") }.not_to raise_error
   end
 end

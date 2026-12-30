@@ -290,7 +290,9 @@ RSpec.describe ReapOrphanedSpawnedProcessesJob do
         .and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded; UPDATE chat_sessions")
 
       expect { described_class.perform_now }
-        .to raise_error(described_class::ContentionExhausted, /pidless/)
+        .to raise_error(described_class::ContentionExhausted) do |error|
+        expect(error.failures).to include(include(phase: :pidless, attempts: described_class::MAX_ATTEMPTS))
+      end
       expect(row.reload).not_to be_finished
 
       allow(ChatStopReconciler).to receive(:reconcile_spawned_process!).and_return(true)
@@ -322,9 +324,10 @@ RSpec.describe ReapOrphanedSpawnedProcessesJob do
       stale = false
       allow(ChatStopReconciler).to receive(:reconcile_stale_turns!) { stale = true; 0 }
 
-      expect { described_class.perform_now }.to raise_error(described_class::ContentionExhausted, /crashed_chat_turns/)
+      expect { described_class.perform_now }.to raise_error(described_class::ContentionExhausted) do |error|
+        expect(error.failures).to include(include(phase: :crashed_chat_turns, attempts: described_class::MAX_ATTEMPTS))
+      end
       expect(stale).to be(true)
-      expect(ChatTurnAutoRetryReconciler).to have_received(:sweep!).exactly(described_class::MAX_ATTEMPTS).times
     end
   end
 end

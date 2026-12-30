@@ -21,15 +21,6 @@ RSpec.describe RunJob, "duplicate execution of one Run" do
     workflow.update_columns(state: "running", started_at: 2.minutes.ago)
   end
 
-  def run_job_for(run, step: run.step)
-    described_class.new.tap do |run_job|
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, step)
-      run_job.instance_variable_set(:@workflow, workflow)
-      run_job.instance_variable_set(:@job, job)
-    end
-  end
-
   def pin_stale_read(record)
     allow(record).to receive(:reload).and_return(record)
   end
@@ -42,19 +33,29 @@ RSpec.describe RunJob, "duplicate execution of one Run" do
 
     it "lets only one of two performs that both read the Run as queued start it" do
       stale_copy = Run.find(run.id)
-      winner = run_job_for(Run.find(run.id), step: Step.find(step.id))
-      expect(winner.send(:acquire_run_execution!)).to be(true)
+      executions = []
+      handler = Class.new(Steps::Base) do
+        define_method(:call) do
+          executions << run.id
+          raise Steps::Base::RunEndedExternally
+        end
+      end
+      allow(Steps).to receive(:handler_for).and_call_original
+      allow(Steps).to receive(:handler_for).with(step.kind).and_return(handler)
+      allow(WorkflowActivity).to receive(:record!).and_call_original
+
+      described_class.perform_now(run.id)
       expect(run.reload).to have_attributes(state: "running", execution_attempt: 1)
 
-      # The second perform read the Run before the first claim committed.
+      # Deliver the second worker's pre-claim read through the normal entry point.
       pin_stale_read(stale_copy)
       expect(stale_copy).to be_queued
-      loser = run_job_for(stale_copy, step: Step.find(step.id))
-      allow(loser).to receive(:record_run_started_activity!)
+      allow(Run).to receive(:find).and_call_original
+      allow(Run).to receive(:find).with(run.id).and_return(stale_copy)
+      described_class.perform_now(run.id)
 
-      expect(loser.send(:acquire_run_execution!)).to be(false)
-
-      expect(loser).not_to have_received(:record_run_started_activity!)
+      expect(executions).to eq([ run.id ])
+      expect(WorkflowActivity).to have_received(:record!).with(hash_including(run: run, event_type: "run_started")).once
       expect(run.reload).to have_attributes(state: "running", execution_attempt: 1)
       starts = StateTransition.where(subject_type: "Run", subject_id: run.id, event_name: "start")
       expect(starts.count).to eq(1)
@@ -85,36 +86,39 @@ RSpec.describe RunJob, "duplicate execution of one Run" do
 
   describe "two Runs of one Step succeeding together" do
     let(:step) { workflow.steps.create!(kind: "prepare", position: 99, state: "running", started_at: 3.minutes.ago) }
-    let(:first_run) do
-      step.runs.create!(
-        job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
-        state: "running", started_at: 3.minutes.ago
-      )
-    end
-    let(:second_run) do
-      step.runs.create!(
-        job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
-        state: "running", started_at: 2.minutes.ago
-      )
-    end
-
-    before do
-      # Advancing the chain is observed, not exercised.
-      allow(Steps::LifecyclePropagation).to receive(:succeeded!)
-    end
+    let(:first_run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider) }
+    let(:second_run) { step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider) }
 
     it "advances the chain once, not once per Run" do
-      stale_step = Step.find(step.id)
-      second = run_job_for(second_run, step: stale_step)
-      run_job_for(first_run, step: Step.find(step.id)).send(:record_successful_step!)
-      expect(step.reload).to be_succeeded
+      first_id = first_run.id
+      second_id = second_run.id
+      handler = Class.new(Steps::Base) do
+        define_method(:call) do
+          RunJob.perform_now(first_id) if run.id == second_id
+        end
+      end
+      allow(Steps).to receive(:handler_for).and_call_original
+      allow(Steps).to receive(:handler_for).with(step.kind).and_return(handler)
+      allow(Steps::LifecyclePropagation).to receive(:succeeded!)
 
-      # The second perform read the Step as running before the first
-      # success committed.
-      pin_stale_read(stale_step)
-      expect(stale_step).to be_running
-      second.send(:record_successful_step!)
+      # After the nested perform commits, plain reads in the outer perform
+      # still see its running Step. Locking reads see the committed row.
+      stale = false
+      allow_any_instance_of(Step).to receive(:reload).and_wrap_original do |original, *args|
+        record = original.receiver
+        if record == step && record.running? && args.empty? && Step.where(id: step.id, state: "succeeded").exists?
+          stale = true
+          record
+        else
+          original.call(*args)
+        end
+      end
 
+      described_class.perform_now(second_id)
+
+      expect(stale).to be(true)
+      expect(Step.find(step.id)).to be_succeeded
+      expect(first_run.reload).to be_succeeded
       expect(second_run.reload).to be_succeeded
       expect(Steps::LifecyclePropagation).to have_received(:succeeded!).once
       successes = StateTransition.where(subject_type: "Step", subject_id: step.id, event_name: "succeed")
@@ -123,43 +127,49 @@ RSpec.describe RunJob, "duplicate execution of one Run" do
   end
 
   describe "picking up an inline successor" do
-    let(:current_step) { workflow.steps.create!(kind: "prepare", position: 98, state: "succeeded") }
+    include InlineRunHandlers
+
+    let(:current_step) { workflow.steps.create!(kind: "prepare", position: 98) }
     let(:successor_step) { workflow.steps.create!(kind: "grader_fanout", position: 99) }
-    let(:current_run) do
-      current_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded")
-    end
+    let(:current_run) { current_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
 
     before do
       current_step.update!(next_step_id: successor_step.id)
-    end
-
-    around do |example|
-      prior = Thread.current[Run::INLINE_HELD_RUN_IDS]
-      example.run
-    ensure
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = prior
+      current_run
+      clear_enqueued_jobs
     end
 
     it "takes a queued successor this perform kept off the queue" do
-      successor = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = [ successor.id ]
+      successor = nil
+      executed = drive_inline(current_run, successor_kind: successor_step.kind) do
+        successor = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+      end
 
-      expect(run_job_for(current_run, step: current_step).send(:next_inline_run)).to eq(successor)
+      expect(executed).to eq([ current_run.id, successor.id ])
+      expect(RunJob).not_to have_been_enqueued.with(successor.id)
     end
 
     it "leaves a queued successor it does not hold to its own queue entry or holder" do
-      held = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-      # The newest queued Run of the Step, held by another perform of the Job.
+      held = foreign = nil
+      executed = drive_inline(current_run, successor_kind: successor_step.kind) do
+        held = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+        foreign = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+        foreign.reenqueue!
+      end
+
+      expect(executed).to eq([ current_run.id, held.id ])
+      expect(foreign.reload).to be_queued
+      expect(RunJob).to have_been_enqueued.with(foreign.id).once
+      expect(RunJob).not_to have_been_enqueued.with(held.id)
+    end
+
+    it "does not claim a queued successor when this perform holds no Runs" do
       foreign = successor_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = [ held.id ]
       clear_enqueued_jobs
 
-      expect(run_job_for(current_run, step: current_step).send(:next_inline_run)).to eq(held)
-
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = []
-      expect(run_job_for(current_run, step: current_step).send(:next_inline_run)).to be_nil
+      expect(drive_inline(current_run, successor_kind: successor_step.kind) { }).to eq([ current_run.id ])
       expect(foreign.reload).to be_queued
-      expect(enqueued_jobs.select { |entry| entry[:job] == RunJob }).to be_empty
+      expect(RunJob).not_to have_been_enqueued
     end
   end
 end

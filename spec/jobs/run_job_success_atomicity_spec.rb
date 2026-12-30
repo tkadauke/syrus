@@ -8,18 +8,16 @@ require "rails_helper"
 # succeeded, not active") once the second commit landed.
 RSpec.describe RunJob, "recording a successful step" do
   let(:job) { Factories.job }
-  let(:workflow) { job.latest_workflow }
-  let(:step) { workflow.steps.create!(kind: "grader", position: 99, state: "running", started_at: 1.minute.ago) }
-  let(:run) do
-    step.runs.create!(
-      job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
-      state: "running", started_at: 1.minute.ago
-    )
-  end
+  let(:run) { job.initial_run }
+  let(:step) { run.step }
+  let(:completed) { [] }
 
   before do
-    workflow.update_columns(state: "running", started_at: 2.minutes.ago)
-    # Advancing the chain is not under test here.
+    finished = completed
+    handler = Class.new(Steps::Base) { define_method(:call) { finished << run.id } }
+    allow(Steps).to receive(:handler_for).and_call_original
+    allow(Steps).to receive(:handler_for).with(step.kind).and_return(handler)
+    # Observe the commit callbacks without advancing the rest of the chain.
     allow(Steps::LifecyclePropagation).to receive(:succeeded!)
   end
 
@@ -30,11 +28,7 @@ RSpec.describe RunJob, "recording a successful step" do
       original.call(propagated_run)
     end
 
-    run_job = described_class.new
-    run_job.instance_variable_set(:@run, run)
-    run_job.instance_variable_set(:@step, step)
-    run_job.instance_variable_set(:@workflow, workflow)
-    run_job.send(:record_successful_step!)
+    described_class.perform_now(run.id)
 
     expect(run.reload).to be_succeeded
     expect(step.reload).to be_succeeded
@@ -53,38 +47,33 @@ RSpec.describe RunJob, "recording a successful step" do
     attempts = 0
     lock_failures = RunJob::LIFECYCLE_LOCK_RETRY_ATTEMPTS - 2
     allow(Lineage).to receive(:lock!).and_wrap_original do |original, *args, &block|
+      next original.call(*args, &block) if completed.empty?
+
       attempts += 1
       raise ActiveRecord::LockWaitTimeout, "lock wait timeout" if attempts <= lock_failures
 
       original.call(*args, &block)
     end
 
-    run_job = described_class.new
-    run_job.instance_variable_set(:@run, run)
-    run_job.instance_variable_set(:@step, step)
-    run_job.instance_variable_set(:@workflow, workflow)
-    run_job.send(:record_successful_step!)
+    described_class.perform_now(run.id)
 
     expect(run.reload).to be_succeeded
     expect(step.reload).to be_succeeded
     expect(attempts).to be > lock_failures
+    expect(completed).to eq([ run.id ])
   end
 
   it "keeps a cancel that committed before the success took its lock" do
     allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
       result = original.call(record)
-      if record.is_a?(Run)
+      if completed.include?(run.id) && record == run
         Run.where(id: run.id).update_all(state: "cancelled", finished_at: Time.current)
         Step.where(id: step.id).update_all(state: "cancelled", finished_at: Time.current)
       end
       result
     end
 
-    run_job = described_class.new
-    run_job.instance_variable_set(:@run, run)
-    run_job.instance_variable_set(:@step, step)
-    run_job.instance_variable_set(:@workflow, workflow)
-    run_job.send(:record_successful_step!)
+    described_class.perform_now(run.id)
 
     expect(run.reload).to be_cancelled
     expect(step.reload).to be_cancelled
@@ -100,23 +89,19 @@ RSpec.describe RunJob, "recording a successful step" do
   it "keeps a Run cancel that committed while the success waited, even when plain reads are stale" do
     allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
       result = original.call(record)
-      Run.where(id: run.id).update_all(state: "cancelled", finished_at: Time.current) if record.is_a?(Run)
+      Run.where(id: run.id).update_all(state: "cancelled", finished_at: Time.current) if completed.include?(run.id) && record == run
       result
     end
     allow_any_instance_of(ActiveRecord::Relation).to receive(:pick).and_wrap_original do |original, *columns|
       relation = original.receiver
-      if relation.klass == Run && columns == [ :state ] && !relation.lock_value
+      if completed.any? && relation.klass == Run && columns == [ :state ] && !relation.lock_value
         "running"
       else
         original.call(*columns)
       end
     end
 
-    run_job = described_class.new
-    run_job.instance_variable_set(:@run, run)
-    run_job.instance_variable_set(:@step, step)
-    run_job.instance_variable_set(:@workflow, workflow)
-    run_job.send(:record_successful_step!)
+    described_class.perform_now(run.id)
 
     expect(Run.find(run.id)).to be_cancelled
     expect(Step.find(step.id)).not_to be_succeeded
@@ -126,11 +111,7 @@ RSpec.describe RunJob, "recording a successful step" do
   it "clears a stale worker_died outcome when the Run succeeds" do
     run.update_columns(agent_outcome: "worker_died")
 
-    run_job = described_class.new
-    run_job.instance_variable_set(:@run, run)
-    run_job.instance_variable_set(:@step, step)
-    run_job.instance_variable_set(:@workflow, workflow)
-    run_job.send(:record_successful_step!)
+    described_class.perform_now(run.id)
 
     expect(run.reload).to have_attributes(state: "succeeded", agent_outcome: nil)
   end
