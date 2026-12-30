@@ -7,8 +7,10 @@ RSpec.describe ScheduledTasks::Filters::ScheduledTaskId do
   it "uses readable labels and filters by the exact task id" do
     task = ScheduledTasks::Task.create!(user: owner, repository: repository, name: "Morning briefing",
       prompt: "Brief me", kind: "cron", cron_expression: "0 9 * * *")
+    another = task.dup
+    another.update!(name: "Evening briefing")
     matching = Factories.job_record(user: owner, repository: repository, kind: "cron", issue_number: nil, scheduled_task_id: task.id)
-    other = Factories.job_record(user: owner, repository: repository, kind: "cron", issue_number: nil, scheduled_task_id: task.id + 1)
+    other = Factories.job_record(user: owner, repository: repository, kind: "cron", issue_number: nil, scheduled_task_id: another.id)
 
     expect(described_class.schema_values(owner)).to include("value" => task.id.to_s, "label" => "Morning briefing")
     expect(described_class.new(scope: Job.all, op: :is, value: task.id, user: owner).apply).to contain_exactly(matching)

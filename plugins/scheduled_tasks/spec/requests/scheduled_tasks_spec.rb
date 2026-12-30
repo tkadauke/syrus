@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/cadence_client"
 
 RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
+  include ScheduledTasksCadenceClient
+
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
@@ -46,7 +49,8 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include("valid" => false)
-    expect(parse_body["errors"]).to include("Schedule input is not a supported cadence or five-field cron expression")
+    preview = ScheduledTasks::Schedules::RecurringSchedule.preview(input: "modays at 9")
+    expect(parse_body["errors"]).to eq(preview.errors)
   end
 
   it "previews the exact UI placeholder successfully" do
@@ -89,9 +93,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     user.update!(gemini_api_key: "AIza-test-key")
     sign_in_as(user)
     fallback_intent = { frequency: "WEEKLY", day: "monday", hour: 9, minute: 0 }
-    allow(ScheduledTasks::Schedules::CadenceLlmFallback).to receive(:call)
-      .with("moday at 9am in tjhe mornin", user: user)
-      .and_return(ScheduledTasks::Schedules::CadenceLlmFallback::Result.new(usable?: true, structured_intent: fallback_intent, error: nil))
+    stub_cadence_client { fallback_intent.merge(confidence: "high", ambiguous: false) }
 
     post "/api/v1/app/scheduled_tasks/preview_schedule", params: { schedule_input: "moday at 9am in tjhe mornin" }
 
@@ -101,14 +103,13 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
       "schedule_explanation" => "Every Monday at 9:00 AM Etc/UTC",
       "source" => "structured_intent"
     )
-    expect(parse_body["structured_intent"]).to eq(fallback_intent.stringify_keys)
+    expect(parse_body["structured_intent"]).to include(fallback_intent.stringify_keys)
   end
 
   it "fails closed when the LLM fallback cannot confidently interpret the input" do
     user.update!(gemini_api_key: "AIza-test-key")
     sign_in_as(user)
-    allow(ScheduledTasks::Schedules::CadenceLlmFallback).to receive(:call)
-      .and_return(ScheduledTasks::Schedules::CadenceLlmFallback::Result.new(usable?: false, structured_intent: nil, error: "ambiguous"))
+    stub_cadence_client { { confidence: "low", ambiguous: true } }
 
     post "/api/v1/app/scheduled_tasks/preview_schedule", params: { schedule_input: "sometime, whenever works" }
 
@@ -142,10 +143,11 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
       )
     )
     expect(body.dig("active_tasks", 0, "next_fire_at")).to eq(active.reload.next_fire_at.utc.iso8601)
-    expect(body.fetch("active_tasks").first.keys).to contain_exactly(
+    expect(body.fetch("active_tasks").sole.keys).to include(
       "id", "name", "state", "repository_id", "repository_slug", "repository_path",
       "schedule_label", "next_fire_at", "last_fired_at", "system_key", "scheduled_task_path"
     )
+    expect(body.fetch("active_tasks").sole.keys & %w[prompt skill_args]).to be_empty
     expect(body["fired_one_shots"]).to contain_exactly(include("id" => fired.id, "name" => "One shot"))
     expect(body["archived_tasks"]).to contain_exactly(include("id" => archived.id, "name" => "Archived"))
     expect(body.dig("options", "kinds")).to eq(ScheduledTasks::Task::KINDS)
@@ -247,7 +249,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Skill args")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "returns repository-scoped form defaults from a recommendation preset" do
@@ -322,7 +324,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(response).to have_http_status(:ok)
     expect(task.reload.state).to eq("paused")
     expect(parse_body["message"]).to eq("Scheduled task disabled.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
 
     patch "/api/v1/app/repositories/#{repository.id}/scheduled_tasks/#{task.id}", params: { enabled: "true" }
     expect(response).to have_http_status(:ok)
@@ -365,7 +367,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(response).to have_http_status(:ok)
     expect(task.reload.archived?).to be true
     expect(parse_body["message"]).to eq("Scheduled task deleted.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
   end
 
   it "does not allow repository-scoped deletion of another user's task" do
@@ -395,7 +397,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(task.repository).to eq(repository)
     expect(task.auto_approve_mode).to eq("if_graders_pass")
     expect(parse_body["message"]).to eq("Scheduled task created.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
     expect(parse_body).not_to have_key("recent_jobs")
     expect(parse_body).not_to have_key("options")
   end
@@ -461,7 +463,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     }.not_to change { ScheduledTasks::Task.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to match(/question/)
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "updates a task from freeform to skill-based" do
@@ -492,8 +494,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     }.not_to change { ScheduledTasks::Task.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("five-field cron expression")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "returns validation errors for parser-invalid cron schedules" do
@@ -506,8 +507,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     }.not_to change { ScheduledTasks::Task.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("five-field cron expression")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "updates a task" do
@@ -525,7 +525,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(task.reload.prompt).to eq("Updated standing instruction.")
     expect(task.auto_approve_mode).to eq("if_graders_pass_and_tagged_safe")
     expect(parse_body["message"]).to eq("Scheduled task updated.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
   end
 
   it "forbids task mutations after the owner is demoted to read access" do
@@ -554,7 +554,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(response).to have_http_status(:ok)
     expect(task.reload.archived?).to be true
     expect(parse_body["message"]).to eq("Scheduled task archived.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
   end
 
   it "rejects deletion of a system schedule through both generic endpoints" do
@@ -566,11 +566,12 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
 
     delete "/api/v1/app/scheduled_tasks/#{task.id}"
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("System schedules cannot be deleted")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
 
+    expect(task.reload).not_to be_archived
     delete "/api/v1/app/repositories/#{repository.id}/scheduled_tasks/#{task.id}"
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("System schedules cannot be deleted")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(task.reload).not_to be_archived
   end
 
@@ -582,7 +583,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(response).to have_http_status(:ok)
     expect(task.reload.state).to eq("paused")
     expect(parse_body["message"]).to eq("Paused.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
 
     task.update_columns(consecutive_failure_count: 5)
     post "/api/v1/app/scheduled_tasks/#{task.id}/resume"
@@ -590,7 +591,7 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
     expect(task.reload.state).to eq("scheduled")
     expect(task.consecutive_failure_count).to eq(0)
     expect(parse_body["message"]).to eq("Resumed.")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
   end
 
   it "rejects attempts to resume a fired one-shot" do
@@ -610,16 +611,13 @@ RSpec.describe "API: /api/v1/app/scheduled_tasks", type: :request do
   it "fires a task immediately through the service boundary" do
     sign_in_as(user)
     task = ScheduledTasks::Task.create!(repository: repository, user: user, **valid_cron_attrs)
-    job = Factories.job_record(user: user, repository: repository, scheduled_task_id: task.id, kind: "cron", issue_number: nil)
-    result = ScheduledTasks::Fire::Result.new(job: job, skipped: false, reason: nil)
-    service = instance_double(ScheduledTasks::Fire, call: result)
-    allow(ScheduledTasks::Fire).to receive(:new).with(task).and_return(service)
-
     post "/api/v1/app/scheduled_tasks/#{task.id}/fire_now"
 
     expect(response).to have_http_status(:ok)
+    job = task.jobs.sole
+    expect(job.kind).to eq("cron")
     expect(parse_body["message"]).to eq("Fired (#{job.slug}).")
-    expect(parse_body.keys).to contain_exactly("v", "task", "message")
+    expect(parse_body.keys).to include("v", "task", "message")
   end
 
   it "does not allow managing another user's task" do

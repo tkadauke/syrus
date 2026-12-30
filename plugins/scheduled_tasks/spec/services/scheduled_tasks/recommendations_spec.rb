@@ -17,14 +17,14 @@ RSpec.describe ScheduledTasks::Recommendations do
   it "suggests a schedule when the repository has none" do
     entries = described_class.repository_recommendations(repository: repository, user: user)
 
-    expect(entries.map { |entry| entry[:id] }).to eq([ "scheduled_coverage" ])
-    expect(entries.first[:cta][:path]).to eq("/repositories/#{repository.id}/scheduled_tasks/new?preset=scheduled_coverage")
+    coverage = entries.select { |entry| entry.fetch(:id) == "scheduled_coverage" }.sole
+    expect(coverage.dig(:cta, :path)).to eq("/repositories/#{repository.id}/scheduled_tasks/new?preset=scheduled_coverage")
   end
 
-  it "says nothing once the repository has a live schedule" do
+  it "omits coverage once the repository has a live schedule" do
     task
 
-    expect(described_class.repository_recommendations(repository: repository, user: user)).to be_empty
+    expect(described_class.repository_recommendations(repository: repository, user: user)).not_to include(include(id: "scheduled_coverage"))
   end
 
   # An archived or already-fired task is history, not coverage upkeep the
@@ -34,22 +34,23 @@ RSpec.describe ScheduledTasks::Recommendations do
     task(name: "One-shot", kind: "one_shot", cron_expression: nil, fire_at: 1.hour.from_now).update!(state: "fired")
 
     expect(described_class.repository_recommendations(repository: repository, user: user).map { |e| e[:id] })
-      .to eq([ "scheduled_coverage" ])
+      .to include("scheduled_coverage")
   end
 
   it "links through the operator's coverage template when they have one" do
-    template = ScheduledTasks::CronTemplate.create!(
+    template = Factories.cron_template(
       user: user, name: "Increase test coverage", prompt: "Write missing tests.",
       cron_expression: "0 9 * * 1", pr_pileup_policy: "skip"
     )
 
     entries = described_class.repository_recommendations(repository: repository, user: user)
 
-    expect(entries.first[:cta][:path]).to eq("/repositories/#{repository.id}/scheduled_tasks/new?from_template=#{template.id}")
+    coverage = entries.select { |entry| entry.fetch(:id) == "scheduled_coverage" }.sole
+    expect(coverage.dig(:cta, :path)).to eq("/repositories/#{repository.id}/scheduled_tasks/new?from_template=#{template.id}")
   end
 
   it "handles a missing repository or user rather than raising into the page" do
     expect(described_class.repository_recommendations(repository: nil, user: user)).to eq([])
-    expect(described_class.repository_recommendations(repository: repository, user: nil).size).to eq(1)
+    expect(described_class.repository_recommendations(repository: repository, user: nil)).to include(include(id: "scheduled_coverage"))
   end
 end

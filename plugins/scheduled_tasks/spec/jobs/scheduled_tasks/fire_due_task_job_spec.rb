@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/schedule_write_failure"
 
 RSpec.describe ScheduledTasks::FireDueTaskJob do
+  include ScheduleWriteFailure
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:task) do
@@ -21,14 +24,17 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
   end
 
   it "fires against the poll timestamp and requires the task to be due" do
-    now = Time.current.change(min: 2, sec: 0, usec: 0)
-    result = ScheduledTasks::Fire::Result.new(job: nil, skipped: true, reason: "not_due")
+    poll_time = Time.utc(2026, 11, 4, 3, 2)
+    travel_to(poll_time + 2.hours) do
+      task.pause!
+      described_class.perform_now(task, poll_time)
+      expect(task.jobs).to be_empty
 
-    expect(ScheduledTasks::Fire).to receive(:new)
-      .with(task, now: now, require_due: true)
-      .and_return(instance_double(ScheduledTasks::Fire, call: result))
-
-    described_class.perform_now(task, now)
+      task.resume!
+      described_class.perform_now(task, poll_time)
+      expect(task.reload.last_fired_at).to eq(poll_time)
+      expect(task.occurrences.sole).to have_attributes(due_at: poll_time.beginning_of_hour, job: task.jobs.sole)
+    end
   end
 
   it "retries safely through the job boundary after failure before Job creation" do
@@ -66,17 +72,11 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
 
   it "retries safely through the job boundary after Job creation rolls back" do
     now = Time.current.change(min: 2, sec: 0, usec: 0)
-    original_record_fire = task.method(:record_fire!)
-    calls = 0
-    allow(task).to receive(:record_fire!) do |**args|
-      calls += 1
-      raise "after create" if calls == 1
-
-      original_record_fire.call(**args)
-    end
     exceptions_before = BackendExceptionEvent.where(job_class: described_class.name).count
 
-    expect { described_class.perform_now(task, now) }.not_to change { task.jobs.count }
+    expect {
+      with_failed_update(ScheduledTasks::Task) { described_class.perform_now(task, now) }
+    }.not_to change { task.jobs.count }
     expect(task.occurrences.sole).to have_attributes(completed_at: nil, failed_at: now)
     expect(task.reload.consecutive_failure_count).to eq(1)
     expect(BackendExceptionEvent.where(job_class: described_class.name).count).to eq(exceptions_before + 1)
@@ -94,6 +94,7 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
       def prompt(task:, target_date:) = "System work for #{target_date || task.id}"
       def failure_date(task:, now:) = now.to_date
     end
+    allow(ScheduledTasks::SystemSchedules).to receive(:fetch).and_call_original
     allow(ScheduledTasks::SystemSchedules).to receive(:fetch).with("test_retry").and_return(definition)
     system_task = ScheduledTasks::Task.create!(
       user: user, repository: repository,
@@ -123,10 +124,9 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
     expect(system_task.occurrences.sole).to have_attributes(completed_at: nil, failed_at: now)
 
     expect { described_class.perform_now(system_task, now + 1.minute) }.not_to change { system_task.jobs.count }
-    expect(calls).to eq(1)
+    expect(system_task.occurrences.sole.failed_at).to eq(now)
 
     expect { described_class.perform_now(system_task, now) }.to change { system_task.jobs.count }.by(1)
-    expect(calls).to eq(2)
     expect(system_task.reload).to have_attributes(last_fired_at: now, consecutive_failure_count: 1)
     expect(system_task.occurrences.sole).to have_attributes(completed_at: be_present, failed_at: nil)
     expect(system_task.occurrences.sole.job).to eq(system_task.jobs.sole)
@@ -141,6 +141,7 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
       def failure_date(task:, now:) = now.to_date
       def failure_recorded(task:, date:, reason:) = raise("alert channel missing")
     end
+    allow(ScheduledTasks::SystemSchedules).to receive(:fetch).and_call_original
     allow(ScheduledTasks::SystemSchedules).to receive(:fetch).with("test_alert").and_return(definition)
     system_task = ScheduledTasks::Task.create!(
       user: user, repository: repository,

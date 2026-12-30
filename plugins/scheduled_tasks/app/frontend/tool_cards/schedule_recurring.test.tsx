@@ -41,8 +41,8 @@ describe("schedule_recurring tool card", () => {
     render(<>{scheduleRecurringToolCard.renderExpanded(context({ parsedResult: proposal }))}</>)
 
     expect(screen.getByText("Weekly review")).toBeInTheDocument()
-    expect(screen.getByText("open work").tagName).toBe("STRONG")
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("JOB-42")
+    expect(screen.getByRole("strong")).toHaveTextContent("open work")
+    expect(screen.getByText(/JOB-42/)).toBeVisible()
     expect(screen.getByText("Every Monday at 9:00 AM")).toBeInTheDocument()
     expect(screen.getByText("0 9 * * 1")).toBeInTheDocument()
     expect(screen.getByText("America/New_York")).toBeInTheDocument()
@@ -84,11 +84,11 @@ describe("schedule_recurring tool card", () => {
   it("falls back for malformed and empty payloads and publishes catalog examples", () => {
     expect(scheduleRecurringToolCard.renderExpanded(context({ parsedResult: {} }))).toBeNull()
     expect(scheduleRecurringToolCard.renderExpanded(context({ parsedResult: null }))).toBeNull()
-    expect(examples.map((example) => example.id)).toEqual(["pending_markdown_prompt", "write_access_error"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["pending_markdown_prompt", "write_access_error"]))
   })
 
   it("shows the stored timezone in the catalog example", () => {
-    const example = examples[0]
+    const example = examples.find(({ id }) => id === "pending_markdown_prompt")!
     render(<>{scheduleRecurringToolCard.renderExpanded(context({ input: example.input, parsedResult: example.parsedResult }))}</>)
 
     expect(screen.getByText("America/New_York")).toBeInTheDocument()

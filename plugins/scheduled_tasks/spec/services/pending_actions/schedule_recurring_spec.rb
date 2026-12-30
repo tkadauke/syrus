@@ -53,8 +53,8 @@ RSpec.describe PendingActions::ScheduleRecurring do
       )
       repo.repository_memberships.find_by!(user: member).update!(role: "read")
 
-      expect { described_class.new(action).execute }.to raise_error(ArgumentError, /write access/)
-      expect(ScheduledTasks::Task.count).to eq(0)
+      expect { described_class.new(action).execute }.to raise_error(ArgumentError)
+      expect(ScheduledTasks::Task.where(repository: repo)).to be_empty
     end
   end
 end

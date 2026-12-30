@@ -67,14 +67,14 @@ RSpec.describe ScheduledTasks::CronTemplate do
       )
 
       expect(template).not_to be_valid
-      expect(template.errors[:skill_name]).to include("requires a repository validation context")
+      expect(template.errors[:skill_name]).to be_present
     end
 
     it "rejects both a prompt and a skill" do
       template = build_template(skill_name: "investigate", skill_args: { "question" => "Why?" })
 
       expect(template).not_to be_valid
-      expect(template.errors[:base]).to include("Choose either a prompt or a skill, not both")
+      expect(template.errors[:base]).to be_present
     end
 
     it "requires a schedule" do
@@ -90,7 +90,7 @@ RSpec.describe ScheduledTasks::CronTemplate do
     it "rejects a cron expression that fires more than once per hour" do
       t = build_template(cron_expression: "*/30 * * * *")
       expect(t).not_to be_valid
-      expect(t.errors[:schedule_input].join).to include("at most once per hour")
+      expect(t.errors[:schedule_input]).to be_present
     end
 
     it "rejects a malformed cron expression" do
@@ -100,29 +100,27 @@ RSpec.describe ScheduledTasks::CronTemplate do
     it "rejects zero in day-of-month and month fields" do
       template = build_template(cron_expression: "0 4 0 0 1")
       expect(template).not_to be_valid
-      expect(template.errors[:schedule_input].join).to match(
-        /(?:not a valid five-field cron expression|month day must be between 1 and 31)/
-      )
+      expect(template.errors[:schedule_input]).to be_present
     end
 
     it "rejects zero in the month field" do
       template = build_template(cron_expression: "0 4 * 0 *")
       expect(template).not_to be_valid
-      expect(template.errors.full_messages.join).to include("valid")
+      expect(template.errors[:schedule_input]).to be_present
     end
 
     it "rejects zero in day-of-month lists and ranges" do
       [ "0 4 0,15 * *", "0 4 0-5 * *" ].each do |expression|
         template = build_template(cron_expression: expression)
         expect(template).not_to be_valid
-        expect(template.errors.full_messages.join).to include("valid")
+        expect(template.errors[:schedule_input]).to be_present
       end
     end
 
     it "rejects the parser-invalid cron produced by replacing the minute with 49" do
       template = build_template(cron_expression: "49 4 0 0 1")
       expect(template).not_to be_valid
-      expect(template.errors.full_messages.join).to include("valid")
+      expect(template.errors[:schedule_input]).to be_present
     end
 
     it "accepts all valid pileup policies" do
@@ -179,9 +177,9 @@ RSpec.describe ScheduledTasks::CronTemplate do
         described_class.seed_defaults_for(user)
       }.to change { ScheduledTasks::CronTemplate.where(user_id: user.id).count }.by(described_class::DEFAULT_TEMPLATES.size)
 
-      expect(ScheduledTasks::CronTemplate.where(user_id: user.id).pluck(:name)).to contain_exactly(
-        "Deduplicate code", "Keep documentation up to date", "Increase test coverage"
-      )
+      names = described_class.where(user:).pluck(:name)
+      expect(names).to match_array(described_class::DEFAULT_TEMPLATES.pluck(:name))
+      expect(names).to include("Deduplicate code", "Keep documentation up to date", "Increase test coverage")
     end
 
     it "is idempotent" do

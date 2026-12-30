@@ -153,14 +153,11 @@ RSpec.describe "API: /api/v1/admin/scheduled_tasks", type: :request do
   describe "POST /scheduled_tasks/:id/fire" do
     it "fires the same kind=cron Job the poller would, through the shared service" do
       task = ScheduledTasks::Task.create!(repository: repository, user: admin, **valid_cron_attrs)
-      job = Factories.job_record(user: admin, repository: repository, scheduled_task_id: task.id, kind: "cron", issue_number: nil)
-      result = ScheduledTasks::Fire::Result.new(job: job, skipped: false, reason: nil)
-      service = instance_double(ScheduledTasks::Fire, call: result)
-      allow(ScheduledTasks::Fire).to receive(:new).with(task).and_return(service)
-
       post "/api/v1/admin/scheduled_tasks/#{task.id}/fire", headers: auth(admin_token)
 
       expect(response).to have_http_status(:ok)
+      job = task.jobs.sole
+      expect(job.kind).to eq("cron")
       expect(parse_body["message"]).to eq("Fired (#{job.slug}).")
       expect(parse_body["fire_result"]).to include("fired" => true, "job_id" => job.id)
     end

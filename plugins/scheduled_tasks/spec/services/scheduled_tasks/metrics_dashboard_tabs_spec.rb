@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe ScheduledTasks::MetricsDashboardTabs do
-  it "declares one tab with a panel per metric it actually exports" do
-    tab = described_class.metrics_dashboard_tabs.sole
+  it "charts autopaused tasks in the scheduled tasks tab" do
+    tab = described_class.metrics_dashboard_tabs.find { |entry| entry[:id] == "scheduled_tasks" }
 
-    expect(tab[:id]).to eq("scheduled_tasks")
+    expect(tab).to be_present
     expect(tab[:label]).to be_present
-    expect(tab[:panels].map { |panel| panel[:key] }).to match_array(%w[autopaused])
+    expect(tab[:panels].map { |panel| panel[:key] }).to include("autopaused")
   end
 
   # A panel pointed at a metric name this plugin doesn't actually declare

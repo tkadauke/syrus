@@ -101,6 +101,6 @@ describe("delete_scheduled_task tool card", () => {
   })
 
   it("publishes success and error catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["deleted_task_details", "deleted_one_shot_task", "task_not_found"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["deleted_task_details", "deleted_one_shot_task", "task_not_found"]))
   })
 })

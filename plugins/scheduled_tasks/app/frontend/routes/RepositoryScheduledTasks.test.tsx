@@ -2,9 +2,8 @@ import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { RepositoryScheduledTasksRoute } from "./RepositoryScheduledTasks"
-import * as useConfirmModule from "@app/hooks/useConfirm"
 
 function tasksPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -39,7 +38,8 @@ function repositoryTask(overrides: Record<string, unknown> = {}) {
 }
 
 function renderRoute(payload = tasksPayload()) {
-  const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
+  const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    if (init?.method === "DELETE") return Promise.resolve(jsonResponse(tasksPayload({ tasks: [] })))
     if (String(input) === "/api/v1/app/repositories/1/plugin_tabs") {
       return Promise.resolve(
         jsonResponse({
@@ -110,24 +110,24 @@ describe("RepositoryScheduledTasksRoute loading", () => {
       </QueryClientProvider>
     )
 
-    const tablePanel = (await screen.findByRole("table")).closest("section") as HTMLElement
-    expect(within(tablePanel).getByRole("button", { name: "Columns" })).toBeInTheDocument()
+    const table = await screen.findByRole("table")
+    expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument()
 
-    let rows = within(tablePanel).getAllByRole("row")
+    let rows = within(table).getAllByRole("row")
     expect(rows[1]).toHaveTextContent("Daily sync")
     expect(rows[2]).toHaveTextContent("Weekly check")
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Name" }))
+    fireEvent.click(screen.getByRole("button", { name: "Name" }))
 
     await waitFor(() => {
-      rows = within(tablePanel).getAllByRole("row")
+      rows = within(table).getAllByRole("row")
       expect(rows[1]).toHaveTextContent("Weekly check")
       expect(rows[2]).toHaveTextContent("Daily sync")
     })
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Columns" }))
-    expect(within(tablePanel).getByLabelText("Schedule")).toBeChecked()
-    expect(within(tablePanel).getByRole("button", { name: "Move Schedule down" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    expect(screen.getByLabelText("Schedule")).toBeChecked()
+    expect(screen.getByRole("button", { name: "Move Schedule down" })).toBeInTheDocument()
   })
 
   it("does not offer to enable a fired one-shot", async () => {
@@ -144,13 +144,6 @@ describe("RepositoryScheduledTasksRoute loading", () => {
 })
 
 describe("RepositoryScheduledTasksRoute delete", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("opens confirm dialog instead of window.confirm when deleting a task", async () => {
@@ -159,24 +152,18 @@ describe("RepositoryScheduledTasksRoute delete", () => {
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
     fireEvent.click(deleteButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-    })
+    const dialog = await screen.findByRole("dialog", { name: /Delete/i })
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toHaveClass("bg-danger")
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeVisible()
   })
 
   it("calls the delete API when the user confirms", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      const url = String(input)
-      if (url === "/api/v1/app/repositories/1/scheduled_tasks/10" && init?.method === "DELETE") {
-        return Promise.resolve(jsonResponse(tasksPayload({ tasks: [] })))
-      }
-      return Promise.resolve(jsonResponse(tasksPayload()))
-    })
-
-    renderRoute()
+    const fetchSpy = renderRoute()
 
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
     fireEvent.click(deleteButton)
+
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/scheduled_tasks/10", expect.objectContaining({ method: "DELETE" }))
@@ -184,19 +171,16 @@ describe("RepositoryScheduledTasksRoute delete", () => {
   })
 
   it("does not call the delete API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(tasksPayload())))
-
-    renderRoute()
+    const fetchSpy = renderRoute()
 
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
     await act(async () => {
       fireEvent.click(deleteButton)
     })
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    const dialog = await screen.findByRole("dialog")
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })))
+    expect(dialog).not.toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/repositories/1/scheduled_tasks/10", expect.objectContaining({ method: "DELETE" }))
   })
 })

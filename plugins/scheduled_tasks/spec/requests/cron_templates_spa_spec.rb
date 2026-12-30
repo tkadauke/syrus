@@ -3,16 +3,6 @@ require "rails_helper"
 RSpec.describe "Cron templates", type: :request do
   let(:user) { Factories.user }
 
-  let(:valid_attrs) do
-    {
-      name: "Weekly dependency bump",
-      prompt: "Bump outdated gems.",
-      cron_expression: "0 9 * * 1",
-      pr_pileup_policy: "skip",
-      enabled: true
-    }
-  end
-
   it "requires authentication on index" do
     get "/cron_templates"
     expect(response).to redirect_to(new_session_path).or redirect_to(new_user_path)
@@ -36,7 +26,7 @@ RSpec.describe "Cron templates", type: :request do
     end
 
     it "serves the React template detail shell" do
-      template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+      template = Factories.cron_template(user:)
 
       get cron_template_path(template)
 
@@ -45,7 +35,7 @@ RSpec.describe "Cron templates", type: :request do
     end
 
     it "serves the React edit template shell" do
-      template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+      template = Factories.cron_template(user:)
 
       get edit_cron_template_path(template)
 

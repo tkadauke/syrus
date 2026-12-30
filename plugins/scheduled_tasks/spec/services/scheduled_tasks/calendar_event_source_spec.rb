@@ -32,10 +32,10 @@ RSpec.describe ScheduledTasks::CalendarEventSource do
   it "includes one-shot boundaries once and excludes Coworker-owned and inaccessible tasks" do
     instant = 2.days.from_now.change(usec: 0)
     task(kind: "one_shot", cron_expression: nil, fire_at: instant, name: "One shot")
-    task(coworker_id: 123, name: "Coworker task")
+    task(kind: "one_shot", cron_expression: nil, fire_at: instant, coworker_id: 123, name: "Coworker task")
     other_user = Factories.user
     other_repository = Factories.repository(user: other_user)
-    task(user: other_user, repository: other_repository, name: "Private task")
+    task(kind: "one_shot", cron_expression: nil, fire_at: instant, user: other_user, repository: other_repository, name: "Private task")
 
     result = events(starts_at: instant, ends_at: instant + 1.hour)
 
@@ -101,16 +101,17 @@ RSpec.describe ScheduledTasks::CalendarEventSource do
   end
 
   it "claims each Job for at most one occurrence" do
-    starts_at = 2.days.ago.beginning_of_day
-    scheduled = task(created_at: starts_at - 1.day)
-    planned_times = [ starts_at, starts_at + 30.minutes ]
+    # Lord Howe advances its clocks by half an hour. The two local ticks
+    # share a possible Job even though the schedule runs at most once an hour.
+    starts_at = Time.utc(2026, 10, 3, 15)
+    scheduled = task(created_at: starts_at - 1.day, cron_expression: "30 1,2 * * *",
+      schedule_timezone: "Australia/Lord_Howe")
     job = Factories.job(repository:, user:, kind: "cron", issue_number: nil,
       scheduled_task_id: scheduled.id, created_at: starts_at + 45.minutes)
-    source = described_class.new(user:, starts_at:, ends_at: starts_at + 2.hours)
-    allow(source).to receive(:occurrences).with(have_attributes(id: scheduled.id)).and_return(planned_times)
 
-    result = source.calendar_events
+    result = events(starts_at:, ends_at: starts_at + 2.hours)
 
+    expect(result.pluck(:starts_at)).to eq([ starts_at, starts_at + 30.minutes ])
     expect(result.count { |event| event.fetch(:metadata)[:job_id] == job.id }).to eq(1)
   end
 
