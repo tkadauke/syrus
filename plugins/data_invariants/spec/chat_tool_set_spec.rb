@@ -423,6 +423,9 @@ RSpec.describe DataInvariants::ChatToolSet do
             names = described_class.tool_definitions(tier: :deferred, chat_session: chat).pluck(:name)
             expect(names).to match_array(allowed.keys)
           end
+          # Discovery normally needs one bulk read. Allow a second authorization
+          # lookup, but never a separate grant lookup for every candidate tool.
+          expect(reads.size).to be <= 2
           reads.size
         end
         target.action_grants.create!(user_id: user.id, action: "test")
