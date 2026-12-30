@@ -623,7 +623,7 @@ RSpec.describe Epic, :ci_only do
       expect(downstream.reload).to be_execution_dependencies_ready
       expect {
         downstream.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_unconfirmed"))
     end
 
     it "releases a blocked downstream root when the upstream tail becomes implemented" do
@@ -1044,7 +1044,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
 
       expect(epic.reload).to be_backlog
       expect(epic.releases_jobs_for_execution?).to be(false)
@@ -1056,7 +1056,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
 
       expect(epic.reload).to be_ready
     end
@@ -1083,12 +1083,15 @@ RSpec.describe Epic, :ci_only do
 
     it "refuses done and archived Epics" do
       %w[done archived].each do |state|
-        epic = described_class.create!(user: user, repository: repository, title: "No start from #{state}", state: state)
+        epic = described_class.create!(user: user, repository: repository, title: "No start from #{state}", state: "ready")
+        Factories.job_record(repository: repository, epic: epic, issue_number: epic.id, state: "blocked_by_epic")
+        expect(epic.reload.may_start_implementing?(actor: user)).to be(true)
+        epic.update!(state: state)
 
         expect(epic.may_start_implementing?(actor: user)).to be(false)
         expect {
           epic.start_implementing!(actor: user)
-        }.to raise_error(Epic::NotStartable)
+        }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.not_startable", state: state))
         expect(epic.reload.state).to eq(state)
       end
     end
@@ -1104,7 +1107,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_claimed_by_other"))
       expect(epic.reload).to be_ready
 
       expect(epic.may_start_implementing?(actor: claimant)).to be(true)
@@ -1115,11 +1118,13 @@ RSpec.describe Epic, :ci_only do
     it "refuses product-owner actors" do
       product_owner = Factories.user(role: "product_owner")
       epic = described_class.create!(user: user, repository: repository, title: "Launch", state: "ready")
+      Factories.job_record(repository: repository, epic: epic, state: "blocked_by_epic")
+      expect(epic.reload.may_start_implementing?(actor: user)).to be(true)
 
       expect(epic.may_start_implementing?(actor: product_owner)).to be(false)
       expect {
         epic.start_implementing!(actor: product_owner)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.product_owner_forbidden"))
       expect(epic.reload).to be_ready
     end
 
@@ -1131,7 +1136,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_empty"))
       expect(epic.reload).to be_backlog
       expect(epic.releases_jobs_for_execution?).to be(false)
     end
@@ -1190,7 +1195,7 @@ RSpec.describe Epic, :ci_only do
       expect(epic.may_start_implementing?(actor: user)).to be(false)
       expect {
         epic.start_implementing!(actor: user)
-      }.to raise_error(Epic::NotStartable)
+      }.to raise_error(Epic::NotStartable, I18n.t!("api.epics.start_children_unconfirmed"))
       expect(epic.reload).to be_backlog
       expect(unconfirmed.reload.state).to eq("triaging")
     end

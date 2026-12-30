@@ -84,25 +84,15 @@ RSpec.describe AuthorizedInvocation, :ci_only do
       invocation_fingerprint: "sha256:revoke-race", max_uses: 1, issued_by_user: user
     )
 
-    issued = Queue.new
-    creating = Queue.new
-    revoking = Queue.new
-    allow(described_class).to receive(:create!).and_wrap_original do |create, attributes|
-      creating << true
-      revoking.pop
-      create.call(attributes)
+    issued = race_with_revocation(lease, user) do |probe|
+      allow(described_class).to receive(:create!).and_wrap_original do |create, *args, **kwargs|
+        probe.call
+        create.call(*args, **kwargs)
+      end
+      described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write")
     end
 
-    issuer = ->(_) { issued << described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write") }
-    revoker = lambda do |_|
-      creating.pop
-      authority = PermissionLease.find(lease.id)
-      revoking << true
-      authority.revoke!(actor: user)
-    end
-    run_concurrent_writers([ issuer, revoker ], timeout: 60)
-
-    expect(issued.pop.reload).to be_invalidated
+    expect(issued.reload).to be_invalidated
   end
 
   it "serializes claim revalidation with authority revocation" do
@@ -121,28 +111,80 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     )
     invocation = described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write")
 
-    revalidating = Queue.new
-    revoking = Queue.new
-    claim_result = Queue.new
-    claimant = lambda do |_|
-      claim_result << invocation.claim!(fingerprint: "sha256:claim-revoke-race", claimant: user,
+    claim_result = race_with_revocation(lease, user) do |probe|
+      invocation.claim!(fingerprint: "sha256:claim-revoke-race", claimant: user,
         claim_key: "claim-revoke-race-#{suffix}", origin_resumable: ->(_) { true },
         revalidate: ->(_) do
-          revalidating << true
-          revoking.pop
+          probe.call
           !PermissionLease.find(lease.id).revoked_at?
         end)
     end
-    revoker = lambda do |_|
-      revalidating.pop
-      authority = PermissionLease.find(lease.id)
-      revoking << true
-      authority.revoke!(actor: user)
-    end
-    run_concurrent_writers([ claimant, revoker ], timeout: 60)
 
-    expect(claim_result.pop).to be_claimed
+    expect(claim_result).to be_claimed
     expect(invocation.reload).to be_claimed
     expect(lease.reload).to be_revoked_at
+  end
+
+  def race_with_revocation(lease, user, &operation)
+    sqlite = PermissionLease.connection.adapter_name == "SQLite"
+    # SQLite serializes all writers, even when only the invocation was locked.
+    # Use the lock checker to distinguish a lease lock in this transaction.
+    locked_transaction = nil
+    if sqlite
+      allow(Syrus::LockOrder::Checker).to receive(:observe).and_wrap_original do |observe, model, connection, ids: []|
+        observe.call(model, connection, ids: ids)
+        locked_transaction = PermissionLease.current_transaction if model == PermissionLease && ids.include?(lease.id)
+      end
+    end
+
+    paused = Queue.new
+    probed = Queue.new
+    result = lease_locked = blocked = nil
+    probe = lambda do
+      transaction = PermissionLease.current_transaction
+      lease_locked = !sqlite || (transaction.open? && locked_transaction.equal?(transaction))
+      paused << true
+      probed.pop
+    end
+    writer = lambda do |_|
+      result = operation.call(probe)
+    ensure
+      paused.close
+    end
+    revoker = lambda do |_|
+      next unless paused.pop
+      begin
+        blocked = sqlite ? sqlite_writer_blocked? : lease_row_locked?(lease)
+      ensure
+        probed.close
+      end
+      PermissionLease.find(lease.id).revoke!(actor: user)
+    end
+    run_concurrent_writers([ writer, revoker ], timeout: 60)
+
+    expect(lease_locked).to be(true), "expected the active transaction to lock the permission lease"
+    expect(blocked).to be(true), "expected a competing writer to be blocked before revocation"
+    result
+  end
+
+  def sqlite_writer_blocked?
+    # A separate connection has no busy handler, so contention is immediate.
+    SQLite3::Database.open(PermissionLease.connection_db_config.database) do |db|
+      db.transaction(:immediate) { nil }
+    end
+    false
+  rescue SQLite3::BusyException
+    true
+  end
+
+  def lease_row_locked?(lease)
+    PermissionLease.transaction { PermissionLease.lock("FOR UPDATE NOWAIT").find(lease.id) }
+    false
+  rescue ActiveRecord::LockWaitTimeout
+    true
+  rescue ActiveRecord::StatementInvalid => e
+    raise unless e.cause.respond_to?(:error_number) && e.cause.error_number == 3572 # MySQL ER_LOCK_NOWAIT
+
+    true
   end
 end
