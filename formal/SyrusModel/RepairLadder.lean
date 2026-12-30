@@ -419,5 +419,25 @@ theorem composed_failure_bound_le (k n m : Nat) (h : m ≤ n + maxWaits) :
     failuresPerRung k * m ≤ (k + 1) * (n + maxWaits) :=
   Nat.mul_le_mul_left _ h
 
+/- The two verified-source planners share an availability check in
+   plan_mode. Only an available operation emits its literal executor name.
+   A temporary blocker keeps the rung selected without dispatching it. -/
+inductive SourceMode where
+  | retryFromSource | rerunGraders
+  deriving DecidableEq
+
+def sourcePlan (mode : SourceMode) (blocked available : Bool) : Option String :=
+  if blocked then some "wait_for_repair"
+  else if available then
+    match mode with
+    | .retryFromSource => some "retry_from_source"
+    | .rerunGraders => some "rerun_graders"
+  else none
+
+theorem source_modes_distinct_iff_runnable (blocked available : Bool) :
+    sourcePlan .retryFromSource blocked available ≠ sourcePlan .rerunGraders blocked available ↔
+      blocked = false ∧ available = true := by
+  cases blocked <;> cases available <;> decide
+
 end RepairLadder
 end SyrusModel
