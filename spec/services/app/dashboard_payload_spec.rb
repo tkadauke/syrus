@@ -2661,9 +2661,18 @@ RSpec.describe App::DashboardPayload, :ci_only do
       Factories.job_record(repository: repo, user: other_user, owner_user: other_user)
       Factories.job_record(repository: other_repo, user: other_user, owner_user: other_user)
 
+      viewer = Factories.user
+      membership = RepositoryMembership.create!(repository: repo, user: viewer, role: "read")
+      # Start with identical visibility and count revisions for both viewers.
+      Rails.cache.clear
       travel_to(counts_t0) do
         expect(counts_chrome(hit: false, ownership_scope: "mine").dig(:counts, :jobs)).to eq(1)
         expect(counts_chrome(hit: false, ownership_scope: "team").dig(:counts, :jobs)).to eq(2)
+        expect(counts_chrome(hit: false, viewer:, ownership_scope: "team").dig(:counts, :jobs)).to eq(2)
+        # Change only the repository ID, bypassing membership invalidation so
+        # the visibility revision cannot mask a missing repository scope.
+        membership.update_column(:repository_id, other_repo.id)
+        expect(counts_chrome(hit: false, viewer:, ownership_scope: "team").dig(:counts, :jobs)).to eq(1)
         counts_chrome(hit: false, ownership_scope: "user", owner_id: other_user.id)
         counts_chrome(hit: false, ownership_scope: "user", owner_id: user.id)
         expect(counts_chrome(hit: false, viewer: other_user, ownership_scope: "team").dig(:counts, :jobs)).to eq(3)

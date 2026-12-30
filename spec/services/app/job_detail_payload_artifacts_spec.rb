@@ -3,6 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe App::JobDetailPayload do
+  include AppArtifactReads
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
@@ -297,14 +299,9 @@ RSpec.describe App::JobDetailPayload do
         }
       )
 
-      queries = capture_sql do
-        expect(payload_for(job).fetch(:test_plan)).to include(steps: [ "Run the app" ])
+      expect_bounded_artifact_reads(job) do |payload|
+        expect(payload.fetch(:test_plan)).to include(steps: [ "Run the app" ])
       end
-      external_artifact_queries = queries.select do |sql|
-        sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
-      end
-
-      expect(external_artifact_queries.size).to be <= 1
     end
   end
 end
