@@ -5,6 +5,16 @@ RSpec.describe CodexAgent::TranscriptEvents do
     lines.map(&:to_json).join("\n") + "\n"
   end
 
+  it "identifies a result-only MCP event from its nested invocation for transcript privacy" do
+    input = jsonl(type: "event_msg", payload: { type: "mcp_tool_call_end", call_id: "only",
+      invocation: { server: "example", tool: "private_read", arguments: { text: "private input" } },
+      result: { "Ok" => "private result" } })
+    event = ClaudeTranscript.new(input).events.to_a.sole
+    expect(event.data).to include(name: "mcp__example__private_read", tool_use_id: "only")
+    allow(Syrus::PluginRegistry).to receive(:private_transcript_tools).and_return(Set["private_read"])
+    expect(Admin::Transcripts::PrivateTools.new.project([ event ]).sole.data.fetch(:content)).to eq("[redacted]")
+  end
+
   describe "Codex rollout JSONL compatibility" do
     let(:input) do
       jsonl(
