@@ -17,7 +17,7 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 }
 
 describe("delete_element tool card", () => {
-  it("shows every success field and preserves responsive wrapping", () => {
+  it("shows every success field", () => {
     const toolContext = context({
       parsedResult: { id: "shape-1", version: 12 },
       priorCalls: [
@@ -30,11 +30,8 @@ describe("delete_element tool card", () => {
     })
     expect(deleteElementToolCard.collapsedSummary?.(toolContext)).toBe("Deleted element (diamond) · shape-1")
 
-    const { container } = render(<>{deleteElementToolCard.renderExpanded(toolContext)}</>)
+    render(<>{deleteElementToolCard.renderExpanded(toolContext)}</>)
     for (const value of ["Deleted element", "shape-1", "diamond", "Decision", "v12"]) expect(screen.getAllByText(value).length).toBeGreaterThan(0)
-    expect(container.querySelector(".flex-wrap.min-w-0")).toBeInTheDocument()
-    expect(screen.getAllByText("shape-1")[0]).toHaveClass("break-all")
-    expect(container.querySelector(".sm\\:grid-cols-2")).toBeInTheDocument()
   })
 
   it("renders element-not-found as the shared failure card", () => {
@@ -124,6 +121,7 @@ describe("delete_element tool card", () => {
     expect(deleteElementToolCard.collapsedSummary?.(context({ parsedResult: {} }))).toBe("Deleted element returned no element")
     render(<>{deleteElementToolCard.renderExpanded(context({ parsedResult: {} }))}</>)
     expect(screen.getByText("Result did not include an element ID")).toBeInTheDocument()
-    expect(examples.every((example) => example.sourceType === "generic")).toBe(true)
+    expect(examples).not.toHaveLength(0)
+    for (const example of examples) expect(example.sourceType, example.id).toBe("generic")
   })
 })

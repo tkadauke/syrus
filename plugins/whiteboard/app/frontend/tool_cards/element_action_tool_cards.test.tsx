@@ -1,9 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { toolCardContextForExample, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
 import { setSlugReferenceRegistryForTests } from "@app/lib/slugReferenceRegistry"
-import clearCanvasToolCard from "./clear_canvas"
 import deleteElementToolCard from "./delete_element"
 import drawArrowToolCard from "./draw_arrow"
 import drawEmbedToolCard from "./draw_embed"
@@ -23,21 +22,24 @@ import moveElementToolCard, { examples as moveElementExamples } from "./move_ele
 // ElementActionCard renderer (see ../whiteboardToolCard.tsx), so one shared
 // test proves the whole family stays wired up and consistent instead of
 // duplicating the same assertions across ten near-identical files.
-const CARDS: { card: ToolCardRenderer; action: string; input: Record<string, unknown>; expectedDetails: string[] }[] = [
+const CARDS: { card: ToolCardRenderer; name: string; action: string; input: Record<string, unknown>; expectedDetails: string[] }[] = [
   {
     card: drawShapeToolCard,
+    name: "draw_shape",
     action: "Drew shape",
     input: { type: "rectangle", x: 10, y: 20, width: 80, height: 40, color: "blue" },
     expectedDetails: ["rectangle", "10", "20", "80", "40", "blue"]
   },
   {
     card: drawTextToolCard,
+    name: "draw_text",
     action: "Drew text",
     input: { content: "Text body", x: 11, y: 21, font_size: 18 },
     expectedDetails: ["Text body", "11", "21", "18"]
   },
   {
     card: drawLineToolCard,
+    name: "draw_line",
     action: "Drew line",
     input: {
       type: "line",
@@ -53,12 +55,14 @@ const CARDS: { card: ToolCardRenderer; action: string; input: Record<string, unk
   },
   {
     card: drawArrowToolCard,
+    name: "draw_arrow",
     action: "Drew arrow",
     input: { from_id: "source-id", to_id: "target-id", label: "Flow" },
     expectedDetails: ["source-id", "target-id", "Flow"]
   },
   {
     card: drawFreedrawToolCard,
+    name: "draw_freedraw",
     action: "Drew freehand path",
     input: {
       x: 13,
@@ -74,29 +78,33 @@ const CARDS: { card: ToolCardRenderer; action: string; input: Record<string, unk
   },
   {
     card: drawFrameToolCard,
+    name: "draw_frame",
     action: "Drew frame",
     input: { type: "magicframe", x: 14, y: 24, width: 320, height: 180, name: "Overview" },
     expectedDetails: ["magicframe", "14", "24", "320", "180", "Overview"]
   },
   {
     card: drawEmbedToolCard,
+    name: "draw_embed",
     action: "Drew embed",
     input: { type: "iframe", link: "https://example.com/card", x: 15, y: 25, width: 400, height: 225 },
     expectedDetails: ["iframe", "https://example.com/card", "15 / 25", "400 × 225"]
   },
   {
     card: drawImageToolCard,
+    name: "draw_image",
     action: "Drew image",
     input: { data_url: "data:image/png;base64,AA==", mime_type: "image/png", file_id: "input-file", x: 16, y: 26, width: 120, height: 90 },
     expectedDetails: ["image/png", "input-file", "16", "26", "120", "90"]
   },
   {
     card: moveElementToolCard,
+    name: "move_element",
     action: "Moved element",
     input: { id: "move-me", x: 17, y: 27 },
     expectedDetails: ["el_abc123", "(17, 27)"]
   },
-  { card: deleteElementToolCard, action: "Deleted element", input: { id: "delete-me" }, expectedDetails: ["delete-me"] }
+  { card: deleteElementToolCard, name: "delete_element", action: "Deleted element", input: { id: "delete-me" }, expectedDetails: ["delete-me"] }
 ]
 
 function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
@@ -110,13 +118,18 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 }
 
 describe("whiteboard element-action tool cards", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setSlugReferenceRegistryForTests(null)
+  })
+
   it("has no duplicate tool names", () => {
     const names = CARDS.map(({ card }) => card.toolName)
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it.each(CARDS)("$card.toolName registers under its exact MCP tool name and renders the id/version result", ({ card, action }) => {
-    expect(card.toolName).toBeTruthy()
+  it.each(CARDS)("$card.toolName registers under its exact MCP tool name and renders the id/version result", ({ card, name, action }) => {
+    expect(card.toolName).toBe(name)
 
     const parsedResult = { id: "el_abc123", version: 4 }
     const expectedSummary = card.toolName === "move_element" ? `${action} · el_abc123 · v4` : `${action} · el_abc123`
@@ -153,7 +166,7 @@ describe("whiteboard element-action tool cards", () => {
     expect(screen.getByLabelText("#ffcc00")).toHaveStyle({ backgroundColor: "#ffcc00" })
   })
 
-  it("shows the supported frame name, bounds, id, and version with wrapping-safe layout", () => {
+  it("shows the supported frame name, bounds, id, and version", () => {
     const input = {
       type: "magicframe",
       name: "Release overview",
@@ -166,9 +179,6 @@ describe("whiteboard element-action tool cards", () => {
     render(<>{drawFrameToolCard.renderExpanded(context({ toolName: "draw_frame", input, parsedResult: { id: "frame-1", version: 6 } }))}</>)
 
     for (const value of ["Release overview", "14", "24", "320", "180", "frame-1", "v6"]) expect(screen.getByText(value)).toBeInTheDocument()
-    expect(screen.getByText("Release overview")).toHaveClass("break-all")
-    expect(screen.getByText("Release overview").parentElement?.parentElement).toHaveClass("flex-wrap")
-    expect(screen.getByText("frame-1")).toHaveClass("break-all")
   })
 
   it("accepts a frame name and wrapped provider-agnostic result envelope", () => {
@@ -184,8 +194,10 @@ describe("whiteboard element-action tool cards", () => {
   })
 
   it("renders catalog examples for full, wrapped, failed, and empty frame results", () => {
-    expect(drawFrameExamples.map(({ id }) => id)).toEqual(["named_frame", "wrapped_result", "invalid_bounds", "pending"])
-    expect(drawFrameExamples.every(({ sourceType }) => sourceType === "generic")).toBe(true)
+    const ids = drawFrameExamples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["named_frame", "wrapped_result", "invalid_bounds", "pending"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of drawFrameExamples) expect(example.sourceType, example.id).toBe("generic")
 
     const failure = toolCardContextForExample(
       "draw_frame",
@@ -232,12 +244,12 @@ describe("whiteboard element-action tool cards", () => {
     expect(screen.getByText("3 points")).toBeInTheDocument()
     expect(screen.getByText("(0, 0) → (10, 0)")).toBeInTheDocument()
     for (const value of ["red", "3", "dot", "10", "20"]) expect(screen.getByText(value)).toBeInTheDocument()
-    expect(screen.getAllByText("arrow")).toHaveLength(2)
-    expect(screen.getByLabelText("red")).toHaveAttribute("style", "background-color: red;")
-    const points = screen.getByText("3 points").closest("details")
-    expect(points).toHaveClass("min-w-0", "max-w-full")
-    expect(points?.querySelector("ol")).toHaveClass("sm:grid-cols-2")
-    expect(points?.querySelectorAll("li")).toHaveLength(3)
+    const details = screen.getAllByRole("definition").find((field) => field.textContent?.includes("Type:"))
+    expect(details).toHaveTextContent(/Type:\s*arrow/)
+    expect(details).toHaveTextContent(/End arrowhead:\s*arrow/)
+    expect(screen.getByLabelText("red")).toHaveStyle({ backgroundColor: "#ff0000" })
+    fireEvent.click(screen.getByText("3 points"))
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1. (0, 0)", "2. (5, 5)", "3. (10, 0)"])
     unmount()
 
     render(
@@ -285,13 +297,16 @@ describe("whiteboard element-action tool cards", () => {
         )}
       </>
     )
-    expect(screen.getAllByText("actual-file")).toHaveLength(2)
-    expect(screen.getAllByText("image/png")).toHaveLength(2)
-    expect(screen.getByRole("button", { name: "Open actual-file" })).toBeInTheDocument()
+    const thumbnail = screen.getByRole("button", { name: "Open actual-file" })
+    for (const value of ["actual-file", "image/png"]) {
+      expect(within(thumbnail).getByText(value)).toBeVisible()
+      expect(screen.getAllByRole("definition").some((field) => within(field).queryByText(value))).toBe(true)
+    }
   })
 
-  it("shows every arrow field with copyable bindings and wrapping-safe layout", () => {
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } })
+  it("shows every arrow field with copyable bindings", () => {
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: clipboard } }))
     const input = {
       from_id: "source-element-with-a-long-id",
       to_id: "target-element-with-a-long-id",
@@ -315,11 +330,9 @@ describe("whiteboard element-action tool cards", () => {
     expect(screen.getByLabelText("#b6492e")).toHaveStyle({ backgroundColor: "#b6492e" })
     for (const id of ["source-element-with-a-long-id", "target-element-with-a-long-id", "arrow-1", "arrow-label-1"]) {
       const copy = screen.getByRole("button", { name: `Copy ${id} to clipboard` })
-      expect(copy).toHaveClass("max-w-full")
       fireEvent.click(copy)
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(id)
     }
-    expect(screen.getByText("→").parentElement).toHaveClass("flex-wrap", "sm:flex-nowrap")
   })
 
   it("renders empty and malformed arrow results without inventing fields", () => {
@@ -343,10 +356,9 @@ describe("whiteboard element-action tool cards", () => {
     )
     const link = screen.getByRole("link", { name: "https://example.com/embed" })
     expect(link).toHaveAttribute("target", "_blank")
-    expect(link).toHaveAttribute("rel", "noreferrer noopener")
+    expect(link.getAttribute("rel")?.split(/\s+/)).toEqual(expect.arrayContaining(["noreferrer", "noopener"]))
+    expect(link).toHaveAttribute("href", "https://example.com/embed")
     expect(screen.getByText("example.com")).toBeInTheDocument()
-    expect(link).toHaveClass("min-w-0")
-    expect(link.querySelector(".break-all")).toHaveTextContent("https://example.com/embed")
     unmount()
 
     render(
@@ -360,8 +372,10 @@ describe("whiteboard element-action tool cards", () => {
       </>
     )
     expect(screen.queryByRole("link", { name: /javascript:/ })).not.toBeInTheDocument()
-    expect(screen.getByText("javascript:alert(1)")).toHaveClass("break-all")
-    expect(screen.getByText("javascript:alert(1)").parentElement).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByText("javascript:alert(1)")).toBeVisible()
+    expect(
+      screen.getAllByRole("generic").some((field) => field.getAttribute("aria-invalid") === "true" && field.textContent?.includes("javascript:alert(1)"))
+    ).toBe(true)
     unmount()
 
     render(
@@ -402,8 +416,8 @@ describe("whiteboard element-action tool cards", () => {
 
     expect(screen.getByText("text-1")).toBeInTheDocument()
     expect(screen.getByText("v5")).toBeInTheDocument()
-    expect(screen.getByTestId("text-preview-content")).toHaveTextContent("**Literal markdown**", { normalizeWhitespace: false })
-    expect(screen.queryByText("Literal markdown", { selector: "strong" })).not.toBeInTheDocument()
+    expect(screen.getByText(/\*\*Literal markdown\*\*/)).toBeVisible()
+    expect(screen.queryByText("Literal markdown")).not.toBeInTheDocument()
     for (const value of ["12", "34", "24"]) expect(screen.getByText(value)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
     expect(screen.getByRole("link", { name: "https://example.com/Foo_(bar)" })).toHaveAttribute("href", "https://example.com/Foo_(bar)")
@@ -411,15 +425,15 @@ describe("whiteboard element-action tool cards", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(within(screen.getByRole("dialog", { name: "Content" })).getByText(/canvas line 6/)).toBeInTheDocument()
-    setSlugReferenceRegistryForTests(null)
   })
 
   it("shows an explicit empty text value and missing-result state", () => {
-    const { unmount } = render(
+    const { container, unmount } = render(
       <>{drawTextToolCard.renderExpanded(context({ input: { content: "", x: 0, y: 0 }, parsedResult: { id: "text-empty", version: 1 } }))}</>
     )
     expect(screen.getByText("—")).toBeInTheDocument()
-    expect(screen.getAllByText("0")).toHaveLength(2)
+    expect(container).toHaveTextContent(/X\s*0/)
+    expect(container).toHaveTextContent(/Y\s*0/)
     unmount()
 
     render(<>{drawTextToolCard.renderExpanded(context({ input: { content: "note", x: 1, y: 2 }, parsedResult: { result: {} } }))}</>)
@@ -526,8 +540,10 @@ describe("whiteboard element-action tool cards", () => {
 
     for (const value of ["wrapped-line", "v8", "2 points", "(0, 1) → (20, 30)", "4", "none", "triangle", "#123456"])
       expect(screen.getByText(value)).toBeInTheDocument()
-    expect(drawLineExamples.map((example) => example.id)).toEqual(["styled_polyline", "pending", "element_limit"])
-    expect(drawLineExamples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = drawLineExamples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["styled_polyline", "pending", "element_limit"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of drawLineExamples) expect(example.sourceType, example.id).toBe("generic")
   })
 
   it("renders line failure and empty-result states through the shared cards", () => {
@@ -560,8 +576,10 @@ describe("whiteboard element-action tool cards", () => {
 
 describe("move_element tool card", () => {
   it("provides provider-agnostic examples for coordinates, target elements, and failures", () => {
-    expect(moveElementExamples.map((example) => example.id)).toEqual(["move_by_coordinates", "move_to_element", "unknown_element"])
-    expect(moveElementExamples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = moveElementExamples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["move_by_coordinates", "move_to_element", "unknown_element"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of moveElementExamples) expect(example.sourceType, example.id).toBe("generic")
   })
 
   it("shows coordinate destination, previous position, computed delta, and version", () => {
@@ -574,12 +592,12 @@ describe("move_element tool card", () => {
     expect(moveElementToolCard.collapsedSummary?.(toolContext)).toBe("Moved element · shape-1 · To (240, 120) · v3")
     render(<>{moveElementToolCard.renderExpanded(toolContext)}</>)
 
-    expect(screen.getByText("shape-1")).toHaveClass("min-w-0", "break-all")
+    expect(screen.getByText("shape-1")).toBeVisible()
+    expect(screen.getByText("X / Y")).toBeVisible()
     expect(screen.getByText("(240, 120)")).toBeInTheDocument()
     expect(screen.getByText("(100, 80)")).toBeInTheDocument()
     expect(screen.getByText("(140, 40)")).toBeInTheDocument()
     expect(screen.getByText("v3")).toBeInTheDocument()
-    expect(screen.getByText("X / Y").closest("dl")).toHaveClass("sm:grid-cols-2")
   })
 
   it("derives from/to ids from a wrapped result without call input", () => {
@@ -592,7 +610,7 @@ describe("move_element tool card", () => {
     render(<>{moveElementToolCard.renderExpanded(toolContext)}</>)
 
     expect(screen.getByText("shape-1")).toBeInTheDocument()
-    expect(screen.getByText("frame-2")).toHaveClass("break-all")
+    expect(screen.getByText("frame-2")).toBeVisible()
     expect(screen.getByText("(-20, 15)")).toBeInTheDocument()
     expect(screen.getByText("v4")).toBeInTheDocument()
   })

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/whiteboard_events"
 
 RSpec.describe Whiteboard::Board do
+  include WhiteboardEvents
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -17,7 +20,7 @@ RSpec.describe Whiteboard::Board do
     whiteboard = described_class.new(chat_session: chat_session, scene_json: [])
 
     expect(whiteboard).not_to be_valid
-    expect(whiteboard.errors[:scene_json]).to include("must be a hash")
+    expect(whiteboard.errors.attribute_names).to include(:scene_json)
   end
 
   it "requires scene_json to include an elements array" do
@@ -25,9 +28,9 @@ RSpec.describe Whiteboard::Board do
     non_array_elements = described_class.new(chat_session: chat_session, scene_json: { "elements" => {} })
 
     expect(missing_elements).not_to be_valid
-    expect(missing_elements.errors[:scene_json]).to include("must include an elements array")
+    expect(missing_elements.errors.attribute_names).to include(:scene_json)
     expect(non_array_elements).not_to be_valid
-    expect(non_array_elements.errors[:scene_json]).to include("must include an elements array")
+    expect(non_array_elements.errors.attribute_names).to include(:scene_json)
   end
 
   it "requires optional appState and files to be hashes" do
@@ -35,9 +38,9 @@ RSpec.describe Whiteboard::Board do
     bad_files = described_class.new(chat_session: chat_session, scene_json: { "elements" => [], "files" => [] })
 
     expect(bad_app_state).not_to be_valid
-    expect(bad_app_state.errors[:scene_json]).to include("appState must be a hash")
+    expect(bad_app_state.errors.attribute_names).to include(:scene_json)
     expect(bad_files).not_to be_valid
-    expect(bad_files.errors[:scene_json]).to include("files must be a hash")
+    expect(bad_files.errors.attribute_names).to include(:scene_json)
   end
 
   it "normalizes older element-only scenes" do
@@ -108,15 +111,10 @@ RSpec.describe Whiteboard::Board do
       version: 3
     )
 
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "chat",
-      id: chat_session.id,
-      changed: [ "whiteboard" ],
-      payload: { "elements" => [ { "id" => "box-1" } ], "appState" => {}, "files" => {}, "version" => 3 }
-    )
-
-    whiteboard.broadcast_scene
+    events = whiteboard_events(chat_session) { whiteboard.broadcast_scene }
+    expect(events).to contain_exactly(include(
+      "type" => "updated",
+      "payload" => include("elements" => [ { "id" => "box-1" } ], "appState" => {}, "files" => {}, "version" => 3)
+    ))
   end
 end

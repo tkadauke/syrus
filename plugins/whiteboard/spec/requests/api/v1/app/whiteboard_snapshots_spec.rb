@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/whiteboard_events"
 
 RSpec.describe "App API whiteboard snapshots", type: :request do
+  include WhiteboardEvents
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat) { ChatSession.create!(repository: repo, user: user) }
@@ -28,7 +31,6 @@ RSpec.describe "App API whiteboard snapshots", type: :request do
         chat_session: chat,
         name: "First save",
         snapshot_kind: "manual",
-        element_count: 2,
         scene_json: { "elements" => [ { "id" => "a" }, { "id" => "b" } ], "appState" => {}, "files" => {} },
         created_at: Time.zone.local(2026, 6, 25, 14, 30, 0)
       )
@@ -36,7 +38,6 @@ RSpec.describe "App API whiteboard snapshots", type: :request do
         chat_session: chat,
         name: "Before clear - Jun 25 15:00",
         snapshot_kind: "auto_clear",
-        element_count: 1,
         scene_json: { "elements" => [ { "id" => "c" } ], "appState" => {}, "files" => {} },
         created_at: Time.zone.local(2026, 6, 25, 15, 0, 0)
       )
@@ -92,7 +93,6 @@ RSpec.describe "App API whiteboard snapshots", type: :request do
         chat_session: chat,
         name: "Milestone",
         snapshot_kind: "manual",
-        element_count: 1,
         scene_json: scene_json,
         created_at: Time.zone.local(2026, 6, 25, 16, 0, 0)
       )
@@ -139,20 +139,16 @@ RSpec.describe "App API whiteboard snapshots", type: :request do
         "appState" => { "viewBackgroundColor" => "#ffffff" },
         "files" => {}
       }
-      expect(AppEvents).to receive(:broadcast).with(
-        user: user,
-        type: "updated",
-        resource: "chat",
-        id: chat.id,
-        changed: [ "whiteboard_snapshots" ],
-        payload: { action: "whiteboard_snapshots_changed" }
-      )
-
-      post snapshots_path(chat), params: {
-        scene_json: scene_json,
-        snapshot_kind: "auto_before_load",
-        name: "Before load - Jun 26 10:00"
-      }, as: :json
+      events = whiteboard_events(chat, "whiteboard_snapshots") do
+        post snapshots_path(chat), params: {
+          scene_json: scene_json,
+          snapshot_kind: "auto_before_load",
+          name: "Before load - Jun 26 10:00"
+        }, as: :json
+      end
+      expect(events).to contain_exactly(include(
+        "type" => "updated", "payload" => include("action" => "whiteboard_snapshots_changed")
+      ))
 
       snapshot = Whiteboard::Snapshot.for(chat).first
       expect(response).to have_http_status(:created)
@@ -167,26 +163,19 @@ RSpec.describe "App API whiteboard snapshots", type: :request do
 
 
     it "paginates snapshots" do
-      31.times { |index| create_snapshot(name: "Snapshot #{index}") }
+      snapshots = Array.new(31) { |index| create_snapshot(name: "Snapshot #{index}") }
 
       get snapshots_path(chat), params: { page: 2 }, as: :json
 
-      expect(parse_body.fetch("whiteboard_snapshots").size).to eq(1)
+      expect(parse_body.fetch("whiteboard_snapshots")).to contain_exactly(include("id" => snapshots.first.id))
       expect(parse_body.fetch("pagination")).to include(
         "page" => 2, "total" => 31, "has_next_page" => false, "has_previous_page" => true
       )
     end
   end
 
-  def create_snapshot(attributes)
-    Whiteboard::Snapshot.create!(
-      {
-        chat_session: chat,
-        name: "Snapshot",
-        scene_json: { "elements" => [], "appState" => {}, "files" => {} },
-        snapshot_kind: "manual",
-        element_count: 0
-      }.merge(attributes)
-    )
+  def create_snapshot(chat_session: chat, name: "Snapshot", scene_json: { "elements" => [] }, snapshot_kind: "manual", created_at: nil)
+    create = -> { Whiteboard::Snapshot.create_from_scene!(chat_session:, name:, scene: scene_json, kind: snapshot_kind) }
+    created_at ? travel_to(created_at) { create.call } : create.call
   end
 end

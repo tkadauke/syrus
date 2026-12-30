@@ -1,41 +1,53 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ChatPayload, ChatWhiteboardElement } from "@app/api/chats"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import WhiteboardTab from "./WhiteboardTab"
 
-const excalidrawMock = vi.hoisted(() => ({
-  initialData: null as { elements?: readonly ChatWhiteboardElement[] } | null,
-  onChange: null as ((elements: readonly ChatWhiteboardElement[], appState: unknown, files: unknown) => void) | null,
-  updateScene: vi.fn(),
-  addFiles: vi.fn()
-}))
-
-const apiMock = vi.hoisted(() => ({
-  patchChatWhiteboard: vi.fn()
-}))
-
-vi.mock("@excalidraw/excalidraw", () => ({
-  Excalidraw: ({
-    excalidrawAPI,
-    initialData,
-    onChange
-  }: {
-    excalidrawAPI: (api: { updateScene: typeof excalidrawMock.updateScene; addFiles: typeof excalidrawMock.addFiles }) => void
-    initialData: { elements?: readonly ChatWhiteboardElement[] }
-    onChange: typeof excalidrawMock.onChange
-  }) => {
-    excalidrawMock.initialData = initialData
-    excalidrawMock.onChange = onChange
-    excalidrawAPI({ updateScene: excalidrawMock.updateScene, addFiles: excalidrawMock.addFiles })
-    return <div data-testid="excalidraw-canvas" />
+// Excalidraw takes initialData only at mount. A live scene must reach its
+// imperative API before a subsequent edit can persist the new elements.
+vi.mock("@excalidraw/excalidraw", async () => {
+  const { useState } = await import("react")
+  type Scene = { elements: ChatWhiteboardElement[]; appState: Record<string, unknown> }
+  return {
+    Excalidraw({
+      excalidrawAPI,
+      initialData,
+      onChange
+    }: {
+      excalidrawAPI: (api: { updateScene: (scene: Scene) => void; addFiles: () => void }) => void
+      initialData: Scene
+      onChange: (elements: ChatWhiteboardElement[], appState: unknown, files: unknown) => void
+    }) {
+      const [scene, setScene] = useState(initialData)
+      excalidrawAPI({ updateScene: setScene, addFiles: () => {} })
+      const edit = (resize: boolean) => {
+        if (!resize) return onChange(scene.elements, { ...scene.appState, viewBackgroundColor: "#abc" }, {})
+        const elements = scene.elements.map((element) =>
+          element.type === "arrow"
+            ? {
+                ...element,
+                x: 140,
+                width: 260,
+                points: [
+                  [0, 0],
+                  [260, 0]
+                ],
+                version: 2
+              }
+            : { ...element, x: 240, version: 2 }
+        )
+        onChange(elements, scene.appState, {})
+      }
+      return (
+        <>
+          <button onClick={() => edit(false)}>Change background</button>
+          <button onClick={() => edit(true)}>Resize arrow</button>
+        </>
+      )
+    }
   }
-}))
-
-vi.mock("@app/api/chats", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@app/api/chats")>()),
-  patchChatWhiteboard: apiMock.patchChatWhiteboard
-}))
+})
 
 const arrow = {
   id: "arrow-1",
@@ -82,35 +94,34 @@ function renderTab(chatPayload: ChatPayload) {
 }
 
 describe("WhiteboardTab bound arrow labels", () => {
-  beforeEach(() => {
-    excalidrawMock.initialData = null
-    excalidrawMock.onChange = null
-    excalidrawMock.updateScene.mockReset()
-    excalidrawMock.addFiles.mockReset()
-    apiMock.patchChatWhiteboard.mockReset()
-    apiMock.patchChatWhiteboard.mockResolvedValue({
-      status: 200,
-      payload: { version: 2 }
-    })
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
-  it("supplies the bound arrow and visible text together in Excalidraw initialData", async () => {
+  async function editAndReadSave(name: string) {
+    const saves: unknown[] = []
+    vi.stubGlobal("fetch", async (path: string, options?: RequestInit) => {
+      if (path === "/api/v1/app/chats/8/whiteboard" && options?.method === "PATCH") saves.push(JSON.parse(String(options.body)))
+      return Response.json({ version: 3 })
+    })
+    fireEvent.click(await screen.findByRole("button", { name }))
+    await waitFor(() => expect(saves, "Expected a whiteboard PATCH after the edit").not.toHaveLength(0))
+    return saves[0]
+  }
+
+  it("supplies the bound arrow and visible text together on initial load", async () => {
     renderTab(payload(1, [arrow, label]))
 
-    await screen.findByTestId("excalidraw-canvas")
-    expect(excalidrawMock.initialData?.elements).toEqual([arrow, label])
-    expect(excalidrawMock.initialData?.elements?.[0]).toMatchObject({
-      boundElements: [{ id: "label-1", type: "text" }]
-    })
-    expect(excalidrawMock.initialData?.elements?.[1]).toMatchObject({
-      text: "flows",
-      containerId: "arrow-1"
+    expect(await screen.findByText("2 canvas elements")).toBeVisible()
+    expect(await editAndReadSave("Change background")).toMatchObject({
+      elements: [arrow, label],
+      expected_version: 1
     })
   })
 
-  it("keeps the arrow and label associated in the live updateScene path", async () => {
+  it("keeps the arrow and label associated after a live update", async () => {
     const view = renderTab(payload(1, []))
-    await screen.findByTestId("excalidraw-canvas")
+    await screen.findByRole("button", { name: "Resize arrow" })
 
     view.rerender(
       <QueryClientProvider client={new QueryClient()}>
@@ -118,42 +129,34 @@ describe("WhiteboardTab bound arrow labels", () => {
       </QueryClientProvider>
     )
 
-    await waitFor(() =>
-      expect(excalidrawMock.updateScene).toHaveBeenCalledWith({
-        elements: [arrow, label],
-        appState: {}
-      })
-    )
+    expect(await screen.findByText("2 canvas elements")).toBeVisible()
+    expect(await editAndReadSave("Change background")).toMatchObject({
+      elements: [arrow, label],
+      appState: { viewBackgroundColor: "#abc" },
+      expected_version: 2
+    })
   })
 
   it("persists resized bound geometry without losing the arrow label association", async () => {
     renderTab(payload(1, [arrow, label]))
-    await screen.findByTestId("excalidraw-canvas")
 
-    const resizedArrow = {
-      ...arrow,
-      x: 140,
-      width: 260,
-      points: [
-        [0, 0],
-        [260, 0]
+    expect(await editAndReadSave("Resize arrow")).toMatchObject({
+      elements: [
+        {
+          ...arrow,
+          x: 140,
+          width: 260,
+          points: [
+            [0, 0],
+            [260, 0]
+          ],
+          version: 2
+        },
+        { ...label, x: 240, version: 2 }
       ],
-      version: 2
-    }
-    const movedLabel = { ...label, x: 240, version: 2 }
-    act(() => excalidrawMock.onChange?.([resizedArrow, movedLabel], {}, {}))
-
-    await waitFor(
-      () =>
-        expect(apiMock.patchChatWhiteboard).toHaveBeenCalledWith("/api/v1/app/chats/8/whiteboard", {
-          elements: [resizedArrow, movedLabel],
-          appState: {},
-          files: {},
-          expected_version: 1
-        }),
-      { timeout: 2000 }
-    )
-    expect(resizedArrow.boundElements).toEqual([{ id: "label-1", type: "text" }])
-    expect(movedLabel.containerId).toBe("arrow-1")
+      appState: {},
+      files: {},
+      expected_version: 1
+    })
   })
 })
