@@ -16,6 +16,7 @@ const NEWLY_BLOCKED_PING_MS = 1_000
 
 export function PermissionInboxDrawer({ onNavigate, prefix = "" }: { onNavigate?: () => void; prefix?: string }) {
   const { t } = useT("settings")
+  const [resolved, setResolved] = useState<number | null>(null)
   const [open, setOpen] = useState(false)
   const [announcement, setAnnouncement] = useState("")
   const previousBlockedCount = useRef<number | null>(null)
@@ -88,9 +89,10 @@ export function PermissionInboxDrawer({ onNavigate, prefix = "" }: { onNavigate?
                   {t("approval_inbox.close")}
                 </button>
               </header>
+              {resolved != null ? <p role="status" className="text-sm text-text-secondary">{t("settings:approval_inbox.resolved", { count: resolved })}</p> : null}
               <div className="space-y-3">
                 {pending.slice(0, 5).map((request) => (
-                  <PermissionRequestCard key={request.id} request={request} />
+                  <PermissionRequestCard onResolved={setResolved} key={request.id} request={request} />
                 ))}
               </div>
               {!pendingCount ? <p className="text-sm text-text-muted">{t("approval_inbox.empty_pending")}</p> : null}
