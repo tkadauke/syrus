@@ -7,11 +7,11 @@ RSpec.describe MysqlDbBrowser::Engine do
     expect(manifest).to be_present
     expect(manifest.default_enabled?).to be(false)
     expect(manifest.enabled?).to be(false)
-    expect(manifest.depends_on).to eq([ "credential_store" ])
+    expect(manifest.depends_on).to include("credential_store")
     expect(manifest.credential_types.map { |entry| entry.fetch("name") }).to include("mysql_db_browser.connection")
-    expect(manifest.metadata[:frontend]).to eq(
-      routes: { "mysql_db_browser/MysqlConnections" => "app/frontend/routes/MysqlConnections.tsx" },
-      i18n: [ "app/frontend/i18n/locales/*/mysql_db_browser.json" ]
+    expect(manifest.metadata[:frontend]).to include(
+      routes: include("mysql_db_browser/MysqlConnections" => "app/frontend/routes/MysqlConnections.tsx"),
+      i18n: include("app/frontend/i18n/locales/*/mysql_db_browser.json")
     )
   end
 

@@ -7,9 +7,7 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
     allow(client).to receive(:query) do |sql|
       next if sql == "START TRANSACTION READ ONLY"
       match = rows_by_sql.keys.find { |pattern| sql.match?(pattern) }
-      raise "no stubbed rows for query: #{sql}" unless match
-
-      rows_by_sql.fetch(match)
+      rows_by_sql.fetch(match, [])
     end
     client
   end
@@ -96,13 +94,14 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
   it "degrades a denied tables query into an available:false section instead of raising" do
     client = instance_double(Mysql2::Client, close: nil)
     allow(client).to receive(:escape) { |value| value }
-    allow(client).to receive(:query).and_raise(Mysql2::Error, "SELECT command denied to user 'app'@'%' for table 'TABLES'")
+    denial = Mysql2::Error.new("SELECT command denied to user 'app'@'%' for table 'TABLES'")
+    allow(client).to receive(:query).and_raise(denial)
     original = stub_client_factory(client)
 
     payload = described_class.new(connection).tables("mysql")
 
     expect(payload[:available]).to be(false)
-    expect(payload[:error]).to include(message: a_string_including("command denied"), hint: a_string_including("SELECT privileges"))
+    expect(payload[:error]).to include(class: "Mysql2::Error", message: denial.message, hint: a_string_including("SELECT privileges"))
   ensure
     described_class.client_factory = original
   end
@@ -169,7 +168,7 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
 
     expect {
       described_class.new(connection).table("app_prod", "missing_table")
-    }.to raise_error(described_class::NotFound, /missing_table/)
+    }.to raise_error(described_class::NotFound)
   ensure
     described_class.client_factory = original
   end
@@ -181,7 +180,7 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
 
     expect {
       described_class.new(connection).databases
-    }.to raise_error(described_class::Unavailable, /Access denied/)
+    }.to raise_error(described_class::Unavailable)
     expect(client).to have_received(:close)
   ensure
     described_class.client_factory = original

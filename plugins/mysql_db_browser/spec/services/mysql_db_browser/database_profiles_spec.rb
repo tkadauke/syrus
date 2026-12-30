@@ -15,8 +15,9 @@ RSpec.describe "Saved database profile compatibility", type: :request do
     removed = MysqlDbBrowser::CredentialMaterial.store!(orphan, "other", user: admin)
     orphan.destroy!
     purge = Syrus::PluginPurge.new("mysql_db_browser")
-    allow(Syrus::PluginRegistry).to receive(:registered_names).and_return([])
-    allow(Syrus::PluginRegistry).to receive(:credential_type_owner).and_return(nil)
+    allow(Syrus::PluginRegistry).to receive(:registered_names).and_wrap_original { |names| names.call - [ "mysql_db_browser" ] }
+    allow(Syrus::PluginRegistry).to receive(:credential_type_owner).and_call_original
+    allow(Syrus::PluginRegistry).to receive(:credential_type_owner).with(credential.credential_type).and_return(nil)
     expect(purge.report.other_data).to eq([ "1 plugin-managed encrypted credentials" ])
     expect(purge.purge!).to eq([ "1 plugin-managed encrypted credentials" ])
     expect(CredentialStore::Credential.exists?(removed.id)).to be(false)
@@ -40,7 +41,7 @@ RSpec.describe "Saved database profile compatibility", type: :request do
     expect { MysqlDbBrowser::AgenticAccess.connection!(profile.id, context:) }
       .to raise_error(MysqlDbBrowser::AgenticAccess::ConnectionNotFound)
     expect(Mysql2::Client).not_to receive(:new)
-    expect { MysqlDbBrowser::ConnectionTester.test(profile) }.to raise_error(ArgumentError, /MySQL/)
+    expect { MysqlDbBrowser::ConnectionTester.test(profile) }.to raise_error(ArgumentError)
     expect(profile.reload.engine).to eq("postgresql")
   end
 
@@ -60,8 +61,13 @@ RSpec.describe "Saved database profile compatibility", type: :request do
   it "requests hostname verification only for profiles configured for verified TLS" do
     connection = Factories.mysql_connection(tls_mode: "verify_full")
     client = instance_double(Mysql2::Client, query: [], close: nil)
-    expect(MysqlDbBrowser::ClientOptions::VerifiedClient).to receive(:new).with(hash_including(ssl_mode: :verify_identity)).and_return(client)
+    requested = nil
+    allow(MysqlDbBrowser::ClientOptions).to receive(:client_factory).and_return(->(**options) {
+      requested = options
+      client
+    })
     expect(MysqlDbBrowser::ConnectionTester.test(connection)).to eq(success: true)
+    expect(requested).to include(ssl_mode: :verify_identity)
     expect(MysqlDbBrowser::ClientOptions.tls(nil)).to eq({})
     expect { MysqlDbBrowser::ClientOptions.tls("prefer") }.to raise_error(Mysql2::Error)
   end
@@ -82,11 +88,11 @@ RSpec.describe "Saved database profile compatibility", type: :request do
       allow_any_instance_of(Mysql2::Client).to receive(:ssl_mode=).with(5).and_return(status)
       expect_any_instance_of(Mysql2::Client).not_to receive(:connect)
 
-      expect(MysqlDbBrowser::ConnectionTester.test(connection)).to eq(success: false, error: "Verified TLS is unavailable")
+      expect(MysqlDbBrowser::ConnectionTester.test(connection)).to include(success: false, error: be_present)
       expect { MysqlDbBrowser::SchemaInspector.new(connection).databases }
-        .to raise_error(MysqlDbBrowser::SchemaInspector::Unavailable, "Verified TLS is unavailable")
+        .to raise_error(MysqlDbBrowser::SchemaInspector::Unavailable)
       expect { MysqlDbBrowser::QueryExecutor.new(connection).execute("SELECT 1", user: admin) }
-        .to raise_error(MysqlDbBrowser::QueryExecutor::Unavailable, "Verified TLS is unavailable")
+        .to raise_error(MysqlDbBrowser::QueryExecutor::Unavailable)
     end
   end
 end

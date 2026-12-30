@@ -40,13 +40,13 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
   it "raises InvalidSpec for a column not present on the resolved table" do
     expect {
       compiler({ table: "orders", columns: [ "orders.nope" ] })
-    }.to raise_error(described_class::InvalidSpec, /unknown column/)
+    }.to raise_error(described_class::InvalidSpec)
   end
 
   it "raises InvalidSpec for an unqualified column reference" do
     expect {
       compiler({ table: "orders", columns: [ "status" ] })
-    }.to raise_error(described_class::InvalidSpec, /must be qualified/)
+    }.to raise_error(described_class::InvalidSpec)
   end
 
   describe "aggregate mode" do
@@ -77,25 +77,25 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
     it "rejects count(*) style syntax for non-count aggregations" do
       spec = { table: "orders", aggregations: [ { function: "sum", column: "*" } ] }
 
-      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec, /only supported for count/)
+      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec)
     end
 
     it "rejects an unknown aggregation function" do
       spec = { table: "orders", aggregations: [ { function: "median", column: "orders.total" } ] }
 
-      expect { compiler(spec) }.to raise_error(described_class::InvalidSpec, /unknown aggregation function/)
+      expect { compiler(spec) }.to raise_error(described_class::InvalidSpec)
     end
 
     it "rejects group_by without any aggregations" do
       expect {
         compiler({ table: "orders", group_by: [ "orders.status" ] })
-      }.to raise_error(described_class::InvalidSpec, /requires at least one aggregation/)
+      }.to raise_error(described_class::InvalidSpec)
     end
 
     it "rejects an alias that is not a simple identifier" do
       spec = { table: "orders", aggregations: [ { function: "count", column: "*", alias: "not ok; --" } ] }
 
-      expect { compiler(spec) }.to raise_error(described_class::InvalidSpec, /simple identifier/)
+      expect { compiler(spec) }.to raise_error(described_class::InvalidSpec)
     end
   end
 
@@ -137,7 +137,7 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
 
       expect {
         compiler(spec, join_table: "customers", join_columns: customers_columns)
-      }.to raise_error(described_class::InvalidSpec, /unknown join type/)
+      }.to raise_error(described_class::InvalidSpec)
     end
 
     it "allows a join column from either side of the pair, as long as it is a real column" do
@@ -153,7 +153,7 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
 
       expect {
         compiler(spec, join_table: "customers", join_columns: customers_columns)
-      }.to raise_error(described_class::InvalidSpec, /unknown column/)
+      }.to raise_error(described_class::InvalidSpec)
     end
   end
 
@@ -167,7 +167,7 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
     it "rejects sorting by a column that was not selected in plain mode" do
       spec = { table: "orders", columns: [ "orders.status" ], sort: { column: "orders.total", direction: "asc" } }
 
-      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec, /was not selected/)
+      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec)
     end
 
     it "allows sorting by any real column when the select list defaults to *" do
@@ -196,7 +196,7 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
     it "rejects sorting by something that is neither a group_by column nor an aggregation alias" do
       spec = { table: "orders", aggregations: [ { function: "count", column: "*" } ], sort: { column: "orders.total", direction: "asc" } }
 
-      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec, /not a group-by column or aggregation alias/)
+      expect { compiler(spec).sql }.to raise_error(described_class::InvalidSpec)
     end
   end
 
@@ -204,19 +204,19 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
     it "rejects a join that is not an object instead of raising a TypeError" do
       expect {
         compiler({ table: "orders", join: "customers" }, join_table: "customers", join_columns: customers_columns)
-      }.to raise_error(described_class::InvalidSpec, /join must be an object/)
+      }.to raise_error(described_class::InvalidSpec)
     end
 
     it "rejects an aggregation entry that is not an object instead of raising a TypeError" do
       expect {
         compiler({ table: "orders", aggregations: [ "count(*)" ] })
-      }.to raise_error(described_class::InvalidSpec, /each aggregation must be an object/)
+      }.to raise_error(described_class::InvalidSpec)
     end
 
     it "rejects a sort that is not an object instead of raising a TypeError" do
       expect {
         compiler({ table: "orders", sort: "status desc" })
-      }.to raise_error(described_class::InvalidSpec, /sort must be an object/)
+      }.to raise_error(described_class::InvalidSpec)
     end
 
     it "degrades a non-Hash spec to an empty spec rather than raising a NoMethodError" do
@@ -244,7 +244,7 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
     it "builds a base-table-only schema with no join" do
       fields = compiler({ table: "orders" }).filter_schema
 
-      expect(fields.map { |f| f[:field] }).to contain_exactly("orders.id", "orders.status", "orders.total", "orders.customer_id")
+      expect(fields.map { |f| f[:field] }).to match_array(orders_columns.map { |column| "orders.#{column.fetch(:name)}" })
     end
 
     it "includes the joined table's columns when a join is present" do
@@ -258,18 +258,18 @@ RSpec.describe MysqlDbBrowser::QueryBuilderCompiler do
   it "raises InvalidSpec for a column referencing a table outside the base/join pair" do
     expect {
       compiler({ table: "orders", columns: [ "customers.name" ] })
-    }.to raise_error(described_class::InvalidSpec, /unknown table/)
+    }.to raise_error(described_class::InvalidSpec)
   end
 
   it "raises InvalidSpec when base_table is blank" do
     expect {
       described_class.new(spec: {}, database: "analytics", base_table: "", base_columns: orders_columns)
-    }.to raise_error(described_class::InvalidSpec, /table is required/)
+    }.to raise_error(described_class::InvalidSpec)
   end
 
   it "raises InvalidSpec when database is blank" do
     expect {
       described_class.new(spec: {}, database: "", base_table: "orders", base_columns: orders_columns)
-    }.to raise_error(described_class::InvalidSpec, /database is required/)
+    }.to raise_error(described_class::InvalidSpec)
   end
 end

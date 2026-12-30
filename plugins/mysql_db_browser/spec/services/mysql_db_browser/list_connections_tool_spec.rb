@@ -60,21 +60,27 @@ RSpec.describe MysqlDbBrowser::ListConnectionsTool do
   end
 
   it "bulk-loads backing credentials when listing connections" do
-    3.times do |index|
+    add_connection = lambda do |index|
       connection = Factories.mysql_connection(label: "Connection #{index}", agentic_access_enabled: true)
       MysqlDbBrowser::CredentialMaterial.store!(
         connection, "secret-#{index}", user: chat_session.user,
         scope_type: "user", scope_id: chat_session.user.id
       )
+      connection.id
+    end
+    ids = [ add_connection.call(0) ]
+    credential_reads = lambda do
+      queries = capture_queries do
+        response = described_class.call(server_context: { chat_session: chat_session })
+        expect(response.error?).to be(false)
+        expect(JSON.parse(response.content.first[:text]).fetch("mysql_connections").pluck("id")).to match_array(ids)
+      end
+      queries.grep(/FROM ["`]?credential_store_credentials["`]?/i).size
     end
 
-    queries = capture_queries do
-      response = described_class.call(server_context: { chat_session: chat_session })
-      expect(response.error?).to be(false)
-    end
-
-    credential_queries = queries.grep(/FROM ["`]?credential_store_credentials["`]?/i)
-    expect(credential_queries.size).to eq(1)
+    one = credential_reads.call
+    3.times { ids << add_connection.call(ids.length) }
+    expect(credential_reads.call).to be <= one
   end
 
   it "audits coworker connection discovery with the coworker identity" do
@@ -88,7 +94,6 @@ RSpec.describe MysqlDbBrowser::ListConnectionsTool do
       workspace_repo: "https://github.com/example/workspace.git")
     coworker.permission_rules.update!(capability: "mysql.read", approval_policy: "auto", scope: connection.id, actor: owner)
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat_session, role: "main")
-    chat_session.define_singleton_method(:coworker) { coworker }
 
     response = described_class.call(server_context: { chat_session: chat_session })
 

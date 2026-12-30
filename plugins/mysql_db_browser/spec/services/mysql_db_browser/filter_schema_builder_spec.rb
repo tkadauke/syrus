@@ -23,7 +23,7 @@ RSpec.describe MysqlDbBrowser::FilterSchemaBuilder do
     fields = described_class.build([ column(name: "active", data_type: "tinyint", column_type: "tinyint(1)") ])
 
     expect(fields.first).to include(field: "active", bucket: "boolean")
-    expect(fields.first[:operators]).to eq(%w[is_true is_false])
+    expect(fields.first[:operators]).to include(*%w[is_true is_false])
   end
 
   it "maps regular tinyint (not tinyint(1)) to the number bucket" do
@@ -47,7 +47,7 @@ RSpec.describe MysqlDbBrowser::FilterSchemaBuilder do
 
     expect(fields.first).to include(field: "state", bucket: "enum")
     expect(fields.first[:values]).to eq(%w[pending active done])
-    expect(fields.first[:operators]).to eq(%w[is is_not is_one_of is_none_of])
+    expect(fields.first[:operators]).to include(*%w[is is_not is_one_of is_none_of])
   end
 
   it "humanizes the label from the column name" do

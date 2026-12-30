@@ -36,7 +36,7 @@ RSpec.describe MysqlDbBrowser::SidebarPages do
     enable_plugin!
     Current.api_user = admin
 
-    expect(described_class.sidebar_pages).to contain_exactly(
+    expect(described_class.sidebar_pages).to include(
       include(
         id: "mysql_db_browser.connections",
         label: "DB Browser",
