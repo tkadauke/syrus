@@ -178,7 +178,11 @@ describe("In flight", () => {
       mockApi()
       renderOverview()
       const table = await screen.findByRole("table", { name: "Runs in flight" })
-      expect(within(table).getAllByRole("link").map((link) => link.textContent)).toEqual(["checkout"])
+      expect(
+        within(table)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["checkout"])
 
       push({
         type: "run",
@@ -207,7 +211,11 @@ describe("In flight", () => {
       push({ type: "other" } as unknown as MonitorRunEvent)
       await act(async () => {})
 
-      expect(within(table).getAllByRole("link").map((link) => link.textContent)).toEqual(["checkout"])
+      expect(
+        within(table)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["checkout"])
     })
   })
 })

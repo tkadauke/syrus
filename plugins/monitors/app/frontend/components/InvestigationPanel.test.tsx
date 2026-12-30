@@ -87,7 +87,9 @@ describe("InvestigationPanel", () => {
 
     fireEvent.click(within(region).getByRole("button", { name: "Accept" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/accept", expect.objectContaining({ method: "POST" })))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/accept", expect.objectContaining({ method: "POST" }))
+    )
   })
 
   it("rejects a proposal", async () => {
@@ -96,7 +98,9 @@ describe("InvestigationPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reject" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/reject", expect.objectContaining({ method: "POST" })))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/1/failures/7/investigation/reject", expect.objectContaining({ method: "POST" }))
+    )
   })
 
   it("shows a rollback proposal as something the operator performs", () => {
