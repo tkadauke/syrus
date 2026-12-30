@@ -52,7 +52,10 @@ function renderCard(action: ChatPendingActionInline) {
 describe("propose_coworker tool card", () => {
   it("registers visually reviewable fixtures for every live state", () => {
     expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["pending", "confirmed", "rejected", "failed"]))
-    const proposed = toolCardContextForExample("propose_coworker", examples.find((example) => example.id === "pending")!)
+    const proposed = toolCardContextForExample(
+      "propose_coworker",
+      examples.find((example) => example.id === "pending")!
+    )
     renderCard(proposed.livePendingAction!)
 
     expect(screen.getByRole("textbox", { name: "About (optional)" })).toBeEnabled()
