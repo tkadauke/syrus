@@ -5,7 +5,7 @@ module Incidents
     belongs_to :work_link, optional: true
 
     DECISIONS = %w[accepted_risk no_action].freeze
-    MERGES = %w[pr_merged external_pr_merged promotion_landed].freeze
+    MERGES = %w[pr_merged external_pr_merged promotion_landed emergency_landed hotfix_sync_landed].freeze
     CANCELLATIONS = %w[cancelled operator_cancelled local_mode_cancelled].freeze
 
     def self.outcome(target)
