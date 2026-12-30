@@ -10,11 +10,11 @@ RSpec.describe Terminal::UiSlots do
     workflow.update!(cleaned_up_at: Time.current)
 
     panels = described_class.ui_slots(slot: "job.workflow.actions", context: { job: job, user: user })
-    availability = panels.first.dig(:props, :availability_by_workflow_id, workflow.id)
+    availability = panels.find { |panel| panel[:id] == "terminal.open_workspace" }.dig(:props, :availability_by_workflow_id, workflow.id)
 
     expect(availability).to include(
       available: false,
-      reason: "This workflow workspace has been cleaned up.",
+      reason: Terminal::WorkspaceAvailability::CLEANED_UP_REASON,
       working_directory: WorkflowWorkspace.path_for(workflow).to_s
     )
   end
