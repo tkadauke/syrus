@@ -30,6 +30,11 @@ RSpec.describe AgentInsights::McpToolSet do
       "read_insight", "read_run_transcript", "list_recent_workflows")
   end
 
+  it "keeps chat acceptance and dismissal tools out of insight runs" do
+    names = tool_names_for(AgentRole::AGENT_INSIGHT)
+    expect(names & %w[accept_insight dismiss_insight]).to be_empty
+  end
+
   it "does not advertise workflow insight tools to ordinary workflow roles" do
     AgentRole::WORKFLOW_ROLES.each do |role|
       expect(tool_names_for(role)).to eq([])
