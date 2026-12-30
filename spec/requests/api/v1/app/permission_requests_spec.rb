@@ -23,7 +23,7 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect(response).to have_http_status(:ok)
     payload = JSON.parse(response.body)
     expect(payload.fetch("pagination")).to include("page" => 1, "per_page" => 50, "total" => 1)
-    expect(payload.fetch("summary")).to eq("pending_count" => 1, "blocked_agent_count" => 0)
+    expect(payload.fetch("summary")).to eq("pending_count" => 1, "raw_pending_count" => 1, "blocked_agent_count" => 0)
     expect(payload.fetch("requests")).to contain_exactly(include(
       "id" => request.id, "purpose" => "Publish a status update",
       "origin" => include("type" => "Job", "id" => job.id, "label" => job.slug),
@@ -46,7 +46,7 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
 
     get "/api/v1/app/permission_requests"
 
-    expect(JSON.parse(response.body).fetch("summary")).to eq("pending_count" => 2, "blocked_agent_count" => 1)
+    expect(JSON.parse(response.body).fetch("summary")).to eq("pending_count" => 2, "raw_pending_count" => 2, "blocked_agent_count" => 1)
   end
 
   it "serves a five-row cacheable summary without heavy decision evidence or filter options" do
@@ -86,7 +86,7 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     payload = JSON.parse(response.body)
     expect(payload.fetch("requests").map { |request| request.fetch("id") }).to match_array(pending.map(&:id))
     expect(payload.fetch("pagination")).to include("page" => 1, "per_page" => 5, "total" => 2, "total_pages" => 1)
-    expect(payload.fetch("summary")).to eq("pending_count" => 2, "blocked_agent_count" => 0)
+    expect(payload.fetch("summary")).to eq("pending_count" => 2, "raw_pending_count" => 2, "blocked_agent_count" => 0)
   end
 
   it "serves count-only polling and lazily loads full smart-decision detail" do
@@ -94,7 +94,7 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     request.authorization_items.create!(item_attributes)
 
     get "/api/v1/app/permission_requests/count"
-    expect(JSON.parse(response.body)).to eq("v" => 1, "summary" => { "pending_count" => 1, "blocked_agent_count" => 0 })
+    expect(JSON.parse(response.body)).to eq("v" => 1, "summary" => { "pending_count" => 1, "raw_pending_count" => 1, "blocked_agent_count" => 0 })
     expect(response.headers["ETag"]).to be_present
 
     get "/api/v1/app/permission_requests/#{request.id}"
@@ -217,31 +217,6 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
   end
 
-  it "rolls back every executable request when a later decision fails" do
-    first = executable_authorization_request("batch-executable-first")
-    second = executable_authorization_request("batch-executable-second")
-    calls = 0
-    allow(Permissions::AuthorizationDecision).to receive(:new) do |request:, item:, user:|
-      Struct.new(:request, :item, :user) do
-        define_method(:call) do |decision:|
-          calls += 1
-          raise ArgumentError, "stale executable request" if calls == 2
-
-          item.decide!(decision, principal: user, duration: "invocation")
-          request.update!(state: "confirmed")
-        end
-      end.new(request, item, user)
-    end
-
-    post "/api/v1/app/permission_requests/batch_decide",
-      params: { request_ids: [ first.id, second.id ], decision: "approved", duration: "invocation" }
-
-    expect(response).to have_http_status(:unprocessable_content)
-    expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
-    expect(first.authorization_items.sole.reload).to be_pending
-    expect(second.authorization_items.sole.reload).to be_pending
-  end
-
   it "dismisses an obsolete non-actionable request without creating a denial" do
     request = authorization_request
     item = request.authorization_items.create!(item_attributes)
@@ -263,6 +238,130 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(request.reload).to be_confirmed
+  end
+
+  describe "comparable reads" do
+    let(:agent) { Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "maya", workspace_repo: repository.remote_url) }
+    let(:chat) { ChatSession.create!(user:, repository:, title: "Main") }
+    let(:other_chat) { ChatSession.create!(user:, repository:, title: "Research") }
+    let(:descriptor) { McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool_name == "list_chats" }.descriptor }
+
+    def read_request(page, session: chat, scope: "global", actor: agent)
+      context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, repository:,
+        chat_session: session, agent_actor: actor)
+      arguments = { page:, chat_scope: scope, api_token: "never-show" }
+      Permissions::AuthorizationRequest.new(context:, descriptor:, arguments:, purpose: "List chats", action: "coworker_tool_call",
+        payload: { tool_name: "list_chats", arguments: arguments.except(:chat_scope) }).call.request
+    end
+
+    def summary
+      get "/api/v1/app/permission_requests", params: { view: "summary" }
+      response.parsed_body
+    end
+
+    it "groups before the five-card limit while preserving exact requests, redaction, origins and blocked checkpoints" do
+      other = Coworkers::Coworker.create!(owner_user: user, name: "Max", handle: "max", workspace_repo: repository.remote_url)
+      isolated = [ read_request(1, actor: other), read_request(1, scope: "coworker:#{other.id}") ]
+      reads = 7.times.map { |index| read_request(index, session: index.even? ? chat : other_chat) }
+      expect(read_request(0)).to eq(reads.first)
+      reads.take(2).each { |record| record.checkpoint_authorization! }
+      body = summary
+      expect(body["summary"]).to include("pending_count" => 3, "raw_pending_count" => 9, "blocked_agent_count" => 2)
+      expect(body.dig("pagination", "total")).to eq(3)
+      group = body.fetch("requests").first.fetch("group")
+      expect(group["origin_count"]).to eq(2)
+      expect(body.dig("requests", 0, "presentation", "scope")).to eq("global")
+      expect(group["members"].pluck("id")).to match_array(reads.map(&:id))
+      expect(group["members"].map { |member| member.dig("items", 0, "arguments", "page") }).to match_array(0..6)
+      expect(body["requests"].drop(1).pluck("id")).to match_array(isolated.map(&:id))
+      expect(response.body).not_to include("never-show")
+    end
+
+    it "separates uncertain classifications and paginates groups without collapsing history" do
+      stub_const("Api::V1::App::PermissionRequestsController::PER_PAGE", 1)
+      history = [ read_request(1), read_request(2) ]
+      history.each { |record| record.update!(state: "confirmed") }
+      uncertain = read_request(3)
+      uncertain.authorization_items.sole.update!(classifier_confidence: "ambiguous")
+      reads = [ read_request(4), read_request(5) ]
+      get "/api/v1/app/permission_requests"
+      expect(response.parsed_body.dig("pagination", "total_pages")).to eq(4)
+      expect(response.parsed_body.dig("requests", 0, "group", "members").pluck("id")).to match_array(reads.map(&:id))
+      get "/api/v1/app/permission_requests", params: { page: 2 }
+      expect(response.parsed_body.dig("requests", 0, "id")).to eq(uncertain.id)
+      get "/api/v1/app/permission_requests", params: { page: 3 }
+      expect(response.parsed_body.dig("requests", 0, "state")).to eq("confirmed")
+    end
+
+    it "rolls back every executable request when a later decision fails" do
+      first = read_request(1)
+      second = read_request(2)
+      calls = 0
+      allow(Permissions::AuthorizationDecision).to receive(:new) do |request:, item:, user:|
+        Struct.new(:request, :item, :user) do
+          define_method(:call) do |decision:|
+            calls += 1
+            raise ArgumentError, "stale executable request" if calls == 2
+
+            item.decide!(decision, principal: user, duration: "invocation")
+            request.update!(state: "confirmed")
+          end
+        end.new(request, item, user)
+      end
+
+      post "/api/v1/app/permission_requests/batch_decide",
+        params: { snapshot: summary.dig("requests", 0, "group", "snapshot"), request_ids: [ first.id, second.id ], decision: "approved", duration: "invocation" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect([ first.reload.state, second.reload.state ]).to eq(%w[pending pending])
+      expect(first.authorization_items.sole.reload).to be_pending
+      expect(second.authorization_items.sole.reload).to be_pending
+    end
+
+    it "denies only reviewed members and rejects a stale batch atomically" do
+      first, second = read_request(1), read_request(2)
+      group = summary.dig("requests", 0, "group")
+      third = read_request(3)
+      post "/api/v1/app/permission_requests/batch_decide", params: { request_ids: [ first.id, second.id ], snapshot: group["snapshot"], decision: "denied" }
+      expect(response).to have_http_status(:ok)
+      expect([ first.reload, second.reload ]).to all(be_rejected)
+      expect(third.reload).to be_pending
+      fourth = read_request(4)
+      group = summary.dig("requests", 0, "group")
+      third.update!(state: "cancelled")
+      post "/api/v1/app/permission_requests/batch_decide", params: { request_ids: [ third.id, fourth.id ], snapshot: group["snapshot"], decision: "approved" }
+      expect(response).to have_http_status(:conflict)
+      expect(fourth.reload).to be_pending
+    end
+
+    it "keeps once individual and dispatches each remaining reviewed read once" do
+      first, second, third = read_request(1), read_request(2), read_request(3)
+      post "/api/v1/app/permission_requests/#{first.id}/decide", params: { decision: "approved" }
+      expect(response).to have_http_status(:ok)
+      expect(first.reload).to be_confirming
+      expect([ second.reload, third.reload ]).to all(be_pending)
+      group = summary.dig("requests", 0, "group")
+      post "/api/v1/app/permission_requests/batch_decide", params: { request_ids: [ second.id, third.id ], snapshot: group["snapshot"], decision: "approved" }
+      expect(response).to have_http_status(:ok)
+      expect([ second.reload, third.reload ]).to all(be_confirming)
+      expect(AuthorizedInvocation.pluck(:pending_action_item_id)).to match_array([ first, second, third ].map { |record| record.authorization_items.sole.id })
+    end
+
+    it "reconciles a permanent scoped read across chats and reports actual additional resolutions" do
+      source = read_request(1)
+      sibling = read_request(2, session: other_chat)
+      different = read_request(3, scope: "coworker:#{agent.id}")
+      item = source.authorization_items.sole
+      option = Permissions::SmartDecision.new(request: source, item:, user:).options.find { |o| o[:duration] == "permanent" && o[:breadth] == "resource" }
+      post "/api/v1/app/permission_rule_drafts/from_request", params: { request_id: source.id, item_id: item.id, duration: "permanent", breadth: "resource" }
+      expect(response.parsed_body.dig("preview", "additional_matches")).to eq(1)
+      expect(sibling.reload).to be_pending
+      post "/api/v1/app/permission_requests/#{source.id}/items/#{item.id}/smart_decision", params: option.slice(:duration, :breadth, :digest)
+      expect(response).to have_http_status(:ok)
+      expect(sibling.reload).to be_confirming
+      expect(different.reload).to be_pending
+      expect(response.parsed_body["additional_resolved"]).to eq(1)
+    end
   end
 
   describe "server-side filters" do
@@ -333,18 +432,6 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     ChatPendingAction.create!(request_kind: "authorization_request", user:, repository:, origin: job,
       subject: user, runtime_role: "implementer", purpose: "Publish a status update",
       deduplication_key:)
-  end
-
-  def executable_authorization_request(deduplication_key)
-    authorization_request(deduplication_key:).tap do |request|
-      request.update!(
-        action: "authorized_tool_call",
-        payload: { "tool_name" => "send_external_message", "arguments" => {} }
-      )
-      request.authorization_items.create!(item_attributes.merge(
-        invocation_fingerprint: "fingerprint-#{deduplication_key}"
-      ))
-    end
   end
 
   def item_attributes

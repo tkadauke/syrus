@@ -89,6 +89,40 @@ describe("PermissionInboxRoute", () => {
     await waitFor(() => expect(api.decidePermissionRequest).toHaveBeenCalledWith(12, "approved", "job"))
   })
 
+  it("submits the reviewed IDs only and refreshes a stale group", async () => {
+    const members = [request, { ...request, id: 13, items: [{ ...request.items[0], id: 4, arguments: { channel: "other" } }] }].map((member) => ({
+      ...member,
+      executable: true,
+      items: member.items.map((item) => ({ ...item, effects: ["local_read"], smart_option: null }))
+    }))
+    const group = { members, snapshot: "reviewed", origin_count: 1 }
+    const pagination = { page: 1, per_page: 50, total: 1, total_pages: 1 }
+    const summary = { pending_count: 1, raw_pending_count: 2, blocked_agent_count: 2 }
+    vi.mocked(api.fetchPermissionRequests).mockResolvedValue({ requests: [{ ...members[0], group }], summary, pagination })
+    vi.mocked(api.batchDecidePermissionRequests).mockImplementationOnce(async () => {
+      vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
+        requests: [members[1]],
+        pagination,
+        summary: { ...summary, raw_pending_count: 1, blocked_agent_count: 1 }
+      })
+      throw new Error("stale")
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <PermissionInboxRoute />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    fireEvent.click(await screen.findByRole("button", { name: /2 requests/ }))
+    expect(screen.getByText('"other"')).toBeVisible()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Deny all 2" }))
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Deny all 2" })).toBeNull())
+    expect(api.batchDecidePermissionRequests).toHaveBeenCalledWith([12, 13], "denied", "invocation", "reviewed")
+    expect(screen.getByTestId("permission-request-13")).toBeVisible()
+  })
+
   it("batches selected requests using only a shared duration", async () => {
     const second = { ...request, id: 13, purpose: "Second request", items: [{ ...request.items[0], id: 4, requested_durations: ["job"] }] }
     vi.mocked(api.fetchPermissionRequests).mockResolvedValue({
