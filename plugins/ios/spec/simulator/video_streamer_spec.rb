@@ -12,9 +12,8 @@ RSpec.describe Ios::Simulator::VideoStreamer do
 
   # A clock the streamer's sleeper advances, so backoff and lease lapse run instantly.
   let(:time) { [ 0.0 ] }
-  let(:sleeps) { [] }
   let(:clock) { -> { time.first } }
-  let(:sleeper) { ->(seconds) { sleeps << seconds; time[0] += seconds } }
+  let(:sleeper) { ->(seconds) { time[0] += seconds } }
   let(:driver) { IosSimulatorFakes::FakeDriver.new(devices: []) }
   let(:context) { IosSimulatorFakes::FakeContext.new("77") }
   let(:config) { described_class::Config.new(fps: 10, max_dimension: 960, quality: 0.6) }
@@ -133,15 +132,18 @@ RSpec.describe Ios::Simulator::VideoStreamer do
 
   describe "failures" do
     it "restarts with exponential backoff and resumes streaming" do
-      driver.video_runs = [ [ Ios::Simulator::CommandFailed.new("idb died") ], [ Ios::Simulator::CommandTimeout.new("stalled") ], [ FRAME ] ]
+      starts = []
+      record_start = -> { starts << clock.call }
+      driver.video_runs = [
+        [ record_start, Ios::Simulator::CommandFailed.new("idb died") ],
+        [ record_start, Ios::Simulator::CommandTimeout.new("stalled") ],
+        [ record_start, FRAME ]
+      ]
 
       streamer.start
 
-      expect(context.media.size).to eq(1)
-      expect(driver.video_calls.size).to be >= 3
-      # 1s, then 2s, in slices.
-      expect(sleeps.first(2)).to eq([ 0.5, 0.5 ])
-      expect(sleeps.sum).to be >= 3.0
+      expect(context.media.pluck(:data)).to eq([ FRAME ])
+      expect(starts.each_cons(2).map { |earlier, later| later - earlier }).to eq([ 1.0, 2.0 ])
       expect(streamer.status["restarts"]).to be >= 2
       expect(streamer.status).not_to have_key("last_error")
     end
@@ -151,7 +153,7 @@ RSpec.describe Ios::Simulator::VideoStreamer do
       failing = Ios::Simulator::DeviceNotBooted.new("device U is not booted")
       driver.video_runs = Array.new(10) { [ failing ] }
       keeper = nil
-      sleeper_with_state = ->(seconds) { states << keeper.state; sleeps << seconds; time[0] += seconds }
+      sleeper_with_state = ->(seconds) { states << keeper.state; time[0] += seconds }
       keeper = described_class.new(driver: driver, udid: "U", context: context, config: config, pixel_size: pixel_size,
                                    thread_factory: IosSimulatorFakes::INLINE_THREADS, clock: clock, sleeper: sleeper_with_state)
       keeper.start
@@ -159,7 +161,7 @@ RSpec.describe Ios::Simulator::VideoStreamer do
       expect(states.uniq).to eq([ "restarting", "degraded" ])
       expect(states.first).to eq("restarting")
       expect(driver.video_calls.size).to be > described_class::FAST_RESTARTS
-      expect(keeper.status["last_error"]).to eq("device U is not booted")
+      expect(keeper.status["last_error"]).to eq(failing.message)
     end
 
     it "stops retrying when the context is cancelled (connection lost)" do

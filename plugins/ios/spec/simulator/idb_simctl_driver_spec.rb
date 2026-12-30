@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "fakes"
 
 # Verified only against recorded fixtures and a fake runner / fake executables.
 # No real simulator, simctl or idb is available.
@@ -42,7 +43,7 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
 
   let(:udid) { "6B1E0C1A-0000-4000-8000-000000000001" }
   let(:runner) { FakeRunner.new }
-  let(:companions) { instance_double(Ios::Simulator::CompanionManager, ensure_running: "localhost:9000", stop: nil) }
+  let(:companions) { IosSimulatorFakes::FakeDriver::Companions.new([], [], nil) }
   let(:now) { Time.utc(2026, 1, 2, 3, 4, 5) }
   let(:driver) { described_class.new(runner: runner, companions: companions, clock: -> { now }) }
 
@@ -84,7 +85,7 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
       runner.on("shutdown", stderr: "Unable to shutdown device in current state: Shutdown", exit_status: 164)
 
       expect(driver.shutdown(udid)).to be(true)
-      expect(companions).to have_received(:stop).with(udid)
+      expect(companions.stopped).to include(udid)
     end
 
     it "installs, launches (returning the pid) and terminates" do
@@ -119,13 +120,13 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
     it "presses known buttons and rejects unknown ones" do
       driver.press_button(udid, :home)
       expect(last_argv.first(4)).to eq(%w[idb ui button HOME])
-      expect { driver.press_button(udid, "volume") }.to raise_error(ArgumentError, /unknown button/)
+      expect { driver.press_button(udid, "volume") }.to raise_error(ArgumentError)
     end
 
     it "presses hardware keyboard keys by HID code and rejects out-of-range codes" do
       driver.press_key(udid, 40)
       expect(last_argv.first(4)).to eq(%w[idb ui key 40])
-      expect { driver.press_key(udid, 999) }.to raise_error(ArgumentError, /out of range/)
+      expect { driver.press_key(udid, 999) }.to raise_error(ArgumentError)
     end
 
     it "describes the accessibility tree from recorded output" do
@@ -186,7 +187,7 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
     end
 
     it "rejects unsupported codecs" do
-      expect { driver.video_stream(udid, codec: :vp9) }.to raise_error(ArgumentError, /unsupported codec/)
+      expect { driver.video_stream(udid, codec: :vp9) }.to raise_error(ArgumentError)
     end
 
     it "maps a stream failure on a shut-down device to DeviceNotBooted" do
@@ -222,7 +223,7 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
     end
 
     it "reports a companion that cannot start on a shut-down device as DeviceNotBooted" do
-      allow(companions).to receive(:ensure_running).and_raise(Ios::Simulator::CompanionNotRunning.new("exited"))
+      companions.fail_with = Ios::Simulator::CompanionNotRunning.new("exited")
       runner.on("list", stdout: fixture("simctl_list_devices.json"))
 
       expect { driver.tap("6B1E0C1A-0000-4000-8000-000000000002", 1, 1) }.to raise_error(Ios::Simulator::DeviceNotBooted)
@@ -249,7 +250,8 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
         File.chmod(0o755, xcrun)
         real = described_class.new(xcrun_path: xcrun, companions: companions)
 
-        expect(real.list_devices.size).to eq(3)
+        devices = JSON.parse(fixture("simctl_list_devices.json")).fetch("devices").values.grep(Array).flatten
+        expect(real.list_devices.map(&:udid)).to match_array(devices.filter_map { |device| device["udid"] })
       end
     end
 

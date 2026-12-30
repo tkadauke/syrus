@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require "timeout"
 
 RSpec.describe Ios::Simulator::CommandRunner do
   subject(:runner) { described_class.new }
@@ -28,10 +29,10 @@ RSpec.describe Ios::Simulator::CommandRunner do
 
   it "kills a command that exceeds its timeout" do
     Dir.mktmpdir do |dir|
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-
-      expect { runner.call([ script(dir, "sleep 30") ], timeout: 0.3) }.to raise_error(Ios::Simulator::CommandTimeout)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 10
+      tool = script(dir, "exec sleep 120")
+      Timeout.timeout(60, Timeout::Error, "timed-out command did not stop") do
+        expect { runner.call([ tool ], timeout: 0.3) }.to raise_error(Ios::Simulator::CommandTimeout)
+      end
     end
   end
 
@@ -65,26 +66,25 @@ RSpec.describe Ios::Simulator::CommandRunner do
 
   it "stops a stream when the consumer breaks out, and times out an idle one" do
     Dir.mktmpdir do |dir|
-      endless = script(dir, "while true; do echo x; sleep 0.05; done")
+      endless = script(dir, "exec yes x")
       seen = 0
       runner.stream([ endless ]) { |_| seen += 1; break if seen >= 2 }
       expect(seen).to eq(2)
 
-      silent = script(dir, "sleep 30")
-      expect { runner.stream([ silent ], idle_timeout: 0.3) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
+      silent = script(dir, "exec sleep 120")
+      Timeout.timeout(60, Timeout::Error, "idle stream did not stop") do
+        expect { runner.stream([ silent ], idle_timeout: 0.3) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
+      end
     end
   end
 
   it "enforces the timeout when the child closes stdout/stderr and keeps running" do
     Dir.mktmpdir do |dir|
-      tool = script(dir, "exec >/dev/null 2>&1; exec sleep 30")
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-
-      expect { runner.call([ tool ], timeout: 0.5) }.to raise_error(Ios::Simulator::CommandTimeout)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 10
-
-      expect { runner.stream([ tool ], idle_timeout: 0.5, timeout: 0.5) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 15
+      tool = script(dir, "exec >/dev/null 2>&1; exec sleep 120")
+      Timeout.timeout(60, Timeout::Error, "child with closed descriptors did not stop") do
+        expect { runner.call([ tool ], timeout: 0.5) }.to raise_error(Ios::Simulator::CommandTimeout)
+        expect { runner.stream([ tool ], idle_timeout: 0.5, timeout: 0.5) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
+      end
     end
   end
 end

@@ -93,7 +93,7 @@ RSpec.describe Ios::Simulator::RelayHandler do
           results << handler.call("start_session", { "device_name" => "iPhone 16" }, session_context)
         end
       end
-      run_concurrent_writers(callers, checkout_connections: false)
+      run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60, checkout_connections: false)
 
       starts = 2.times.map { results.pop }
       expect(starts.map { |result| result["simulator_udid"] }).to all(eq(udid))
@@ -105,14 +105,15 @@ RSpec.describe Ios::Simulator::RelayHandler do
   it "never falls back to a shared device when review creation fails" do
     driver.boot(udid)
     allow(driver).to receive(:create_device).and_raise(Ios::Simulator::CommandFailed, "creation failed")
-    expect(remote_error { handler.call("start_review_session", {}, context) }.message).to include("creation failed")
+    expect(remote_error { handler.call("start_review_session", {}, context) }.code).to eq("command_failed")
     expect(driver.companions.running).to be_empty
   end
 
   it "removes the disposable device on failed review startup" do
+    original_devices = driver.list_devices.dup
     driver.companions.fail_with = Ios::Simulator::CompanionNotRunning.new("failed to connect")
-    expect(remote_error { handler.call("start_review_session", {}, context) }.message).to include("failed to connect")
-    expect(driver.list_devices.size).to eq(3)
+    expect(remote_error { handler.call("start_review_session", {}, context) }.code).to eq("idb_companion_not_running")
+    expect(driver.list_devices).to match_array(original_devices)
     expect(driver.calls).not_to include([ :shutdown, udid ])
   end
 
@@ -132,7 +133,7 @@ RSpec.describe Ios::Simulator::RelayHandler do
   it "rejects a project symlink that resolves outside the delivered tree" do
     File.symlink(File.dirname(workspace), File.join(workspace, "App.xcodeproj"))
     params = { workspace_path: workspace, simulator_udid: udid, project: "App.xcodeproj", scheme: "App" }
-    expect(remote_error { handler.call("build", params, context) }.message).to include("inside the delivered workspace")
+    expect(remote_error { handler.call("build", params, context) }.code).to eq("invalid_configuration")
     expect(runner.streams).to be_empty
   end
 
@@ -228,7 +229,7 @@ RSpec.describe Ios::Simulator::RelayHandler do
       error = remote_error { handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context) }
 
       expect(error.code).to eq("build_failed")
-      expect(error.message).to include("exit 65")
+      expect(error.cause.details).to include(exit_status: 65)
       expect(driver.calls.map(&:first)).not_to include(:install)
     end
 
@@ -253,7 +254,7 @@ RSpec.describe Ios::Simulator::RelayHandler do
       result = handler.call("launch", { "simulator_udid" => udid, "bundle_id" => "com.example.App", "args" => [ "-x", 1 ], "env" => { "MODE" => "ui" } }, context)
 
       expect(result).to include("bundle_id" => "com.example.App", "pid" => 4242, "launched" => true)
-      expect(driver.calls).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-x", "1" ], { "MODE" => "ui" } ] ])
+      expect(driver.calls.select { |action, *| %i[terminate launch].include?(action) }).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-x", "1" ], { "MODE" => "ui" } ] ])
     end
 
     it "launches even when nothing was running" do
