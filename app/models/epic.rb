@@ -244,7 +244,23 @@ class Epic < ApplicationRecord
   end
 
   def releases_jobs_for_execution?
-    @releasing_jobs_for_execution || ((in_progress? || done?) && execution_dependencies_ready?)
+    releasing_jobs_for_execution? || ((in_progress? || done?) && execution_dependencies_ready?)
+  end
+
+  # Epics releasing their child Jobs on this thread, by id. Releasing a child
+  # saves it, and its save refreshes its Epic -- loaded through the child's
+  # own association, so a different instance -- which released every child
+  # again from the start. An instance flag never saw the outer pass: starting
+  # a five-Job Epic released the children fifteen times and re-offered each a
+  # start, so confirming one took half a minute.
+  RELEASING_EPIC_IDS = :syrus_epic_ids_releasing_child_jobs
+
+  def self.releasing_child_job_ids
+    ActiveSupport::IsolatedExecutionState[RELEASING_EPIC_IDS] ||= Set.new
+  end
+
+  def releasing_jobs_for_execution?
+    id.present? && Epic.releasing_child_job_ids.include?(id)
   end
 
   def sync_job_epic_titles
@@ -482,7 +498,7 @@ class Epic < ApplicationRecord
   def unblock_child_jobs!
     return unless execution_dependencies_ready?
 
-    @releasing_jobs_for_execution = true
+    Epic.releasing_child_job_ids << id
     begin
       jobs.find_each do |job|
         job.epic = self
@@ -499,7 +515,7 @@ class Epic < ApplicationRecord
         end
       end
     ensure
-      @releasing_jobs_for_execution = false
+      Epic.releasing_child_job_ids.delete(id)
     end
   end
 
@@ -596,7 +612,7 @@ class Epic < ApplicationRecord
 
   def release_child_jobs_if_ready!
     return false unless execution_dependencies_ready?
-    return false if @releasing_jobs_for_execution
+    return false if releasing_jobs_for_execution?
     return false unless jobs.where(state: "blocked_by_epic").exists?
 
     unblock_child_jobs!
