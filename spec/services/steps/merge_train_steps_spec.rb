@@ -266,11 +266,14 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   end
 
   describe Steps::MergeTrainBuild do
+    include RuntimeSourceHelpers
+
     let(:authenticated_fetch_url) { "https://token.example/acme/widgets.git" }
 
     before do
       client = GithubClient.new(user: user, access_token: "ghs_train")
       allow(GithubClient).to receive(:for).and_return(client)
+      allow_any_instance_of(Repository).to receive(:authenticated_push_url).and_call_original
       allow_any_instance_of(Repository).to receive(:authenticated_push_url)
         .with("ghs_train")
         .and_return(authenticated_fetch_url)
@@ -385,33 +388,54 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(git).not_to have_received(:run).with("merge", "--abort", chdir: "/tmp/ws")
     end
 
+    def with_member_branches(handler, jobs, stacked: false)
+      Dir.mktmpdir do |dir|
+        remote = File.join(dir, "remote")
+        checkout = File.join(dir, "checkout")
+        git!(dir, "init", "-q", "-b", "master", remote)
+        git!(remote, "commit", "--allow-empty", "-m", "base")
+        jobs.each do |job|
+          git!(remote, "checkout", "-b", job.branch_name, stacked ? "HEAD" : "master")
+          write_file(remote, job.slug, job.branch_name)
+          git!(remote, "add", job.slug)
+          git!(remote, "commit", "-m", job.slug)
+        end
+        git!(dir, "init", "-q", checkout)
+        git!(checkout, "config", "user.email", "t@example.test")
+        git!(checkout, "config", "user.name", "Test")
+        allow_any_instance_of(Repository).to receive(:authenticated_push_url).with("ghs_train").and_return(remote)
+        allow(handler).to receive(:workspace).and_return(prepared_step_workspace(handler.workflow, path: Pathname.new(checkout)))
+        allow(handler).to receive(:run_agent)
+        result = yield remote
+
+        train = MergeTrain.find(handler.workflow.artifact("merge_train_id"))
+        expect(git!(remote, "rev-parse", train.integration_branch).strip).to eq(train.integration_sha)
+        expect(handler.workflow.artifact("merge_train_base_sha")).to eq(git!(remote, "rev-parse", train.base_branch).strip)
+        expect(git!(remote, "rev-list", "--merges", "master..#{train.integration_branch}")).to be_empty
+        jobs.each do |job|
+          expect(train.members.find_by!(job: job).head_sha).to eq(git!(remote, "rev-parse", job.branch_name).strip)
+          expect(git!(remote, "show", "#{train.integration_branch}:#{job.slug}")).to eq(job.branch_name)
+          commits = LandedCommit.where(landable: job).pluck(:sha)
+          expect(commits).to include(git!(remote, "log", "-1", "--format=%H", train.integration_branch, "--", job.slug).strip)
+        end
+        expect(handler).not_to have_received(:run_agent)
+        result
+      end
+    end
+
     it "rebases each member onto the integration tip (mechanically) and marks the train grading" do
+      single = member_job(issue_number: 3)
+      small = step_handler(described_class, "merge_train_build", build_train([ single ]), single)
+      baseline = with_member_branches(small, [ single ]) { select_count("merge_train_members") { small.call } }
+
       a = member_job(issue_number: 1)
       b = member_job(issue_number: 2)
       train = build_train([ a, b ])
       handler = step_handler(described_class, "merge_train_build", train, b)
-      git = stub_git(handler)
-      allow(handler).to receive(:run_agent)
-
-      single = member_job(issue_number: 3)
-      small = step_handler(described_class, "merge_train_build", build_train([ single ]), single)
-      stub_git(small)
-      baseline = select_count("merge_train_members") { small.call }
-      expect(select_count("merge_train_members") { handler.call }).to be <= baseline
-      expect(train.members.pluck(:job_id, :head_sha)).to match_array([ a, b ].map { |job| [ job.id, "basesha123" ] })
-
-      expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/master", chdir: "/tmp/ws")
-      expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/syrus/issue-1", chdir: "/tmp/ws")
-      expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/syrus/issue-2", chdir: "/tmp/ws")
-      expect(git).not_to have_received(:run).with("fetch", "origin", anything, any_args)
-      expect(git).to have_received(:run).with("checkout", "-B", train.integration_branch, "FETCH_HEAD", chdir: "/tmp/ws")
-      # Mechanical rebase per member; no agent on the clean path.
-      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").exactly(train.members.size).times
-      expect(git).to have_received(:run).with("merge", "--ff-only", anything, chdir: "/tmp/ws").exactly(train.members.size).times
-      expect(handler).not_to have_received(:run_agent)
+      with_member_branches(handler, [ a, b ]) do
+        expect(select_count("merge_train_members") { handler.call }).to be <= baseline
+      end
       expect(train.reload.state).to eq("grading")
-      expect(train.integration_sha).to eq("intsha999")
-      expect(handler.workflow.artifact("merge_train_base_sha")).to eq("basesha123")
     end
 
     # The integration branch is assembled in a workspace on node-local disk,
@@ -761,66 +785,55 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(train.reload.state).to eq("grading")
     end
 
-    it "does not refresh the installation token for non-authenticated fetch failures" do
-      stale_client = GithubClient.new(user: user, access_token: "ghs_stale")
-      stale_url = "https://x-access-token:stale@github.com/acme/widgets.git"
-      allow(GithubClient).to receive(:for).and_return(stale_client)
-      allow(GithubClient).to receive(:active_installation_for)
-      allow_any_instance_of(Repository).to receive(:authenticated_push_url)
-        .with("ghs_stale")
-        .and_return(stale_url)
+    it "does not refresh the installation token when the fetched ref is missing" do
+      AppSetting.current.update!(github_app_id: 123, github_app_private_key_pem: "stub-pem")
+      allow(GithubAppClient).to receive(:app_jwt).and_return("app-jwt")
+      installation = Factories.installation(user: user, cached_token: "ghs_cached", cached_token_expires_at: 30.minutes.from_now)
+      repository.update!(installation: installation)
+      refresh = stub_request(:post, "https://api.github.com/app/installations/#{installation.github_installation_id}/access_tokens")
+        .to_return(status: 201, body: { token: "ghs_fresh", expires_at: 1.hour.from_now.iso8601 }.to_json)
+      cached_url = repository.authenticated_push_url(installation.cached_token)
 
       a = member_job(issue_number: 1)
       train = build_train([ a ])
       handler = step_handler(described_class, "merge_train_build", train, a)
       git = stub_git(handler)
       fetch_error = GitRunner::GitError.new(
-        [ "fetch", stale_url, "refs/heads/master" ],
-        128,
-        "fatal: couldn't find remote ref refs/heads/master"
+        [ "fetch", cached_url, "refs/heads/master" ], 128, "fatal: couldn't find remote ref refs/heads/master", kind: :ref_missing
       )
-      allow(git).to receive(:run)
-        .with("fetch", stale_url, "refs/heads/master", chdir: "/tmp/ws")
-        .and_raise(fetch_error)
+      allow(git).to receive(:run).with("fetch", anything, "refs/heads/master", any_args).and_raise(fetch_error)
 
       expect { handler.call }.to raise_error(fetch_error)
-      expect(git).to have_received(:run).with("fetch", stale_url, "refs/heads/master", any_args).once
+      expect(git).to have_received(:run).with("fetch", cached_url, "refs/heads/master", any_args)
+      expect(refresh).not_to have_been_requested
+      expect(installation.reload.cached_token).to eq("ghs_cached")
     end
 
     it "leaves reconciliation queued when the built integration SHA already passed grading" do
       a = member_job(issue_number: 1)
       b = member_job(issue_number: 2)
       train = build_train([ a, b ])
-      prior = Workflow.create!(
-        job: b,
-        trigger_kind: "merge_train",
-        artifacts: {
-          LandingValidationCache::ARTIFACT_KEY => {
-            "required_graders_passed" => true,
-            "head_sha" => "intsha999",
-            "tree_sha" => "treesha123",
-            "base_sha" => "basesha123",
-            "base_ref" => "master",
-            "grader_fingerprint" => "fp",
-            "changed_files_fingerprint" => LandingValidationCache.changed_files_fingerprint([ "app/models/job.rb" ])
-          }
-        }
-      )
+      prior = Workflow.create!(job: b, trigger_kind: "merge_train")
       Step.create!(workflow: prior, kind: "merge_train_land", position: 0)
-
       workflow = Workflows::MergeTrain.instantiate(job: b, artifacts: { "merge_train_id" => train.id })
       build_step = workflow.steps.find_by!(kind: "merge_train_build")
       run = Run.create!(job: b, step: build_step, trigger_kind: "merge_train")
       handler = described_class.new(run)
-      git = stub_git(handler)
-      allow(handler).to receive(:run_agent)
-      allow(TargetGraph::Compiler).to receive(:compile).with(Pathname.new("/tmp/ws")).and_return(TargetGraph.new)
       allow(GraderConclusionCache).to receive(:fingerprint_for_plan).and_return("fp")
-      allow(git).to receive(:run).with("diff", "--name-only", "basesha123...HEAD", chdir: "/tmp/ws").and_return("app/models/job.rb\n")
 
-      handler.call
+      # The second member already descends from the first, so its tip is the exact validated head.
+      with_member_branches(handler, [ a, b ], stacked: true) do |remote|
+        head = git!(remote, "rev-parse", b.branch_name).strip
+        LandingValidationCache.record!(workflow: prior, head_sha: head, base_ref: train.base_branch,
+          base_sha: git!(remote, "rev-parse", train.base_branch).strip, grader_fingerprint: "fp",
+          changed_files_fingerprint: LandingValidationCache.changed_files_fingerprint([ a.slug, b.slug ]))
 
-      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").exactly(train.members.size).times
+        handler.call
+
+        expect(train.reload.integration_sha).to eq(head)
+        decisions = workflow.reload.artifact(LandingThroughputMetrics::ARTIFACT_KEY).fetch("validation_decisions")
+        expect(decisions).to include(hash_including("match_type" => "exact_head", "source_workflow_id" => prior.id))
+      end
       expect(workflow.steps.order(:position).pluck(:kind, :state)).to include(
         [ "merge_train_reconcile", "queued" ],
         [ "prepare", "queued" ],
@@ -828,8 +841,6 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         [ "grader_collect", "queued" ],
         [ "merge_train_land", "queued" ]
       )
-      expect(train.reload.integration_sha).to eq("intsha999")
-      expect(run.job_logs.pluck(:chunk).join("\n")).to include("merge_train: reusing cached grading validation (exact_head)")
     end
 
     it "defers same-tree cached-validation skips until after reconciliation" do
