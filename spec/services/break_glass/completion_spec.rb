@@ -150,6 +150,73 @@ RSpec.describe BreakGlass::Completion do
     expect(unit.work_intent.reload).to be_requested
   end
 
+  it "refuses an irreversible Workflow failure and replays a safe cancellation across the queued graph" do
+    unit = stale_unit(job)
+    unit.update!(state: "queued")
+    target = unit.workflow
+    target.update_columns(state: "queued")
+    child = run_for(target)
+    intent = unit.work_intent
+    lock = unit.work_unit_locks.active.sole
+    expect(intent).to be_requested
+    rows = [ target, unit, intent, lock, child.step, child ]
+    graph = -> { rows.map { |row| row.reload.attributes.except("updated_at", "entity_revision").deep_dup } }
+    before = graph.call
+    expect(target.may_fail?).to be(true)
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "fail").dig("error", "code")).to eq("unknown_event")
+    expect(BreakGlassEffect.count).to eq(0)
+    expect(graph.call).to eq(before)
+
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel")).to have_key("effect_id")
+    expect(unit.reload).to be_cancelled
+    expect(child.reload).to be_cancelled
+    expect(lock.reload).not_to be_active
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(graph.call).to eq(before)
+    expect(target.artifact("cancellation")).to be_nil
+  end
+
+  it "reverts a cancellation propagated to the parent Job" do
+    job.update_columns(state: "running")
+    target = workflow_for(job)
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel")).to have_key("effect_id")
+    expect(job.reload).to be_failed
+    expect(BreakGlassEffect.sole.inverse.fetch("parent_state")).to eq("running")
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(target.reload).to be_queued
+    expect(job.reload).to have_attributes(state: "running", manual_paused: true)
+  end
+
+  it "refuses cancellation hooks outside the journal for both Workflow tools" do
+    target = workflow_for(job, "pr_comment")
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel").dig("error", "code")).to eq("ineligible")
+    expect(invoke("cancel_stale_work", workflow_id: target.id).dig("error", "code")).to eq("ineligible")
+    expect(target.reload).to be_queued
+    expect(BreakGlassEffect.count).to eq(0)
+  end
+
+  it "leaves live processes untouched when cancellation cannot be undone" do
+    target = workflow_for(job)
+    child = run_for(target)
+    process = SpawnedProcess.create!(run: child, workflow: target, kind: "grader", command: "bin/rspec-ci",
+      hostname: "worker-1", started_at: 1.minute.ago)
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel").dig("error", "code")).to eq("ineligible")
+    expect(process.reload.kill_requested_at).to be_nil
+    expect(target.reload).to be_queued
+    expect(BreakGlassEffect.count).to eq(0)
+  end
+
+  it "does not send cancellation notifications for pending feedback" do
+    target = workflow_for(job)
+    feedback = job.job_chat_feedbacks.create!(feedback: "Keep this change.", status: "pending", workflow: target)
+    expect(invoke("cancel_stale_work", workflow_id: target.id).dig("error", "code")).to eq("ineligible")
+    expect(feedback.reload.cancellation_notified_at).to be_nil
+    expect(target.reload).to be_queued
+    expect(BreakGlassEffect.count).to eq(0)
+  end
+
   it "restores a cancelled tree together with its intent, owner, locks and timestamps" do
     unit = stale_unit(job)
     unit.update!(state: "queued")

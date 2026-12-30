@@ -20,7 +20,11 @@ transition (including expected Job state), stale lock or retirement preflight,
 cancellability, queued Run and active Workflow with successful routing, or
 typed column validation and old-value equality, as applicable. Any failed
 save, journal insert or transaction rollback also clears ready since none
-of its writes commit. Events are the target model's registered AASM names.
+of its writes commit. Step and Run events use the AASM registry. Workflow
+events have a closed list because arbitrary lifecycle propagation can write
+outside the journal. Cancellation readiness includes the base hook, no pending
+closures or feedback and no live processes. Unknown templates fail closed.
+These checks share one bit because each refusal prevents the same write.
 We count direct journal entries only. Callback propagation and delivery of a
 committed queue intent are separate from the admission decision.
 -/
@@ -33,12 +37,15 @@ def jobEvents : List String :=
    "mark_no_change_needed", "force_fail", "approve", "unapprove", "start_landing",
    "defer_landing", "fail_landing", "close", "reopen"]
 
+def workflowEvents : List String := ["cancel", "dismiss", "resume_for_execution_takeover"]
+
 def columns : List String := ["branch_name", "pr_number"]
 
 def permits (tool field : String) (events : List String) : Bool :=
   if tool == "set_column" then columns.contains field
   else if tool == "job_transition" then jobEvents.contains field
-  else if ["workflow_transition", "step_transition", "run_transition"].contains tool then
+  else if tool == "workflow_transition" then workflowEvents.contains field
+  else if ["step_transition", "run_transition"].contains tool then
     events.contains field
   else ["release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work"].contains tool
 
@@ -54,7 +61,8 @@ theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized confi
     authorized = true ∧ confirmed = true ∧ owners = [job] ∧ ready = true ∧ tool ∈ stateTools ∧
     (tool = "set_column" → field ∈ columns) ∧
     (tool = "job_transition" → field ∈ jobEvents) ∧
-    (tool ∈ ["workflow_transition", "step_transition", "run_transition"] → field ∈ events) ∧
+    (tool = "workflow_transition" → field ∈ workflowEvents) ∧
+    (tool ∈ ["step_transition", "run_transition"] → field ∈ events) ∧
     journal job owners authorized confirmed ready tool field events = [(tool, field)] := by
   unfold journal at *
   split <;> simp_all [permits]

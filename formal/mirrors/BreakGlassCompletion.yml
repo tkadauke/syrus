@@ -25,7 +25,7 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore
-    sha: 9c2d76b0d353fe85
+    sha: a0900d41da58fec2
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     method: initialize
@@ -113,11 +113,11 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTool
     method: cancellation_snapshot
-    sha: f0dbecc75a9d7ff1
+    sha: 9a2f3d2dd5b4d1fe
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTransition
     method: snapshot
-    sha: f71e6981aaa8d7df
+    sha: e132c45e66792f81
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore_columns
@@ -162,3 +162,7 @@ models:
     owner: Workflow
     method: cleanup_workspace_after_commit!
     sha: bdcbd58336968a8c
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: apply_and_snapshot!
+    sha: 30ae978756163ead
