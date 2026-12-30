@@ -591,6 +591,38 @@ RSpec.describe ChatQueuedMessagePromoter do
 
       before { chat.chat_participants.create!(user: Factories.user, role: "member") }
 
+      it "drains ordinary messages after a busy turn and starts only the first addressed turn" do
+        chat.update!(turn_in_flight: true)
+        enqueue_message("Checking")
+        enqueue_message("Still checking")
+        enqueue_message("@syrus help")
+        later = enqueue_message("@syrus next")
+        expect(described_class.deliver_one_if_idle!(chat)).to be(false)
+
+        chat.update!(turn_in_flight: false)
+        expect {
+          expect(described_class.deliver_one_if_idle!(chat)).to be(true)
+        }.to have_enqueued_job(ChatTurnJob).exactly(:once)
+        messages = chat.messages.order(:id).to_a
+        expect(messages.map { |message| message.content["text"] }).to eq([ "Checking", "Still checking", "@syrus help" ])
+        expect(ChatTurnJob).to have_been_enqueued.with(chat.id, messages.last.id)
+        expect(chat.reload).to be_turn_in_flight
+        expect(chat.queued_messages.sole).to eq(later)
+      end
+
+      it "stops after an ordinary message if a promotion gate closes" do
+        enqueue_message("Checking")
+        held = enqueue_message("@syrus help")
+        allow(ChatQueuePromotionGates).to receive(:allow?).and_return(true, false)
+
+        expect {
+          expect(described_class.deliver_one_if_idle!(chat)).to be(true)
+        }.not_to have_enqueued_job(ChatTurnJob)
+        expect(chat.reload).not_to be_turn_in_flight
+        expect(chat.messages.sole.content["text"]).to eq("Checking")
+        expect(chat.queued_messages.sole).to eq(held)
+      end
+
       it "promotes but does not trigger the agent for an unmentioned queued message" do
         enqueue_message("no mention here")
         expect_any_instance_of(ChatSession).to receive(:record_message_turn_state!)
