@@ -483,7 +483,8 @@ describe("WorkerTimeline macro view", () => {
     fireEvent.change(screen.getByPlaceholderText("Search filters..."), { target: { value: "sy" } })
 
     const suggestion = await screen.findByRole("button", { name: "Repository is tkadauke/syrus" })
-    const searches = calls.map((url) => new URL(url, window.location.origin))
+    const searches = calls
+      .map((url) => new URL(url, window.location.origin))
       .filter((url) => url.pathname === "/api/v1/app/filters/suggestions")
       .map((url) => Object.fromEntries(url.searchParams))
     expect(searches).toContainEqual(expect.objectContaining({ surface: "worker_timeline", subject: "worker_timeline", q: "sy" }))
@@ -822,10 +823,12 @@ describe("WorkerTimeline macro view", () => {
     expect(await screen.findByText("prepare · iteration 1")).toBeInTheDocument()
     expect(screen.getByText("implement · iteration 1")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "← Back to Worker Timeline" })).toBeInTheDocument()
-    expect(calls.some((url) => {
-      const request = new URL(url, window.location.origin)
-      return request.pathname === "/api/v1/app/admin/worker_timeline/workflow" && request.searchParams.get("id") === "501"
-    })).toBe(true)
+    expect(
+      calls.some((url) => {
+        const request = new URL(url, window.location.origin)
+        return request.pathname === "/api/v1/app/admin/worker_timeline/workflow" && request.searchParams.get("id") === "501"
+      })
+    ).toBe(true)
   })
 
   it("renders every lane up front, even with many lanes", async () => {
@@ -933,7 +936,14 @@ describe("WorkerTimeline macro view", () => {
             capacity_exceeded: false,
             status_reasons: ["1/8 inferred slots occupied", "IO pressure 86.09% >= 50%"],
             occupancy: { used: 1, total: 8 },
-            health: { level: "critical", reasons: ["IO pressure 86.09% >= 50%"], observed_at: "2026-01-01T00:59:00Z", cpu_used_percent: 1, memory_used_percent: 8, io_pressure_some: 86.09 },
+            health: {
+              level: "critical",
+              reasons: ["IO pressure 86.09% >= 50%"],
+              observed_at: "2026-01-01T00:59:00Z",
+              cpu_used_percent: 1,
+              memory_used_percent: 8,
+              io_pressure_some: 86.09
+            },
             sparklines: { cpu: [], memory: [], io: [] },
             pools: []
           }
