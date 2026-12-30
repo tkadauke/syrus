@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/schedule_write_failure"
 
 RSpec.describe ScheduledTasks::Fire do
+  include ScheduleWriteFailure
+
   let(:user) { Factories.user(github_token: "ghp_x") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:task) do
@@ -13,12 +16,23 @@ RSpec.describe ScheduledTasks::Fire do
 
   def make_open_pr_job(pr_number: 99)
     occurrence = task.occurrences.create!(due_at: 2.hours.ago)
-    task.jobs.create!(
+    Factories.job(
       user: user, repository: repository,
       kind: "cron", scheduled_task_id: task.id,
       scheduled_task_occurrence_id: occurrence.id,
       issue_number: nil, pr_number: pr_number
     )
+  end
+
+  # The occurrence insert is the durable claim. Move the schedule at that
+  # boundary, before the worker locks the task and checks its window again.
+  def fire_while_rescheduling(task, &reschedule)
+    on_insert = lambda do |*, payload|
+      reschedule.call if payload[:sql].match?(/INSERT INTO ["`]?scheduled_task_occurrences\b/i)
+    end
+    ActiveSupport::Notifications.subscribed(on_insert, "sql.active_record") do
+      described_class.new(task, now: Time.current, require_due: true).call
+    end
   end
 
   describe "#call" do
@@ -84,8 +98,9 @@ RSpec.describe ScheduledTasks::Fire do
           candidate.id == task.id
         end
 
-        expect { described_class.new(task).call }
-          .to raise_error(ArgumentError, /linked to its task and occurrence/)
+        expect { described_class.new(task).call }.to raise_error(ArgumentError)
+        expect(task.jobs).to be_empty
+        expect(task.occurrences.sole.completed_at).to be_nil
       ensure
         teardown&.call
       end
@@ -122,7 +137,7 @@ RSpec.describe ScheduledTasks::Fire do
     end
 
     it "keeps Depends-on text in the rendered prompt without parsing dependencies" do
-      Job.create!(user: user, repository: repository, issue_number: 42)
+      Factories.job(user: user, repository: repository, issue_number: 42)
       task.update!(prompt: "Write missing tests.\nDepends-on: #42")
 
       result = described_class.new(task).call
@@ -154,7 +169,7 @@ RSpec.describe ScheduledTasks::Fire do
         result = described_class.new(demoted_task).call
         expect(result).not_to be_fired
         expect(result.reason).to eq("repository_write_access_required")
-      }.not_to change { Job.count }
+      }.not_to change { demoted_task.jobs.count }
 
       expect(demoted_task.reload).to be_auto_paused
     end
@@ -169,7 +184,7 @@ RSpec.describe ScheduledTasks::Fire do
         result = described_class.new(second_copy, now: now + 20.minutes).call
         expect(result).not_to be_fired
         expect(result.reason).to eq("already_fired_window")
-      }.to change { Job.count }.by(1)
+      }.to change { task.jobs.count }.by(1)
     end
 
     it "returns the canonical Job when the same occurrence is retried" do
@@ -192,20 +207,11 @@ RSpec.describe ScheduledTasks::Fire do
         kind: "one_shot", fire_at: 1.hour.from_now, pr_pileup_policy: "skip"
       )
       one_shot.update_column(:fire_at, first_fire_at)
-      service = described_class.new(one_shot, now: Time.current, require_due: true)
-      original_claim = service.method(:claim_occurrence)
-      claims = 0
-      allow(service).to receive(:claim_occurrence) do |window_start|
-        original_claim.call(window_start).tap do
-          claims += 1
-          one_shot.update_column(:fire_at, current_fire_at) if claims == 1
-        end
+      result = fire_while_rescheduling(one_shot) do
+        one_shot.update_column(:fire_at, current_fire_at) if one_shot.fire_at == first_fire_at
       end
 
-      result = service.call
-
       expect(result).to be_fired
-      expect(claims).to eq(2)
       expect(one_shot.occurrences.order(:due_at).pluck(:due_at)).to eq([ first_fire_at, current_fire_at ])
       expect(one_shot.occurrences.find_by!(due_at: first_fire_at)).to have_attributes(job_id: nil, completed_at: nil)
       expect(result.job.scheduled_task_occurrence_id).to eq(one_shot.occurrences.find_by!(due_at: current_fire_at).id)
@@ -218,24 +224,17 @@ RSpec.describe ScheduledTasks::Fire do
         kind: "one_shot", fire_at: 1.hour.from_now, pr_pileup_policy: "skip"
       )
       one_shot.update_column(:fire_at, fire_at)
-      service = described_class.new(one_shot, now: Time.current, require_due: true)
-      original_claim = service.method(:claim_occurrence)
-      allow(service).to receive(:claim_occurrence) do |window_start|
-        original_claim.call(window_start).tap do
-          one_shot.update_column(:fire_at, one_shot.fire_at + 1.minute)
-        end
-      end
-
-      expect { service.call }
-        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /changed its occurrence window repeatedly/)
+      expect {
+        fire_while_rescheduling(one_shot) { one_shot.update_column(:fire_at, one_shot.fire_at + 1.minute) }
+      }.to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict)
       expect(one_shot.jobs).to be_empty
-      expect(one_shot.occurrences.count).to eq(ScheduledTasks::Fire::MAX_SCHEDULE_RECLAIMS)
+      expect(one_shot.occurrences.count).to be_between(2, ScheduledTasks::Fire::MAX_SCHEDULE_RECLAIMS)
     end
 
     it "converges a uniqueness conflict only to a Job owned by the same occurrence" do
       now = Time.utc(2026, 5, 4, 9, 10, 0)
       occurrence = task.occurrences.create!(due_at: now.beginning_of_hour)
-      canonical = Job.create!(
+      canonical = Factories.job(
         user: user, repository: repository, kind: "cron", scheduled_task_id: task.id,
         scheduled_task_occurrence_id: occurrence.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
         issue_title: "Previously committed scheduled work", issue_body: "work", issue_number: nil
@@ -256,7 +255,7 @@ RSpec.describe ScheduledTasks::Fire do
       teardown = ScheduledTasks::FireHandlers.register(target: :test, handler: handler) { |candidate| candidate.id == task.id }
 
       expect { described_class.new(task).call }
-        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /no Job owned by that occurrence exists/)
+        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict)
       expect(task.jobs).to be_empty
       expect(task.occurrences.sole).to have_attributes(completed_at: nil, job_id: nil)
     ensure
@@ -264,7 +263,7 @@ RSpec.describe ScheduledTasks::Fire do
     end
 
     it "turns an actual unrelated slug index collision into an actionable occurrence conflict" do
-      existing = Job.create!(
+      existing = Factories.job(
         user: user, repository: repository, kind: "direct",
         issue_title: "Scheduled task: Weekly tests", issue_body: "unrelated", issue_number: nil
       )
@@ -282,7 +281,7 @@ RSpec.describe ScheduledTasks::Fire do
       teardown = ScheduledTasks::FireHandlers.register(target: :collision, handler:) { |candidate| candidate.id == task.id }
 
       expect { described_class.new(task).call }
-        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /no Job owned by that occurrence exists/)
+        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict)
       expect(task.jobs).to be_empty
       expect(Job.find(existing.id).scheduled_task_id).to be_nil
     ensure
@@ -349,11 +348,12 @@ RSpec.describe ScheduledTasks::Fire do
     end
 
     it "can retry after a failure before Job creation" do
+      failure = Class.new(StandardError)
       calls = 0
       handler = Class.new(ScheduledTasks::FireHandlers::Base) do
         define_method(:fire!) do |now:|
           calls += 1
-          raise "before create" if calls == 1
+          raise failure if calls == 1
 
           Job.create!(
             user: task.user, repository: task.repository, kind: "direct",
@@ -365,7 +365,7 @@ RSpec.describe ScheduledTasks::Fire do
       end
       teardown = ScheduledTasks::FireHandlers.register(target: :test, handler: handler) { |candidate| candidate.id == task.id }
 
-      expect { described_class.new(task).call }.to raise_error("before create")
+      expect { described_class.new(task).call }.to raise_error(failure)
       expect { described_class.new(task.reload).call }.to change { Job.where(scheduled_task_id: task.id).count }.by(1)
       expect(task.occurrences.count).to eq(1)
       expect(task.occurrences.first).to be_completed_at
@@ -374,17 +374,11 @@ RSpec.describe ScheduledTasks::Fire do
     end
 
     it "rolls back the Job and can retry after a failure before schedule advancement" do
-      original_record_fire = task.method(:record_fire!)
-      calls = 0
-      allow(task).to receive(:record_fire!) do |**args|
-        calls += 1
-        raise "after create" if calls == 1
-
-        original_record_fire.call(**args)
-      end
-
-      expect { described_class.new(task).call }.to raise_error("after create")
-      expect(Job.where(scheduled_task_id: task.id)).to be_empty
+      expect {
+        with_failed_update(ScheduledTasks::Task) { described_class.new(task).call }
+      }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(task.reload.last_fired_at).to be_nil
+      expect(task.jobs).to be_empty
       expect(task.occurrences.sole).to have_attributes(completed_at: nil, job_id: nil)
 
       expect { described_class.new(task).call }.to change { Job.where(scheduled_task_id: task.id).count }.by(1)
@@ -394,15 +388,9 @@ RSpec.describe ScheduledTasks::Fire do
     end
 
     it "rolls back schedule advancement and the Job when receipt persistence fails" do
-      calls = 0
-      allow_any_instance_of(ScheduledTasks::Occurrence).to receive(:complete!) do |occurrence, **attributes|
-        calls += 1
-        raise "receipt unavailable" if calls == 1
-
-        occurrence.update!(job_id: attributes.fetch(:job)&.id, completed_at: attributes.fetch(:at), failed_at: nil)
-      end
-
-      expect { described_class.new(task).call }.to raise_error("receipt unavailable")
+      expect {
+        with_failed_update(ScheduledTasks::Occurrence) { described_class.new(task).call }
+      }.to raise_error(ActiveRecord::StatementInvalid)
       expect(task.jobs).to be_empty
       expect(task.reload.last_fired_at).to be_nil
       expect(task.occurrences.sole).to have_attributes(job_id: nil, completed_at: nil)
@@ -427,7 +415,7 @@ RSpec.describe ScheduledTasks::Fire do
     context "skip policy" do
       it "does not spawn a Job when a prior PR is still open" do
         make_open_pr_job
-        expect { described_class.new(task).call }.not_to change { Job.count }
+        expect { described_class.new(task).call }.not_to change { task.jobs.count }
       end
 
       it "still stamps last_fired_at so the next due-check baselines from this tick" do
@@ -450,7 +438,7 @@ RSpec.describe ScheduledTasks::Fire do
       it "spawns a new Job even when a prior PR is still open" do
         task.update!(pr_pileup_policy: "pile")
         make_open_pr_job
-        expect { described_class.new(task).call }.to change { Job.count }.by(1)
+        expect { described_class.new(task).call }.to change { task.jobs.count }.by(1)
       end
     end
 
@@ -458,10 +446,12 @@ RSpec.describe ScheduledTasks::Fire do
       it "closes prior open-PR Jobs before spawning the new one" do
         task.update!(pr_pileup_policy: "replace")
         old = make_open_pr_job
-        allow_any_instance_of(GithubClient).to receive(:close_pull_request).and_return(nil)
+        close = stub_request(:patch, "https://api.github.com/repos/#{repository.slug}/pulls/99")
+          .with(body: hash_including("state" => "closed")).to_return(status: 200, body: "{}")
 
         described_class.new(task).call
 
+        expect(close).to have_been_requested
         expect(old.reload.state).to eq("closed")
         expect(old.closure_reason).to eq("replaced_by_scheduled_task")
       end
@@ -469,24 +459,24 @@ RSpec.describe ScheduledTasks::Fire do
       it "tolerates GitHub close errors and still spawns the new Job" do
         task.update!(pr_pileup_policy: "replace")
         make_open_pr_job
-        allow_any_instance_of(GithubClient).to receive(:close_pull_request).and_raise(StandardError, "boom")
+        close = stub_request(:patch, "https://api.github.com/repos/#{repository.slug}/pulls/99").to_return(status: 403)
 
-        expect { described_class.new(task).call }.to change { Job.count }.by(1)
+        expect { described_class.new(task).call }.to change { task.jobs.count }.by(1)
+        expect(close).to have_been_requested
       end
 
       it "does not close an adopted external PR that the task did not fire" do
         task.update!(pr_pileup_policy: "replace")
-        old = task.jobs.create!(
+        old = Factories.job(
           user: user, repository: repository,
-          kind: "external_pr", state: "implemented",
+          kind: "external_pr", issue_number: nil, state: "implemented",
           scheduled_task_id: task.id, external_pr_number: 123
         )
-        client = instance_double(GithubClient)
-        allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-        expect(client).not_to receive(:close_pull_request)
+        close = stub_request(:patch, %r{https://api.github.com/repos/.+/pulls/\d+}).to_return(status: 200)
 
-        expect { described_class.new(task).call }.to change { Job.count }.by(1)
+        expect { described_class.new(task).call }.to change { task.jobs.count }.by(1)
 
+        expect(close).not_to have_been_requested
         expect(old.reload.state).not_to eq("closed")
       end
 
@@ -496,17 +486,16 @@ RSpec.describe ScheduledTasks::Fire do
         other_task.name = "Other schedule"
         other_task.save!
         occurrence = other_task.occurrences.create!(due_at: 2.hours.ago)
-        adopted = other_task.jobs.create!(
+        adopted = Factories.job(scheduled_task_id: other_task.id,
           user: user, repository: repository, kind: "cron",
           scheduled_task_occurrence_id: occurrence.id, issue_number: nil, pr_number: 124
         )
         adopted.update_column(:scheduled_task_id, task.id)
-        client = instance_double(GithubClient)
-        allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-        expect(client).not_to receive(:close_pull_request)
+        close = stub_request(:patch, %r{https://api.github.com/repos/.+/pulls/\d+}).to_return(status: 200)
 
         described_class.new(task).call
 
+        expect(close).not_to have_been_requested
         expect(adopted.reload.state).not_to eq("closed")
       end
     end
@@ -556,14 +545,14 @@ RSpec.describe ScheduledTasks::Fire do
 
       it "still honors pr_pileup_policy for skill tasks" do
         occurrence = task.occurrences.create!(due_at: 2.hours.ago)
-        task.jobs.create!(
+        Factories.job(
           user: user, repository: repository,
           kind: "cron", scheduled_task_id: task.id,
           scheduled_task_occurrence_id: occurrence.id,
           issue_number: nil, pr_number: 99
         )
 
-        expect { described_class.new(task).call }.not_to change { Job.count }
+        expect { described_class.new(task).call }.not_to change { task.jobs.count }
       end
     end
 

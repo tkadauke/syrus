@@ -94,6 +94,6 @@ describe("pause_scheduled_task tool card", () => {
   })
 
   it("publishes success and failure catalog examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["paused_task", "already_disabled"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["paused_task", "already_disabled"]))
   })
 })

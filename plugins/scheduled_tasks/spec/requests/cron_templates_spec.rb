@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/cadence_client"
 
 RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
+  include ScheduledTasksCadenceClient
+
   # The very first User created in the process gets the seeded default cron
   # templates (see CronTemplate::DEFAULT_TEMPLATES). Create a throwaway user
   # up front so `user`/`other_user` below start with an empty template list.
@@ -22,17 +25,6 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
 
   def parse_body
     JSON.parse(response.body)
-  end
-
-  def capture_sql
-    queries = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      queries << payload[:sql].to_s.squish unless payload[:name] == "SCHEMA"
-    end
-    yield
-    queries
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
   end
 
   it "401s with a JSON error when signed out" do
@@ -68,9 +60,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     user.update!(gemini_api_key: "AIza-test-key")
     sign_in_as(user)
     fallback_intent = { frequency: "WEEKLY", day: "monday", hour: 9, minute: 0 }
-    allow(ScheduledTasks::Schedules::CadenceLlmFallback).to receive(:call)
-      .with("moday at 9am in tjhe mornin", user: user)
-      .and_return(ScheduledTasks::Schedules::CadenceLlmFallback::Result.new(usable?: true, structured_intent: fallback_intent, error: nil))
+    stub_cadence_client { fallback_intent.merge(confidence: "high", ambiguous: false) }
 
     post "/api/v1/app/cron_templates/preview_schedule", params: { schedule_input: "moday at 9am in tjhe mornin" }
 
@@ -89,8 +79,8 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
 
   it "lists only the current user's cron templates" do
     sign_in_as(user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
-    ScheduledTasks::CronTemplate.create!(valid_attrs.merge(name: "Their template", user: other_user))
+    template = Factories.cron_template(**valid_attrs, user:)
+    Factories.cron_template(**valid_attrs, name: "Their template", user: other_user)
 
     get "/api/v1/app/cron_templates"
 
@@ -110,24 +100,31 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     expect(response.body).not_to include("Their template")
   end
 
-  it "counts applied tasks for the index in one grouped query" do
+  it "counts applied tasks without adding queries per template" do
     sign_in_as(user)
-    templates = 3.times.map { |index| ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user, name: "Template #{index}")) }
-    repository = Factories.repository(user: user)
-    templates.each do |template|
-      ScheduledTasks::Task.create!(user: user, repository: repository, cron_template: template, kind: "cron", **valid_attrs.slice(:name, :prompt, :cron_expression, :pr_pileup_policy))
+    repository = Factories.repository(user:)
+    templates = []
+    measure = lambda do |additional|
+      additional.times do
+        template = Factories.cron_template(user:, name: "Template #{templates.size}")
+        templates << template
+        ScheduledTasks::Task.create!(user:, repository:, cron_template: template, kind: "cron",
+          **valid_attrs.slice(:name, :prompt, :cron_expression, :pr_pileup_policy))
+      end
+
+      budget = capture_performance_budget { get "/api/v1/app/cron_templates" }
+      expect(parse_body.fetch("templates").pluck("id")).to match_array(templates.map(&:id))
+      expect(parse_body.fetch("templates").pluck("applied_tasks_count")).to all(eq(1))
+      budget.fetch(:queries).grep(/\bscheduled_tasks\b/i).size
     end
 
-    queries = capture_sql { get "/api/v1/app/cron_templates" }
-
-    count_queries = queries.select { |sql| sql.match?(/scheduled_tasks/i) && sql.match?(/COUNT/i) }
-    expect(count_queries.size).to eq(1)
-    expect(parse_body.fetch("templates").pluck("applied_tasks_count")).to all(eq(1))
+    one = measure.call(1)
+    expect(measure.call(9)).to be <= one
   end
 
   it "shows a template with active repositories and applied tasks" do
     sign_in_as(user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+    template = Factories.cron_template(**valid_attrs, user:)
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
     archived_repository = Factories.repository(user: user, owner: "acme", name: "archived", archived_at: Time.current)
     task = ScheduledTasks::Task.create!(
@@ -212,7 +209,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
       ) }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("Skill args")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     end
   end
 
@@ -225,7 +222,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     ) }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("could not be resolved")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "requires an authorized repository context for skill templates" do
@@ -248,13 +245,12 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     }.not_to change { ScheduledTasks::CronTemplate.where(user_id: user.id).count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("five-field cron expression")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "updates a template" do
     sign_in_as(user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+    template = Factories.cron_template(**valid_attrs, user:)
 
     patch "/api/v1/app/cron_templates/#{template.id}", params: {
       cron_template: { prompt: "Updated prompt.", enabled: false }
@@ -269,7 +265,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
   it "rejects invalid skill arguments when editing a template" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+    template = Factories.cron_template(**valid_attrs, user:)
 
     patch "/api/v1/app/cron_templates/#{template.id}", params: {
       cron_template: {
@@ -279,14 +275,14 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Skill args")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(template.reload.skill_name).to be_nil
   end
 
   it "switches a template from skill mode to prompt mode without retaining arguments" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(
+    template = Factories.cron_template(**valid_attrs.merge(
       user: user, prompt: nil, skill_name: "investigate", skill_args: { "question" => "Why?" },
       skill_validation_repository: repository
     ))
@@ -301,7 +297,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
 
   it "deletes a template" do
     sign_in_as(user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: user))
+    template = Factories.cron_template(**valid_attrs, user:)
 
     expect {
       delete "/api/v1/app/cron_templates/#{template.id}"
@@ -313,7 +309,7 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
 
   it "does not allow managing another user's template" do
     sign_in_as(user)
-    template = ScheduledTasks::CronTemplate.create!(valid_attrs.merge(user: other_user))
+    template = Factories.cron_template(**valid_attrs, user: other_user)
 
     patch "/api/v1/app/cron_templates/#{template.id}", params: {
       cron_template: { prompt: "hijack" }

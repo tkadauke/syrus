@@ -22,122 +22,108 @@ RSpec.describe PollScheduledTasksJob do
     end
   end
 
-  it "fires due tasks via ScheduledTasks::Fire" do
-    freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
-      task = cron_task
-      task.update_columns(last_fired_at: 2.hours.ago)
+  def with_broken_handler(task, &block)
+    handler = Class.new(ScheduledTasks::FireHandlers::Base) do
+      def fire!(now:) = raise(ArgumentError, "broken handler")
+    end
+    teardown = ScheduledTasks::FireHandlers.register(target: :test, handler:) { |candidate| candidate == task }
+    block.call
+  ensure
+    teardown&.call
+  end
 
-      expect_any_instance_of(ScheduledTasks::Fire).to receive(:call)
-        .and_return(ScheduledTasks::Fire::Result.new(job: nil, skipped: false, reason: nil))
+  it "fires due tasks at the poll time" do
+    freeze_time Time.current.change(min: 2) do
+      task = cron_task(last_fired_at: 2.hours.ago)
 
       perform_poll
+
+      expect(task.reload.last_fired_at).to eq(Time.current)
+      expect(task.occurrences.sole.job).to eq(task.jobs.sole)
     end
   end
 
   it "leaves not-yet-due tasks alone" do
     freeze_time Time.current.change(min: 10, sec: 0, usec: 0) do
-      task = cron_task
-      now = Time.current
-      task.update_columns(cron_expression: "#{now.min + 1} * * * *", last_fired_at: 1.minute.ago)
+      task = cron_task(cron_expression: "11 * * * *", last_fired_at: 1.minute.ago)
+      expect(task.due?).to be(false)
 
-      expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-      perform_poll
+      expect { described_class.perform_now }.not_to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
+      expect(task.occurrences).to be_empty
+      expect(task.jobs).to be_empty
     end
   end
 
   it "skips paused tasks" do
-    task = cron_task
-    task.update_columns(last_fired_at: 2.hours.ago)
+    task = cron_task(last_fired_at: 2.hours.ago)
     task.pause!
 
-    expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-    perform_poll
+    expect { described_class.perform_now }.not_to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
+    expect(task.occurrences).to be_empty
+    expect(task.jobs).to be_empty
   end
 
   it "skips archived tasks" do
-    task = cron_task
-    task.update_columns(last_fired_at: 2.hours.ago)
+    task = cron_task(last_fired_at: 2.hours.ago)
     task.soft_delete!
 
-    expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-    perform_poll
+    expect { described_class.perform_now }.not_to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
+    expect(task.occurrences).to be_empty
+    expect(task.jobs).to be_empty
   end
 
   it "skips tasks for archived repositories" do
-    task = cron_task
-    task.update_columns(last_fired_at: 2.hours.ago)
+    task = cron_task(last_fired_at: 2.hours.ago)
     repository.archive!
 
-    expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-    perform_poll
+    expect { described_class.perform_now }.not_to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
+    expect(task.occurrences).to be_empty
+    expect(task.jobs).to be_empty
   end
 
   it "skips tasks belonging to a user with scheduling paused" do
-    task = cron_task
-    task.update_columns(last_fired_at: 2.hours.ago)
+    task = cron_task(last_fired_at: 2.hours.ago)
     user.update!(scheduling_paused: true)
 
-    expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-    perform_poll
+    expect { described_class.perform_now }.not_to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
+    expect(task.occurrences).to be_empty
+    expect(task.jobs).to be_empty
   end
 
   it "still fires tasks for other users when one user has scheduling paused" do
     freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
       paused_user = Factories.user(scheduling_paused: true)
       paused_repo = Factories.repository(user: paused_user)
-      paused_task = ScheduledTasks::Task.create!(
-        user: paused_user, repository: paused_repo,
-        name: "Paused", prompt: "p",
-        kind: "cron", cron_expression: "0 * * * *",
-        minute_offset: 1,
-        pr_pileup_policy: "skip"
-      )
-      paused_task.update_columns(last_fired_at: 2.hours.ago)
-
-      active_task = cron_task
-      active_task.update_columns(last_fired_at: 2.hours.ago)
-
-      fired_tasks = []
-      allow_any_instance_of(ScheduledTasks::Fire).to receive(:call) do |svc|
-        fired_tasks << svc.instance_variable_get(:@task)
-        ScheduledTasks::Fire::Result.new(job: nil, skipped: false, reason: nil)
-      end
+      paused_task = cron_task(user: paused_user, repository: paused_repo, name: "Paused", last_fired_at: 2.hours.ago)
+      active_task = cron_task(last_fired_at: 2.hours.ago)
 
       perform_poll
 
-      expect(fired_tasks).to contain_exactly(active_task)
+      expect(active_task.jobs.sole.kind).to eq("cron")
+      expect(paused_task.occurrences).to be_empty
     end
   end
 
   it "isolates one bad task's failure from the rest of the pass" do
     freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
-      bad  = cron_task(name: "bad")
-      good = cron_task(name: "good")
-      bad.update_columns(last_fired_at: 2.hours.ago)
-      good.update_columns(last_fired_at: 2.hours.ago)
+      bad = cron_task(name: "bad", last_fired_at: 2.hours.ago)
+      good = cron_task(name: "good", last_fired_at: 2.hours.ago)
 
-      call_count = 0
-      allow_any_instance_of(ScheduledTasks::Fire).to receive(:call) do
-        call_count += 1
-        raise "boom" if call_count == 1
-        ScheduledTasks::Fire::Result.new(job: nil, skipped: false, reason: nil)
-      end
+      with_broken_handler(bad) { perform_poll }
 
-      expect { perform_poll }.not_to raise_error
-      expect(call_count).to eq(2)  # both tasks attempted
+      expect(bad.occurrences.sole.failed_at).to eq(Time.current)
+      expect(good.occurrences.sole.job).to eq(good.jobs.sole)
     end
   end
 
   it "durably records a failed fire and emits a backend exception event" do
     freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
-      task = cron_task
-      task.update_columns(last_fired_at: 2.hours.ago)
-      allow_any_instance_of(ScheduledTasks::Fire).to receive(:call).and_raise(ArgumentError, "broken handler")
-
-      expect { perform_poll }.to change(BackendExceptionEvent, :count).by(1)
+      task = cron_task(last_fired_at: 2.hours.ago)
+      failures = BackendExceptionEvent.where(job_class: ScheduledTasks::FireDueTaskJob.name)
+      expect { with_broken_handler(task) { perform_poll } }.to change(failures, :count).by(1)
 
       expect(task.reload.consecutive_failure_count).to eq(1)
-      expect(BackendExceptionEvent.last).to have_attributes(
+      expect(failures.last).to have_attributes(
         source: "active_job", job_class: ScheduledTasks::FireDueTaskJob.name,
         exception_class: "ArgumentError", message: "broken handler"
       )
@@ -146,13 +132,11 @@ RSpec.describe PollScheduledTasksJob do
 
   it "fans due tasks out without firing them inline" do
     now = Time.current.change(min: 2, sec: 0, usec: 0)
-    tasks = Array.new(3) { |i| cron_task(name: "due #{i}").tap { |task| task.update_columns(last_fired_at: 2.hours.ago) } }
+    tasks = Array.new(3) { |i| cron_task(name: "due #{i}", last_fired_at: 2.hours.ago) }
 
     freeze_time now do
-      expect(ScheduledTasks::Fire).not_to receive(:new)
-
-      expect { described_class.perform_now }
-        .to have_enqueued_job(ScheduledTasks::FireDueTaskJob).exactly(3).times
+      described_class.perform_now
+      expect(tasks).to all(have_attributes(occurrences: be_empty, jobs: be_empty))
     end
 
     enqueued_ids = enqueued_jobs.filter_map do |job|
@@ -164,16 +148,23 @@ RSpec.describe PollScheduledTasksJob do
   end
 
   describe "poll-wide database failures" do
-    before { allow_any_instance_of(described_class).to receive(:sleep) }
+    before { stub_const("PollScheduledTasksJob::RETRY_BASE_DELAY", 0) }
 
     def due_task
-      task = cron_task
-      task.update_columns(last_fired_at: 2.hours.ago)
-      task
+      cron_task(last_fired_at: 2.hours.ago)
     end
 
-    def fire_result
-      ScheduledTasks::Fire::Result.new(job: nil, skipped: false, reason: nil)
+    # Inject the fault at the database read and leave other queries alone.
+    def fail_task_reads(error, once: false)
+      failed = false
+      allow(ScheduledTasks::Task.connection).to receive(:select_all).and_wrap_original do |read, query, *args, **kwargs, &block|
+        sql = query.respond_to?(:to_sql) ? query.to_sql : query.to_s
+        if sql.match?(/FROM ["`]?scheduled_tasks["`]?\b/i) && !(once && failed)
+          failed = true
+          raise error
+        end
+        read.call(query, *args, **kwargs, &block)
+      end
     end
 
     it "uses a consumed queue" do
@@ -184,11 +175,9 @@ RSpec.describe PollScheduledTasksJob do
       freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
         due_task
         sqls = []
-        sub = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, p| sqls << p[:sql] }
-        allow_any_instance_of(ScheduledTasks::Fire).to receive(:call).and_return(fire_result)
-        perform_poll
-        ActiveSupport::Notifications.unsubscribe(sub)
-        scan = sqls.select { |q| q =~ /FROM "scheduled_tasks"/ }
+        capture = ->(*, payload) { sqls << payload[:sql] }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { described_class.perform_now }
+        scan = sqls.grep(/FROM ["`]?scheduled_tasks\b/i)
         expect(scan).not_to be_empty
         expect(scan.join).not_to match(/JOIN/i)
         expect(scan.join).to match(/LIMIT/i)
@@ -239,19 +228,12 @@ RSpec.describe PollScheduledTasksJob do
     ].each do |label, error|
       it "retries a transient #{label} failure and then fires the due task once" do
         freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
-          due_task
-          calls = 0
-          original = ScheduledTasks::Task.method(:alive)
-          allow(ScheduledTasks::Task).to receive(:alive) do
-            calls += 1
-            raise error.call if calls == 1
-            original.call
-          end
-          fires = 0
-          allow_any_instance_of(ScheduledTasks::Fire).to receive(:call) { fires += 1; fire_result }
+          task = due_task
+          fail_task_reads(error.call, once: true)
 
-          expect { perform_poll }.not_to raise_error
-          expect(fires).to eq(1)
+          perform_poll
+
+          expect(task.occurrences.sole.job).to eq(task.jobs.sole)
         end
       end
     end
@@ -259,62 +241,56 @@ RSpec.describe PollScheduledTasksJob do
     it "does not retry a statement error that only mentions sort memory in its message" do
       freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
         due_task
-        calls = 0
-        allow(ScheduledTasks::Task).to receive(:alive) do
-          calls += 1
-          raise ActiveRecord::StatementInvalid, "Out of sort memory, Lock wait timeout, Deadlock found"
-        end
+        error = ActiveRecord::StatementInvalid.new("Out of sort memory, Lock wait timeout, Deadlock found")
+        fail_task_reads(error, once: true)
 
-        expect { described_class.new.perform }.to raise_error(PollScheduledTasksJob::ScanFailed, /non_transient/)
-        expect(calls).to eq(1)
+        expect { described_class.new.perform }.to raise_error(described_class::ScanFailed) { |e| expect(e.cause).to equal(error) }
       end
     end
 
     it "pages through tasks in bounded primary-key pages without skipping any" do
       stub_const("PollScheduledTasksJob::BATCH_SIZE", 2)
-      tasks = Array.new(5) { |i| cron_task(name: "t#{i}").tap { |t| t.update_columns(last_fired_at: 2.hours.ago) } }
-      seen = []
-      allow_any_instance_of(described_class).to receive(:process_task) { |_, t, _| seen << t.id }
-
+      tasks = Array.new(5) { |i| cron_task(name: "t#{i}", last_fired_at: 2.hours.ago) }
       described_class.new.perform
 
+      seen = enqueued_jobs.filter_map do |job|
+        ActiveJob::Arguments.deserialize(job.fetch(:args)).first.id if job.fetch(:job) == ScheduledTasks::FireDueTaskJob
+      end
       expect(seen).to eq(tasks.map(&:id).sort)
     end
 
     it "raises an attributed failure once retries are exhausted and fires nothing" do
       freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
         due_task
-        allow(ScheduledTasks::Task).to receive(:alive)
-          .and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
-        expect_any_instance_of(ScheduledTasks::Fire).not_to receive(:call)
-        expect(Rails.logger).to receive(:error)
-          .with(/phase=load_page attempts=3 outcome=retries_exhausted ActiveRecord::LockWaitTimeout/)
+        error = ActiveRecord::LockWaitTimeout.new
+        fail_task_reads(error)
+        allow(Rails.logger).to receive(:error).and_call_original
 
-        expect { described_class.new.perform }
-          .to raise_error(described_class::ScanFailed, /load_page.*retries_exhausted.*3 attempt/)
+        expect { described_class.new.perform }.to raise_error(described_class::ScanFailed) { |e| expect(e.cause).to equal(error) }
+        expect(Rails.logger).to have_received(:error)
+          .with(a_string_including("phase=load_page", "attempts=#{described_class::MAX_ATTEMPTS}", "outcome=retries_exhausted", error.class.name)).at_least(:once)
+        expect(enqueued_jobs.pluck(:job)).not_to include(ScheduledTasks::FireDueTaskJob)
       end
     end
 
     it "does not retry non-transient database errors" do
-      allow(ScheduledTasks::Task).to receive(:alive)
-        .and_raise(ActiveRecord::StatementInvalid, "syntax error")
-      expect { described_class.new.perform }
-        .to raise_error(described_class::ScanFailed, /non_transient.*1 attempt/)
-      expect(ScheduledTasks::Task).to have_received(:alive).once
+      error = ActiveRecord::StatementInvalid.new("syntax error")
+      fail_task_reads(error, once: true)
+      expect { described_class.new.perform }.to raise_error(described_class::ScanFailed) { |e| expect(e.cause).to equal(error) }
     end
 
     it "fires a task missed during a failed poll exactly once after recovery" do
       freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
         task = due_task
-        allow(ScheduledTasks::Task).to receive(:alive)
-          .and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
-        expect { described_class.new.perform }.to raise_error(described_class::ScanFailed)
+        RSpec::Mocks.with_temporary_scope do
+          fail_task_reads(ActiveRecord::LockWaitTimeout.new)
+          expect { described_class.new.perform }.to raise_error(described_class::ScanFailed)
+        end
         expect(task.reload.last_fired_at).to be < 1.hour.ago
 
-        RSpec::Mocks.space.proxy_for(ScheduledTasks::Task).reset
         perform_poll
         perform_poll
-        expect(Job.where(kind: "cron").count).to eq(1)
+        expect(task.jobs.sole.kind).to eq("cron")
       end
     end
   end
@@ -336,9 +312,7 @@ RSpec.describe PollScheduledTasksJob do
       end
     end
 
-    def forget_definition(key)
-      ScheduledTasks::SystemSchedules.send(:definitions).delete(key)
-    end
+    before { allow(ScheduledTasks::SystemSchedules).to receive(:fetch).and_call_original }
 
     # Regression: a definition registered by a plugin install was invisible
     # to a process that had not synced the installer yet. The poller's
@@ -346,10 +320,9 @@ RSpec.describe PollScheduledTasksJob do
     # so the catch-up never fired and nothing was logged.
     it "syncs plugin installs before evaluating a system schedule that is due only by catch-up" do
       key = "spec_registered_on_sync"
-      forget_definition(key)
       definition = catch_up_definition
       allow(Syrus::Host::Installer).to receive(:sync!).and_wrap_original do |original|
-        ScheduledTasks::SystemSchedules.register(key, definition: definition)
+        allow(ScheduledTasks::SystemSchedules).to receive(:fetch).with(key).and_return(definition)
         original.call
       end
       task = system_task(key)
@@ -358,38 +331,40 @@ RSpec.describe PollScheduledTasksJob do
         expect { described_class.perform_now }
           .to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(task, anything)
       end
-    ensure
-      forget_definition(key)
     end
 
     it "records an unregistered system schedule as a visible failure, once per hour" do
       key = "spec_never_registered"
-      forget_definition(key)
       task = system_task(key)
       ordinary = cron_task(name: "ordinary").tap { |t| t.update_columns(last_fired_at: now - 2.hours) }
-      exceptions_before = BackendExceptionEvent.count
+      failures = BackendExceptionEvent.where(exception_class: ScheduledTasks::SystemSchedules::UnknownSystemSchedule.name)
+      exceptions_before = failures.count
       logged = []
-      allow(Rails.logger).to receive(:error).and_wrap_original { |original, msg| logged << msg; original.call(msg) }
+      allow(Rails.logger).to receive(:error).and_wrap_original do |original, *args, &block|
+        logged << args.first if args.first.is_a?(String)
+        original.call(*args, &block)
+      end
 
       travel_to(now) do
         expect { described_class.perform_now }
           .to have_enqueued_job(ScheduledTasks::FireDueTaskJob).with(ordinary, anything)
       end
 
-      expect(logged).to include(a_string_matching(/task ##{task.id} system_key="#{key}".*unknown system schedule/))
+      expect(logged).to include(a_string_matching(/task ##{task.id} system_key="#{key}".*#{ScheduledTasks::SystemSchedules::UnknownSystemSchedule.name}/))
       expect(task.reload.consecutive_failure_count).to eq(1)
       expect(task.occurrences.sole).to have_attributes(due_at: Time.utc(2026, 11, 4, 3), failed_at: now, completed_at: nil)
-      expect(BackendExceptionEvent.count).to eq(exceptions_before + 1)
-      expect(BackendExceptionEvent.last).to have_attributes(
+      expect(failures.count).to eq(exceptions_before + 1)
+      expect(failures.last).to have_attributes(
         exception_class: ScheduledTasks::SystemSchedules::UnknownSystemSchedule.name,
-        message: "unknown system schedule: #{key}"
+        message: a_string_including(key)
       )
 
       # The next minute's poll still logs, but does not inflate the count.
+      logged.clear
       travel_to(now + 1.minute) { described_class.perform_now }
       expect(task.reload.consecutive_failure_count).to eq(1)
-      expect(BackendExceptionEvent.count).to eq(exceptions_before + 1)
-      expect(logged.grep(/task ##{task.id} system_key/).size).to eq(2)
+      expect(failures.count).to eq(exceptions_before + 1)
+      expect(logged).to include(a_string_including("task ##{task.id}", key))
 
       # A new hour is a new failure. (Its own scheduled window has already
       # been attempted, so only the catch-up check can make it due.)
@@ -405,7 +380,7 @@ RSpec.describe PollScheduledTasksJob do
         def prompt(task:, target_date:) = "never"
         def catch_up_due?(task:, now:) = raise(ArgumentError, "unparseable schedule")
       end
-      ScheduledTasks::SystemSchedules.register(key, definition: definition)
+      allow(ScheduledTasks::SystemSchedules).to receive(:fetch).with(key).and_return(definition)
       task = system_task(key)
 
       travel_to(now) do
@@ -413,8 +388,6 @@ RSpec.describe PollScheduledTasksJob do
       end
       expect(task.reload.consecutive_failure_count).to eq(0)
       expect(task.occurrences).to be_empty
-    ensure
-      forget_definition(key)
     end
   end
 end

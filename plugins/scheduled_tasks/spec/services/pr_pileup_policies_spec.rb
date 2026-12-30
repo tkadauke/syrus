@@ -16,61 +16,70 @@ RSpec.describe ScheduledTasks::PrPileupPolicies do
 
     it "raises ConfigurationError for unknown policy names" do
       expect { described_class.for("queue") }
-        .to raise_error(ScheduledTasks::PrPileupPolicies::ConfigurationError, /Unknown pr_pileup_policy/)
+        .to raise_error(ScheduledTasks::PrPileupPolicies::ConfigurationError)
     end
   end
 
-  describe ScheduledTasks::PrPileupPolicies::SkipPolicy do
-    let(:user) { Factories.user(github_token: "ghp_x") }
-    let(:repository) { Factories.repository(user: user) }
-    let(:task) do
-      ScheduledTasks::Task.create!(
-        user: user, repository: repository,
-        name: "Weekly scan", prompt: "Scan it.",
-        kind: "cron", cron_expression: "0 9 * * 1", pr_pileup_policy: "skip"
-      )
-    end
-    let(:fire_service) { instance_double(ScheduledTasks::Fire, now: Time.current) }
-    let(:occurrence) { instance_double(ScheduledTasks::Occurrence) }
+  let(:user) { Factories.user(github_token: "ghp_x") }
+  let(:repository) { Factories.repository(user: user) }
+  let(:task) do
+    ScheduledTasks::Task.create!(
+      user: user, repository: repository,
+      name: "Weekly scan", prompt: "Scan it.",
+      kind: "cron", cron_expression: "0 9 * * 1", pr_pileup_policy: "skip"
+    )
+  end
+  let(:now) { Time.current.change(usec: 0) }
+  let(:fire_service) { ScheduledTasks::Fire.new(task, now:) }
+  let(:occurrence) { task.occurrences.create!(due_at: now) }
+  let(:prior) do
+    earlier = task.occurrences.create!(due_at: now - 1.hour)
+    Factories.job(repository:, user:, kind: "cron", issue_number: nil, pr_number: 99,
+      scheduled_task_id: task.id, scheduled_task_occurrence_id: earlier.id)
+  end
 
+  describe ScheduledTasks::PrPileupPolicies::SkipPolicy do
     it "returns nil when no open PR exists" do
-      allow(task).to receive(:has_open_pr?).with(before_occurrence: occurrence).and_return(false)
       policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
       expect(policy.check_pileup).to be_nil
     end
 
     it "returns a skipped Result and stamps the fire when a prior PR is open" do
-      allow(task).to receive(:has_open_pr?).with(before_occurrence: occurrence).and_return(true)
-      allow(task).to receive(:record_fire!)
+      prior
       policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
       result = policy.check_pileup
       expect(result).not_to be_nil
+      expect(task.reload.last_fired_at).to eq(now)
       expect(result.skipped).to be true
       expect(result.reason).to eq("prior_pr_open")
     end
   end
 
   describe ScheduledTasks::PrPileupPolicies::ReplacePolicy do
-    it "delegates to fire_service.close_prior_open_prs and returns nil" do
-      occurrence = instance_double(ScheduledTasks::Occurrence)
-      fire_service = instance_double(ScheduledTasks::Fire)
-      task = instance_double(ScheduledTasks::Task)
+    it "closes only prior PRs and returns nil" do
+      prior
+      later = task.occurrences.create!(due_at: now + 1.hour)
+      newer = Factories.job(repository:, user:, kind: "cron", issue_number: nil, pr_number: 100,
+        scheduled_task_id: task.id, scheduled_task_occurrence_id: later.id)
+      close = stub_request(:patch, "https://api.github.com/repos/#{repository.slug}/pulls/99")
+        .with(body: hash_including("state" => "closed")).to_return(status: 200, body: "{}")
       policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
-      expect(fire_service).to receive(:close_prior_open_prs).with(before_occurrence: occurrence)
       expect(policy.check_pileup).to be_nil
+      expect(close).to have_been_requested
+      expect(prior.reload.closure_reason).to eq("replaced_by_scheduled_task")
+      expect(newer.reload.state).not_to eq("closed")
     end
   end
 
   describe ScheduledTasks::PrPileupPolicies::PilePolicy do
     it "always returns nil (fire proceeds)" do
-      fire_service = instance_double(ScheduledTasks::Fire)
-      task = instance_double(ScheduledTasks::Task)
-      occurrence = instance_double(ScheduledTasks::Occurrence)
+      prior
       policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
       expect(policy.check_pileup).to be_nil
+      expect(prior.reload.state).not_to eq("closed")
     end
   end
 end

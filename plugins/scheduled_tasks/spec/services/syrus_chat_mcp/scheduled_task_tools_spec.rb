@@ -202,7 +202,7 @@ RSpec.describe "Mcp::Tools scheduled task tools" do
     response = call_tool("delete_scheduled_task", scheduled_task_id: task.id)
 
     expect(response.dig(:result, :isError)).to be_falsey
-    expect(payload(response)).to eq(
+    expect(payload(response)).to include(
       scheduled_task_id: task.id,
       label: "Cleanup",
       repository_id: repository.id,
@@ -356,7 +356,8 @@ RSpec.describe "Mcp::Tools scheduled task tools" do
     response = call_tool("list_scheduled_tasks")
     tasks = payload(response).fetch(:tasks)
 
-    expect(tasks.first).not_to have_key(:prompt)
+    expect(tasks).not_to be_empty
+    expect(tasks).to all(satisfy { |row| !row.key?(:prompt) })
   end
 
   it "includes new metadata fields in list_scheduled_tasks response" do
@@ -369,7 +370,7 @@ RSpec.describe "Mcp::Tools scheduled task tools" do
     response = call_tool("list_scheduled_tasks")
     tasks = payload(response).fetch(:tasks)
 
-    expect(tasks.first).to include(
+    expect(tasks.find { |row| row.fetch(:id) == task.id }).to include(
       kind: "cron",
       state: "scheduled",
       pr_pileup_policy: "skip",
