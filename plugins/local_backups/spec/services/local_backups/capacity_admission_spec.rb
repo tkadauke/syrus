@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe LocalBackups::CapacityAdmission do
-  let(:root) { instance_double(LocalBackups::StorageRoot, path: Pathname.new(Dir.tmpdir)) }
+  let(:root) { LocalBackups::StorageRoot.new(configured: File.realpath(Dir.tmpdir), data_root: nil) }
 
   it "fails before construction when sealed data, dump, overhead, and reserve do not fit" do
     admission = described_class.new(

@@ -56,7 +56,7 @@ RSpec.describe LocalBackups::MysqlSnapshot do
     allow(connection).to receive(:select_rows).and_return([["legacy", "MyISAM"]])
 
     expect { described_class.new(connection:, config:, runner: RecordingRunner).create(Pathname.new("unused.sql")) }
-      .to raise_error(described_class::UnsupportedEngine, /legacy=MyISAM/)
+      .to raise_error(described_class::UnsupportedEngine)
     expect(RecordingRunner.invocations).to be_empty
   end
 

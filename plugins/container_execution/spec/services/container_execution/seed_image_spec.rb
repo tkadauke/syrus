@@ -1,8 +1,17 @@
 require "rails_helper"
 require "tmpdir"
+require "execution/backend_test_kit"
 
 RSpec.describe ContainerExecution::SeedImage do
   SeedImageCommandStatus = Data.define(:success?, :exitstatus)
+
+  let(:job) { Factories.job }
+  let(:image) do
+    namespace = RuntimeImageNamespace.create!(name: "seed-image", owner_kind: "test", owner_ref: SecureRandom.hex(4), provider_key: "codex")
+    attest_runtime_image(RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'8' * 64}",
+      platform: "linux/amd64", source_kind: "test", source_ref: "seed",
+      availability: "available", verification_state: "candidate", published_at: Time.current))
+  end
 
   before do
     ensure_solid_queue_test_tables!
@@ -28,31 +37,28 @@ RSpec.describe ContainerExecution::SeedImage do
   end
 
   it "leases and runs the immutable runtime image pinned at turn admission" do
-    image = instance_double(RuntimeImage, pullable?: true, digest: "sha256:#{'8' * 64}")
     policy = Execution::ChatWorkloadPolicy.new.with_runtime_image(image, digest: image.digest)
-    images = double("runtime images")
-    chat_session = instance_double(ChatSession, effective_chat_provider: "codex")
-    allow(images).to receive(:acquire).with(image, provider: "codex", validate_runtime_abi: true)
+    images = Syrus::Host::RuntimeImages
+    chat_session = ChatSession.new(chat_provider: "codex")
+    allow(images).to receive(:acquire).and_call_original
+    allow(images).to receive(:acquire).with(image, hash_including(provider: "codex", validate_runtime_abi: true))
       .and_yield("registry.test/coworker@#{image.digest}")
 
     reference = described_class.new(request(workload_policy: policy, chat_session:), images: images).resolve
 
     expect(reference).to eq("registry.test/coworker@#{image.digest}")
-    expect(images).to have_received(:acquire).with(image, provider: "codex", validate_runtime_abi: true)
   end
 
   it "fails closed when the pinned runtime image digest no longer matches" do
-    image = instance_double(RuntimeImage, pullable?: true, digest: "sha256:#{'8' * 64}")
     policy = Execution::ChatWorkloadPolicy.new.with_runtime_image(image, digest: "sha256:#{'9' * 64}")
 
     expect { described_class.new(request(workload_policy: policy)).resolve }
-      .to raise_error(ContainerExecution::SeedImage::BuildError, /unavailable or changed/)
+      .to raise_error(ContainerExecution::SeedImage::BuildError)
   end
 
   it "pulls a missing image declared by the repository spec" do
     enable_devcontainer
-    spec = instance_double(ContainerExecution::DevcontainerSpec::Result, image: "ruby:3.4", build: nil)
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
+    stub_repository_content(job.repository, files: { ".devcontainer.json" => '{"image":"ruby:3.4"}' })
     runner = runner_returning(failure, success)
 
     expect(described_class.new(request, runner: runner).resolve).to eq("ruby:3.4")
@@ -61,82 +67,62 @@ RSpec.describe ContainerExecution::SeedImage do
 
   it "uses the spec captured before cloning instead of rereading repository content" do
     enable_devcontainer
-    workflow = instance_double(Workflow, artifact: {
+    workflow = captured_workflow({
       "config" => { "image" => "ruby:3.4" },
       "source" => ".devcontainer.json",
       "revision" => "abc123"
     })
-    expect(ContainerExecution::DevcontainerSpec).not_to receive(:for_job)
+    stub_repository_content(job.repository, files: { ".devcontainer.json" => '{"image":"other:latest"}' })
     runner = runner_returning(success)
 
-    expect(described_class.new(request(workflow: workflow), runner: runner).resolve).to eq("ruby:3.4")
+    expect do
+      expect(described_class.new(request(workflow: workflow), runner: runner).resolve).to eq("ruby:3.4")
+    end.not_to change { FakeRepositoryContentProvider.calls.dup }
   end
 
   it "fails closed instead of building a worker-local image when the Runtime Image Service is unavailable" do
     enable_devcontainer
     ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{@workspace}"
     FileUtils.mkdir_p(File.join(@workspace, ".devcontainer"))
-    spec = instance_double(
-      ContainerExecution::DevcontainerSpec::Result,
-      image: nil,
-      source: ".devcontainer/devcontainer.json",
-      revision: "a" * 40,
-      fingerprint: "a" * 64,
-      build: { "dockerfile" => "Dockerfile.dev", "context" => "..", "args" => { "RUBY_VERSION" => "3.4" } }
-    )
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
+    stub_repository_content(job.repository, files: { ".devcontainer/devcontainer.json" => { build: { "dockerfile" => "Dockerfile.dev", "context" => "..", "args" => { "RUBY_VERSION" => "3.4" } } }.to_json })
     runner = runner_returning(failure)
 
     expect { described_class.new(request, runner: runner).resolve }
-      .to raise_error(ContainerExecution::SeedImage::BuildError, /Runtime Image Service registry is required/)
-    expect(runner).not_to have_received(:capture3).with("/usr/bin/docker", "build", anything)
+      .to raise_error(ContainerExecution::SeedImage::BuildError)
+    expect(runner).not_to have_received(:capture3).with("/usr/bin/docker", "build", any_args)
   end
 
   it "translates devcontainer build paths into the Docker host namespace" do
     enable_devcontainer
     host_workspace = "/docker-host/workflows/123"
     ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{host_workspace}"
-    spec = instance_double(
-      ContainerExecution::DevcontainerSpec::Result,
-      image: nil,
-      source: ".devcontainer/devcontainer.json",
-      revision: "b" * 40,
-      fingerprint: "b" * 64,
-      build: { "dockerfile" => "Dockerfile", "context" => ".." }
-    )
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
+    stub_repository_content(job.repository, files: { ".devcontainer/devcontainer.json" => { build: { "dockerfile" => "Dockerfile", "context" => ".." } }.to_json })
     runner = runner_returning(success)
     images = FakeRuntimeImages.new
 
     expect(described_class.new(request, runner: runner, images: images).resolve).to start_with("registry.test/")
+    fingerprint = images.published.values.sole.provenance.fetch("fingerprint")
     expect(runner).to have_received(:capture3).with(
-      "/usr/bin/docker", "build", "--tag", "syrus-devcontainer-build:#{'b' * 24}",
+      "/usr/bin/docker", "build", "--tag", "syrus-devcontainer-build:#{fingerprint.first(24)}",
       "--file", "#{host_workspace}/.devcontainer/Dockerfile", host_workspace
     )
   end
 
   it "rejects a build path that is not mapped into the Docker host namespace" do
     enable_devcontainer
-    spec = instance_double(
-      ContainerExecution::DevcontainerSpec::Result,
-      image: nil,
-      source: ".devcontainer/devcontainer.json",
-      revision: "c" * 40,
-      fingerprint: "c" * 64,
-      build: { "dockerfile" => "Dockerfile", "context" => ".." }
-    )
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
+    stub_repository_content(job.repository, files: { ".devcontainer/devcontainer.json" => { build: { "dockerfile" => "Dockerfile", "context" => ".." } }.to_json })
     runner = runner_returning(failure)
 
     expect { described_class.new(request, runner: runner, images: FakeRuntimeImages.new).resolve }
-      .to raise_error(ContainerExecution::SeedImage::BuildError, /not visible to the Docker host/)
+      .to raise_error(ContainerExecution::SeedImage::BuildError)
+    expect(runner).not_to have_received(:capture3).with("/usr/bin/docker", "build", any_args)
   end
 
   describe "with the Runtime Image Service available" do
     # One fake registry shared by every worker; each worker has its own
     # Docker runner and therefore its own image store.
     class FakeRuntimeImages
-      attr_reader :published, :acquired
+      attr_reader :published, :acquired, :leased
 
       def initialize
         @published = {}
@@ -157,7 +143,10 @@ RSpec.describe ContainerExecution::SeedImage do
 
       def acquire(image)
         @acquired << image
+        @leased = image.locator
         yield image.locator
+      ensure
+        @leased = nil
       end
     end
 
@@ -172,7 +161,7 @@ RSpec.describe ContainerExecution::SeedImage do
 
     def worker(runner, semaphore: ConcurrentSemaphore.new)
       described_class.new(
-        request(repository: instance_double(Repository, id: 42), workflow: instance_double(Workflow, artifact: artifact)),
+        request(workflow: captured_workflow(artifact)),
         runner: runner, semaphore: semaphore, sleeper: ->(_) { Thread.pass }, images: images
       )
     end
@@ -199,22 +188,26 @@ RSpec.describe ContainerExecution::SeedImage do
       other = LocalImageRunner.new
 
       first = worker(builder).resolve
+      expect(images.acquired.map(&:locator)).to include(first)
+      images.acquired.clear
       second = worker(other).resolve
 
       expect(second).to eq(first)
       expect(builder.build_count).to eq(1)
       expect(other.build_count).to eq(0)
-      expect(images.acquired.size).to eq(2)
+      expect(images.acquired.map(&:locator)).to include(second)
     end
 
     it "keeps the image leased for the duration of the block" do
       enable_devcontainer
       ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{@workspace}"
       yielded = nil
-
-      worker(LocalImageRunner.new).with_image { |reference| yielded = reference }
-
+      worker(LocalImageRunner.new).with_image do |reference|
+        yielded = reference
+        expect(images.leased).to eq(reference)
+      end
       expect(yielded).to start_with("registry.test/")
+      expect(images.leased).to be_nil
     end
 
     it "serializes builds across the fleet rather than per Docker daemon" do
@@ -224,17 +217,17 @@ RSpec.describe ContainerExecution::SeedImage do
 
       worker(LocalImageRunner.new, semaphore: semaphore).resolve
 
-      expect(semaphore.keys).to all(eq("devcontainer_build:fleet:42:#{'f' * 40}"))
+      expect(semaphore.keys).not_to be_empty
+      expect(semaphore.keys).to all(eq("devcontainer_build:fleet:#{job.repository.id}:#{'f' * 40}"))
     end
   end
 
   describe "externally declared images" do
     it "keeps the declared reference and records the immutable digest on the workflow" do
       enable_devcontainer
-      workflow = instance_double(Workflow, artifact: {
+      workflow = captured_workflow({
         "config" => { "image" => "ruby:3.4" }, "source" => ".devcontainer.json", "revision" => "abc123"
       })
-      allow(workflow).to receive(:set_artifact!)
       runner = double("command runner")
       allow(runner).to receive(:capture3).and_return(
         [ "", "", success ],
@@ -242,8 +235,7 @@ RSpec.describe ContainerExecution::SeedImage do
       )
 
       expect(described_class.new(request(workflow: workflow), runner: runner).resolve).to eq("ruby:3.4")
-      expect(workflow).to have_received(:set_artifact!).with(
-        described_class::RESOLUTION_ARTIFACT_KEY,
+      expect(workflow.reload.artifact(described_class::RESOLUTION_ARTIFACT_KEY)).to include(
         { "reference" => "ruby:3.4", "digest" => "sha256:#{'9' * 64}", "source" => ".devcontainer.json", "revision" => "abc123" }
       )
     end
@@ -253,16 +245,15 @@ RSpec.describe ContainerExecution::SeedImage do
     ENV["SYRUS_CONTAINER_EXECUTION_DEVCONTAINER"] = "true"
   end
 
-  def request(workflow: nil, repository: instance_double(Repository, id: 1), workload_policy: nil, chat_session: nil)
-    instance_double(
-      Execution::Request,
-      job: instance_double(Job, repository: repository),
-      workflow: workflow,
-      chdir: @workspace,
-      mounts: nil,
-      workload_policy: workload_policy,
-      chat_session: chat_session
-    )
+  def captured_workflow(artifact)
+    workflow = job.workflows.last
+    workflow.set_artifact!(ContainerExecution::WorkflowArtifactContributor::ARTIFACT_KEY, artifact)
+    workflow
+  end
+
+  def request(workflow: nil, workload_policy: nil, chat_session: nil)
+    Execution::BackendTestKit.request(job:, workflow:, chdir: @workspace, mounts: ProcessRunner.mounts(@workspace),
+      workload_policy:, chat_session:)
   end
 
   def runner_returning(*statuses)

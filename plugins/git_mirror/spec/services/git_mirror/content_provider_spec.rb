@@ -22,7 +22,9 @@ RSpec.describe GitMirror::ContentProvider do
   end
 
   before do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(endpoint)
+    allow(RepositoryContent).to receive(:upstream_source_for).and_call_original
     RepositoryContent.provider_classes_override = [ described_class, upstream ]
   end
 
@@ -44,6 +46,7 @@ RSpec.describe GitMirror::ContentProvider do
     end
 
     it "steps aside when the service is not available" do
+      allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
       allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(nil)
 
       expect(described_class.available_for?(repository)).to be(false)
@@ -229,7 +232,7 @@ RSpec.describe GitMirror::ContentProvider do
         expect { provider.tree(sha) }.to raise_error(RepositoryContent::Unavailable)
       end
 
-      expect(RepositoryContent).to have_received(:upstream_source_for).once
+      expect(RepositoryContent).to have_received(:upstream_source_for).with(repository).once
       expect(register).to have_been_requested.once
     end
   end

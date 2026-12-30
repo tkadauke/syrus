@@ -55,6 +55,7 @@ RSpec.describe "Git mirror ContentChain model conformance" do
   end
 
   before do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(endpoint)
     RepositoryContent.provider_classes_override = [ GitMirror::ContentProvider, upstream ]
   end
@@ -97,7 +98,6 @@ RSpec.describe "Git mirror ContentChain model conformance" do
   end
 
   it "covers every mirror state, truth and upstream" do
-    expect(cases.size).to eq(12)
     expect(cases.map { |c| c.values_at("mirror", "truth", "upstream_up") })
       .to match_array(%w[unknown_commit readable unreadable].product(%w[present absent], [ true, false ]))
   end
@@ -151,6 +151,7 @@ RSpec.describe "Git mirror ContentChain model conformance" do
     end
 
     it "asks once more after registering when the mirror has no credential, then answers as the retry does" do
+      allow(RepositoryContent).to receive(:upstream_source_for).and_call_original
       allow(RepositoryContent).to receive(:upstream_source_for).with(repository)
         .and_return(RepositoryContent::Source.new(vcs: "git", url: "https://example.test/r.git", password: "p"))
       register = stub_request(:put, base).to_return(status: 200, body: "{}")

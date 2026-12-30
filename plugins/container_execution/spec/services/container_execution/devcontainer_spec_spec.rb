@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe ContainerExecution::DevcontainerSpec do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { instance_double(Job, repository: repository, user: user) }
+  let(:job) { Factories.job(repository:, user:) }
 
   it "reads the conventional nested spec through RepositoryContent and accepts JSON comments" do
     stub_repository_content(repository, files: {

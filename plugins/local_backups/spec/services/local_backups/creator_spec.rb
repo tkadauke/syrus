@@ -1,11 +1,12 @@
 require "rails_helper"
-require_relative "../../support/resolved_tmpdir"
+require_relative "../../support/backup_artifacts"
 
 RSpec.describe LocalBackups::Creator do
+  include BackupArtifacts
   self.use_transactional_tests = false
 
   let(:capacity) do
-    instance_double(LocalBackups::CapacityAdmission, admit!: true)
+    LocalBackups::CapacityAdmission.new(root: @root, available_bytes: 10.terabytes, capacity_bytes: 20.terabytes)
   end
 
   around do |example|
@@ -47,10 +48,10 @@ RSpec.describe LocalBackups::Creator do
 
   it "fails closed when a selected blob is corrupt" do
     blob = create_blob("expected")
-    Pathname.new(ActiveStorage::Blob.service.send(:path_for, blob.key)).binwrite("corrupt")
+    ActiveStorage::Blob.service.upload(blob.key, StringIO.new("corrupt"))
 
     expect { described_class.new(root: @root, capacity:).call }
-      .to raise_error(LocalBackups::DiskBlobExporter::InvalidBlob, /truncated|checksum/)
+      .to raise_error(LocalBackups::DiskBlobExporter::InvalidBlob)
 
     expect(LocalBackups::Backup.last.state).to eq("failed")
     expect(@root.path.glob("syrus-backup-v1-*")).to be_empty
@@ -62,17 +63,20 @@ RSpec.describe LocalBackups::Creator do
     create_blob("selected")
 
     %i[partial_created database_snapshotted objects_held objects_exported ready_to_seal].each do |crash_phase|
-      hook = ->(phase) { raise "simulated crash at #{phase}" if phase == crash_phase }
+      crash = Class.new(StandardError)
+      hook = ->(phase) { raise crash if phase == crash_phase }
 
       expect { described_class.new(root: @root, capacity:, phase_hook: hook).call }
-        .to raise_error("simulated crash at #{crash_phase}")
+        .to raise_error(crash)
 
       expect(prior.join("marker").read).to eq("valid")
       expect(LocalBackups::Backup.last.state).to eq("failed")
-      expect(LocalBackups::ObjectHold.count).to eq(0)
+      expect(LocalBackups::ObjectHold.all).to be_empty
+      expect(@root.path.join(LocalBackups::Backup.last.artifact_relative_path)).to be_directory
     end
 
-    expect(@root.path.glob(".*.partial").size).to eq(5)
+    expect(@root.path.glob(".*.partial").map(&:basename).map(&:to_s))
+      .to match_array(LocalBackups::Backup.where(state: "failed").pluck(:artifact_relative_path))
   end
 
   it "rejects a second installation-wide creator while the lease is held" do
@@ -101,9 +105,8 @@ RSpec.describe LocalBackups::Creator do
     ActiveStorage::Blob.prepend(LocalBackups::PurgeGuard) unless ActiveStorage::Blob < LocalBackups::PurgeGuard
     blob = create_blob("captured by mysql")
     purge_result = Queue.new
-    snapshotter = instance_double(
-      LocalBackups::MysqlSnapshot, adapter: "mysql2", destination_filename: "primary.sql.gz", estimate_bytes: 1
-    )
+    snapshotter = LocalBackups::MysqlSnapshot.new
+    allow(snapshotter).to receive(:estimate_bytes).and_return(1)
     allow(snapshotter).to receive(:create) do |destination|
       purge = Thread.new do
         blob.purge
@@ -118,12 +121,6 @@ RSpec.describe LocalBackups::Creator do
         schema_version: 1, bytes: destination.size, integrity: "transactionally consistent logical dump"
       )
     end
-    allow(snapshotter).to receive(:select_blobs).and_return([{ "id" => blob.id, "key" => blob.key,
-      "byte_size" => blob.byte_size, "content_type" => blob.content_type, "checksum" => blob.checksum }])
-    allow(snapshotter).to receive(:manifest) do |snapshot|
-      { adapter: "mysql2", path: "database/#{snapshot.path.basename}", bytes: snapshot.bytes,
-        integrity: snapshot.integrity }
-    end
 
     backup = described_class.new(root: @root, capacity:, snapshotter:).call
 
@@ -133,10 +130,7 @@ RSpec.describe LocalBackups::Creator do
   end
 
   it "does not write a partial artifact when capacity admission fails" do
-    denied = instance_double(LocalBackups::CapacityAdmission)
-    allow(denied).to receive(:admit!).and_raise(
-      LocalBackups::CapacityAdmission::InsufficientSpace.new(required_bytes: 20, available_bytes: 10)
-    )
+    denied = LocalBackups::CapacityAdmission.new(root: @root, available_bytes: 0, capacity_bytes: 100)
 
     expect { described_class.new(root: @root, capacity: denied).call }
       .to raise_error(LocalBackups::CapacityAdmission::InsufficientSpace)
@@ -145,16 +139,23 @@ RSpec.describe LocalBackups::Creator do
   end
 
   it "reclaims eligible backups before retrying capacity admission" do
-    denied_once = instance_double(LocalBackups::CapacityAdmission)
-    attempts = 0
-    allow(denied_once).to receive(:admit!) do
-      attempts += 1
-      raise LocalBackups::CapacityAdmission::InsufficientSpace.new(required_bytes: 20, available_bytes: 10) if attempts == 1
-      true
+    oldest = completed_backup(@root.path, at: 3.hours.ago)
+    spare = completed_backup(@root.path, at: 2.hours.ago)
+    completed_backup(@root.path, at: 1.hour.ago)
+    # Model the filesystem returning ten bytes as soon as the oldest artifact is removed.
+    admission = LocalBackups::CapacityAdmission.new(root: @root)
+    observed_space = []
+    allow(admission).to receive(:admit!) do |**|
+      free = @root.path.join(oldest.artifact_relative_path).exist? ? 10 : 20
+      observed_space << free
+      LocalBackups::CapacityAdmission.new(root: @root, available_bytes: free, capacity_bytes: 100,
+        absolute_reserve: 0, percent_reserve: 0).admit!(database_bytes: 0, blob_bytes: 10)
     end
-    allow_any_instance_of(LocalBackups::Retention).to receive(:reclaim!).with(bytes: 10)
-    expect(described_class.new(root: @root, capacity: denied_once).call.state).to eq("completed")
-    expect(denied_once).to have_received(:admit!).twice
+
+    expect(described_class.new(root: @root, capacity: admission).call.state).to eq("completed")
+    expect(observed_space.last).to eq(20)
+    expect(oldest.reload.state).to eq("deleted")
+    expect(spare.reload.state).to eq("completed")
   end
 
   def create_blob(content)

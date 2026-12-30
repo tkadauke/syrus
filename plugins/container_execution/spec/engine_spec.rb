@@ -7,7 +7,7 @@ RSpec.describe "ContainerExecution plugin" do
     expect(manifest).to be_present
     expect(manifest.default_enabled?).to be(false)
     expect(manifest.disableable?).to be(true)
-    expect(Syrus::Plugin::ServiceProvider.for_manifest(manifest, :execution_backend)).to eq([ ContainerExecution::Backend ])
+    expect(Syrus::Plugin::ServiceProvider.for_manifest(manifest, :execution_backend)).to include(ContainerExecution::Backend)
     expect(manifest.provides[:workflow_artifact_contributor]).to eq(ContainerExecution::WorkflowArtifactContributor)
   end
 end

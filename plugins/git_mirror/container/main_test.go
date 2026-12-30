@@ -33,9 +33,10 @@ func TestParseTokensTrimsWhitespaceAndIgnoresEmptyEntries(t *testing.T) {
 }
 
 func TestParseTokensRejectsAnyShortEntry(t *testing.T) {
-	_, err := parseTokens(firstToken + ",too-short")
-	if err == nil || !strings.Contains(err.Error(), "entries must each be at least 32 characters") {
-		t.Fatalf("error = %v", err)
+	for _, input := range []string{firstToken + ",too-short", firstToken[:31] + "," + secondToken} {
+		if _, err := parseTokens(input); err == nil {
+			t.Fatal("accepted a token shorter than 32 characters")
+		}
 	}
 }
 
