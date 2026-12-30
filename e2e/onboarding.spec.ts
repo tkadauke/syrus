@@ -76,7 +76,7 @@ function incompleteStep(page: Page, title: string): Locator {
 }
 
 function checklistStep(page: Page, title: string): Locator {
-  return page.locator("li").filter({ has: page.getByRole("heading", { name: title }) })
+  return page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: title }) })
 }
 
 function skipWhenRemote() {

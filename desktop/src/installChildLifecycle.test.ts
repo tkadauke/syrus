@@ -49,8 +49,13 @@ describe("superviseInstallChild", () => {
   it("terminates on a lock-write failure and completes only after close and cleanup", async () => {
     const child = fakeChild()
     const release = deferred()
-    const releaseLock = vi.fn((_force: boolean) => release.promise)
-    const terminate = vi.fn()
+    const releasing = deferred()
+    const terminating = deferred()
+    const releaseLock = vi.fn((_force: boolean) => {
+      releasing.resolve()
+      return release.promise
+    })
+    const terminate = vi.fn(terminating.resolve)
     const lockError = new Error("lock write failed")
     const onError = vi.fn()
     let completed = false
@@ -68,17 +73,19 @@ describe("superviseInstallChild", () => {
       completed = true
     })
 
-    await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce())
+    await terminating.promise
     expect(onError).toHaveBeenCalledWith(lockError)
     expect(releaseLock).not.toHaveBeenCalled()
 
     child.emit("close", 1)
-    await vi.waitFor(() => expect(releaseLock).toHaveBeenCalledOnce())
+    await releasing.promise
     expect(releaseLock).toHaveBeenCalledWith(true)
     expect(completed).toBe(false)
 
     release.resolve()
     await completion
     expect(completed).toBe(true)
+    expect(terminate).toHaveBeenCalledOnce()
+    expect(releaseLock).toHaveBeenCalledOnce()
   })
 })
