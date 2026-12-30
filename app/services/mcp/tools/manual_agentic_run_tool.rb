@@ -58,6 +58,10 @@ module Mcp::Tools
         if github_access && expected_outcomes.to_h.blank?
           return structured_error("missing_expected_outcomes", "break-glass GitHub access requires provider-verifiable expected_outcomes.")
         end
+        if github_access
+          gate = Repairs::Availability.new(job).break_glass
+          return structured_error(gate.reason_code, gate.message) unless gate.available?
+        end
         if github_access && (!job.repository.installation&.active? || !job.repository.installation.covers_repository?(job.repository))
           return structured_error("scoped_credential_unavailable", "break-glass GitHub access requires an active installation covering this repository.")
         end
