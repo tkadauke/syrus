@@ -151,17 +151,26 @@ RSpec.describe OperationalLogIndex do
   it "clamps an oversized explicit rebuild batch size" do
     stub_const("SearchIndexWriteLimits::MAX_BATCH_ROWS", 2)
     events = 3.times.map { |i| event(message: "clamped rebuild #{i}") }
-    batches = []
-    capture = lambda do |event|
-      batches << event.payload[:affected_rows] if event.payload[:sql].match?(/INSERT .*INTO operational_log_fts/i)
+    # upsert_many independently caps writes, so small inserts alone cannot prove reads are bounded.
+    read_batches = []
+    write_batches = []
+    capture_reads = lambda do |event|
+      read_batches << event.payload[:record_count] if event.payload[:class_name] == OperationalLogEvent.name
+    end
+    capture_writes = lambda do |event|
+      write_batches << event.payload[:affected_rows] if event.payload[:sql].match?(/INSERT .*INTO operational_log_fts/i)
     end
 
-    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-      described_class.rebuild!(batch_size: 10_000)
+    ActiveSupport::Notifications.subscribed(capture_reads, "instantiation.active_record") do
+      ActiveSupport::Notifications.subscribed(capture_writes, "sql.active_record") do
+        described_class.rebuild!(batch_size: 10_000)
+      end
     end
 
-    expect(batches.sum).to eq(events.size)
-    expect(batches).to all(be <= SearchIndexWriteLimits::MAX_BATCH_ROWS)
+    expect(read_batches).not_to be_empty
+    expect(read_batches).to all(be <= SearchIndexWriteLimits::MAX_BATCH_ROWS)
+    expect(write_batches.sum).to eq(events.size)
+    expect(write_batches).to all(be <= SearchIndexWriteLimits::MAX_BATCH_ROWS)
     expect(indexed_event_ids).to match_array(events.map(&:id))
     expect(described_class.search(query: "clamped", since: 1.hour.ago)).not_to be_empty
   end
