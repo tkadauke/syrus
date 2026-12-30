@@ -1252,7 +1252,9 @@ RSpec.describe AutoRetryJob do
     let(:now) { Time.zone.parse("2026-12-24 12:00:00") }
 
     def network_attempt!
-      run.update_columns(state: "failed", agent_outcome: "prepare_network_transient", agent_provider: "claude", finished_at: Time.current)
+      run.update_columns(state: "failed", agent_provider: "claude", finished_at: Time.current)
+      run.create_run_diagnostic!(error_class: "Steps::Prepare::PrepareFailed",
+        problem_code: "prepare_network_transient", problem_provenance: "structured")
       step.update_columns(state: "failed", finished_at: Time.current)
       workflow.update_columns(state: "failed", finished_at: Time.current)
       job.update_columns(state: "failed")

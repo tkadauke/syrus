@@ -283,7 +283,7 @@ module WorkEngine
           return unless candidate.auto_executable
           if candidate.action == "retry_workflow" && RepairLadder.scenario(code).operations.include?(:retry_from_source)
             # Prefer a verified checkout to replaying an entire implementation.
-            return if plan_mode(:retry_from_source)
+            return if plan_retry_from_source(recovery, code)
           end
           return candidate unless candidate.action == "resume_failed_step"
           return candidate if recovery.problem_code == "worker_died"
@@ -293,11 +293,17 @@ module WorkEngine
         end
 
         def plan_retry_from_source(_recovery, _code)
-          plan_mode(:retry_from_source)
+          plan_mode(:retry_from_source) do
+            automatic_plan("retry_from_source", primary_run, "Run retry_from_source against the verified source.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+          end
         end
 
         def plan_rerun_graders(_recovery, _code)
-          plan_mode(:rerun_graders)
+          plan_mode(:rerun_graders) do
+            automatic_plan("rerun_graders", primary_run, "Run rerun_graders against the verified source.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+          end
         end
 
         def plan_mode(operation)
@@ -307,8 +313,7 @@ module WorkEngine
           end
           return unless entry.available?
 
-          automatic_plan(operation.to_s, primary_run, "Run #{operation} against the verified source.",
-            execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: retry_after_for_retryable_failure)
+          yield
         end
 
         def plan_rebuild_train(_recovery, _code)
