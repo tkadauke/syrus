@@ -91,11 +91,17 @@ theorem unlocked_emergency_land_breaks_it :
     latestFailed includes newer attempts for either scope or member.
     dispatchable combines authorization, unchanged locked identity,
     membership, branch, dependency, approval, placement, cooldown policy,
-    rebase, holds and other dispatcher vetoes. Each veto stops dispatch
-    before insertion, so we allow arbitrary success of these gates when
-    proving exclusion. Lock conflicts and transaction failures abort. -/
+    rebase, holds and availability of a landing lane. Both dispatchers
+    roll back before taking the repository mutex if no lane is available.
+    Each veto stops dispatch before insertion, so we allow arbitrary
+    success of these gates when proving exclusion. Lock conflicts and
+    transaction failures abort. -/
 def admitRepair (latestFailed activeTrain landingLock paused dispatchable : Bool) : Bool :=
   latestFailed && !activeTrain && !landingLock && !paused && dispatchable
+
+theorem dispatcher_veto_prevents_reservation (latest active held paused : Bool) :
+    admitRepair latest active held paused false = false := by
+  simp [admitRepair]
 
 theorem repair_excludes_active_landing (latest active held paused ready : Bool)
     (h : admitRepair latest active held paused ready) :
