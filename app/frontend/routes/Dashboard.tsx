@@ -276,12 +276,12 @@ function DashboardView({ payload, pathname, search }: { payload: DashboardPayloa
           <DashboardContent pathname={pathname} payload={inlineNotice ? { ...payload, ui_panels: [] } : payload} prefix={prefix} search={search} />
         </>
       )}
-      <DashboardTour />
+      <DashboardTour mobile={!isDesktop} />
     </Page.Root>
   )
 }
 
-export function DashboardTour() {
+export function DashboardTour({ mobile = false }: { mobile?: boolean }) {
   const { run, handleJoyrideCallback } = useTour("dashboard")
   const { t } = useT("tours")
 
@@ -303,6 +303,9 @@ export function DashboardTour() {
       target: "[data-tour='dashboard-create-actions']",
       title: t("dashboard.create_actions_title"),
       content: t("dashboard.create_actions_content"),
+      // The view switches sit immediately below New on mobile. Keep the beacon
+      // beside it and avoid scrolling the button behind the sticky header.
+      ...(mobile && { beaconPlacement: "left" as const, floatingOptions: { beaconOptions: { offset: 6 } }, skipScroll: true }),
       placement: "bottom-end" as const
     },
     {
