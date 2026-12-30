@@ -123,7 +123,7 @@ module App
         return { key: "waiting_on_dependency" } unless @visible_prerequisite_job_ids.include?(parent.id)
 
         slug = parent.slug
-        unless gate.respond_to?(:satisfaction_mode)
+        if gate.is_a?(EpicDependency) && gate.satisfaction_mode == "success"
           key = parent.failed? || parent.closed? ? "prerequisite_failed" : "waiting_to_merge"
           return { key: key, params: { slug: slug } }
         end
