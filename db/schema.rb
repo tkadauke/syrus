@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_024747) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_065250) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2261,6 +2261,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_024747) do
     t.index ["idempotency_key"], name: "index_incident_decision_requests_on_idempotency_key", unique: true
     t.index ["incident_id"], name: "index_incident_decision_requests_on_incident_id"
     t.index ["replaces_id"], name: "index_incident_decision_requests_on_replaces_id", unique: true
+  end
+
+  create_table "incident_media", force: :cascade do |t|
+    t.integer "timeline_entry_id", null: false
+    t.string "upload_key", null: false
+    t.string "fingerprint"
+    t.index ["timeline_entry_id"], name: "index_incident_media_on_timeline_entry_id", unique: true
+    t.index ["upload_key"], name: "index_incident_media_on_upload_key", unique: true
   end
 
   create_table "incident_mentions", force: :cascade do |t|

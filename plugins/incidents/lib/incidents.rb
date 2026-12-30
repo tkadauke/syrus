@@ -15,7 +15,7 @@ module Incidents
     provides sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
-    private_transcript_tools "read_incident_timeline", "write_incident_timeline"
+    private_transcript_tools "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
@@ -26,6 +26,9 @@ module Incidents
     route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
+    route :get, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#media"
+    route :post, "/api/v1/app/incidents/:id/media", to: "api/v1/app/incident_decisions#upload"
+    route :get, "/api/v1/app/incidents/:id/media/:media_id", to: "api/v1/app/incident_decisions#download"
     route :get, "/api/v1/app/incidents/:id/timeline", to: "api/v1/app/incident_decisions#timeline"
     route :post, "/api/v1/app/incidents/:id/timeline", to: "api/v1/app/incident_decisions#publish"
     route :post, "/api/v1/app/incidents/:id/response", to: "api/v1/app/incident_decisions#respond"
