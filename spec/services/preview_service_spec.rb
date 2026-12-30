@@ -14,15 +14,19 @@ RSpec.describe PreviewService do
     }.merge(attrs))
   end
 
-  # End the public service loop at its first idle point, after a complete poll.
-  def poll_once(service)
+  def poll_once(service, &check)
+    run_polls(service, check)
+  end
+
+  # Check each completed poll before TERM can trigger shutdown cleanup.
+  def run_polls(service, *checks)
     stop = nil
     allow(Signal).to receive(:trap).and_call_original
     allow(Signal).to receive(:trap).with("TERM") { |&handler| stop = handler }
     allow(Signal).to receive(:trap).with("INT")
     allow(service).to receive(:sleep).with(described_class::POLL_INTERVAL_SECONDS) do
-      yield if block_given?
-      stop.call
+      checks.shift&.call
+      stop.call if checks.empty?
     end
     service.run
   end
@@ -567,11 +571,15 @@ RSpec.describe PreviewService do
       handle = start_preview_process(env)
       env.begin_stopping! && env.save!
 
-      poll_once(described_class.new)
-
-      expect(handle.finalize).to be_operator_killed
-      expect(env.reload).to be_stopped
-      expect(ProcessRunner::BackgroundHandle.find(handle.spawned_process_id)).not_to be_alive
+      run_polls(described_class.new,
+        lambda {
+          expect(handle.spawned_process).to be_kill_requested
+          expect(handle.finalize(timeout: 60)).to be_operator_killed
+        },
+        lambda {
+          expect(env.reload).to be_stopped, "the service must reconcile the stopped preview before shutdown"
+          expect(ProcessRunner::BackgroundHandle.find(handle.spawned_process_id)).not_to be_alive
+        })
     ensure
       handle&.cancel!&.finalize
     end
