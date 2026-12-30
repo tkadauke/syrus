@@ -46,7 +46,8 @@ RSpec.describe PreviewSession::NetworkGuard do
 
   describe ".resolve!" do
     it "pins to the addresses DNS returned when all are public" do
-      allow(SsrfGuard).to receive(:safe_addresses).with("api.example.com").and_return([ IPAddr.new("93.184.216.34") ])
+      allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+      allow(Addrinfo).to receive(:getaddrinfo).with("api.example.com", any_args).and_return([ Addrinfo.ip("93.184.216.34") ])
 
       destination = described_class.resolve!("https://api.example.com/x")
 
@@ -55,7 +56,8 @@ RSpec.describe PreviewSession::NetworkGuard do
     end
 
     it "rejects a public-looking name that resolves to a private address" do
-      allow(Addrinfo).to receive(:getaddrinfo).with("rebind.example.com", nil, Socket::AF_UNSPEC, Socket::SOCK_STREAM)
+      allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+      allow(Addrinfo).to receive(:getaddrinfo).with("rebind.example.com", any_args)
         .and_return([ Addrinfo.ip("10.0.0.7") ])
 
       expect { described_class.resolve!("https://rebind.example.com/") }.to raise_error(described_class::Forbidden) { |e| expect(e.code).to eq(:forbidden_network) }

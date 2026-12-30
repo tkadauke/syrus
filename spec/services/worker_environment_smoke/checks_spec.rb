@@ -270,21 +270,24 @@ end
 RSpec.describe WorkerEnvironmentSmoke::Shell do
   subject(:shell) { described_class.new }
 
-  def capture(success:, stdout: "", stderr: "", exit_status: 0, timed_out: false)
-    result = instance_double(ProcessRunner::Result, exit_status: exit_status, timed_out?: timed_out)
-    instance_double(ProcessRunner::CaptureResult, success?: success, stdout: stdout, stderr: stderr, result: result)
+  def capture(stdout: "", stderr: "", exit_status: 0, timed_out: false)
+    result = ProcessRunner::Result.new(exit_status:, timed_out:, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
+    ProcessRunner::CaptureResult.new(result:, stdout:, stderr:, stdout_truncated: false, stderr_truncated: false)
   end
 
   def stub_runner(capture = nil, &block)
-    runner = instance_double(ProcessRunner)
-    block ? allow(runner).to(receive(:capture, &block)) : allow(runner).to(receive(:capture).and_return(capture))
-    allow(ProcessRunner).to receive(:new).and_return(runner)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |build, **options|
+      build.call(**options).tap do |runner|
+        allow(runner).to receive(:capture) { block ? block.call : capture }
+      end
+    end
   end
 
   # Checks run the way prepare commands run, or they could pass where prepare
   # fails.
   it "runs a check like a prepare command: through ProcessRunner, on the prepare network, with only the given environment" do
-    stub_runner(capture(success: true, stdout: "git version 2.54.0\n"))
+    stub_runner(capture(stdout: "git version 2.54.0\n"))
     Dir.mktmpdir do |dir|
       result = shell.run(%w[git --version], env: { "PATH" => "/usr/bin" }, chdir: dir, timeout: 7)
 
@@ -298,13 +301,13 @@ RSpec.describe WorkerEnvironmentSmoke::Shell do
   end
 
   it "classifies a missing command, a timeout, and a plain failure" do
-    stub_runner(capture(success: false, exit_status: 127))
+    stub_runner(capture(exit_status: 127))
     expect(shell.run(%w[gh --version]).status).to eq("not_found")
 
-    stub_runner(capture(success: false, exit_status: nil, timed_out: true))
+    stub_runner(capture(exit_status: nil, timed_out: true))
     expect(shell.run(%w[gh --version]).status).to eq("timed_out")
 
-    stub_runner(capture(success: false, stderr: "boom", exit_status: 2))
+    stub_runner(capture(stderr: "boom", exit_status: 2))
     expect(shell.run(%w[gh --version])).to have_attributes(status: "failed", output: "boom", exit_status: 2)
 
     stub_runner { raise Errno::ENOENT }

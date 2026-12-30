@@ -42,9 +42,8 @@ RSpec.describe Execution::ChatWorkloadPolicy do
   # turn path during a production rollout -- a hard failure where the honest
   # answer is simply "not configured".
   it "reads as off against a schema that predates its own column" do
-    setting = AppSetting.current
+    setting = AppSetting.select(:id).find(AppSetting.current.id)
     allow(AppSetting).to receive(:current).and_return(setting)
-    allow(setting).to receive(:has_attribute?).with(:contained_chat_execution).and_return(false)
 
     expect { AppSetting.contained_chat_execution }.not_to raise_error
     expect(AppSetting.contained_chat_execution).to eq("off")

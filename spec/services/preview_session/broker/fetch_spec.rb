@@ -2,12 +2,9 @@ require "rails_helper"
 require "webmock/rspec"
 
 RSpec.describe PreviewSession::Broker::Fetch do
-  PUBLIC_ADDRESS = IPAddr.new("93.184.216.34").freeze
-
   before do
-    allow(SsrfGuard).to receive(:safe_addresses).and_wrap_original do |original, host|
-      host.to_s.end_with?(".example.com") ? [ PUBLIC_ADDRESS ] : original.call(host)
-    end
+    allow(Addrinfo).to receive(:getaddrinfo).and_call_original
+    allow(Addrinfo).to receive(:getaddrinfo).with(/\.example\.com\z/, any_args).and_return([ Addrinfo.ip("93.184.216.34") ])
   end
 
   def fetch(url: "https://api.example.com/items", method: "GET", **options)

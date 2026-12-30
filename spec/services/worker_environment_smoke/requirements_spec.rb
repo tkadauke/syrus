@@ -123,7 +123,14 @@ RSpec.describe WorkerEnvironmentSmoke::RepositoryNeeds do
     described_class.record!(repository, %w[ruby bundler])
     expect(repository.reload.worker_environment_requirements).to eq(%w[bundler ruby])
 
-    expect(repository).not_to receive(:update_columns)
-    described_class.record!(repository, %w[bundler ruby])
+    writes = []
+    capture = lambda do |*args|
+      sql = args.last.fetch(:sql)
+      writes << sql if sql.match?(/\bUPDATE\s+\W?repositories\b/i)
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      described_class.record!(repository, %w[bundler ruby])
+    end
+    expect(writes).to be_empty
   end
 end

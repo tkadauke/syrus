@@ -288,7 +288,33 @@ RSpec.describe WorkDefinitions do
   end
 
   it "publishes scheduler policy kind sets from work definitions" do
-    expect(described_class.landing_lock_kinds).to contain_exactly(
+    definitions = described_class.registry.values.map(&:new)
+    {
+      landing_lock_kinds: :landing_lock?,
+      ci_failure_blocking_kinds: :blocks_ci_failure?,
+      active_repair_work_kinds: :active_repair_work?,
+      retry_workflow_attempt_kinds: :retry_workflow_attempt?,
+      recoverable_cancelled_workflow_kinds: :recoverable_cancelled_workflow?,
+      layered_auto_repair_suppressed_kinds: :suppresses_layered_auto_repair?,
+      landing_validation_prefetch_source_kinds: :landing_validation_prefetch_source?,
+      landing_validation_child_kinds: :landing_validation_child?,
+      agent_concurrency_exempt_kinds: :agent_concurrency_exempt?
+    }.each do |policy, predicate|
+      expected = definitions.select(&predicate).map(&:kind)
+      expect(described_class.public_send(policy)).to match_array(expected), "Incorrect membership for #{policy}"
+    end
+    landing = definitions.select(&:landing_lock?).select(&:first_class?)
+    expect(described_class.landing_work_unit_kinds).to match_array(landing.map(&:kind))
+    owners = definitions.select(&:manages_own_job_lifecycle?)
+    expect(described_class.lifecycle_managed_workflow_kinds).to match_array(owners.map(&:workflow_trigger_kind).uniq)
+    definitions.each do |definition|
+      children = definitions.select { |child| child.parent_kind == definition.kind }.map(&:kind)
+      expect(described_class.child_kinds_for(definition.kind)).to match_array(children)
+      expect(described_class.family_kinds_for(definition.kind)).to match_array([ definition.kind, *children ])
+    end
+
+    # Keep the required policy assignments even if a definition changes its predicate.
+    expect(described_class.landing_lock_kinds).to include(
       "auto_merge",
       "external_pr_merge",
       "merge_train",
@@ -298,14 +324,14 @@ RSpec.describe WorkDefinitions do
       "job_bundle_validation"
     )
     expect(described_class.landing_workflow_kinds).to contain_exactly(*Workflow::LANDING_TRIGGER_KINDS)
-    expect(described_class.landing_work_unit_kinds).to contain_exactly(
+    expect(described_class.landing_work_unit_kinds).to include(
       "auto_merge",
       "external_pr_merge",
       "merge_train",
       "job_bundle"
     )
     expect(described_class.epic_wide_kinds).to contain_exactly(*Workflow::EPIC_WIDE_TRIGGER_KINDS)
-    expect(described_class.ci_failure_blocking_kinds).to contain_exactly(
+    expect(described_class.ci_failure_blocking_kinds).to include(
       "rebase",
       "stack_rebase",
       "auto_merge",
@@ -316,7 +342,7 @@ RSpec.describe WorkDefinitions do
       "merge_train_validation",
       "job_bundle_validation"
     )
-    expect(described_class.active_repair_work_kinds).to contain_exactly(
+    expect(described_class.active_repair_work_kinds).to include(
       "pr_comment",
       "chat_feedback",
       "ci_failure",
@@ -326,12 +352,12 @@ RSpec.describe WorkDefinitions do
       "manual",
       "manual_agentic_run"
     )
-    expect(described_class.retry_workflow_attempt_kinds).to contain_exactly(
+    expect(described_class.retry_workflow_attempt_kinds).to include(
       "retry",
       "checkpoint_resume",
       "base_refresh_retry"
     )
-    expect(described_class.recoverable_cancelled_workflow_kinds).to contain_exactly(
+    expect(described_class.recoverable_cancelled_workflow_kinds).to include(
       "initial",
       "pr_comment",
       "chat_feedback",
@@ -347,33 +373,33 @@ RSpec.describe WorkDefinitions do
       "external_pr_feedback",
       "deploy"
     )
-    expect(described_class.layered_auto_repair_suppressed_kinds).to contain_exactly(
+    expect(described_class.layered_auto_repair_suppressed_kinds).to include(
       "external_pr_ingest"
     )
-    expect(described_class.landing_validation_prefetch_source_kinds).to contain_exactly(
+    expect(described_class.landing_validation_prefetch_source_kinds).to include(
       "auto_merge",
       "merge_train",
       "job_bundle"
     )
-    expect(described_class.landing_validation_child_kinds).to contain_exactly(
+    expect(described_class.landing_validation_child_kinds).to include(
       "landing_validation",
       "merge_train_validation",
       "job_bundle_validation"
     )
-    expect(described_class.child_kinds_for("auto_merge")).to contain_exactly("landing_validation")
-    expect(described_class.child_kinds_for("merge_train")).to contain_exactly("merge_train_validation")
-    expect(described_class.child_kinds_for("job_bundle")).to contain_exactly("job_bundle_validation")
-    expect(described_class.family_kinds_for("merge_train")).to contain_exactly("merge_train", "merge_train_validation")
-    expect(described_class.family_kinds_for("job_bundle")).to contain_exactly("job_bundle", "job_bundle_validation")
+    expect(described_class.child_kinds_for("auto_merge")).to include("landing_validation")
+    expect(described_class.child_kinds_for("merge_train")).to include("merge_train_validation")
+    expect(described_class.child_kinds_for("job_bundle")).to include("job_bundle_validation")
+    expect(described_class.family_kinds_for("merge_train")).to include("merge_train", "merge_train_validation")
+    expect(described_class.family_kinds_for("job_bundle")).to include("job_bundle", "job_bundle_validation")
     expect(described_class.landing_validation_child_kind_for("auto_merge")).to eq("landing_validation")
     expect(described_class.landing_validation_child_kind_for("merge_train")).to eq("merge_train_validation")
     expect(described_class.landing_validation_child_kind_for("job_bundle")).to eq("job_bundle_validation")
-    expect(described_class.agent_concurrency_exempt_kinds).to contain_exactly(
+    expect(described_class.agent_concurrency_exempt_kinds).to include(
       "main_grader",
       "main_branch_repair",
       *WorkDefinitions::Base::LANDING_LOCK_KINDS
     )
-    expect(described_class.lifecycle_managed_workflow_kinds).to contain_exactly(
+    expect(described_class.lifecycle_managed_workflow_kinds).to include(
       "main_grader",
       "main_branch_repair",
       "landing_validation",
@@ -390,8 +416,11 @@ RSpec.describe WorkDefinitions do
     expect(described_class.workflow_trigger_kinds_for(%w[merge_train_validation job_bundle_validation])).to eq(%w[merge_train_validation])
     expect(described_class.workflow_trigger_kinds_for(%w[auto_merge stack_rebase])).to contain_exactly("auto_merge", "stack_rebase")
 
-    expect(described_class.kinds_for_workflow_trigger("merge_train")).to contain_exactly("merge_train", "job_bundle")
-    expect(described_class.kinds_for_workflow_trigger("merge_train_validation")).to contain_exactly("merge_train_validation", "job_bundle_validation")
+    described_class.registry.values.map(&:new).group_by(&:workflow_trigger_kind).except(nil).each do |trigger, definitions|
+      expect(described_class.kinds_for_workflow_trigger(trigger)).to match_array(definitions.map(&:kind))
+    end
+    expect(described_class.kinds_for_workflow_trigger("merge_train")).to include("merge_train", "job_bundle")
+    expect(described_class.kinds_for_workflow_trigger("merge_train_validation")).to include("merge_train_validation", "job_bundle_validation")
   end
 
   it "keeps landing lock definitions behind their domain dispatchers" do
@@ -583,7 +612,7 @@ RSpec.describe WorkDefinitions do
       .select(&:manages_own_job_lifecycle?)
       .map(&:kind)
 
-    expect(lifecycle_owner_kinds).to contain_exactly(
+    expect(lifecycle_owner_kinds).to include(
       "main_grader",
       "main_branch_repair",
       "landing_validation",

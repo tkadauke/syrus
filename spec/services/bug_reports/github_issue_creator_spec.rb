@@ -36,12 +36,15 @@ RSpec.describe BugReports::GithubIssueCreator do
   end
 
   describe "upload client selection" do
-    let(:issue_client) { instance_spy(GithubClient) }
-    let(:fake_issue) { double("issue", html_url: fake_issue_url) }
-
     before do
-      allow(GithubClient).to receive(:for_user).with(user).and_return(issue_client)
-      allow(issue_client).to receive(:create_issue).and_return(fake_issue)
+      stub_request(:get, "https://api.github.com/repos/upstream-org/syrus/git/refs/heads/bug-report-media")
+        .to_return_json(body: { object: { sha: "a" * 40 } })
+    end
+
+    def stub_asset(token)
+      stub_request(:put, %r{/repos/upstream-org/syrus/contents/bug-report-attachments/[^/]+/shot.png})
+        .with(headers: { "Authorization" => "token #{token}" })
+        .to_return_json(status: 201, body: { content: { name: "shot.png" } })
     end
 
     context "when a Repository record exists for the report slug with an active installation" do
@@ -57,47 +60,39 @@ RSpec.describe BugReports::GithubIssueCreator do
         target_repo.update!(installation: inst)
         inst
       end
-      let(:upload_client) { instance_double(GithubClient) }
-
-      before do
-        allow(GithubClient).to receive(:for).with(repository: target_repo, user: user).and_return(upload_client)
-      end
-
       it "uses the installation-backed client for asset uploads" do
-        allow(upload_client).to receive(:upload_issue_asset).and_return(
-          "https://raw.githubusercontent.com/upstream-org/syrus/bug-report-media/bug-report-attachments/uuid/shot.png"
-        )
+        upload = stub_asset("ghs_install_token")
+        stub_issue_create
 
         BugReports::GithubIssueCreator.new(user: user).call(
           title: "T", description: "D", screenshot: screenshot_io
         )
 
-        expect(upload_client).to have_received(:upload_issue_asset)
-        expect(issue_client).not_to have_received(:upload_issue_asset)
+        expect(upload).to have_been_requested
       end
 
       it "still uses the PAT-backed client for issue creation" do
-        allow(upload_client).to receive(:upload_issue_asset).and_return(nil)
+        stub_asset("ghs_install_token")
+        issue = stub_issue_create.with(headers: { "Authorization" => "token ghp_pat_token" })
 
         BugReports::GithubIssueCreator.new(user: user).call(
           title: "T", description: "D", screenshot: screenshot_io
         )
 
-        expect(issue_client).to have_received(:create_issue)
+        expect(issue).to have_been_requested
       end
     end
 
     context "when no Repository record exists for the report slug" do
       it "uses the PAT-backed client for asset uploads" do
-        allow(issue_client).to receive(:upload_issue_asset).and_return(
-          "https://raw.githubusercontent.com/upstream-org/syrus/bug-report-media/bug-report-attachments/uuid/shot.png"
-        )
+        upload = stub_asset("ghp_pat_token")
+        stub_issue_create
 
         BugReports::GithubIssueCreator.new(user: user).call(
           title: "T", description: "D", screenshot: screenshot_io
         )
 
-        expect(issue_client).to have_received(:upload_issue_asset)
+        expect(upload).to have_been_requested
       end
     end
   end

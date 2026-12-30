@@ -122,7 +122,8 @@ RSpec.describe PersistentMcpDaemon::ChatContextResolver do
       run = job.runs.first
       token = McpInvocationContext.issue_for_run(run, worker_id: worker_id)
 
-      expect { described_class.resolve(raw_context(token)) }.to raise_error(McpInvocationContext::Malformed, /not chat/)
+      expect(McpInvocationContext.resolve(token, worker_id: worker_id).surface).to eq(:run)
+      expect { described_class.resolve(raw_context(token)) }.to raise_error(McpInvocationContext::Malformed)
     end
 
     it "propagates McpInvocationContext rejection reasons (expired, wrong worker, malformed)" do

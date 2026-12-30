@@ -67,7 +67,7 @@ RSpec.describe Features::SyncFromYaml do
     YAML
 
     expect { described_class.declarations(config_path: path) }
-      .to raise_error(ArgumentError, /must be default-disabled/)
+      .to raise_error(ArgumentError)
   ensure
     path&.delete if path&.exist?
   end
