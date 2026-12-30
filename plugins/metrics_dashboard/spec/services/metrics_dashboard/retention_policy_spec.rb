@@ -6,15 +6,16 @@ RSpec.describe MetricsDashboard::RetentionPolicy, requires_plugin: "metrics_dash
     Syrus::PluginRegistry.clear_plugin_record_cache!
   end
 
+  def sample_definition
+    described_class.retention_definitions.select { |definition| definition.key == :metrics_dashboard_sample }.sole
+  end
+
   it "includes the Syrus::Plugin::RetentionPolicy interface" do
     expect(described_class).to include(Syrus::Plugin::RetentionPolicy)
   end
 
   it "contributes the metrics_dashboard_sample retention definition" do
-    definitions = described_class.retention_definitions
-
-    expect(definitions.size).to eq(1)
-    definition = definitions.first
+    definition = sample_definition
     expect(definition.key).to eq(:metrics_dashboard_sample)
     expect(definition.model).to eq("MetricsDashboard::Sample")
     expect(definition.model_class).to eq(MetricsDashboard::Sample)
@@ -31,7 +32,7 @@ RSpec.describe MetricsDashboard::RetentionPolicy, requires_plugin: "metrics_dash
   end
 
   it "stores its effective value in canonical seconds" do
-    definition = described_class.retention_definitions.fetch(0)
+    definition = sample_definition
 
     expect(definition.default_seconds).to eq(7.days.to_i)
     expect(definition.setting.archive_before_delete).to be_nil

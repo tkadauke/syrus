@@ -5,15 +5,11 @@ RSpec.describe SpendingInsights::MetricsSampler do
 
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     Syrus::Metrics.declare_plugin("spending_insights") do
       counter :run_cost_usd_total, tags: %i[provider trigger_kind]
     end
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }

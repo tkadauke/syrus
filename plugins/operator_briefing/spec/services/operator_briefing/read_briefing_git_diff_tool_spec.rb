@@ -18,15 +18,35 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
       window_end: window_end
     )
   end
-  let(:workspace_path) { Rails.root.join("tmp", "operator-briefing-diff-spec") }
-  let(:workspace) { instance_double(WorkflowWorkspace, path: workspace_path) }
-  let(:git) { instance_double(GitRunner) }
+  let(:workspace_path) { StepWorkspace.for(step, run: run).path }
+
+  around do |example|
+    Dir.mktmpdir do |dir|
+      previous = ENV["SYRUS_DATA_ROOT"]
+      ENV["SYRUS_DATA_ROOT"] = dir
+      example.run
+    ensure
+      ENV["SYRUS_DATA_ROOT"] = previous
+    end
+  end
 
   before do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
     Feature.clear_enabled_cache!("operator_briefing")
-    allow(StepWorkspace).to receive(:for).with(step, run: run).and_return(workspace)
-    allow(GitRunner).to receive(:new).and_return(git)
+    FileUtils.mkdir_p(workspace_path)
+  end
+
+  def git(*args, env: {})
+    GitRunner.new.run(*args, chdir: workspace_path.to_s, env: env)
+  end
+
+  def commit(path, text, at:)
+    file = workspace_path.join(path)
+    FileUtils.mkdir_p(file.dirname)
+    file.write(text)
+    git("add", path)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", text.first(12),
+        env: { "GIT_AUTHOR_DATE" => at.iso8601, "GIT_COMMITTER_DATE" => at.iso8601 })
   end
 
   def payload(response)
@@ -34,7 +54,11 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
   end
 
   it "reads patch output for the briefing window and optional path" do
-    allow(git).to receive(:run).and_return("commit abc123\n+changed CODEX_API_KEY=sk-secret-value-abcdefghijklmnop")
+    git("init")
+    commit("app/models/user.rb", "old version", at: window_start - 1.hour)
+    commit("other.rb", "unrelated", at: window_start + 1.hour)
+    commit("app/models/user.rb", "changed CODEX_API_KEY=sk-secret-value-abcdefghijklmnop", at: window_start + 2.hours)
+    commit("app/models/user.rb", "future version", at: window_end + 1.minute)
 
     response = described_class.call(
       server_context: { run: run },
@@ -43,18 +67,9 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
     )
 
     expect(response).not_to be_error, response.content.first[:text]
-    expect(git).to have_received(:run).with(
-      "log",
-      "--since=#{window_start.iso8601}",
-      "--until=#{window_end.iso8601}",
-      "--patch",
-      "--stat",
-      "--find-renames",
-      "--no-ext-diff",
-      "--",
-      "app/models/user.rb",
-      chdir: workspace_path.to_s
-    )
+    patch = payload(response).fetch(:patch)
+    expect(patch).to include("+changed", "-old version", "1 file changed")
+    expect(patch).not_to include("+old version", "other.rb", "future version")
     expect(payload(response)).to include(
       repository: { id: repository.id, slug: repository.slug },
       window_start: window_start.iso8601,
@@ -67,7 +82,8 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
   end
 
   it "caps payloads at the requested bounded byte limit" do
-    allow(git).to receive(:run).and_return("x" * 1_500)
+    git("init")
+    commit("large.rb", "x" * 1_500, at: window_start + 1.hour)
 
     response = described_class.call(server_context: { run: run }, max_bytes: 1_000)
 
@@ -78,14 +94,12 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
   end
 
   it "returns a tool error when git cannot produce the diff" do
-    allow(git).to receive(:run).and_raise(
-      GitRunner::GitError.new([ "log", "--patch" ], 128, "fatal: not a git repository")
-    )
-
     response = described_class.call(server_context: { run: run })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("git diff unavailable")
-    expect(response.content.first[:text]).to include("fatal: not a git repository")
+    expect { git("log") }.to raise_error(GitRunner::GitError) do |error|
+      expect(error.output).to be_present
+      expect(response.content.first[:text]).to include(error.output.strip)
+    end
   end
 end

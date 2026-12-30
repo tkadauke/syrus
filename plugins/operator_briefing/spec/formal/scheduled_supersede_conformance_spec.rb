@@ -20,15 +20,10 @@ RSpec.describe "ScheduledSupersede model conformance" do
   before do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
-    # The launch is the generation's last write; a successful one starts the
-    # briefing workflow, as in the generator spec.
-    allow(WorkUnits::Launcher).to receive(:create_and_start!) do |job:, **|
-      OperatorBriefing::Workflow.instantiate(job: job)
-    end
   end
 
   def live_briefing!
-    job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(job: job, repository: repository, owner_user: user,
                                        window_start: now - 4.days, window_end: now - 2.days)
   end
@@ -67,8 +62,8 @@ RSpec.describe "ScheduledSupersede model conformance" do
        "#{old_kept ? 'keeps' : 'does not keep'} the old one, #{new_live ? 'with' : 'without'} a live replacement" do
       old = live_briefing! if old_live
       travel_to(now - 1.day) do
-        Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil,
-                    issue_title: "Fresh activity", priority: "low")
+        Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil,
+                             issue_title: "Fresh activity", priority: "low")
       end
       fail_at!(fail)
 

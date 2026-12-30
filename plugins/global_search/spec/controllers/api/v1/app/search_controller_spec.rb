@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe Api::V1::App::SearchController do
   let(:user) { Factories.user(claude_oauth_token: "oat-test") }
 
-  before { allow(Current).to receive(:user).and_return(user) }
+  before { Current.api_user = user }
 
   describe ".source_for" do
     it "wraps each built-in type in the common source interface" do
@@ -37,9 +37,10 @@ RSpec.describe Api::V1::App::SearchController do
       end
       Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "search_plugin", version: "1.0.0", provides: { "global_search:source" => provider })
 
-      expect(described_class.types.last).to eq("widget")
+      types = described_class.types
+      expect(types.index("widget")).to be > described_class::BUILT_IN_TYPES.map { |type| types.index(type) }.max
       expect(described_class.filter_subjects["widget"]).to eq(:job)
-      expect(described_class.type_options.last).to eq(type: "widget", label: "Widgets")
+      expect(described_class.type_options).to include(include(type: "widget", label: "Widgets"))
     end
 
     it "drops a plugin type when the plugin is disabled" do

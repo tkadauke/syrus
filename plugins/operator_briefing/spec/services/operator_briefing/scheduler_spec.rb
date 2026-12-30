@@ -10,14 +10,14 @@ RSpec.describe OperatorBriefing::Scheduler do
   let!(:repository) { Factories.repository(user: user) }
 
   before do
+    travel_to(now - 1.day) { Factories.job_record(user: user, repository: repository) }
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
-    allow(OperatorBriefing::Generator).to receive(:generate!)
   end
 
   it "creates no work for a user with no opt-in records" do
     described_class.run!(now: now)
 
-    expect(OperatorBriefing::Generator).not_to have_received(:generate!)
+    expect(OperatorBriefing::Briefing.where(owner_user: user)).to be_empty
     expect(OperatorBriefing::BriefingSettings.where(user: user)).to be_empty
     expect(OperatorBriefing::BriefingSubscription.where(user: user)).to be_empty
   end
@@ -27,27 +27,24 @@ RSpec.describe OperatorBriefing::Scheduler do
 
     described_class.run!(now: now)
 
-    expect(OperatorBriefing::Generator).to have_received(:generate!).with(
-      user: user,
-      repository: repository,
-      mode: :scheduled,
-      now: now
-    )
+    briefing = OperatorBriefing::Briefing.find_by!(owner_user: user, repository: repository)
+    expect(briefing.window_end).to eq(now)
+    expect(briefing.job.workflows.sole.trigger_kind).to eq("briefing_generate")
     expect(OperatorBriefing::BriefingSettings.find_by!(user: user).last_scheduled_at).to eq(now)
   end
 
   it "rechecks whether the user is due after claiming their settings" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
     settings = OperatorBriefing::BriefingSettings.for_user(user)
+    allow(OperatorBriefing::BriefingSettings).to receive(:for_user).and_call_original
     allow(OperatorBriefing::BriefingSettings).to receive(:for_user).with(user).and_return(settings)
-    allow(settings).to receive(:with_lock) do |&block|
-      settings.last_scheduled_at = now
-      block.call
-    end
+    # Another scheduler records the tick after this one read the settings.
+    OperatorBriefing::BriefingSettings.find(settings.id).record_scheduled!(at: now)
+    expect(settings).to be_due(now: now)
 
     described_class.run!(now: now)
 
-    expect(OperatorBriefing::Generator).not_to have_received(:generate!)
+    expect(OperatorBriefing::Briefing.where(owner_user: user)).to be_empty
   end
 
   it "stays due when every repository generation fails" do
@@ -68,12 +65,11 @@ RSpec.describe OperatorBriefing::Scheduler do
   # user was left with no live briefing.
   it "keeps the live briefing when its replacement fails to start" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
-    allow(OperatorBriefing::Generator).to receive(:generate!).and_call_original
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(job: live_job, repository: repository, owner_user: user,
                                        window_start: now - 4.days, window_end: now - 2.days)
     travel_to(now - 1.day) do
-      Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Fresh activity", priority: "low")
+      Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Fresh activity", priority: "low")
     end
     allow(WorkUnits::Launcher).to receive(:create_and_start!).and_raise("launcher unavailable")
 
@@ -93,11 +89,12 @@ RSpec.describe OperatorBriefing::Scheduler do
       repository: revoked_repository,
       enabled: true
     )
+    travel_to(now - 1.day) { Factories.job_record(user: user, repository: revoked_repository) }
     membership.destroy!
 
     described_class.run!(now: now)
 
-    expect(OperatorBriefing::Generator).not_to have_received(:generate!)
+    expect(OperatorBriefing::Briefing.where(owner_user: user)).to be_empty
     expect(subscription.reload).not_to be_enabled
   end
 
@@ -130,7 +127,7 @@ RSpec.describe OperatorBriefing::Scheduler do
 
     described_class.run!(now: now)
 
-    expect(OperatorBriefing::Generator).not_to have_received(:generate!)
+    expect(OperatorBriefing::Briefing.where(owner_user: user)).to be_empty
     expect(OperatorBriefing::BriefingSettings.find_by(user: user)).to be_present
     expect(OperatorBriefing::BriefingSubscription.find_by!(user: user, repository: repository)).not_to be_enabled
   end

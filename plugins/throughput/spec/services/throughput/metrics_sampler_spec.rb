@@ -7,16 +7,12 @@ RSpec.describe Throughput::MetricsSampler do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     Syrus::Metrics.declare_plugin("throughput") do
       counter :landing_units_total, tags: %i[unit_type]
       counter :jobs_landed_total
     end
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }
@@ -167,19 +163,25 @@ RSpec.describe Throughput::MetricsSampler do
       t0 = Time.current.change(usec: 0)
       travel_to(t0) { described_class.sample! }
       travel_to(t0 + 1.minute) { auto_merge_workflow(Factories.job_record(repository: repository)) }
-      allow(cache).to receive(:write).and_call_original
 
-      travel_to(t0 + 2.minutes) { described_class.sample! }
+      sampled_at = t0 + 2.minutes
+      writes = []
+      subscriber = ->(*, event) { writes << event[:key] if event[:key] == described_class::CACHE_KEY }
+      ActiveSupport::Notifications.subscribed(subscriber, "cache_write.active_support") do
+        travel_to(sampled_at) { described_class.sample! }
+      end
+      expect(writes).to contain_exactly(described_class::CACHE_KEY)
 
-      expect(cache).to have_received(:write).once.with(
-        described_class::CACHE_KEY,
-        hash_including(
+      travel_to(sampled_at + described_class::CURSOR_TTL - 1.second) do
+        expect(cache.read(described_class::CACHE_KEY)).to include(
           "version" => described_class::CHECKPOINT_VERSION,
-          "cursor" => hash_including("auto_merge_through" => (t0 + 2.minutes).iso8601(6)),
-          "totals" => hash_including("jobs_landed_total" => 1)
-        ),
-        expires_in: described_class::CURSOR_TTL
-      )
+          "cursor" => include("auto_merge_through" => sampled_at.iso8601(6)),
+          "totals" => include("jobs_landed_total" => 1)
+        )
+      end
+      travel_to(sampled_at + described_class::CURSOR_TTL) do
+        expect(cache.read(described_class::CACHE_KEY)).to be_nil
+      end
     end
 
     it "retries the interval without double-counting when the checkpoint write fails" do
@@ -188,13 +190,13 @@ RSpec.describe Throughput::MetricsSampler do
       travel_to(t0 + 1.minute) { auto_merge_workflow(Factories.job_record(repository: repository)) }
       fail_write = true
       allow(cache).to receive(:write).and_wrap_original do |method, key, *args, **kwargs|
-        raise "checkpoint unavailable" if fail_write && key == described_class::CACHE_KEY
+        raise IOError, "checkpoint unavailable" if fail_write && key == described_class::CACHE_KEY
 
         method.call(key, *args, **kwargs)
       end
 
       travel_to(t0 + 2.minutes) do
-        expect { described_class.sample! }.to raise_error("checkpoint unavailable")
+        expect { described_class.sample! }.to raise_error(IOError)
       end
       expect(cache.read(described_class::CACHE_KEY).dig("cursor", "auto_merge_through")).to eq(t0.iso8601(6))
 

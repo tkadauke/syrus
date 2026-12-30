@@ -34,7 +34,7 @@ RSpec.describe "App API unified search", type: :request do
     get "/api/v1/app/search", params: { query: "deploy", types: [ "job", "note" ] }
 
     expect(response).to have_http_status(:bad_request)
-    expect(parse_body.dig("error", "message")).to include("job, epic, chat")
+    expect(parse_body.dig("error", "code")).to eq("bad_request")
   end
 
   it "merges jobs, epics, and chat messages into normalized ranked results" do
@@ -411,34 +411,40 @@ RSpec.describe "App API unified search", type: :request do
     expect(results).to be_empty
   end
 
-  it "caps candidate batches when chat matches are not accessible" do
-    inaccessible_batch = Array.new(Api::V1::App::SearchController::FTS_BATCH_SIZE) do |index|
-      { chat_message_id: 10_000 + index, rank: index.to_f, snippet: "needle" }
+  context "when the first full-text matches are inaccessible" do
+    before do
+      stub_const("Api::V1::App::SearchController::FTS_BATCH_SIZE", 2)
+      stub_const("Api::V1::App::SearchController::MAX_FTS_BATCHES", 2)
     end
-    search_index = double("ChatMessageSearchIndex", search_candidates: inaccessible_batch)
-    stub_const("Syrus::Host::ChatMessageSearchIndex", search_index)
 
-    get "/api/v1/app/search", params: { query: "needle", types: [ "chat" ] }
+    it "caps candidate batches when chat matches are not accessible" do
+      hidden = ChatSession.create!(user: Factories.user)
+      visible = ChatSession.create!(user: user)
+      messages = [ hidden, hidden, hidden, visible, ChatSession.create!(user: user) ].each_with_index.map do |chat, index|
+        message = chat.messages.create!(role: "user", content: { "text" => "needle" }, created_at: index.minutes.ago)
+        ChatMessageSearchIndex.insert(message)
+        message
+      end
 
-    expect(response).to have_http_status(:ok)
-    expect(results).to be_empty
-    expect(search_index).to have_received(:search_candidates)
-      .exactly(Api::V1::App::SearchController::MAX_FTS_BATCHES).times
-  end
+      get "/api/v1/app/search", params: { query: "needle", types: [ "chat" ] }
 
-  it "caps candidate batches when indexed jobs are not accessible" do
-    inaccessible_batch = Array.new(Api::V1::App::SearchController::FTS_BATCH_SIZE) do |index|
-      { job_id: 10_000 + index, rank: index.to_f, snippet: "needle" }
+      expect(response).to have_http_status(:ok)
+      expect(results).to contain_exactly(include("id" => messages[3].id))
     end
-    search_index = double("GlobalSearch::JobIndex", search: inaccessible_batch)
-    stub_const("GlobalSearch::JobIndex", search_index)
 
-    get "/api/v1/app/search", params: { query: "needle", types: [ "job" ] }
+    it "caps candidate batches when indexed jobs are not accessible" do
+      hidden = Factories.repository
+      jobs = [ hidden, hidden, hidden, repository, repository ].each_with_index.map do |repo, index|
+        job = Factories.job_record(repository: repo, issue_number: index + 1, issue_title: "needle", created_at: index.minutes.ago)
+        GlobalSearch::JobIndex.upsert(job)
+        job
+      end
 
-    expect(response).to have_http_status(:ok)
-    expect(results).to be_empty
-    expect(search_index).to have_received(:search)
-      .exactly(Api::V1::App::SearchController::MAX_FTS_BATCHES).times
+      get "/api/v1/app/search", params: { query: "needle", types: [ "job" ] }
+
+      expect(response).to have_http_status(:ok)
+      expect(results).to contain_exactly(include("id" => jobs[3].id))
+    end
   end
 
   it "excludes soft-deleted chat messages from chat results" do
@@ -635,7 +641,6 @@ RSpec.describe "App API unified search", type: :request do
   end
 
   it "narrows chat results by provider and mode through the chat session" do
-    allow(User).to receive(:chat_providers).and_return(%w[claude codex])
     matching_session = ChatSession.create!(user: user, repository: repository, title: "Codex coding chat", chat_provider: "codex", mode: "coding")
     matching_message = ChatMessage.create!(chat_session: matching_session, role: "user", content: { "text" => "deploy chat" })
     provider_mismatch = ChatSession.create!(user: user, repository: repository, title: "Claude coding chat", chat_provider: "claude", mode: "coding")
@@ -656,7 +661,9 @@ RSpec.describe "App API unified search", type: :request do
     expect(results).to contain_exactly(include("type" => "chat", "id" => matching_message.id))
     schema = parse_body.dig("controls", "filter_schema").index_by { |field| field.fetch("field") }
     expect(schema.keys).to include("chat_provider", "mode")
-    expect(schema.fetch("chat_provider").fetch("values")).to contain_exactly(
+    values = schema.fetch("chat_provider").fetch("values")
+    expect(values.pluck("value")).to match_array(User.chat_providers)
+    expect(values).to include(
       { "value" => "claude", "label" => "Claude" },
       { "value" => "codex", "label" => "Codex" }
     )

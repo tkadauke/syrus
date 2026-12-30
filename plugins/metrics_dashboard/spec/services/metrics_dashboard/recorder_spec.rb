@@ -100,8 +100,8 @@ RSpec.describe MetricsDashboard::Recorder do
 
     expect { described_class.record! }.not_to raise_error
     expect(MetricsDashboard::Sample.exists?(metric: "syrus_global_queue_ready_count")).to be(true)
-
-    Syrus::Metrics.unregister_sampler(failing)
+  ensure
+    Syrus::Metrics.unregister_sampler(failing) if failing
   end
 
   # Histograms are exposed as _bucket/_sum/_count families. Charting a quantile
@@ -130,7 +130,7 @@ RSpec.describe MetricsDashboard::Recorder do
   # unconditionally passed every spec here and raised on every prod tick.
   describe "upsert options" do
     it "names the conflict target on adapters that take one" do
-      expect(described_class.new.send(:upsert_options))
+      expect(described_class.new.upsert_options)
         .to include(unique_by: :idx_metrics_dashboard_series_minute, update_only: %i[value labels])
     end
 
@@ -139,7 +139,7 @@ RSpec.describe MetricsDashboard::Recorder do
       allow(MetricsDashboard::Sample).to receive(:connection).and_return(connection)
       allow(connection).to receive(:supports_insert_conflict_target?).and_return(false)
 
-      options = described_class.new.send(:upsert_options)
+      options = described_class.new.upsert_options
 
       expect(options).to eq(update_only: %i[value labels])
       expect(options).not_to have_key(:unique_by)

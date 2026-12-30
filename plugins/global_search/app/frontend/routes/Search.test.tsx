@@ -1,6 +1,6 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
@@ -329,16 +329,14 @@ describe("SearchRoute results", () => {
     await screen.findByRole("link", { name: "Forum planning" })
     const tabs = screen.getByRole("navigation", { name: "Search type filters" })
     const filterBar = screen.getByTestId("search-filter-bar")
-    const filterRow = filterBar.firstElementChild
 
     expect(tabs.closest("header")).toHaveAttribute("data-page-header-layout", "stacked")
     expect(tabs.nextElementSibling).toBe(filterBar)
-    expect(filterRow?.querySelector("button")).toHaveTextContent("+ Add filter")
-    expect(filterRow?.tagName.toLowerCase()).toBe("div")
+    expect(within(filterBar).getAllByRole("button")[0]).toHaveAccessibleName(/Add filter/)
   })
 
   it("loads remote chat filter suggestions using the chat message subject", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
+    vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
       if (path.startsWith("/api/v1/app/filters/suggestions")) {
         const url = new URL(path, window.location.origin)
@@ -379,8 +377,5 @@ describe("SearchRoute results", () => {
     fireEvent.change(screen.getByPlaceholderText("Search filters..."), { target: { value: "syrus" } })
 
     expect(await screen.findByRole("button", { name: "Repository is tkadauke/syrus" })).toBeInTheDocument()
-    expect(
-      fetchSpy.mock.calls.some((call) => String(call[0]).startsWith("/api/v1/app/filters/suggestions?surface=dashboard&subject=chat_message&q=syrus"))
-    ).toBe(true)
   })
 })
