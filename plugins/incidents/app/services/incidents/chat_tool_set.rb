@@ -53,7 +53,7 @@ module Incidents
       "update_incident" => Participation::UPDATES + %w[status],
       "request_incident_decision" => Participation::REQUESTS
     }.freeze
-    RESPONSE_FIELDS = (DecisionPolicy::Update::FIELDS + %w[level impact intervention outcome verification risks started_at impact_ended_at])
+    RESPONSE_FIELDS = (DecisionPolicy::Update::FIELDS + %w[level impact intervention outcome verification risks started_at impact_ended_at canonical])
       .index_with { { type: "string" } }.freeze
     PARTICIPANT_FIELDS = {
       incident: { type: "string" }, operation: { type: "string", enum: Participation::OPERATIONS.keys + %w[status preview request_expansion] },
@@ -106,7 +106,7 @@ module Incidents
           operation: { type: "string", enum: operations },
           proposal: { type: "object", properties: RESPONSE_FIELDS, additionalProperties: false })
         { name: name, capability: Participation::GRANT, coworker_safe: true,
-          description: "First use update_incident status with just incident and operation. Writes need a responder, writable affected repository, current revision, rationale, source evidence, retry idempotency_key and proposal. Update patches summary, hypotheses, next_action, next_update (RFC3339), impact or L1-L3 level. Mitigate/reactivate require intervention and remaining impact. Activate a scheduled plan with {}. Request human approval only for resolve (verification, risks, impact_ended_at RFC3339), reopen (impact, optional started_at RFC3339) or complete (L4 outcome, verification).",
+          description: "First use update_incident status with just incident and operation. Writes need a responder, writable affected repository, current revision, rationale, source evidence, retry idempotency_key and proposal. Update patches summary, hypotheses, next_action, next_update (RFC3339), impact or L1-L3 level. Mitigate/reactivate require intervention and remaining impact. Activate a scheduled plan with {}. Request human approval only for resolve (verification, risks, impact_ended_at RFC3339), reopen (impact, optional started_at RFC3339), complete (L4 outcome, verification) or merge (canonical INC reference, both incidents in scope).",
           input_schema: { type: "object", properties: fields, required: %w[incident operation], additionalProperties: false },
           capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
       end

@@ -8,7 +8,7 @@ import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
 import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useSearchParams } from "react-router-dom"
+import { Link, Navigate, useSearchParams } from "react-router-dom"
 import { getJson } from "@app/api/client"
 import { Card, Skeleton } from "@app/components/Card"
 import { CopyableSlug } from "@app/components/CopyableSlug"
@@ -22,6 +22,10 @@ type Summary = {
 }
 
 type Detail = Summary & {
+  merged?: boolean
+  canonical?: Summary
+  sources?: Summary[]
+  matches?: Summary[]
   response?: LiveResponse
   intake?: Record<string, string>
   lead_user_id?: number
@@ -150,15 +154,26 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
   const composer = useTimelineComposer()
-  const { data, isFetching, isError } = useIncidentData<{ incident: Detail }>(`incidents/${encodeURIComponent(reference)}`)
+  const [params] = useSearchParams()
+  const source = ["source", "entry", "media", "work", "digest", "cursor"].some((key) => params.has(key))
+  const { data, isFetching, isError } = useIncidentData<{ incident: Detail } | { redirect_to: string }>(
+    `incidents/${encodeURIComponent(reference)}${source ? "?source=1" : ""}`
+  )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
+  if ("redirect_to" in data) return <Navigate replace to={data.redirect_to} />
   const record = data.incident
   return (
     <article className="mx-auto max-w-3xl space-y-4 break-words p-4">
       <Link className="text-sm text-brand hover:underline" to="/incidents">
         {t("title")}
       </Link>
+      {record.merged && (
+        <Card>
+          <p>{t("mergedSource")}</p>
+          {record.canonical && <Entry record={record.canonical} />}
+        </Card>
+      )}
       <Heading record={record} />
       <h1 className="text-2xl font-semibold">{record.title}</h1>
       <Card>
@@ -175,6 +190,16 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
+      {!!record.sources?.length && (
+        <Card>
+          <h2 className="font-semibold">{t("mergedSources")}</h2>
+          {record.sources.map((row) => (
+            <Link key={row.display_id} className="block break-words text-brand hover:underline" to={row.web_path + "?source=1"}>
+              {row.display_id} · {row.title}
+            </Link>
+          ))}
+        </Card>
+      )}
       {record.response && <ResponsePanel record={record} live={record.response} />}
       <details>
         <summary className="cursor-pointer font-semibold">{t("intake")}</summary>

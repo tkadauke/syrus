@@ -147,7 +147,11 @@
     "next_action": "Nächster Schritt",
     "next_update": "Nächste Meldung",
     "intervention": "Maßnahme",
-    "previous_level": "Vorherige Stufe"
+    "previous_level": "Vorherige Stufe",
+    "canonical": "Vorfall, der bestehen bleibt",
+    "canonical_title": "Titel des Zielvorfalls",
+    "source_readers": "Leser des Originals",
+    "canonical_readers": "Leser des Zielvorfalls"
   },
   "expand_audience": "Vorfallsverlauf mit einem weiteren Repository teilen",
   "preview": "Meldung prüfen",
@@ -250,5 +254,12 @@
   "noMedia": "Noch keine Dateien.",
   "downloadFile": "{{name}} herunterladen",
   "sourceEntry": "Zum Eintrag",
-  "uploadFailed": "Die Datei konnte nicht angehängt werden. Prüfe Format, Größe und Zugriff und versuche es erneut."
+  "uploadFailed": "Die Datei konnte nicht angehängt werden. Prüfe Format, Größe und Zugriff und versuche es erneut.",
+  "merge": "Duplikat zusammenführen",
+  "mergeHelp": "Wähle den Vorfall, der bestehen bleiben soll. Fordere eine Bestätigung an, um die Vorschau unter Entscheidungen zu sehen. Ein menschliches Mitglied beider Einsatzteams muss bestätigen.",
+  "mergeEffect": "Alte Links öffnen für berechtigte Leser den gewählten Vorfall. Verlauf, Belege und Zugriffsrechte bleiben beim jeweiligen Original. Nur der gewählte Vorfall zählt in Listen.",
+  "differentAudience": "Die Leserkreise unterscheiden sich. Manche Leser sehen nur das Original.",
+  "confirmMerge": "Zusammenführung bestätigen",
+  "mergedSource": "Dies ist der ursprüngliche Eintrag eines zusammengeführten Vorfalls.",
+  "mergedSources": "Zusammengeführte Originale"
 }
