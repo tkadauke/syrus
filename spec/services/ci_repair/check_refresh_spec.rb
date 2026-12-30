@@ -6,26 +6,20 @@ RSpec.describe CiRepair::CheckRefresh do
   let(:job) { Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 7, pr_checks_state: "pending") }
   let(:sha) { "abc1234567890000000000000000000000000000" }
   let(:base_sha) { "base123456789000000000000000000000000000" }
-  let(:client) { instance_double(GithubClient) }
+  def stub_checks(*checks)
+    stub_request(:get, %r{api\.github\.com/repos/acme/widgets/commits/#{sha}/check-runs(?:\?|\z)})
+      .to_return_json(body: { check_runs: checks.map { |check| check.merge(status: "completed") } })
+  end
 
   before do
-    pr = double("PullRequest", head: double("Head", sha: sha), base: double("Base", sha: base_sha))
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:pull_request).with("acme/widgets", 7, bypass_cache: true).and_return(pr)
+    stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls/7")
+      .to_return_json(body: { head: { sha: }, base: { sha: base_sha } })
   end
 
   it "updates cached check state and returns failing check details" do
-    allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(
-      pending?: false,
-      any_failed?: true,
-      all_passed?: false,
-      completed_checks: [
-        { name: "build", conclusion: "failure", summary: "failed", html_url: "https://github.com/checks/1", app_slug: "github-actions" },
-        { name: "lint", conclusion: "success", summary: "passed", html_url: "https://github.com/checks/2", app_slug: "github-actions" }
-      ],
-      failed_checks: [
-        { name: "build", conclusion: "failure", summary: "failed", html_url: "https://github.com/checks/1", app_slug: "github-actions" }
-      ]
+    stub_checks(
+      { name: "build", conclusion: "failure", output: { summary: "failed" }, html_url: "https://github.com/checks/1", app: { slug: "github-actions" } },
+      { name: "lint", conclusion: "success", output: { summary: "passed" }, html_url: "https://github.com/checks/2", app: { slug: "github-actions" } }
     )
 
     result = described_class.call(job)

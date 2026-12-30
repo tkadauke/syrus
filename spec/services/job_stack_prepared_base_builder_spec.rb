@@ -13,7 +13,6 @@ RSpec.describe JobStackPreparedBaseBuilder do
     allow(repository).to receive(:authenticated_url).and_return("https://example.test/repo.git")
     allow(repository).to receive(:authenticated_push_url).and_return("https://example.test/repo.git")
     allow(repository).to receive(:remote_url).and_return("https://example.test/repo.git")
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
   end
 
   after do

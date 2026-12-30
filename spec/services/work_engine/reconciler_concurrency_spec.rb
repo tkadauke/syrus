@@ -84,10 +84,12 @@ RSpec.describe "WorkEngine::Reconciler.call_locked!" do
   end
 
   it "releases the lock even when the reconcile body raises" do
-    allow(WorkEngine::Reconciler).to receive(:new).and_raise(RuntimeError, "boom")
+    failure = Class.new(RuntimeError)
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_raise(failure)
 
     expect { WorkEngine::Reconciler.call_locked!(source: "spec", job_id: job.id, execute_repairs: true) }
-      .to raise_error(RuntimeError, "boom")
+      .to raise_error(failure)
 
     still_locked = WorkEngine::ReconcileJob.new(source: "spec-check", job_id: job.id)
     acquire_reconcile_lock(still_locked).release
@@ -100,6 +102,6 @@ RSpec.describe "WorkEngine::Reconciler.call_locked!" do
     result = WorkEngine::Reconciler.call_locked!(source: "spec", job_id: job.id, execute_repairs: true)
 
     expect(result).to be_a(WorkEngine::Reconciler::Result)
-    expect(Rails.logger).to have_received(:warn).with(/SolidQueue semaphore unavailable/)
+    expect(Rails.logger).to have_received(:warn).with(a_string_including("SolidQueue", "ActiveRecord::StatementInvalid")).at_least(:once)
   end
 end

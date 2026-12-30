@@ -55,15 +55,12 @@ RSpec.describe GithubPushProtection do
   it "is applied at the shared authenticated push boundary without auth fallback" do
     user = Factories.user(github_token: "ghp_pat")
     repository = Factories.repository(user: user)
-    allow(GithubClient).to receive(:active_installation_for).and_return(nil)
-    allow(GithubClient).to receive(:for).and_return(double(access_token: "tok"))
-    allow(repository).to receive(:authenticated_push_url) { |t| "https://x-access-token:#{t}@github.com/a/b.git" }
 
     expect {
-      described_class::Rejected # autoload
       GithubAuthenticatedGit.run(repository: repository, user: user, git: nil, operation_type: "git_push") do |_url|
         raise git_error(remote_output)
       end
     }.to raise_error(described_class::Rejected) { |e| expect(e.message).not_to include("unblock-secret") }
+    expect(GithubAuthFallbackDiagnostic.where(repository: repository)).to be_empty
   end
 end

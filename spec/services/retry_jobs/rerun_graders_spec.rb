@@ -137,11 +137,11 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
       record_gap("//other:prepare")
       availability_queries # Warm association metadata before measuring.
       single = availability_queries
-      (3..7).each do |position|
+      added = (3..7).map do |position|
         shard(position, exit_code: 1, output: "failed", prepare_targets: [ { "target_label" => "//a#{position}:prepare" } ])
       end
-      expect(Repairs::GraderRerun.for(workflow, @collector).shards.size).to eq(6)
-      expect(availability_queries.size).to eq(single.size)
+      expect(Repairs::GraderRerun.for(workflow, @collector).shards).to match_array([ timeout_shard, *added ])
+      expect(availability_queries.size).to be <= single.size
     end
 
     it "refreshes macOS drain state between the offer and execution" do
@@ -177,7 +177,11 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
 
   it "requires a capable worker for every selected shard" do
     other = shard(4, timed_out: true)
-    allow(RunQueueResolver).to receive(:resolve_candidate) { |step:, **| double(blocked?: step == other) }
+    expect(mode.preflight).to be_eligible
+    allow(RunQueueResolver).to receive(:resolve_candidate).and_call_original
+    blocked = RunQueueResolver::Decision.new(queue_name: nil, requirements: {}, sticky_resume: false,
+      blocked_reason: RunQueueResolver::BLOCKED_OUTCOME, details: {})
+    allow(RunQueueResolver).to receive(:resolve_candidate).with(hash_including(step: other)).and_return(blocked)
     expect(mode.execute.reason_code).to eq("no_capable_worker")
     expect(publisher).not_to have_received(:ensure!)
   end

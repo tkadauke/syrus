@@ -53,7 +53,8 @@ RSpec.describe WorkEngine::Reconciler do
                                           confidence: 1.0, reason: "seeded", classified_at: run.finished_at)
       end
     end
-    FileUtils.mkdir_p(WorkflowWorkspace.path_for(workflow))
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
   end
 
   it "detects the stranded publication instead of holding it for an operator" do
@@ -67,10 +68,12 @@ RSpec.describe WorkEngine::Reconciler do
   end
 
   it "re-drives its pr_open with the validation repair branch in place" do
-    described_class.call(source: "spec", job_id: child.id, execute_repairs: true)
+    expect {
+      described_class.call(source: "spec", job_id: child.id, execute_repairs: true)
+    }.to change { pr_open_step.runs.count }.by(1)
 
     expect(pr_open_step.reload.state).to eq("queued")
-    expect(pr_open_step.runs.count).to eq(4)
+    expect(pr_open_step.runs.active.sole).to be_queued
     try_node = workflow.reload.chain_template.first
     expect(try_node.dig("on_failure", "stack_base_validation_failed")).to eq(stack_base_recovery_branch_nodes)
   end

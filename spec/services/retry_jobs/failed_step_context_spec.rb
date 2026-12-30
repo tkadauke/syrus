@@ -22,13 +22,13 @@ RSpec.describe RetryJobs::Modes::FailedStep do
   # implementation from the base: the guidance lands in the Workflow the
   # repair round reads its operator context from, on the current branch.
   it "hands operator guidance to the retried workflow" do
-    allow(RetryFailedStepEnqueuer).to receive(:call).and_return(RetryFailedStepEnqueuer::Result.new(run: :started, workflow: workflow, step: nil, error: nil))
+    step = workflow.steps.create!(kind: "implement", position: 1, state: "failed")
+    step.runs.create!(job:, trigger_kind: "initial", state: "failed", agent_provider: job.agent_provider)
 
-    described_class.new(job: job, source_workflow_id: workflow.id, retry_context: "Add the two legacy entries.").execute
+    result = described_class.new(job:, source_workflow_id: workflow.id, retry_context: "Add the two legacy entries.").execute
 
-    expect(RetryFailedStepEnqueuer).to have_received(:call).with(
-      workflow:, availability_operation: :retry_step, failed_step: nil, disable_session_resume: false, restart_grade_loop: false
-    )
+    expect(result).to be_success
+    expect(result.run).to have_attributes(step:, workflow:)
     expect(workflow.reload.artifact("replay_context")).to include("Add the two legacy entries.")
   end
 end

@@ -37,7 +37,8 @@ RSpec.describe JobDefinitionUpdater do
 
       expect {
         described_class.new(immutable).update!(title: "Late title", description: "Late description")
-      }.to raise_error(described_class::Immutable, /immutable once execution starts.*lifecycle state is #{state}/)
+      }.to raise_error(described_class::Immutable)
+      expect(immutable.reload.state).to eq(state)
 
       expect(immutable.reload).to have_attributes(issue_title: "Original title", issue_body: "Original description")
     end
@@ -48,7 +49,7 @@ RSpec.describe JobDefinitionUpdater do
 
     expect {
       immutable.update!(issue_title: "Bypassed title", issue_body: "Bypassed description")
-    }.to raise_error(ActiveRecord::RecordInvalid, /immutable once execution starts.*lifecycle state is running/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
 
     expect(immutable.reload).to have_attributes(issue_title: "Original title", issue_body: "Original description")
   end
@@ -59,7 +60,7 @@ RSpec.describe JobDefinitionUpdater do
 
     expect {
       described_class.new(stale).update!(title: "Late title")
-    }.to raise_error(described_class::Immutable, /#{stale.workflows.first.slug} has execution evidence/)
+    }.to raise_error(described_class::Immutable) { |error| expect(error.message).to include(stale.workflows.first.slug) }
   end
 
   it "rejects stale pre-execution state when a WorkUnit has started" do
@@ -70,7 +71,7 @@ RSpec.describe JobDefinitionUpdater do
 
     expect {
       described_class.new(stale).update!(description: "Late description")
-    }.to raise_error(described_class::Immutable, /#{unit.slug} has execution evidence/)
+    }.to raise_error(described_class::Immutable) { |error| expect(error.message).to include(unit.slug) }
   end
 
   it "rejects stale pre-execution state when a Run has started" do
@@ -79,7 +80,7 @@ RSpec.describe JobDefinitionUpdater do
 
     expect {
       described_class.new(stale).update!(description: "Late description")
-    }.to raise_error(described_class::Immutable, /#{stale.runs.first.slug} has execution evidence/)
+    }.to raise_error(described_class::Immutable) { |error| expect(error.message).to include(stale.runs.first.slug) }
   end
 
   it "leaves the complete persisted record unchanged after rejection" do

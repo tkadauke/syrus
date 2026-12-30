@@ -111,15 +111,17 @@ RSpec.describe JobImageAttachmentIngestor do
   end
 
   it "stops a slow drip after the overall download deadline" do
-    ingestor = described_class.new(job)
-    allow(ingestor).to receive(:monotonic_now).and_return(100, 121)
-    stub_request(:get, "https://uploads.example.com/slow.png").to_return(
-      status: 200,
-      headers: { "Content-Type" => "image/png" },
-      body: png_body
-    )
+    elapsed = 0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_wrap_original do |clock, id|
+      clock.call(id) + elapsed
+    end
+    stub_request(:get, "https://uploads.example.com/slow.png").to_return do
+      elapsed = described_class::DOWNLOAD_DEADLINE_SECONDS + 1
+      { status: 200, headers: { "Content-Type" => "image/png" }, body: png_body }
+    end
 
-    result = ingestor.ingest_markdown_images("![slow](https://uploads.example.com/slow.png)")
+    result = described_class.ingest_markdown_images(job: job, markdown: "![slow](https://uploads.example.com/slow.png)")
 
     expect(result.attached).to eq(0)
     expect(result.skipped).to eq(1)

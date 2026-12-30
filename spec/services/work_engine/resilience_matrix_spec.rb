@@ -15,7 +15,10 @@ RSpec.describe "Work engine resilience regression matrix" do
     clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
     allow(ProviderCircuitBreaker).to receive(:open_circuits).and_return([])
     allow(InstanceVersion).to receive(:worst_data_root).and_return(nil)
-    allow(File).to receive(:directory?).and_return(true)
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(satisfy { |path|
+      path.is_a?(Pathname) && path.dirname == WorkflowWorkspace.data_root.join("workflows")
+    }).and_return(true)
   end
 
   after do
@@ -331,7 +334,7 @@ RSpec.describe "Work engine resilience regression matrix" do
       setup: lambda {
         _job, workflow, step, run = matrix_graph
         age_active_run!(workflow, step, run, heartbeat_age: 5.minutes)
-        allow(File).to receive(:directory?).and_return(false)
+        allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
         { workflow_id: workflow.id }
       }
     },

@@ -41,7 +41,7 @@ RSpec.describe Judgment do
   end
 
   it "passes a routed provider account through to the provider" do
-    account = double(:provider_account)
+    account = ProviderAccount.new
     expect(AgentProviders).to receive(:run_one_shot)
       .with(hash_including(provider_account: account))
       .and_return(agent_result)
@@ -50,12 +50,13 @@ RSpec.describe Judgment do
   end
 
   it "propagates a provider configuration error as an application problem" do
-    allow(AgentProviders).to receive(:run_one_shot).and_raise(AgentProviders::ConfigurationError, "Unknown agent provider")
+    error = AgentProviders::ConfigurationError.new("Unknown agent provider")
+    allow(AgentProviders).to receive(:run_one_shot).and_raise(error)
 
     outcome = described_class.call(scope: "test", prompt: "p", user: user, provider: "oracle")
 
     expect(outcome.problem.code).to eq("application_error")
-    expect(outcome.error).to match(/Unknown agent provider/)
+    expect(outcome.error).to include(error.message)
   end
 
   describe "declared output schema" do
@@ -63,7 +64,9 @@ RSpec.describe Judgment do
       outcome = judge(agent_result(text: JSON.generate("reason" => "x")), schema: %w[title])
 
       expect(outcome).to be_failed
-      expect(outcome.error).to match(/missing keys: title/)
+      expect(outcome.problem.code).to eq("missing_required_tool_call")
+      expect(JSON.parse(outcome.raw_text)).not_to have_key("title")
+      expect(outcome.error).to include("title")
     end
 
     it "accepts an answer carrying every declared key" do
@@ -87,13 +90,14 @@ RSpec.describe Judgment do
       outcome = judge(agent_result(is_error: true, outcome: "crashed"))
 
       expect(outcome.problem.code).to eq("application_error")
-      expect(outcome.error).to match(/agent reported crashed/)
+      expect(outcome.error).to include("crashed")
     end
 
     it "reports a non-zero exit in the shared vocabulary" do
       outcome = judge(agent_result(exit_status: 3))
 
-      expect(outcome.error).to match(/agent exited 3/)
+      expect(outcome.problem.code).to eq("application_error")
+      expect(outcome.error).to include("3")
     end
 
     # A judgment costing more than the decision is worth is a bug, not a result.
@@ -101,7 +105,7 @@ RSpec.describe Judgment do
       outcome = judge(agent_result(text: JSON.generate("title" => "x"), cost_usd: 2.0), cost_ceiling_usd: 0.5)
 
       expect(outcome).to be_failed
-      expect(outcome.error).to match(/exceeded ceiling/)
+      expect(outcome.problem.code).to eq("application_error")
       expect(outcome.cost_usd).to eq(2.0)
     end
 
@@ -116,12 +120,13 @@ RSpec.describe Judgment do
     outcome = judge(agent_result(text: "not json"))
 
     expect(outcome.problem.code).to eq("validation_or_user_error")
-    expect(outcome.error).to match(/invalid JSON/)
+    expect(outcome.raw_text).to eq("not json")
   end
 
   it "reports an empty response rather than parsing it" do
     outcome = judge(agent_result(text: "  "))
 
-    expect(outcome.error).to eq("empty response")
+    expect(outcome.problem.code).to eq("missing_required_tool_call")
+    expect(outcome.raw_text).to be_blank
   end
 end

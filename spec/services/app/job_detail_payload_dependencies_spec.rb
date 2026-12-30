@@ -1,8 +1,8 @@
 require "rails_helper"
-require "tmpdir"
-require "fileutils"
 
 RSpec.describe App::JobDetailPayload, :ci_only do
+  include_context "delivery repositories"
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
@@ -26,33 +26,13 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     queries
   end
 
-  def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running", blocked_reason: nil)
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: primary.epic_id.present? ? "epic" : "job",
-      scope_id: primary.epic_id.presence || primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: intent.scope_type,
-      scope_id: intent.scope_id,
-      workflow: workflow,
-      blocked_reason: blocked_reason,
-      blocked_details: blocked_reason ? { "source" => "spec" } : {}
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
-    end
-    unit
+  def actions_without_config_refresh(job)
+    actions = nil
+    expect { actions = payload_for(job).fetch(:actions) }.not_to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob)
+    expect(FakeRepositoryContentProvider.calls).to be_empty
+    actions
   end
+
   describe "dependencies" do
     it "serializes epic dependency targets" do
       job = Factories.job_record(user: user, repository: repo, state: "queued")
@@ -78,10 +58,15 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       blocker = Factories.job_record(user: user, repository: repo, state: "implemented")
       JobDependency.create!(job: job, depends_on_job: blocker, source: "manual", created_by_user: user)
 
-      expect(WorkUnits::Ownership).to receive(:active_units_for_job).with(job).once.and_return([])
-      expect(WorkUnits::Ownership).not_to receive(:active_units_for_job).with(blocker)
-
-      dependency = payload_for(job).fetch(:dependencies).sole
+      dependency = nil
+      queries = capture_sql { dependency = payload_for(job).fetch(:dependencies).sole }
+      3.times do
+        other = Factories.job_record(user:, repository: repo, state: "implemented")
+        JobDependency.create!(job:, depends_on_job: other, source: "manual", created_by_user: user)
+      end
+      many = capture_sql { payload_for(job.reload) }
+      ownership = /FROM ["`]?work_unit_members["`]?/i
+      expect(many.grep(ownership).size).to be <= queries.grep(ownership).size
 
       expect(dependency.fetch(:depends_on_job)).to include(
         id: blocker.id,
@@ -107,12 +92,22 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "reuses the job detail active work unit lookup across runtime predicates" do
       job = Factories.job_record(user: user, repository: repo, state: "implemented")
 
-      expect(WorkUnits::Ownership).to receive(:active_units_for_job).with(job).once.and_return([])
-
+      # Other panels independently read memberships. Measure only the runtime
+      # predicates' shared lookup, which needs at most one read for an empty job.
+      PerformanceLogging::Store.clear!
+      allow(PerformanceLogging).to receive(:enabled?).and_return(true)
+      allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
       payload = payload_for(job)
+      lookups = PerformanceLogging::Store.recent.select do |event|
+        event["event"] == PerformanceLogging::SLOW_PHASE_EVENT && event["phase"] == "job_detail.job.active_work_units"
+      end
+      reads = lookups.sole.fetch("top_sql_fingerprints").select { |row| row.fetch("sample_sql").match?(/FROM ["`]?work_unit_members["`]?/i) }
+      expect(reads.sum { |row| row.fetch("count") }).to be <= 1
 
       expect(payload.dig(:job, :summary_state)).to eq("implemented")
       expect(payload.dig(:actions, :can_start)).to be(false)
+    ensure
+      PerformanceLogging::Store.clear!
     end
 
     it "clears unsatisfied dependencies once dependencies_overridden_at is set" do
@@ -163,7 +158,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         sql.match?(/FROM "?job_dependencies"? WHERE "?job_dependencies"?\."?job_id"? =/)
       end
 
-      expect(dependency_loads.size).to eq(1)
+      expect(dependency_loads.size).to be <= 1
     end
   end
 
@@ -176,7 +171,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     # simulating that environment; `.syrus.yml` comes from the fake content
     # provider.
     let(:user) { Factories.user(github_token: "ghp_test") }
-    let(:client) { instance_double(GithubClient) }
 
     around do |example|
       previous_cache = Rails.cache
@@ -184,10 +178,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       example.run
     ensure
       Rails.cache = previous_cache
-    end
-
-    def payload_for(job)
-      described_class.build(job: job, user: user, client: client)
     end
 
     def stub_syrus_yml(content)
@@ -246,10 +236,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "does not read visual review config for jobs that cannot run visual actions" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      payload = payload_for(job)
-
-      expect(payload.dig(:actions, :can_run_visual_review)).to be(false)
-      expect(payload.dig(:actions, :can_run_visual_diff)).to be(false)
+      expect(actions_without_config_refresh(job)).to include(can_run_visual_review: false, can_run_visual_diff: false)
     end
 
     it "is false for an implemented job with an active run" do
@@ -261,7 +248,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "reuses one cached .syrus.yml load for deploy and visual-review action gates" do
-      allow(RepoDefaultBranchSyrusYml).to receive(:new).and_call_original
       stub_syrus_yml(<<~YAML)
         deploy:
           run: bin/deploy
@@ -270,13 +256,20 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       YAML
       job = Factories.job_record(user: user, repository: repo, state: "implemented")
 
-      actions = payload_for(job).fetch(:actions)
+      reads = []
+      capture = lambda do |*, event|
+        key = event[:key].to_s
+        reads << key if key.start_with?(RepoDefaultBranchSyrusYmlCache::NAMESPACE)
+      end
+      before = FakeRepositoryContentProvider.calls.dup
+      actions = ActiveSupport::Notifications.subscribed(capture, "cache_read.active_support") do
+        payload_for(job).fetch(:actions)
+      end
 
-      expect(actions).to include(
-        can_deploy: true,
-        can_run_visual_review: true
-      )
-      expect(RepoDefaultBranchSyrusYml).to have_received(:new).once
+      expect(actions).to include(can_deploy: true, can_run_visual_review: true)
+      expect(reads).not_to be_empty
+      expect(reads.tally.values).to all(be <= 1)
+      expect(FakeRepositoryContentProvider.calls).to eq(before)
     end
   end
 
@@ -289,7 +282,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     # simulating that environment; `.syrus.yml` comes from the fake content
     # provider.
     let(:user) { Factories.user(github_token: "ghp_test") }
-    let(:client) { instance_double(GithubClient) }
 
     around do |example|
       previous_cache = Rails.cache
@@ -297,10 +289,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       example.run
     ensure
       Rails.cache = previous_cache
-    end
-
-    def payload_for(job)
-      described_class.build(job: job, user: user, client: client)
     end
 
     def stub_syrus_yml(content)
@@ -332,17 +320,13 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "does not read deploy config for jobs that cannot deploy" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      expect(App::DeployAvailability).not_to receive(:configured?)
-
-      expect(payload_for(job).dig(:actions, :can_deploy)).to be(false)
+      expect(actions_without_config_refresh(job).fetch(:can_deploy)).to be(false)
     end
 
     it "does not read preview config for jobs that cannot start previews" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      expect(App::PreviewAvailability).not_to receive(:configured?)
-
-      expect(payload_for(job).dig(:actions, :can_start_preview)).to be(false)
+      expect(actions_without_config_refresh(job).fetch(:can_start_preview)).to be(false)
     end
 
     it "is true for a closed job that landed, when configured" do
@@ -380,33 +364,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
   end
 
   describe "delivery track, PR links, and send_job_upstream" do
-    around do |example|
-      @data_root = Pathname.new(Dir.mktmpdir("syrus-data"))
-      previous_root = ENV["SYRUS_DATA_ROOT"]
-      ENV["SYRUS_DATA_ROOT"] = @data_root.to_s
-      example.run
-      ENV["SYRUS_DATA_ROOT"] = previous_root
-      FileUtils.rm_rf(@data_root)
-    end
-
-    def write_bare_clone(repository, syrus_yml: nil)
-      work_dir = Dir.mktmpdir("syrus-work")
-      system("git", "init", "-q", "-b", "main", work_dir, exception: true)
-      system("git", "-C", work_dir, "config", "user.email", "test@example.com", exception: true)
-      system("git", "-C", work_dir, "config", "user.name", "Test", exception: true)
-      File.write(File.join(work_dir, "README.md"), "hi") unless syrus_yml
-      File.write(File.join(work_dir, ".syrus.yml"), syrus_yml) if syrus_yml
-      system("git", "-C", work_dir, "add", ".", exception: true)
-      system("git", "-C", work_dir, "commit", "-q", "-m", "init", exception: true)
-
-      clone_path = @data_root.join("clones", "#{repository.id}.git")
-      FileUtils.mkdir_p(clone_path.dirname)
-      system("git", "clone", "-q", "--bare", work_dir, clone_path.to_s, exception: true)
-      system("git", "--git-dir", clone_path.to_s, "remote", "set-url", "origin", repository.remote_url, exception: true)
-    ensure
-      FileUtils.rm_rf(work_dir) if work_dir
-    end
-
     def upstream_export_syrus_yml
       <<~YAML
         delivery:

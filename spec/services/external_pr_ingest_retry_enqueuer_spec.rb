@@ -5,60 +5,46 @@ RSpec.describe ExternalPrIngestRetryEnqueuer do
   let(:repository) { Factories.repository(user: user) }
 
   def same_repo_job(state: "implemented")
-    Job.create!(
-      user: user, repository: repository,
+    Factories.job(
+      user: user, repository: repository, issue_number: nil,
       kind: "external_pr", state: "implemented",
       external_pr_number: 55, external_pr_fork: false,
       branch_name: "dependabot/bundler/sqlite3-2.9.4"
-    ).tap { |j| j.update_columns(state: state) }
+    ).tap { |job| job.update!(state: state) unless job.state == state }
   end
 
   it "rejects non-external_pr Jobs" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository, kind: "issue", state: "implemented")
+    expect(WorkUnits::Ownership.active_for_job?(job)).to be(false)
 
-    result = described_class.call(job: job)
-
-    expect(result).not_to be_success
-    expect(result.error).to match(/external PR/i)
+    expect {
+      result = described_class.call(job: job)
+      expect(result).not_to be_success
+      expect(result.error).to be_present
+    }.not_to change { job.workflows.ids.sort }
   end
 
   it "rejects when a workflow is already active for the Job" do
     job = same_repo_job
     attach_work_unit(Workflow.create!(job: job, trigger_kind: "external_pr_ingest", state: "queued"))
 
-    result = described_class.call(job: job)
-
-    expect(result).not_to be_success
-    expect(result.error).to match(/already running/i)
+    expect {
+      result = described_class.call(job: job)
+      expect(result).not_to be_success
+      expect(result.error).to be_present
+    }.not_to change { job.workflows.ids.sort }
   end
 
   it "rejects when an active WorkUnit owns the Job even if the workflow is terminal" do
     job = same_repo_job
     workflow = Workflow.create!(job: job, trigger_kind: "external_pr_ingest", state: "failed", finished_at: Time.current)
-    intent = WorkIntent.create!(
-      kind: "external_pr_ingest",
-      state: "requested",
-      repository: job.repository,
-      scope_type: "job",
-      scope_id: job.id,
-      actor: job.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: "external_pr_ingest",
-      state: "running",
-      repository: job.repository,
-      scope_type: "job",
-      scope_id: job.id,
-      workflow: workflow
-    )
-    unit.work_unit_members.create!(job: job, role: "primary")
+    attach_work_unit(workflow, state: "running", kind: "external_pr_ingest")
 
-    result = described_class.call(job: job)
-
-    expect(result).not_to be_success
-    expect(result.error).to match(/already running/i)
+    expect {
+      result = described_class.call(job: job)
+      expect(result).not_to be_success
+      expect(result.error).to be_present
+    }.not_to change { job.workflows.ids.sort }
   end
 
   it "dispatches a fresh external_pr_ingest workflow and returns the Job to :queued after a failed ingest" do

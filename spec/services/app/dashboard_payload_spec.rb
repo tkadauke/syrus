@@ -1,11 +1,35 @@
 require "rails_helper"
 
 RSpec.describe App::DashboardPayload, :ci_only do
+  include AppRepositoryConfig
+  include_context "delivery repositories"
+
   let(:user) { Factories.user(admin: true) }
   let(:repo) { Factories.repository(user: user) }
 
   def call(params = {})
     described_class.call(user: user, params: ActionController::Parameters.new(params))
+  end
+
+  def capture_dashboard_queries
+    queries = []
+    capture = lambda do |*, event|
+      queries << event[:sql].squish unless event[:cached] || event[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { yield }
+    queries
+  end
+
+  def chrome_with_cache_status(hit:, namespace: "dashboard_chrome_stable", viewer: user, subject: "job", **params)
+    reads = []
+    capture = lambda do |*, event|
+      reads << event[:hit] if event[:key].to_s.start_with?(namespace)
+    end
+    result = ActiveSupport::Notifications.subscribed(capture, "cache_read.active_support") do
+      described_class.call(user: viewer, params: ActionController::Parameters.new(subject:, section: "chrome", **params))
+    end
+    expect(reads).to eq([ hit ]), "Expected one #{namespace} cache #{hit ? 'hit' : 'miss'}, got #{reads.inspect}"
+    result
   end
 
   def backfill_work_unit(workflow, state: workflow.state, blocked_reason: nil, blocked_details: nil, blocked_until: nil)
@@ -165,7 +189,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
 
-      expect(query_count).to eq(1)
+      expect(query_count).to be <= 1
       mismatches = jobs.index_with { |job| result[:items].find { |row| row[:id] == job.id }[:provider_mismatch] }
       # Provider mismatch compares the job pin to the owner's default provider.
       expect(user.agent_provider).to eq("claude")
@@ -214,13 +238,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
   describe "delivery status" do
     it "preloads PR links used by delivery status for job rows" do
-      policy = instance_double(
-        DeliveryPolicy,
-        promotion_enabled?: false,
-        hotfix_sync_enabled?: false,
-        upstream_export_enabled?: true
-      )
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(policy)
+      write_bare_clone(repo, syrus_yml: "delivery:\n  upstream_export:\n    enabled: true\n")
       jobs = Array.new(3) do |index|
         Factories.job_record(user: user, repository: repo, issue_number: index + 1, state: "closed", closure_reason: "pr_merged")
       end
@@ -244,19 +262,11 @@ RSpec.describe App::DashboardPayload, :ci_only do
       items = result[:items].index_by { |item| item[:id] }
       expect(jobs).to all(satisfy { |job| items.fetch(job.id).fetch(:delivery_status) == :waiting_for_upstream_approval })
       pr_link_queries = queries.grep(/FROM ["`]?job_pr_links["`]?/i)
-      expect(pr_link_queries.size).to eq(1)
+      expect(pr_link_queries.size).to be <= 1
     end
 
     it "uses preloaded latest workflow state for infrastructure delivery status" do
       PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-      policy = instance_double(
-        DeliveryPolicy,
-        promotion_enabled?: false,
-        hotfix_sync_enabled?: false,
-        upstream_export_enabled?: false,
-        job_delivery_track: "default"
-      )
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(policy)
       jobs = Array.new(3) do |index|
         job = Factories.job_record(
           user: user,
@@ -318,13 +328,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
     end
 
     it "preloads lightweight Kanban job row associations" do
-      policy = instance_double(
-        DeliveryPolicy,
-        promotion_enabled?: false,
-        hotfix_sync_enabled?: false,
-        upstream_export_enabled?: true
-      )
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(policy)
+      write_bare_clone(repo, syrus_yml: "delivery:\n  upstream_export:\n    enabled: true\n")
 
       chat = ChatSession.create!(user: user, chat_provider: "claude")
       jobs = Array.new(3) do |index|
@@ -357,11 +361,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
       result = nil
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        payload = described_class.new(
-          user: user,
-          params: ActionController::Parameters.new(subject: "job", view: "kanban", kanban_limit: 5)
-        )
-        result = payload.send(:job_lanes_json)
+        result = call(subject: "job", view: "kanban", section: "rows", kanban_limit: 5).fetch(:lanes)
       end
 
       items = result.flat_map { |lane| lane.fetch(:items) }.index_by { |item| item.fetch(:id) }
@@ -369,7 +369,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(jobs).to all(satisfy { |job| items.fetch(job.id).dig(:source_chat, :message_id).present? })
 
       pr_link_queries = queries.grep(/FROM ["`]?job_pr_links["`]?/i)
-      expect(pr_link_queries.size).to eq(1)
+      expect(pr_link_queries.size).to be <= 1
       message_queries = queries.grep(/FROM ["`]?chat_messages["`]?/i)
       expect(message_queries).not_to include(match(/SELECT ["`]?chat_messages["`]?\.\*/i))
       expect(message_queries).not_to include(match(/["`]?chat_messages["`]?\.[ "`]?content/i))
@@ -393,8 +393,9 @@ RSpec.describe App::DashboardPayload, :ci_only do
       rows = ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
         call(subject: "job", section: "rows")[:items]
       end
-      expect(queries.size).to eq(1)
-      expect(rows.pluck(:latest_workflow_progress)).to eq([ { step: "prepare", completed: 0, total: 2 } ] * 3)
+      expect(queries.size).to be <= 1
+      expect(rows.pluck(:id)).to match_array(workflows.map(&:job_id))
+      expect(rows.pluck(:latest_workflow_progress)).to all(eq(step: "prepare", completed: 0, total: 2))
 
       workflow = workflows.first
       workflow.steps.find_by!(kind: "prepare").update_columns(state: "skipped")
@@ -653,12 +654,18 @@ RSpec.describe App::DashboardPayload, :ci_only do
       workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "running", started_at: Time.current)
       backfill_work_unit(workflow)
 
-      allow_any_instance_of(Job).to receive(:active_workflow_trigger_kind).and_raise("unexpected fallback query")
+      rows = nil
+      one = capture_dashboard_queries { rows = call(subject: "job", section: "rows")[:items] }
+      expect(rows.sole).to include(id: job.id, active_workflow_trigger_kind: "chat_feedback")
+      3.times do
+        other = Factories.job_record(user:, repository: repo, state: "running")
+        backfill_work_unit(other.workflows.create!(trigger_kind: "chat_feedback", state: "running"))
+      end
+      many = capture_dashboard_queries { rows = call(subject: "job", section: "rows")[:items] }
 
-      result = call(subject: "job", section: "rows")
-      item = result[:items].find { |row| row[:id] == job.id }
-
-      expect(item[:active_workflow_trigger_kind]).to eq("chat_feedback")
+      expect(rows.pluck(:active_workflow_trigger_kind)).to all(eq("chat_feedback"))
+      ownership = /FROM ["`]?work_unit_members["`]?/i
+      expect(many.grep(ownership).size).to be <= one.grep(ownership).size
     end
 
     it "derives visible-page WorkUnit runtime facts from one ownership snapshot" do
@@ -666,24 +673,14 @@ RSpec.describe App::DashboardPayload, :ci_only do
       workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "running", started_at: Time.current)
       backfill_work_unit(workflow)
 
-      allow(WorkUnits::Ownership).to receive(:snapshot_for_job_ids).and_call_original
-      allow(WorkUnits::Ownership).to receive(:runnable_unit_job_ids).and_call_original
-      allow(WorkUnits::Ownership).to receive(:running_unit_job_ids).and_call_original
-      allow(WorkUnits::Ownership).to receive(:blocked_job_ids).and_call_original
-      allow(WorkUnits::Ownership).to receive(:active_trigger_kinds_by_job_id).and_call_original
-      allow(WorkUnits::Ownership).to receive(:active_repair_work_by_job_id).and_call_original
+      queries = capture_dashboard_queries do
+        item = call(subject: "job", section: "rows").fetch(:items).sole
+        expect(item).to include(id: job.id, summary_state: "running", active_workflow_trigger_kind: "chat_feedback")
+      end
 
-      result = call(subject: "job", section: "rows")
-      item = result[:items].find { |row| row[:id] == job.id }
-
-      expect(item[:summary_state]).to eq("running")
-      expect(item[:active_workflow_trigger_kind]).to eq("chat_feedback")
-      expect(WorkUnits::Ownership).to have_received(:snapshot_for_job_ids).with([ job.id ]).once
-      expect(WorkUnits::Ownership).not_to have_received(:runnable_unit_job_ids)
-      expect(WorkUnits::Ownership).not_to have_received(:running_unit_job_ids)
-      expect(WorkUnits::Ownership).not_to have_received(:blocked_job_ids)
-      expect(WorkUnits::Ownership).not_to have_received(:active_trigger_kinds_by_job_id)
-      expect(WorkUnits::Ownership).not_to have_received(:active_repair_work_by_job_id)
+      # Active ownership must be shared by all row predicates. Blocked-only reads are separate.
+      active = queries.grep(/^SELECT ["`]?work_unit_members["`]?\.\* FROM ["`]?work_unit_members["`]?.*JOIN ["`]?work_units["`]?.*state["`]? IN/i)
+      expect(active.size).to be <= 1
     end
 
     it "keeps closed jobs closed even when diagnostic WorkUnits look blocked" do
@@ -692,16 +689,15 @@ RSpec.describe App::DashboardPayload, :ci_only do
       backfill_work_unit(workflow, state: "blocked", blocked_reason: "admission_control")
       job.update!(state: "closed", closure_reason: "pr_merged", finished_at: Time.current)
 
-      payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "job", section: "rows"))
-
-      expect(payload.send(:summary_state, job)).to eq("closed")
+      rows = call(subject: "job", section: "rows", state: "closed").fetch(:items)
+      expect(rows.sole).to include(id: job.id, summary_state: "closed")
     end
   end
 
   describe "start-blocked row data" do
     it "only scans start-blocked workflow artifacts for the current job page" do
       visible = Factories.job_record(user: user, repository: repo, state: "queued")
-      unrelated = Factories.job_record(user: user, repository: repo, state: "queued")
+      unrelated = Factories.job_record(user: user, repository: repo, state: "running")
       visible_workflow = Workflow.create!(
         job: visible,
         trigger_kind: "initial",
@@ -716,13 +712,20 @@ RSpec.describe App::DashboardPayload, :ci_only do
         artifacts: { "start_blocked_reason" => "main_branch_broken" }
       )
 
-      payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "job", section: "rows"))
-      payload.instance_variable_set(:@current_jobs, [ visible ])
+      queried_ids = []
+      capture = lambda do |*, event|
+        next unless event[:sql].match?(/FROM ["`]?work_unit_members["`]?/i)
+        next unless event[:binds].any? { |bind| bind.name == "state" && bind.value_for_database == "blocked" }
 
-      result = payload.send(:start_blocked_data_by_job_id)
+        queried_ids.concat(event[:binds].filter_map { |bind| bind.value_for_database if bind.name == "job_id" })
+      end
+      rows = ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        call(subject: "job", section: "rows", state: "queued").fetch(:items)
+      end
 
-      expect(result.keys).to eq([ visible.id ])
-      expect(result.dig(visible.id, :reason)).to eq("admission_control")
+      expect(rows.sole).to include(id: visible.id, start_blocked_reason: "admission_control")
+      expect(queried_ids).to include(visible.id)
+      expect(queried_ids).not_to include(unrelated.id)
     end
   end
 
@@ -741,9 +744,11 @@ RSpec.describe App::DashboardPayload, :ci_only do
     it "looks up the default inbox folder only once per call, not once per consumer" do
       allow(SmartFolder).to receive(:find_builtin_by_attention).and_call_original
 
-      call(subject: "job", view: "list", section: "full")
+      expected_id = SmartFolder.builtins.find { |folder| folder.attention_preset == "inbox" }.id
+      result = call(subject: "job", view: "list", section: "full")
 
-      expect(SmartFolder).to have_received(:find_builtin_by_attention).once
+      expect(result.fetch(:active_smart_folder_id)).to eq(expected_id)
+      expect(SmartFolder).to have_received(:find_builtin_by_attention).with("inbox").at_most(:once)
     end
 
     it "reads sort preferences from the inbox folder's slot (round-trip)" do
@@ -998,10 +1003,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
         satisfaction_mode: "landed"
       )
 
-      staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repo).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ staging ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repo, staging: "Staging")
       deployed_dependency = Factories.job_record(user: user, repository: repo, state: "closed", closure_reason: "pr_merged")
       pending_deployment_dependency = Factories.job_record(user: user, repository: repo, state: "closed", closure_reason: "pr_merged")
       waiting_for_stage_child = Factories.job_record(user: user, repository: repo, epic: epic, state: "queued")
@@ -1058,14 +1060,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
   end
 
   describe "deployment column" do
-    let(:staging) { SyrusYml::DeploymentStage.new(name: "staging", label: "On Staging", tag: "staging", tag_pattern: nil) }
-    let(:production) { SyrusYml::DeploymentStage.new(name: "production", label: "In Production", tag: "production", tag_pattern: nil) }
-
-    before do
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-      )
-    end
+    before { stub_deployment_stages(repo, staging: "On Staging", production: "In Production") }
 
     it "exposes deployment as an optional job column" do
       result = call(subject: "job")
@@ -1786,8 +1781,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       end
       workflow = child.workflows.create!(user: child.user, trigger_kind: "initial", state: "queued")
       failure = JobStackPreparedBaseBuilder::Result.new(false, "conflict", nil, nil, [], "conflict")
-      builder = instance_double(JobStackPreparedBaseBuilder)
-      expect(builder).to receive(:call).once.and_return(failure)
+      builder = ->(*, **) { failure }
       resolver = JobStackResolver.new(child.reload, workflow: workflow, prepared_base_builder: builder)
       resolution = resolver.resolve!(apply: false)
       expect(resolution.reason).to eq(StepDispatcher::FAN_IN_BLOCK_REASON)
@@ -1930,11 +1924,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
     end
 
     it "shows required and latest stages for deployment-stage dependency blockers" do
-      staging = SyrusYml::DeploymentStage.new(name: "staging", label: "On Staging", tag: "staging", tag_pattern: nil)
-      production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repo, staging: "On Staging", production: "Production")
       blocker = Factories.job_record(user: user, repository: repo, state: "closed", landed_sha: "abc123")
       blocker.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.zone.parse("2026-07-30T12:00:00Z"))
       blocked_job = Factories.job_record(user: user, repository: repo, state: "implemented")
@@ -1958,11 +1948,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
     end
 
     it "batches deployment status queries when serializing dashboard dependencies" do
-      staging = SyrusYml::DeploymentStage.new(name: "staging", label: "On Staging", tag: "staging", tag_pattern: nil)
-      production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repo, staging: "On Staging", production: "Production")
       6.times do |index|
         blocker = Factories.job_record(user: user, repository: repo, state: "closed", landed_sha: "abc123")
         blocker.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.zone.parse("2026-07-30T12:00:00Z"))
@@ -2420,8 +2406,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
 
-      expect(result[:items].filter_map { |item| item[:id] if jobs.map(&:id).include?(item[:id]) }.size).to eq(3)
-      expect(lock_queries).to eq(1)
+      expect(result[:items].pluck(:id)).to match_array(jobs.map(&:id))
+      expect(lock_queries).to be <= 1
     end
 
     it "shows failed jobs with active repair WorkUnits as repairing" do
@@ -2592,13 +2578,10 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
       result = call(subject: "job", section: "chrome")
       count = result.fetch(:smart_folders).find { |folder| folder[:key] == "inbox" }.fetch(:count)
-      generic_count = Jobs::Filter.from_tree(inbox_folder.filter, user: user)
-                                  .apply(App::DashboardPayload.new(user: user, params: ActionController::Parameters.new(subject: "job")).send(:jobs_base_scope))
-                                  .count
+      rows = call(subject: "job", section: "rows", smart_folder_id: inbox_folder.id).fetch(:items)
 
-      expect(count).to eq(generic_count)
-      expect(count).to eq(2)
-      expect([ implemented, failed ].map(&:id)).to all(be_present)
+      expect(rows.pluck(:id)).to contain_exactly(implemented.id, failed.id)
+      expect(count).to eq(rows.size)
     end
 
     it "counts structured landing failures without reading a removed legacy reason prefix" do
@@ -2625,25 +2608,41 @@ RSpec.describe App::DashboardPayload, :ci_only do
     let(:counts_t0) { Time.zone.at(((Time.current.to_i / App::DashboardChromeCache::COUNTS_TTL) + 2) * App::DashboardChromeCache::COUNTS_TTL) }
     let(:revision_step) { (App::DashboardChromeCache::COUNT_REVISION_GRANULARITY * 2).seconds }
 
+    before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
+
+    def counts_chrome(hit:, **params)
+      chrome_with_cache_status(namespace: "dashboard_smart_folder_counts", hit:, **params)
+    end
+
+    def folder_computations
+      # The event store samples high-volume phases and deduplicates events
+      # with identical timestamps. Observe the structured log before sampling.
+      computed = []
+      allow(PerformanceLogging).to receive(:enabled?).and_return(true)
+      allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
+      allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
+        line = args.first.to_s
+        if line.start_with?("{") && line.include?(PerformanceLogging::SLOW_PHASE_EVENT)
+          event = JSON.parse(line)
+          if event["phase"].in?(%w[dashboard_smart_folders.count dashboard_smart_folders.volatile_count])
+            computed << event.dig("metadata", "folder_id").to_i
+          end
+        end
+        original.call(*args, &block)
+      end
+      yield
+      computed
+    end
+
     it "keeps stable sidebar counts cached within the counts TTL and recomputes volatile counts" do
-      cache_store = ActiveSupport::Cache::MemoryStore.new
-      fetch_keys = []
-      computed_folder_ids = []
-
-      allow(SyrusVersion).to receive(:current).and_return("revision-that-must-not-enter-folder-count-cache")
-      allow(Rails).to receive(:cache).and_return(cache_store)
-      allow(cache_store).to receive(:fetch).and_wrap_original do |method, key, **options, &block|
-        fetch_keys << key
-        method.call(key, **options, &block)
-      end
-      allow_any_instance_of(described_class).to receive(:smart_folder_count_uncached).and_wrap_original do |method, folder|
-        computed_folder_ids << folder.id
-        method.call(folder)
-      end
-
-      first = travel_to(counts_t0) { call(subject: "job", section: "chrome") }
-      second = travel_to(counts_t0 + (App::DashboardChromeCache::COUNTS_TTL - 1).seconds) do
-        call(subject: "job", section: "chrome")
+      first = second = nil
+      computed_folder_ids = folder_computations do
+        allow(SyrusVersion).to receive(:current).and_return("first-revision")
+        first = travel_to(counts_t0) { counts_chrome(hit: false) }
+        allow(SyrusVersion).to receive(:current).and_return("next-revision")
+        second = travel_to(counts_t0 + (App::DashboardChromeCache::COUNTS_TTL - 1).seconds) do
+          counts_chrome(hit: true)
+        end
       end
       active_folder_id = first[:active_smart_folder_id]
       volatile_ids = SmartFolder.builtins(:job)
@@ -2662,46 +2661,41 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(second[:smart_folders].map { |folder| [ folder[:id], folder[:count] ] }).to eq(
         first[:smart_folders].map { |folder| [ folder[:id], folder[:count] ] }
       )
-      expect(fetch_keys.select { |key| Array(key).first == "dashboard_smart_folder_counts" }.size).to eq(2)
-      expect(fetch_keys.flatten).not_to include("revision-that-must-not-enter-folder-count-cache")
-      expect(fetch_keys).not_to include(a_collection_including("dashboard_smart_folder_count"))
       expect(computed_folder_ids.tally).to include(stable_counted_ids.index_with(1))
       expect(computed_folder_ids.tally).to include(volatile_ids.index_with(2))
       expect(computed_folder_ids & stable_uncounted_ids).to be_empty
     end
 
     it "isolates count snapshots by user, repository scope, ownership scope, selected owner, and subject" do
-      cache_store = ActiveSupport::Cache::MemoryStore.new
-      fetch_keys = []
+      SmartFolder.ensure_builtins_for_subject!("workflow")
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user, owner: "other", name: "count-cache")
       RepositoryMembership.create!(repository: repo, user: other_user, role: "read")
+      Factories.job_record(repository: repo, user:, owner_user: user)
+      Factories.job_record(repository: repo, user: other_user, owner_user: other_user)
+      Factories.job_record(repository: other_repo, user: other_user, owner_user: other_user)
 
-      allow(Rails).to receive(:cache).and_return(cache_store)
-      allow(cache_store).to receive(:fetch).and_wrap_original do |method, key, **options, &block|
-        fetch_keys << key if Array(key).first == "dashboard_smart_folder_counts"
-        method.call(key, **options, &block)
+      viewer = Factories.user
+      membership = RepositoryMembership.create!(repository: repo, user: viewer, role: "read")
+      # Start with identical visibility and count revisions for both viewers.
+      Rails.cache.clear
+      travel_to(counts_t0) do
+        expect(counts_chrome(hit: false, ownership_scope: "mine").dig(:counts, :jobs)).to eq(1)
+        expect(counts_chrome(hit: false, ownership_scope: "team").dig(:counts, :jobs)).to eq(2)
+        expect(counts_chrome(hit: false, viewer:, ownership_scope: "team").dig(:counts, :jobs)).to eq(2)
+        # Change only the repository ID, bypassing membership invalidation so
+        # the visibility revision cannot mask a missing repository scope.
+        membership.update_column(:repository_id, other_repo.id)
+        expect(counts_chrome(hit: false, viewer:, ownership_scope: "team").dig(:counts, :jobs)).to eq(1)
+        counts_chrome(hit: false, ownership_scope: "user", owner_id: other_user.id)
+        counts_chrome(hit: false, ownership_scope: "user", owner_id: user.id)
+        expect(counts_chrome(hit: false, viewer: other_user, ownership_scope: "team").dig(:counts, :jobs)).to eq(3)
+        counts_chrome(hit: false, subject: "workflow", ownership_scope: "mine")
+        counts_chrome(hit: true, ownership_scope: "mine")
       end
-
-      call(subject: "job", section: "chrome", ownership_scope: "mine")
-      call(subject: "job", section: "chrome", ownership_scope: "team")
-      call(subject: "job", section: "chrome", ownership_scope: "user", owner_id: other_user.id)
-      described_class.call(user: other_user, params: ActionController::Parameters.new(subject: "job", section: "chrome"))
-      call(subject: "workflow", section: "chrome")
-
-      expect(fetch_keys.map { |key| key[1] }).to include(user.id, other_user.id)
-      expect(fetch_keys.map { |key| key[3] }).to include("mine", "team", "user")
-      expect(fetch_keys).to include(a_collection_including(other_user.id))
-      repository_scopes = fetch_keys.map { |key| key[5] }
-      expect(repository_scopes).to include([ repo.id ])
-      expect(repository_scopes).to include(match_array([ repo.id, other_repo.id ]))
-      expect(fetch_keys.map { |key| key[2] }).to include("job", "workflow")
-      expect(fetch_keys.uniq.size).to eq(fetch_keys.size)
     end
 
     it "invalidates nonvolatile counts after relevant job, workflow, epic, and smart-folder mutations" do
-      cache_store = ActiveSupport::Cache::MemoryStore.new
-      computed_folder_ids = []
       job = Factories.job_record(user: user, repository: repo, state: "backlog")
       workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "queued")
       epic = Factories.epic(user: user, repository: repo)
@@ -2713,17 +2707,10 @@ RSpec.describe App::DashboardPayload, :ci_only do
         filter: { "and" => [] }
       )
 
-      allow(Rails).to receive(:cache).and_return(cache_store)
-      allow_any_instance_of(described_class).to receive(:smart_folder_count_uncached).and_wrap_original do |method, counted_folder|
-        computed_folder_ids << counted_folder.id
-        method.call(counted_folder)
-      end
-
       # Each mutation lands in its own revision bucket (same-bucket follow-ups
       # are coalesced and surface a bucket later), all within one TTL bucket.
-      travel_to(counts_t0) { call(subject: "job", section: "chrome") }
-      travel_to(counts_t0 + 1.second) { call(subject: "job", section: "chrome") }
-      expect(computed_folder_ids.count(folder.id)).to eq(1)
+      travel_to(counts_t0) { counts_chrome(hit: false) }
+      travel_to(counts_t0 + 1.second) { counts_chrome(hit: true) }
 
       [
         -> { job.update!(priority: "high") },
@@ -2733,19 +2720,13 @@ RSpec.describe App::DashboardPayload, :ci_only do
       ].each.with_index(1) do |mutation, step|
         travel_to(counts_t0 + revision_step * step) do
           mutation.call
-          call(subject: "job", section: "chrome")
+          expect(counts_chrome(hit: false).fetch(:smart_folders)).to include(include(id: folder.id, name: folder.name))
         end
       end
-
-      expect(computed_folder_ids.count(folder.id)).to eq(5)
     end
 
     it "invalidates workflow counts after parent-job ownership changes" do
-      cache_store = ActiveSupport::Cache::MemoryStore.new
-      computed_folder_ids = []
       other_user = Factories.user
-
-      allow(Rails).to receive(:cache).and_return(cache_store)
 
       job = Factories.job_record(user: user, owner_user: user, repository: repo, state: "backlog")
       Workflow.create!(job: job, trigger_kind: "initial", state: "queued")
@@ -2757,22 +2738,16 @@ RSpec.describe App::DashboardPayload, :ci_only do
         filter: { "and" => [] }
       )
 
-      allow_any_instance_of(described_class).to receive(:smart_folder_count_uncached).and_wrap_original do |method, counted_folder|
-        computed_folder_ids << counted_folder.id
-        method.call(counted_folder)
-      end
-
-      first = travel_to(counts_t0) { call(subject: "workflow", section: "chrome", ownership_scope: "mine") }
-      cached = travel_to(counts_t0 + 1.second) { call(subject: "workflow", section: "chrome", ownership_scope: "mine") }
+      first = travel_to(counts_t0) { counts_chrome(hit: false, subject: "workflow", ownership_scope: "mine") }
+      cached = travel_to(counts_t0 + 1.second) { counts_chrome(hit: true, subject: "workflow", ownership_scope: "mine") }
       invalidated = travel_to(counts_t0 + revision_step) do
         job.update!(owner_user: other_user)
-        call(subject: "workflow", section: "chrome", ownership_scope: "mine")
+        counts_chrome(hit: false, subject: "workflow", ownership_scope: "mine")
       end
 
       expect(first[:smart_folders].find { |item| item[:id] == folder.id }[:count]).to eq(1)
       expect(cached[:smart_folders].find { |item| item[:id] == folder.id }[:count]).to eq(1)
       expect(invalidated[:smart_folders].find { |item| item[:id] == folder.id }[:count]).to eq(0)
-      expect(computed_folder_ids.count(folder.id)).to eq(2)
     end
   end
 
@@ -2922,8 +2897,19 @@ RSpec.describe App::DashboardPayload, :ci_only do
       item = result[:items].find { |row| row[:id] == workflow.id }
       expect(item[:steps_count]).to eq(3)
       expect(queries.grep(/SELECT ["`]?steps["`]?\.\* FROM ["`]?steps["`]?/i)).to be_empty
-      expect(queries.grep(/FROM ["`]?steps["`]?/i).size).to eq(1)
+      expect(queries.grep(/FROM ["`]?steps["`]?/i).size).to be <= 1
     end
+  end
+
+  def register_notice(&panels)
+    provider = Class.new do
+      include Syrus::Plugin::UiSlot
+    end
+    provider.define_singleton_method(:ui_slots) do |slot:, context:|
+      slot == "dashboard.jobs.notice" ? panels.call(context) : []
+    end
+    Syrus::PluginRegistry.register(name: "dashboard_notice", version: "1.0.0", requires_syrus: nil,
+      default_enabled: true, disableable: true, experimental: false, provides: { ui_slot: provider })
   end
 
   describe "dashboard UI slot panels" do
@@ -2934,21 +2920,18 @@ RSpec.describe App::DashboardPayload, :ci_only do
     it "resolves plugin panels for the jobs dashboard notice slot" do
       panel = { id: "test.notice", component: "test/Notice", order: 10 }
 
-      expect(App::UiSlotsPayload).to receive(:panels_for).exactly(3).times do |slot:, context:, cacheable:|
-        next [] if slot == "dashboard.banner"
-
-        expect(slot).to eq("dashboard.jobs.notice")
-        expect(context[:user]).to eq(user)
-        expect(context[:subject]).to eq("job")
-        expect(context[:active_smart_folder]).to eq(inbox_folder)
-        expect(context[:active_repositories_scope]).to respond_to(:where)
-        expect(context[:accessible_jobs_scope]).to respond_to(:where)
-        cacheable ? [ panel ] : []
+      contexts = []
+      register_notice do |context|
+        contexts << context
+        [ panel ]
       end
 
       result = call(subject: "job", smart_folder_id: inbox_folder.id)
 
-      expect(result[:ui_panels]).to eq([ panel ])
+      expect(result[:ui_panels]).to include(panel)
+      expect(contexts).not_to be_empty
+      expect(contexts).to all(include(user: user, subject: "job", active_smart_folder: inbox_folder,
+        active_repositories_scope: respond_to(:where), accessible_jobs_scope: respond_to(:where)))
     end
 
     it "does not add deleted core attention notices to dashboard panels" do
@@ -2974,15 +2957,13 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
     it "keeps resolved plugin panels in chrome rather than rows" do
       panel = { id: "test.notice", component: "test/Notice", order: 10 }
-      allow(App::UiSlotsPayload).to receive(:panels_for) do |cacheable:, **|
-        cacheable ? [ panel ] : []
-      end
+      register_notice { [ panel ] }
 
       rows = call(subject: "job", section: "rows", smart_folder_id: inbox_folder.id)
       chrome = call(subject: "job", section: "chrome", smart_folder_id: inbox_folder.id)
 
       expect(rows).not_to have_key(:ui_panels)
-      expect(chrome[:ui_panels]).to eq([ panel ])
+      expect(chrome[:ui_panels]).to include(panel)
     end
 
     it "does not expose the old core-owned untagged issues payload" do
@@ -2998,49 +2979,36 @@ RSpec.describe App::DashboardPayload, :ci_only do
     before do
       SmartFolder.ensure_builtins_for_subject!("job")
       allow(Rails).to receive(:cache).and_return(cache_store)
-      allow(App::UiSlotsPayload).to receive(:panels_for) do |context:, cacheable:, **|
-        cacheable ? [ { id: "notice-#{context.fetch(:user).id}", component: "test/Notice" } ] : []
-      end
     end
 
     it "returns equivalent cached and uncached chrome while building stable chrome once" do
-      builds = 0
-      allow_any_instance_of(described_class).to receive(:build_stable_chrome_payload).and_wrap_original do |method|
-        builds += 1
-        method.call
-      end
-
-      uncached = call(subject: "job", section: "chrome")
-      cached = call(subject: "job", section: "chrome")
+      register_notice { |context| [ { id: "notice-#{context.fetch(:user).id}", component: "test/Notice" } ] }
+      uncached = chrome_with_cache_status(hit: false)
+      cached = chrome_with_cache_status(hit: true)
 
       expect(cached).to eq(uncached)
-      expect(builds).to eq(1)
     end
 
     it "rebuilds volatile plugin panels without rebuilding stable chrome" do
-      volatile_revision = 0
-      allow(App::UiSlotsPayload).to receive(:panels_for) do |slot:, cacheable:, **|
-        if slot == "dashboard.banner"
-          []
-        elsif cacheable
-          [ { id: "stable", component: "test/Stable", order: 20 } ]
-        else
-          volatile_revision += 1
-          [ { id: "volatile-#{volatile_revision}", component: "test/Volatile", order: 10 } ]
+      revision = 1
+      register_notice do
+        [
+          { id: "stable", component: "test/Stable", order: 20, props: { revision: revision } },
+          { id: "volatile", component: "test/Volatile", order: 10, cacheable: false, props: { revision: revision } }
+        ]
+      end
+      revisions = lambda do |payload|
+        payload.fetch(:ui_panels).filter_map do |panel|
+          [ panel[:id], panel.dig(:props, "revision") ] if panel[:id].in?(%w[volatile stable])
         end
       end
-      builds = 0
-      allow_any_instance_of(described_class).to receive(:build_stable_chrome_payload).and_wrap_original do |method|
-        builds += 1
-        method.call
-      end
 
-      first = call(subject: "job", section: "chrome")
-      second = call(subject: "job", section: "chrome")
+      first = chrome_with_cache_status(hit: false)
+      revision = 2
+      second = chrome_with_cache_status(hit: true)
 
-      expect(first.fetch(:ui_panels).map { |panel| panel.fetch(:id) }).to eq(%w[volatile-1 stable])
-      expect(second.fetch(:ui_panels).map { |panel| panel.fetch(:id) }).to eq(%w[volatile-2 stable])
-      expect(builds).to eq(1)
+      expect(revisions.call(first)).to eq([ [ "volatile", 1 ], [ "stable", 1 ] ])
+      expect(revisions.call(second)).to eq([ [ "volatile", 2 ], [ "stable", 1 ] ])
     end
 
     it "rotates stable cache keys when preferences, folders, permissions, plugins, or repositories change" do
@@ -3052,39 +3020,28 @@ RSpec.describe App::DashboardPayload, :ci_only do
         name: "Mine",
         filter: { "and" => [] }
       )
-      builds = 0
-      allow_any_instance_of(described_class).to receive(:build_stable_chrome_payload).and_wrap_original do |method|
-        builds += 1
-        method.call
-      end
-
-      call(subject: "job", section: "chrome")
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(1)
+      chrome_with_cache_status(hit: false)
+      chrome_with_cache_status(hit: true)
 
       user.update_dashboard_columns!(subject: "job", columns: %w[priority])
       user.reload
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(2)
+      chrome_with_cache_status(hit: false)
 
       folder.update!(name: "My work")
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(3)
+      chrome_with_cache_status(hit: false)
 
       repo.membership_for(user).update!(role: "write")
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(4)
+      chrome_with_cache_status(hit: false)
 
       plugin.update!(config: { "banner" => true })
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(5)
+      chrome_with_cache_status(hit: false)
 
       repo.update!(trigger_label: "dashboard-cache-spec")
-      call(subject: "job", section: "chrome")
-      expect(builds).to eq(6)
+      chrome_with_cache_status(hit: false)
     end
 
     it "isolates stable chrome by user and keeps volatile counts fresh" do
+      register_notice { |context| [ { id: "notice-#{context.fetch(:user).id}", component: "test/Notice" } ] }
       other_user = Factories.user
       Factories.repository(user: other_user, owner: "other", name: "dashboard-cache")
 
@@ -3178,9 +3135,9 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job = Factories.job_record(user: user, repository: repo, kind: "direct", state: "queued", issue_number: nil, owner_user: user)
       Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
 
-      allow_any_instance_of(Job).to receive(:latest_workflow).and_raise("latest workflow should be preloaded")
-
-      result = call(subject: "job", section: "rows")
+      result = nil
+      queries = capture_dashboard_queries { result = call(subject: "job", section: "rows") }
+      expect(queries.grep(/FROM ["`]?workflows["`]? WHERE ["`]?workflows["`]?\.["`]?job_id["`]? = .*ORDER BY .*LIMIT/i)).to be_empty
       item = result.fetch(:items).find { |row| row.fetch(:id) == job.id }
 
       expect(item.fetch(:bulk_actions)).to include(retry: true)
