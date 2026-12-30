@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
+  include ChatMcpDeploymentStages
+
   let!(:_bootstrap_admin) { Factories.user(admin: true) }
 
   let(:user) { Factories.user }
@@ -106,10 +108,7 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
     end
 
     it "can create a deployment-stage JobDependency with the required stage name" do
-      stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repository, "staging")
       job = Factories.job_record(user: user, repository: repository)
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 43)
 
@@ -133,9 +132,7 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
     end
 
     it "rejects deployment-stage dependencies when the upstream repository has no deployment stages" do
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: "no deployment_stages configured")
-      )
+      stub_deployment_stages(repository)
       job = Factories.job_record(user: user, repository: repository)
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 43)
 
@@ -153,10 +150,7 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
     end
 
     it "rejects deployment-stage dependencies for unknown stage names" do
-      stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repository, "staging")
       job = Factories.job_record(user: user, repository: repository)
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 43)
 
@@ -515,11 +509,13 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
     let(:admin_prerequisite) { Factories.job_record(user: user, repository: repository, issue_number: 700, state: "running") }
 
     def running_job_with_active_run
-      job = Factories.job_record(user: user, repository: repository, issue_number: 701, state: "running")
-      workflow = Workflow.create!(job: job, trigger_kind: "initial", agent_provider: "claude", state: "running")
+      job = Factories.job_with_run(
+        user:, repository:, issue_number: 701, state: "running", workflow_attrs: { state: "running" },
+        step_attrs: { state: "running" }, run_attrs: { state: "running" }
+      )
+      workflow = job.latest_workflow
       attach_work_unit(workflow, state: "running")
-      run = Run.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", state: "running")
-      [ job, workflow, run ]
+      [ job, workflow, job.runs.sole ]
     end
 
     it "rejects adding an unsatisfied dependency while a Run is active and rolls the edit back" do

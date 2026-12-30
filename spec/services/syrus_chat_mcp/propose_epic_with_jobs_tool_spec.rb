@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
+  include ChatMcpDeploymentStages
+
   let!(:_bootstrap_admin) { Factories.user(admin: true) }
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
@@ -39,13 +41,6 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
 
   def default_planned_execution
     { capabilities: { os: [ "linux" ] } }
-  end
-
-  def stub_deployment_stage(name = "staging")
-    stage = SyrusYml::DeploymentStage.new(name: name, label: name.titleize, tag: name, tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-    )
   end
 
   def response_payload(response)
@@ -1359,7 +1354,7 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
   end
 
   it "stores deployment-stage requirements for child Job existing-Job dependencies" do
-    stub_deployment_stage("staging")
+    stub_deployment_stages(repository, "staging")
     prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 7)
 
     response = call_tool(
@@ -1390,7 +1385,7 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
   end
 
   it "rejects deployment-stage requirements for same-card sibling proposals" do
-    stub_deployment_stage("staging")
+    stub_deployment_stages(repository, "staging")
 
     response = call_tool(
       epic: { slug: "epic", title: "Epic", description: "Desc.", target_repo: repository.slug },
@@ -1554,7 +1549,7 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
   end
 
   describe "tool schema descriptions" do
-    let(:schema) { described_class.input_schema.instance_variable_get(:@schema) }
+    let(:schema) { described_class.input_schema.to_h }
     let(:tool_description) { described_class.description }
 
     it "explains that epic.depends_on blocks ALL child jobs" do

@@ -95,9 +95,7 @@ RSpec.describe "Mcp::Tools wakeup management tools" do
       prompt: wakeup.prompt
     )
     expect(wakeup.reload).to be_cancelled
-    expect(ChatSession::WakeupTurn).not_to receive(:new)
-
-    ChatWakeupFireJob.perform_now(wakeup.id)
+    expect { ChatWakeupFireJob.perform_now(wakeup.id) }.not_to change { chat_session.messages.count }
 
     expect(wakeup.reload).to be_cancelled
   end

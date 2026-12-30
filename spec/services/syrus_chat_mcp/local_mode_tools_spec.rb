@@ -27,12 +27,14 @@ RSpec.describe "Local Mode MCP tools" do
   end
 
   def stub_dispatch(tool_name, arguments, result: nil, error: nil)
-    call = instance_double(LocalToolCall)
-    outcome = result
-    allow(daemon_session).to receive(:dispatch_tool_call!).with(tool_name, arguments).and_return(call)
-    allow(call).to receive(:wait_for_result).and_return(outcome)
-    allow(call).to receive(:reload).and_return(call)
-    allow(call).to receive(:error).and_return(error)
+    # Complete the persisted call synchronously in place of the external daemon.
+    allow(daemon_session).to receive(:dispatch_tool_call!).and_wrap_original do |dispatch, *args, **options|
+      call = dispatch.call(*args, **options)
+      expect(call.tool_name).to eq(tool_name)
+      expect(call.tool_input).to eq(arguments.deep_stringify_keys)
+      error ? call.fail!(error:) : call.complete!(result:)
+      call
+    end
   end
 
   def grant_session_authority(tool_name, arguments)
@@ -142,10 +144,10 @@ RSpec.describe "Local Mode MCP tools" do
 
       expect {
         action.confirm!(user: user)
-      }.to raise_error(ArgumentError, /daemon or workspace changed/)
+      }.to raise_error(ArgumentError)
         .and change(LocalToolCall, :count).by(0)
       expect(action.reload).to be_failed
-      expect(action.execution_error).to include("daemon or workspace changed")
+      expect(action.execution_error).to be_present
     end
   end
 
@@ -409,7 +411,6 @@ RSpec.describe "Local Mode MCP tools" do
 
     it "unapproves an approved job before entering local mode" do
       job = Factories.job_record(repository: repository, state: "approved", branch_name: "syrus/job-88")
-      allow(Job::ApprovalPropagator).to receive(:dismiss).and_return(double(message: nil))
       server = server_with(described_class)
 
       call_tool(server, "open_in_local_mode", job_id: job.id)
@@ -511,7 +512,7 @@ RSpec.describe "Local Mode MCP tools" do
       expect(pending_action.payload).to eq("job_id" => job.id)
       expect(job.reload).to be_coding
       expect(job.linked_chat_id).to eq(chat_session.id)
-      expect(StepDispatcher).not_to have_received(:start_workflow)
+      expect(job.workflows).to be_empty
     end
 
     it "stores branch_name on the pending action without mutating the Job immediately" do

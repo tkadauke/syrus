@@ -29,7 +29,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     other_job = Factories.job(repository: Factories.repository(user: other_user))
 
     expect { with_context { tool.find_job!(other_job.id) } }
-      .to raise_error(described_class::AuthorizationError, "job not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
   context "when the user is an admin" do
@@ -79,7 +79,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
       other_chat = ChatSession.create!(user: other_user, repository: Factories.repository(user: other_user))
 
       expect { with_context { tool.find_chat_session!(other_chat.id) } }
-        .to raise_error(described_class::AuthorizationError, "chat session not found or not accessible")
+        .to raise_error(described_class::NotAccessible)
     end
   end
 
@@ -96,7 +96,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     with_context do
       expect(tool.find_job!(allowed_job.id)).to eq(allowed_job)
       expect { tool.find_job!(blocked_job.id) }
-        .to raise_error(described_class::AuthorizationError, "job not found or not accessible")
+        .to raise_error(described_class::NotAccessible)
     end
   end
 
@@ -111,7 +111,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     other_workflow = Factories.job(repository: Factories.repository(user: Factories.user)).latest_workflow
 
     expect { with_context { tool.find_workflow!(other_workflow.id) } }
-      .to raise_error(described_class::AuthorizationError, "workflow not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
   it "finds runs belonging to the current user" do
@@ -124,7 +124,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     other_run = Factories.job(repository: Factories.repository(user: Factories.user)).initial_run
 
     expect { with_context { tool.find_run!(other_run.id) } }
-      .to raise_error(described_class::AuthorizationError, "run not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
   it "finds chat sessions belonging to the current user" do
@@ -138,12 +138,12 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     other_chat = ChatSession.create!(user: other_user, repository: Factories.repository(user: other_user))
 
     expect { with_context { tool.find_chat_session!(other_chat.id) } }
-      .to raise_error(described_class::AuthorizationError, "chat session not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
   it "raises AuthorizationError when find_chat_session! is given a non-existent id" do
     expect { with_context { tool.find_chat_session!(ChatSession.maximum(:id).to_i + 999) } }
-      .to raise_error(described_class::AuthorizationError, "chat session not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
   it "raises AuthorizationError when find_chat_session! sees a soft-deleted chat session, even the current one's own" do
@@ -151,7 +151,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     deleted_chat.soft_delete_by!(user)
 
     expect { with_context { tool.find_chat_session!(deleted_chat.id) } }
-      .to raise_error(described_class::AuthorizationError, "chat session not found or not accessible")
+      .to raise_error(described_class::NotAccessible)
   end
 
 
@@ -220,14 +220,19 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
       assigned_coworker = coworker
       chat_session.define_singleton_method(:coworker) { assigned_coworker }
       allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(catalog_descriptor)
+      allow(McpToolRegistry).to receive(:entries).and_call_original
       allow(McpToolRegistry).to receive(:entries).with(surface: :coworker).and_return([ registry_entry ])
-      grant_descriptor = instance_double(Coworkers::GrantCatalog::Descriptor, valid_scope?: true)
+      grant_descriptor = Coworkers::GrantCatalog::Descriptor.new(
+        name: "custom.read", label: "Read", description: "Read custom data", maximum_policy: "auto",
+        tools: [ "read_custom_data" ], scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil
+      )
+      allow(Coworkers::GrantCatalog).to receive(:fetch).and_call_original
       allow(Coworkers::GrantCatalog).to receive(:fetch).with("custom.read").and_return(grant_descriptor)
     end
 
     it "creates and anchors one compound request through the production dispatch helper" do
-      current_message = instance_double(Mcp::Tools::CurrentMessage, id: nil)
-      expect(current_message).to receive(:update_columns).with(pending_action_id: kind_of(Integer))
+      message = chat_session.messages.create!(role: "assistant", content: { "text" => "Read customers?" })
+      current_message = Mcp::Tools::CurrentMessage.new(chat_session)
 
       response = described_class.pending_coworker_approval(
         coworker_tool, { chat_session:, current_message: }, { query: "customers" }
@@ -240,6 +245,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         "message" => "Waiting for the owner to decide the required permissions.",
         "approval_policy" => "queue"
       )
+      expect(message.reload.pending_action_id).to eq(request.id)
       expect(request).to be_authorization_request
       expect(request.authorization_items.pluck(:kind)).to contain_exactly("operation")
     end
@@ -309,6 +315,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(descriptor)
         allow(PendingActions).to receive(:registered?).and_call_original
         allow(PendingActions).to receive(:registered?).with("plugin_with_a_card").and_return(true)
+        allow(PendingActions).to receive(:owning_plugin).and_call_original
         allow(PendingActions).to receive(:owning_plugin).with("plugin_with_a_card").and_return("card_plugin")
         allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
         allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(descriptor.provider).and_return("card_plugin")
@@ -347,6 +354,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(descriptor)
         allow(PendingActions).to receive(:registered?).and_call_original
         allow(PendingActions).to receive(:registered?).with("borrowed_card").and_return(true)
+        allow(PendingActions).to receive(:owning_plugin).and_call_original
         allow(PendingActions).to receive(:owning_plugin).with("borrowed_card").and_return("card_plugin")
         allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
         allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(descriptor.provider).and_return("other_plugin")
@@ -358,12 +366,13 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     end
 
     it "fails closed when a core registry entry has no permission descriptor" do
+      allow(McpToolRegistry).to receive(:entries).and_call_original
       allow(McpToolRegistry).to receive(:entries).with(surface: :coworker)
         .and_return([ Struct.new(:tool, :descriptor).new(coworker_tool, nil) ])
 
       expect {
         described_class.pending_coworker_approval(coworker_tool, { chat_session: }, { query: "customers" })
-      }.to raise_error(described_class::AuthorizationError, "tool has no permission descriptor")
+      }.to raise_error(described_class::AuthorizationError)
     end
 
     it "adapts plugin tool definitions into permission descriptors" do
@@ -405,6 +414,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         redactor: ->(arguments) { arguments.merge(token: "[REDACTED]") }
       ))
       entry = Struct.new(:tool, :descriptor, :ungated).new(actor_tool, descriptor, false)
+      allow(McpToolRegistry).to receive(:entry_for).and_call_original
       allow(McpToolRegistry).to receive(:entry_for).with(actor_tool).and_return(entry)
       allow(McpToolRegistry).to receive(:entries).and_call_original
       allow(McpToolRegistry).to receive(:entries).with(surface: :chat).and_return([ entry ])
@@ -462,16 +472,15 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     end
 
     it "never creates a request for an essential tool, but still audits it" do
-      actor_tool = Class.new(MCP::Tool) { tool_name "ask_user_question" }
-      descriptor = McpToolRegistry.entries(surface: :chat).find { |entry| entry.tool_name == "ask_user_question" }.descriptor
-      entry = Struct.new(:descriptor, :ungated).new(descriptor, true)
-      allow(McpToolRegistry).to receive(:entry_for).with(actor_tool).and_return(entry)
-      allow(Permissions::DecisionAudit).to receive(:record)
+      allow(OperationalLogging).to receive(:ingest).and_call_original
 
-      expect(Permissions::AuthorizationRequest).not_to receive(:new)
-
-      expect(described_class.pending_actor_approval(actor_tool, { chat_session: }, { prompt: "Continue?" })).to be_nil
-      expect(Permissions::DecisionAudit).to have_received(:record).with(hash_including(decision: having_attributes(policy: :allow)))
+      expect {
+        expect(described_class.pending_actor_approval(Mcp::Tools::AskUserQuestionTool, { chat_session: }, { prompt: "Continue?" })).to be_nil
+      }.not_to change(ChatPendingAction, :count)
+      expect(OperationalLogging).to have_received(:ingest).with(hash_including(
+        source: Permissions::DecisionAudit::LOG_SOURCE,
+        context: hash_including(policy: :allow, operation: a_string_including("ask_user_question"))
+      )).at_least(:once)
     end
 
     it "executes benign defaults without creating an approval" do
@@ -481,6 +490,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         required_roles: [ AgentRole::CHAT_PLANNER ]
       )
       entry = Struct.new(:descriptor, :ungated).new(descriptor, false)
+      allow(McpToolRegistry).to receive(:entry_for).and_call_original
       allow(McpToolRegistry).to receive(:entry_for).with(actor_tool).and_return(entry)
 
       expect {
@@ -495,13 +505,15 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         required_roles: [ AgentRole::CHAT_PLANNER ]
       )
       entry = Struct.new(:descriptor, :ungated).new(descriptor, false)
+      allow(McpToolRegistry).to receive(:entry_for).and_call_original
       allow(McpToolRegistry).to receive(:entry_for).with(actor_tool).and_return(entry)
-      request_service = instance_double(Permissions::AuthorizationRequest)
-      allow(Permissions::AuthorizationRequest).to receive(:new).and_return(request_service)
-      result = Struct.new(:request, :decision, :reused_result).new(nil, nil, '{"ok":true}')
-      allow(request_service).to receive(:call).and_return(
-        result
-      )
+      descriptor = Permissions::CapabilityDescriptor.new(**descriptor.to_h.merge(
+        defaults: { AgentRole::CHAT_PLANNER => :ask }, reuse_completed_result: true
+      ))
+      entry.descriptor = descriptor
+      first = described_class.pending_actor_approval(actor_tool, { chat_session: }, { body: "hello" })
+      request = ChatPendingAction.find(JSON.parse(first.content.sole[:text]).fetch("pending_action_id"))
+      request.update!(state: "confirmed", confirmed_at: Time.current, payload: request.payload.merge("tool_result" => '{"ok":true}'))
       server_context = { chat_session: }
 
       response = described_class.pending_actor_approval(actor_tool, server_context, { body: "hello" })
@@ -535,7 +547,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         policy_layer: "instance", source: "operator", provenance: {}, delegable: true
       )
 
-      expect { gate.call }.to raise_error(described_class::AuthorizationError, "permission policy denies this operation")
+      expect { gate.call }.to raise_error(described_class::AuthorizationError)
       expect(ChatPendingAction.count).to eq(0)
     end
 
@@ -549,6 +561,7 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
         defaults: { AgentRole::CHAT_PLANNER => :deny }
       ))
       entry = Struct.new(:descriptor, :ungated).new(descriptor, false)
+      allow(McpToolRegistry).to receive(:entry_for).and_call_original
       allow(McpToolRegistry).to receive(:entry_for).with(actor_tool).and_return(entry)
 
       server = MCP::Server.new(

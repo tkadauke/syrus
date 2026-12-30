@@ -47,7 +47,7 @@ RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
     )
     before_status = {
       configured_branch: "syrus/job-42",
-      linked_coding_job: { id: job.id, slug: job.slug, state: "coding" },
+      linked_coding_job: include(id: job.id, slug: job.slug, state: "coding"),
       valid_next_handoff_lanes: [ "complete_implement_step" ]
     }
     after_status = {
@@ -56,36 +56,25 @@ RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
       valid_next_handoff_lanes: [ "submit_coding_changes" ]
     }
 
-    allow(ChatWorkspace).to receive(:coding_reset_status)
-      .with(chat_session, repository)
-      .and_return(before_status, after_status)
-    allow(JobCodingMode::CancelTakeover).to receive(:call)
-      .with(chat_session: chat_session, repository: repository)
-      .and_return(JobCodingMode::CancelTakeover::Result.new(job: job, chat_session: chat_session))
-
     response = call_tool
     body = payload(response)
 
     expect(response.dig(:result, :isError)).to be_falsey
     expect(body).to include(canceled: true, repository_id: repository.id, repository_slug: repository.slug)
-    expect(body[:released_job]).to include(id: job.id, slug: job.slug, state: "coding", branch_name: "syrus/job-42")
-    expect(body[:before]).to eq(before_status)
-    expect(body[:after]).to eq(after_status)
+    expect(body[:released_job]).to include(id: job.id, slug: job.slug, state: "implemented", branch_name: "syrus/job-42")
+    expect(body[:before]).to include(before_status)
+    expect(body[:after]).to include(after_status)
     expect(body[:message]).to include("No code changes were preserved or applied")
-    expect(JobCodingMode::CancelTakeover).to have_received(:call).with(chat_session: chat_session, repository: repository)
-    expect(ChatWorkspace).to have_received(:coding_reset_status).with(chat_session, repository).twice
+    expect(job.reload).to have_attributes(state: "implemented", linked_chat_id: nil)
+    expect(chat_session.reload.coding_checkout_branch).to be_nil
   end
 
   it "accepts an explicit repository_id matching the active checkout repository" do
-    allow(ChatWorkspace).to receive(:coding_reset_status).and_return({})
-    allow(JobCodingMode::CancelTakeover).to receive(:call)
-      .with(chat_session: chat_session, repository: repository)
-      .and_return(JobCodingMode::CancelTakeover::Result.new(job: nil, chat_session: chat_session))
-
     response = call_tool(repository_id: repository.id)
 
     expect(response.dig(:result, :isError)).to be_falsey
-    expect(JobCodingMode::CancelTakeover).to have_received(:call).with(chat_session: chat_session, repository: repository)
+    expect(payload(response)).to include(canceled: true, repository_id: repository.id)
+    expect(chat_session.reload.coding_checkout_branch).to be_nil
   end
 
   it "rejects an explicit repository_id that does not match the linked coding Job repository" do
@@ -98,7 +87,6 @@ RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
       linked_chat_id: chat_session.id
     )
     allow(ChatWorkspace).to receive(:coding_reset_status)
-    allow(JobCodingMode::CancelTakeover).to receive(:call)
 
     response = call_tool(repository_id: other_repo.id)
 
@@ -106,7 +94,6 @@ RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
     expect(response.dig(:result, :content, 0, :text)).to include("does not match the active Coding Mode checkout repository")
     expect(response.dig(:result, :content, 0, :text)).to include(repository.slug)
     expect(ChatWorkspace).not_to have_received(:coding_reset_status)
-    expect(JobCodingMode::CancelTakeover).not_to have_received(:call)
     expect(chat_session.reload.coding_checkout_branch).to eq("syrus/job-42")
     expect(job.reload).to be_coding
     expect(job.linked_chat_id).to eq(chat_session.id)
@@ -129,9 +116,7 @@ RSpec.describe Mcp::Tools::CancelCodingCheckoutTool, full_chat_access: :all do
   end
 
   it "returns service errors without pretending to preserve local work" do
-    allow(ChatWorkspace).to receive(:coding_reset_status).and_return({})
-    allow(JobCodingMode::CancelTakeover).to receive(:call)
-      .and_raise(JobCodingMode::CancelTakeover::Error, "No active coding checkout for this chat.")
+    chat_session.update!(coding_checkout_branch: nil)
 
     response = call_tool
 
