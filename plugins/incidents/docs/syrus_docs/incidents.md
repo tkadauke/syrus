@@ -311,6 +311,8 @@ Trim the excerpt, verify the destination and audience, then attach it.
 Only the excerpt is copied.
 
 Responders can link multiple contributing changes and one primary Job.
+If the primary Job was deleted, link a new primary to retire the old link
+with its attribution intact. A private Job still occupies the primary slot.
 Mark each cause suspected or confirmed. Use **Investigation** for the Job
 that examined a problem. To correct a relationship, unlink it and add the
 new one. Unlinking preserves attribution and leaves the target unchanged.
@@ -324,6 +326,7 @@ and a colon, for example `12:app/main.rb`. External and log URLs must use
 HTTP or HTTPS. All incident readers can see these addresses. Never include
 credentials. Syrus does not fetch external previews.
 
+Opening a linked failure loads it even after it leaves the recent history list.
 Link each confirmed failure separately. Select **Show recovery time** to
 display its closure time when the monitor recovers. Acknowledgement and
 recovery leave incident decisions to the responders. From a planned event,

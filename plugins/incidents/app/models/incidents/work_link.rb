@@ -15,8 +15,8 @@ module Incidents
       "incident" => %w[duplicate_of recurred_from related_to occurred_during]
     }.transform_values { |values| values + [ "evidence" ] }.freeze
 
-    def self.for_target(type, ref)
-      active.where(target_type: type, target_key: Digest::SHA256.hexdigest(ref))
+    def self.for_target(type, refs)
+      active.where(target_type: type, target_key: Array(refs).map { |ref| Digest::SHA256.hexdigest(ref) })
     end
   end
 end

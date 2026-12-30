@@ -523,6 +523,8 @@ causes, identify a primary Job and connect investigations, fixes and
 prevention work. Link several failures to one incident and optionally show
 when each monitor recovered. Recovery never resolves the incident.
 Readers see linked targets and backlinks only while they have access.
+Responders can replace a deleted primary Job. Opening a linked Failure
+shows it even after it leaves the monitor’s recent history.
 External URLs are shared with the incident audience. From an L4 exercise,
 file real impact as a separate linked incident with its own start time.
 
