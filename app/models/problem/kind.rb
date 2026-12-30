@@ -231,6 +231,8 @@ class Problem
                 label: "Coworker memory persistence failed"),
       Entry.new(origin: :declared_only, code: "validation_or_user_error", scope: :run, retryable: false,
                 default_remediation: :escalate),
+      Entry.new(origin: :any_run, code: "syrus_defect", scope: :run, retryable: false,
+                default_remediation: :retry_step, label: "Syrus code defect"),
       Entry.new(origin: :any_run, code: "application_error", scope: :run, retryable: false,
                 default_remediation: :escalate,
                 issue_kinds: %w[repeated_failure_circuit_open]),

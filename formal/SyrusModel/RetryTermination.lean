@@ -172,8 +172,11 @@ def classificationSkip {C : Type} [DecidableEq C] (attempt fresh : C) : Option E
 
 /-- `AutoRetryJob#skip_if_default_provider_changed`: the only writer of
     "default provider changed". -/
-def providerSkip {P : Type} [DecidableEq P] (attempt desired : P) : Option Exempt :=
-  if desired = attempt then none else some .defaultProviderChanged
+def providerSkip {P : Type} [DecidableEq P] (attempt desired : P) (switching : Bool := false) : Option Exempt :=
+  if switching || desired = attempt then none else some .defaultProviderChanged
+
+theorem explicit_switch_keeps_route {P : Type} [DecidableEq P] (attempt desired : P) :
+    providerSkip attempt desired true = none := by simp [providerSkip]
 
 theorem fixed_classification_no_change_skip {C : Type} [DecidableEq C] (c : C) :
     classificationSkip c c = none := by simp [classificationSkip]

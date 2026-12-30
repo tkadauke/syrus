@@ -10,7 +10,7 @@ class AutoRetryAttempt < ApplicationRecord
   # skip exactly the attempts the train is now waiting on.
   PRESERVED_MERGE_TRAIN_RETRY_KIND = "preserved_merge_train".freeze
 
-  RETRY_KINDS = %w[ failed_step resume_failed_step retry_workflow preserved_merge_train retry_from_source rerun_graders switch_provider fresh_session rebuild_train ].freeze
+  RETRY_KINDS = %w[ failed_step resume_failed_step retry_workflow preserved_merge_train retry_from_source rerun_graders switch_provider switch_provider_step deploy_fix fresh_session rebuild_train ].freeze
 
   WORKER_DIED_CLASSIFICATION = "worker_died"
   # The worker lacked a system dependency the step needs; the retry runs on
