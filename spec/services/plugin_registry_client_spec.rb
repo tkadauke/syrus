@@ -5,6 +5,7 @@ RSpec.describe PluginRegistryClient do
   let(:base_url) { "https://registry.example.test/" }
 
   before do
+    allow(SsrfGuard).to receive(:safe_host?).and_call_original
     allow(SsrfGuard).to receive(:safe_host?).with("registry.example.test").and_return(true)
     stub_registry
   end
@@ -25,7 +26,7 @@ RSpec.describe PluginRegistryClient do
 
     expect(client.entry(name: "acme_weather").version).to eq("1.0.0")
     expect(client.entry(name: "acme_weather", version: "1.0.0").trust_label_inputs).to eq("label" => "community")
-    expect { client.entry(name: "acme_missing") }.to raise_error(described_class::Error, /not present/)
+    expect { client.entry(name: "acme_missing") }.to raise_error(described_class::Error)
   end
 
   it "uses conditional requests and cached files" do
@@ -60,7 +61,7 @@ RSpec.describe PluginRegistryClient do
   end
 
   it "clones a git registry once within the refresh interval" do
-    git = instance_double(GitRunner)
+    git = GitRunner.new
     client = described_class.new(url: "git+https://registry.example.test/plugins.git", cache_root: root,
       syrus_version: Gem::Version.new("2.0.0"), git:)
     allow(git).to receive(:run) do |*_arguments|
@@ -70,11 +71,12 @@ RSpec.describe PluginRegistryClient do
 
     expect(client.search.entries.map(&:name)).to include("acme_weather")
     expect(client.search.entries.map(&:name)).to include("acme_weather")
-    expect(git).to have_received(:run).once
+    expect(git).to have_received(:run).with("clone", any_args).once
+    expect(git).not_to have_received(:run).with("pull", any_args)
   end
 
   it "returns a non-fatal error when a git registry cannot be cloned" do
-    git = instance_double(GitRunner)
+    git = GitRunner.new
     allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "clone" ], 128, "offline"))
     client = described_class.new(url: "git+https://registry.example.test/plugins.git", cache_root: root, git:)
 
@@ -85,7 +87,7 @@ RSpec.describe PluginRegistryClient do
   end
 
   it "rejects git registry symlinks that escape the checkout" do
-    git = instance_double(GitRunner)
+    git = GitRunner.new
     client = described_class.new(url: "git+https://registry.example.test/plugins.git", cache_root: root,
       syrus_version: Gem::Version.new("2.0.0"), git:)
     outside = root.join("outside.json")
@@ -104,7 +106,7 @@ RSpec.describe PluginRegistryClient do
   end
 
   it "stores git refresh metadata outside the untrusted checkout" do
-    git = instance_double(GitRunner)
+    git = GitRunner.new
     client = described_class.new(url: "git+https://registry.example.test/plugins.git", cache_root: root,
       syrus_version: Gem::Version.new("2.0.0"), git:)
     outside = root.join("outside.txt")

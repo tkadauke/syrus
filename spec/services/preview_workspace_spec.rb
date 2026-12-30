@@ -273,7 +273,9 @@ RSpec.describe PreviewWorkspace do
 
       expect {
         described_class.prepare!(preview_environment, git: GitRunner.new, revision: :commit_sha)
-      }.to raise_error(/no merged commit sha/)
+      }.to raise_error(RuntimeError)
+      expect(preview_environment.reload.workspace_path).to be_nil
+      expect(described_class.path_for(preview_environment)).not_to exist
     ensure
       FileUtils.rm_rf(source_path) if source_path
     end

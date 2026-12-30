@@ -93,7 +93,22 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
     stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => content })
   end
 
+  let(:github) { "https://api.github.com/repos/#{repository.slug}" }
+
+  def stub_member_cleanup(job, state: "open", comment_status: 201)
+    stub_request(:post, "#{github}/issues/#{job.pr_number}/comments").to_return(status: comment_status)
+    stub_request(:patch, "#{github}/pulls/#{job.pr_number}").to_return(status: 200)
+    stub_request(:get, "#{github}/issues/#{job.issue_number}")
+      .to_return(body: { state: state }.to_json, headers: { "Content-Type" => "application/json" })
+    stub_request(:post, "#{github}/issues/#{job.issue_number}/comments").to_return(status: 201)
+    stub_request(:patch, "#{github}/issues/#{job.issue_number}").to_return(status: 200)
+  end
+
   describe "#call" do
+    before do
+      stub_request(:delete, %r{https://api.github.com/repos/acme/widgets/git/refs/heads/}).to_return(status: 204)
+    end
+
     around do |example|
       previous = described_class.multisect_evaluator
       described_class.multisect_evaluator = nil
@@ -110,13 +125,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       a = member_job(issue_number: 1)
       train = build_train([ a ])
       workflow = build_workflow(train, a, failure_reason: "merge_train: some genuine failure")
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
 
       described_class.call(workflow: workflow)
 
-      expect(client).to have_received(:delete_branch).with(repository.slug, train.integration_branch)
+      expect(WebMock).to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}").at_least_once
     end
 
     # Regression: the dispatcher fails a train it cannot place before any
@@ -131,7 +143,6 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       reason = "no_capable_worker: no live worker can run merge_train_assemble (requires {\"os\":[\"linux\"]})"
       workflow = build_workflow(train, b, failure_reason: reason)
       workflow.set_artifact!(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT, LandingFailureCode::NO_CAPABLE_WORKER)
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, delete_branch: true))
 
       described_class.call(workflow: workflow)
 
@@ -151,7 +162,6 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       workflow = build_workflow(train, b, state: "cancelled")
       b.update_columns(state: "closed", closure_reason: "pr_merged")
       workflow.set_artifact!("cancelled_reason", "job_closed")
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, delete_branch: true))
 
       described_class.call(workflow: workflow, cancelled: true)
 
@@ -164,7 +174,6 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       a = member_job(issue_number: 1)
       train = build_train([ a ])
       workflow = build_workflow(train, a, state: "cancelled", failure_reason: "merge_train: some genuine failure")
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, delete_branch: true))
 
       described_class.call(workflow: workflow, cancelled: true)
 
@@ -175,12 +184,11 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       a = member_job(issue_number: 1)
       train = build_train([ a ])
       workflow = build_workflow(train, a, failure_reason: "merge_train: some genuine failure")
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_raise(Octokit::Error.new)
+      deletion = stub_request(:delete, "#{github}/git/refs/heads/#{train.integration_branch}").to_return(status: 403)
 
       described_class.call(workflow: workflow)
 
+      expect(deletion).to have_been_requested
       expect(a.reload.state).to eq("implemented")
       expect(train.reload.state).to eq("failed")
     end
@@ -665,12 +673,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
           "attributed_member" => MergeTrainMultisect.member_payload(train.members.find_by!(job: a))
         }
       )
-      expect(LandingFailureHandler).not_to receive(:call)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      expect(client).not_to receive(:delete_branch)
-
       described_class.call(workflow: workflow)
+
+      expect(WebMock).not_to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}")
+      expect([ a.reload, b.reload ].map(&:landing_failure_code)).to all(be_nil)
 
       expect(train.reload).not_to be_terminal
       expect(train.members.reload.map(&:state)).not_to include("failed")
@@ -691,13 +697,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
         reason: "The worker or agent process disappeared while the run was active.",
         classified_at: Time.current
       )
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch)
 
       described_class.call(workflow: workflow)
 
-      expect(client).not_to have_received(:delete_branch)
+      expect(WebMock).not_to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}")
       expect(train.reload).not_to be_terminal
       expect(train.members.first.reload.state).not_to eq("failed")
       expect(a.reload).to be_landing
@@ -721,13 +724,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       repair = Step.create!(workflow: workflow, kind: "landing_fix", state: "succeeded", position: 1)
       Run.create!(job: a, step: repair, trigger_kind: "merge_train", state: "succeeded",
         base_sha: "oldint122", head_sha: "oldint123")
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch)
 
       described_class.call(workflow: workflow)
 
-      expect(client).not_to have_received(:delete_branch)
+      expect(WebMock).not_to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}")
       expect(a.reload.state).to eq("approved")
       expect(train.reload.state).to eq("failed")
     end
@@ -744,13 +744,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
         run: run, classification: "grader_failure", retryable: false, confidence: 0.9,
         reason: "required graders failed", classified_at: Time.current
       )
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
 
       described_class.call(workflow: workflow)
 
-      expect(client).to have_received(:delete_branch).with(repository.slug, train.integration_branch)
+      expect(WebMock).to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}").at_least_once
       expect(train.reload).to be_terminal
       expect(train.members.first.reload.state).to eq("failed")
     end
@@ -773,13 +770,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
         agent_outcome: "grader_failure")
       RunFailureClassification.create!(run: failed_run, classification: "grader_failure", retryable: false,
         classified_at: Time.current)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
 
       described_class.call(workflow: workflow)
 
-      expect(client).not_to have_received(:delete_branch)
+      expect(WebMock).not_to have_requested(:delete, "#{github}/git/refs/heads/#{train.integration_branch}")
       expect(train.reload.state).to eq("failed")
     end
 
@@ -831,13 +825,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       LandedCommit.create!(landable: a, sha: "a-landed-1", kind: "implementation", position: 0)
       # `b` never got its build-time commits recorded for this attempt --
       # genuinely not landed, and must still be reverted.
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
-      allow(client).to receive(:add_issue_comment)
-      allow(client).to receive(:close_pull_request)
-      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
-      allow(client).to receive(:close_issue)
+      stub_member_cleanup(a)
 
       described_class.call(workflow: workflow)
 
@@ -863,20 +851,16 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       workflow = build_workflow(train, a, failure_reason: "merge_train: reconcile_members! crashed")
       LandedCommit.create!(landable: epic, sha: "trainsha321", kind: "integration_merge", position: 0)
       LandedCommit.create!(landable: a, sha: "a-landed-1", kind: "implementation", position: 0)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
-      allow(client).to receive(:add_issue_comment)
-      allow(client).to receive(:close_pull_request)
-      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
-      allow(client).to receive(:close_issue)
+      stub_member_cleanup(a)
 
       described_class.call(workflow: workflow)
 
-      expect(client).to have_received(:add_issue_comment)
-        .with(repository.slug, a.pr_number, a_string_including("Landed via", a.slug))
-      expect(client).to have_received(:close_pull_request).with(repository.slug, a.pr_number)
-      expect(client).to have_received(:close_issue).with(repository.slug, a.issue_number)
+      expect(WebMock).to have_requested(:post, "#{github}/issues/#{a.pr_number}/comments").with { |request|
+        body = JSON.parse(request.body).fetch("body")
+        body.include?("Landed via") && body.include?(a.slug)
+      }.at_least_once
+      expect(WebMock).to have_requested(:patch, "#{github}/pulls/#{a.pr_number}").with(body: hash_including(state: "closed"))
+      expect(WebMock).to have_requested(:patch, "#{github}/issues/#{a.issue_number}").with(body: hash_including(state: "closed"))
       expect(a.reload).to be_closed
       expect(a.closure_reason).to eq("pr_merged")
     end
@@ -892,17 +876,15 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       workflow = build_workflow(train, a, failure_reason: "merge_train: reconcile_members! crashed")
       LandedCommit.create!(landable: epic, sha: "trainsha987", kind: "integration_merge", position: 0)
       LandedCommit.create!(landable: a, sha: "a-landed-1", kind: "implementation", position: 0)
-      client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
-      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
-      allow(StackChildPullRequestRetargeter).to receive(:call)
+      stub_member_cleanup(a, state: "closed")
+      child = member_job(issue_number: 2, state: "implemented")
+      child.update!(parent_job: a)
+      stub_request(:patch, "#{github}/pulls/#{child.pr_number}").to_return(status: 200)
 
       described_class.call(workflow: workflow)
 
-      expect(StackChildPullRequestRetargeter).to have_received(:call)
-        .with(hash_including(client: client, parent: a, base: train.base_branch))
-      expect(client).to have_received(:delete_branch).with(repository.slug, "syrus/issue-1")
+      expect(WebMock).to have_requested(:patch, "#{github}/pulls/#{child.pr_number}").with(body: hash_including(base: train.base_branch))
+      expect(WebMock).to have_requested(:delete, "#{github}/git/refs/heads/#{a.branch_name}")
       expect(a.reload.branch_deleted_at).to be_present
     end
 
@@ -915,12 +897,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       workflow = build_workflow(train, a, failure_reason: "merge_train: reconcile_members! crashed")
       LandedCommit.create!(landable: epic, sha: "trainsha654", kind: "integration_merge", position: 0)
       LandedCommit.create!(landable: a, sha: "a-landed-1", kind: "implementation", position: 0)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).and_return(client)
-      allow(client).to receive(:delete_branch).and_return(true)
-      allow(client).to receive(:add_issue_comment).and_raise(Octokit::Error.new)
-      allow(client).to receive(:close_pull_request)
-      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
+      stub_member_cleanup(a, state: "closed", comment_status: 403)
 
       expect { described_class.call(workflow: workflow) }.not_to raise_error
 

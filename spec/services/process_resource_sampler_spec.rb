@@ -20,14 +20,15 @@ RSpec.describe ProcessResourceSampler do
   it "still defers to the platform when reading the real /proc" do
     sampler = described_class.new(pid: Process.pid, pgid: Process.pid)
 
-    expect(sampler.send(:proc_filesystem_available?)).to eq(RUBY_PLATFORM.include?("linux"))
+    expect(sampler.payload.key?("unavailable_reason")).to eq(!RUBY_PLATFORM.include?("linux"))
   end
 
   it "retains counters for processes that exit between samples" do
     Dir.mktmpdir do |proc_root|
       sampler = described_class.new(pid: 10, pgid: 10, proc_root: proc_root)
-      allow(sampler).to receive(:clock_ticks).and_return(100)
-      allow(sampler).to receive(:page_size).and_return(4096)
+      allow(Etc).to receive(:sysconf).and_call_original
+      allow(Etc).to receive(:sysconf).with(Etc::SC_CLK_TCK).and_return(100)
+      allow(Etc).to receive(:sysconf).with(Etc::SC_PAGESIZE).and_return(4096)
       write_process(proc_root, pid: 10, pgid: 10, cpu_ticks: 100, read_bytes: 100, write_bytes: 200)
       sampler.sample!
 
@@ -49,8 +50,9 @@ RSpec.describe ProcessResourceSampler do
   it "never reports negative cumulative deltas" do
     Dir.mktmpdir do |proc_root|
       sampler = described_class.new(pid: 10, pgid: 10, proc_root: proc_root)
-      allow(sampler).to receive(:clock_ticks).and_return(100)
-      allow(sampler).to receive(:page_size).and_return(4096)
+      allow(Etc).to receive(:sysconf).and_call_original
+      allow(Etc).to receive(:sysconf).with(Etc::SC_CLK_TCK).and_return(100)
+      allow(Etc).to receive(:sysconf).with(Etc::SC_PAGESIZE).and_return(4096)
       write_process(proc_root, pid: 10, pgid: 10, cpu_ticks: 100, read_bytes: 100, write_bytes: 100)
       write_process(proc_root, pid: 11, pgid: 10, cpu_ticks: 100, read_bytes: 100, write_bytes: 100)
       sampler.sample!
@@ -64,8 +66,9 @@ RSpec.describe ProcessResourceSampler do
   it "includes CPU from children that start and are reaped between samples" do
     Dir.mktmpdir do |proc_root|
       sampler = described_class.new(pid: 10, pgid: 10, proc_root: proc_root)
-      allow(sampler).to receive(:clock_ticks).and_return(100)
-      allow(sampler).to receive(:page_size).and_return(4096)
+      allow(Etc).to receive(:sysconf).and_call_original
+      allow(Etc).to receive(:sysconf).with(Etc::SC_CLK_TCK).and_return(100)
+      allow(Etc).to receive(:sysconf).with(Etc::SC_PAGESIZE).and_return(4096)
       write_process(proc_root, pid: 10, pgid: 10, cpu_ticks: 100, read_bytes: 100, write_bytes: 100)
       sampler.sample!
       write_process(
@@ -86,8 +89,9 @@ RSpec.describe ProcessResourceSampler do
   it "lowers confidence when the entire process group has exited" do
     Dir.mktmpdir do |proc_root|
       sampler = described_class.new(pid: 10, pgid: 10, proc_root: proc_root)
-      allow(sampler).to receive(:clock_ticks).and_return(100)
-      allow(sampler).to receive(:page_size).and_return(4096)
+      allow(Etc).to receive(:sysconf).and_call_original
+      allow(Etc).to receive(:sysconf).with(Etc::SC_CLK_TCK).and_return(100)
+      allow(Etc).to receive(:sysconf).with(Etc::SC_PAGESIZE).and_return(4096)
       write_process(proc_root, pid: 10, pgid: 10, cpu_ticks: 100, read_bytes: 100, write_bytes: 100)
       sampler.sample!
       sampler.sample!

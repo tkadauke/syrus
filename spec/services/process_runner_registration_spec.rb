@@ -1,7 +1,7 @@
 require "rails_helper"
 require "tmpdir"
 
-# ProcessRunner's SpawnedProcess row, in isolation from spawning anything. The
+# ProcessRunner's SpawnedProcess row for a minimal command. The
 # row is observability -- the supervisor reads it to reap strays, the admin UI
 # reads it to show what is running -- so what matters here is that asking for
 # it, or failing to get it, never decides whether a subprocess may run.
@@ -22,7 +22,9 @@ RSpec.describe ProcessRunner, "spawned process registration" do
   end
 
   def register(**overrides)
-    runner(**overrides).send(:register_spawned_process)
+    result = runner(**overrides).run
+    expect(result).to be_success
+    SpawnedProcess.find(result.spawned_process_id) if result.spawned_process_id
   end
 
   it "records a tracked spawn" do

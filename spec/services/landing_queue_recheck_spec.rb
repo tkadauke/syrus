@@ -1,5 +1,4 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe LandingQueueRecheck do
   let(:user) { Factories.user(github_token: "ghp_test") }
@@ -11,26 +10,19 @@ RSpec.describe LandingQueueRecheck do
     j.update_columns(state: "approved", approved_at: Time.current, approved_via: "operator")
     j
   end
-  let(:client) { instance_double(GithubClient) }
-
-  def pr
-    repo = OpenStruct.new(full_name: "acme/widgets")
-    OpenStruct.new(
-      merged: false,
-      state: "open",
-      mergeable: true,
-      mergeable_state: "clean",
-      head: OpenStruct.new(repo: repo, sha: head_sha),
-      base: OpenStruct.new(repo: repo, ref: "main", sha: base_sha)
-    )
-  end
 
   before do
-    job # force creation (reads .syrus.yml through the default fake provider) before any test overrides the provider chain
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:pull_request).and_return(pr)
-    allow(client).to receive(:check_runs_detail_for).and_return(
-      pending?: false, any_failed?: false, all_passed?: true, failed_checks: [], completed_checks: []
+    job
+    repo = { full_name: repository.slug }
+    headers = { "Content-Type" => "application/json" }
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/#{job.pr_number}").to_return(
+      headers: headers, body: {
+        merged: false, state: "open", mergeable: true, mergeable_state: "clean",
+        head: { repo: repo, sha: head_sha }, base: { repo: repo, ref: "main", sha: base_sha }
+      }.to_json
+    )
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/commits/#{head_sha}/check-runs").to_return(
+      headers: headers, body: { check_runs: [ { name: "test", status: "completed", conclusion: "success" } ] }.to_json
     )
     allow(LandingQueueProcessor).to receive(:refresh_snapshot!).and_return([])
     allow(LandingQueueProcessorJob).to receive(:perform_later)
@@ -50,7 +42,7 @@ RSpec.describe LandingQueueRecheck do
     it "falls back to the bare clone when no provider supports divergence" do
       # FakeRepositoryContentProvider (the spec-wide default) does not
       # implement #divergence, so the chain raises Unsupported.
-      fake_clone = instance_double(RepositoryBareClone)
+      fake_clone = RepositoryBareClone.new(repository)
       allow(RepositoryBareClone).to receive(:new).and_return(fake_clone)
       allow(fake_clone).to receive(:sync!)
       allow(fake_clone).to receive(:commits_behind).with(head_sha: head_sha, base_sha: base_sha).and_return(6)

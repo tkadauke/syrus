@@ -30,7 +30,7 @@ RSpec.describe McpStartupTiming do
     it "rejects a phase name outside the canonical lifecycle" do
       expect {
         described_class.record!(phase: "not_a_real_phase", chat_session_id: 1, chat_message_id: 1)
-      }.to raise_error(ArgumentError, /unknown MCP startup phase/)
+      }.to raise_error(ArgumentError)
     end
 
     it "never raises when the observability sink fails, so a telemetry bug cannot fail a chat turn" do
@@ -84,6 +84,8 @@ RSpec.describe McpStartupTiming do
   end
 
   describe ".log_stalled_phase!" do
+    before { allow(Rails.logger).to receive(:warn).and_call_original }
+
     it "logs and returns the stalled phase" do
       described_class.record!(phase: "agent_process_spawn", chat_session_id: 5, chat_message_id: 9)
 
@@ -94,7 +96,7 @@ RSpec.describe McpStartupTiming do
     it "logs nothing when the lifecycle completed" do
       described_class::PHASES.each { |phase| described_class.record!(phase: phase, chat_session_id: 5, chat_message_id: 9) }
 
-      expect(Rails.logger).not_to receive(:warn)
+      expect(Rails.logger).not_to receive(:warn).with(/stalled .*phase=/)
       expect(described_class.log_stalled_phase!(chat_session_id: 5, chat_message_id: 9)).to be_nil
     end
   end

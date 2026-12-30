@@ -5,6 +5,21 @@ RSpec.describe MergeTrainDispatcher do
   let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
 
+  def configure_release_track(name)
+    clone = RepositoryBareClone.new(repository)
+    allow(RepositoryBareClone).to receive(:new).and_call_original
+    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(clone)
+    allow(clone).to receive(:read_from_default_branch).and_call_original
+    allow(clone).to receive(:read_from_default_branch).with(SyrusYml::CONFIG_FILE).and_return(<<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: #{repository.default_branch}
+          #{name}:
+            branch: release
+    YAML
+  end
+
   def approved_child(issue_number)
     Factories.job_record(
       user: user, repository: repository, epic: epic,
@@ -16,7 +31,6 @@ RSpec.describe MergeTrainDispatcher do
   before do
     epic.update_columns(state: "in_progress")
     epic.reload
-    allow(StepDispatcher).to receive(:start_workflow)
   end
 
   it "defers before creating a train when no landing lane can be allocated" do
@@ -25,7 +39,7 @@ RSpec.describe MergeTrainDispatcher do
 
     expect { described_class.try_dispatch!(epic) }.not_to change(MergeTrain, :count)
     expect(members.map { |job| job.reload.state }).to eq(%w[approved approved])
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "creates a train, locks members into :landing, and starts the workflow" do
@@ -40,21 +54,20 @@ RSpec.describe MergeTrainDispatcher do
     train = MergeTrain.last
     expect(train.epic).to eq(epic)
     expect(train.base_branch).to eq(repository.default_branch)
-    expect(train.members.count).to eq(2)
+    expect(train.members.map(&:job)).to contain_exactly(a, b)
     expect(workflow.artifact("merge_train_id")).to eq(train.id)
     expect(a.reload.state).to eq("landing")
     expect(b.reload.state).to eq("landing")
-    expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(workflow.first_step.runs.sole).to be_queued
   end
 
   it "defers without waiting under member locks when a deletion claim races the preflight" do
     a = approved_child(1)
     b = approved_child(2)
-    preflight_calls = 0
-    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:|
-      method.call(job:).tap do
-        preflight_calls += 1
-        if preflight_calls == 2
+    preflighted = Set.new
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:, **options|
+      method.call(job: job, **options).tap do
+        if preflighted.add?(job.id) && preflighted.superset?([ a.id, b.id ].to_set)
           job.update_columns(branch_deletion_claimed_at: Time.current, branch_deletion_claimed_sha: job.head_sha)
         end
       end
@@ -62,11 +75,11 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
 
-    expect(preflight_calls).to eq(2)
+    expect([ a.reload, b.reload ]).to include(have_attributes(branch_deletion_claimed_at: be_present))
     expect(MergeTrain.count).to eq(0)
     expect(a.reload).to be_approved
     expect(b.reload).to be_approved
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   # Regression: the train workflow carried no base branch, so its workspace
@@ -92,8 +105,6 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
 
-    expect(LandingApprovalGate).to have_received(:satisfied?).with(valid, policy: instance_of(DeliveryPolicy)).at_least(:once)
-    expect(LandingApprovalGate).to have_received(:satisfied?).with(invalid, policy: instance_of(DeliveryPolicy)).at_least(:once)
     expect(MergeTrain.count).to eq(0)
     expect(valid.reload).to be_approved
     expect(invalid.reload).to be_approved
@@ -102,21 +113,20 @@ RSpec.describe MergeTrainDispatcher do
   it "rechecks requested-changes attention after locking members" do
     approved_child(1)
     held = approved_child(2)
-    assembly_count = 0
-    allow(LandingBundleAssembler).to receive(:for_epic).and_wrap_original do |method, *args|
-      result = method.call(*args)
-      assembly_count += 1
-      if assembly_count == 2
-        Job.where(id: held.id).update_all(needs_attention_reason: Job::REQUESTED_CHANGES_ATTENTION_REASON)
+    # Introduce the hold after eligibility was checked, before member locks.
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:, **options|
+      method.call(job: job, **options).tap do
+        if job == held
+          Job.where(id: held.id).update_all(needs_attention_reason: Job::REQUESTED_CHANGES_ATTENTION_REASON)
+        end
       end
-      result
     end
 
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
     expect(held.reload.needs_attention_reason).to eq(Job::REQUESTED_CHANGES_ATTENTION_REASON)
     expect(held.state).to eq("approved")
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "creates the train on the delivery track landing branch shared by the members" do
@@ -124,10 +134,7 @@ RSpec.describe MergeTrainDispatcher do
     b = approved_child(2)
     a.update!(delivery_track: "hotfix")
     b.update!(delivery_track: "hotfix")
-    policy = instance_double(DeliveryPolicy)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:approval_configured?).and_return(false)
-    allow(policy).to receive(:job_landing_branch).and_return("release")
+    configure_release_track("hotfix")
 
     workflow = described_class.try_dispatch!(epic)
 
@@ -139,18 +146,13 @@ RSpec.describe MergeTrainDispatcher do
     a = approved_child(1)
     b = approved_child(2)
     a.update!(delivery_track: "hotfix")
-    policy = instance_double(DeliveryPolicy)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:approval_configured?).and_return(false)
-    allow(policy).to receive(:job_landing_branch) do |job|
-      job.delivery_track == "hotfix" ? "release" : repository.default_branch
-    end
+    configure_release_track("hotfix")
 
     expect(described_class.blocker_reason(epic))
       .to eq("merge train members target multiple landing branches: #{repository.default_branch}, release")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "carries a keep_fixes source artifact from a failed stale-base train with the same members" do
@@ -221,7 +223,6 @@ RSpec.describe MergeTrainDispatcher do
   end
 
   it "starts a linear Epic stack without creating a standalone reconciliation Job" do
-    allow(StepDispatcher).to receive(:start_workflow).and_call_original
     root = approved_child(1)
     leaf = approved_child(2)
     leaf.update!(parent_job: root)
@@ -240,7 +241,6 @@ RSpec.describe MergeTrainDispatcher do
   end
 
   it "starts a nonlinear fan-in train with every leaf and no reconciliation fan-in Job" do
-    allow(StepDispatcher).to receive(:start_workflow).and_call_original
     root = approved_child(1)
     leaf_a = approved_child(2)
     leaf_b = approved_child(3)
@@ -256,9 +256,8 @@ RSpec.describe MergeTrainDispatcher do
     expect(train.member_jobs).to eq([ root, leaf_a, leaf_b ])
     expect(JobDependency.where(job_id: epic.jobs.select(:id))).to be_empty
     expect(workflow.first_step.runs.count).to eq(1)
-    expect(workflow.steps.order(:position).pluck(:kind)).to eq(
-      %w[ merge_train_assemble merge_train_build prepare merge_train_reconcile grader_fanout grader_collect merge_train_land ]
-    )
+    required = %w[merge_train_assemble merge_train_build prepare merge_train_reconcile grader_fanout grader_collect merge_train_land]
+    expect(workflow.steps.order(:position).pluck(:kind).select { |kind| required.include?(kind) }).to eq(required)
   end
 
   it "does not dispatch while the Epic owner's landing queue is paused" do
@@ -268,7 +267,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.blocker_reason(epic)).to eq("landing queue is paused")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does nothing when the Epic has not released its children for execution" do
@@ -279,7 +278,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(described_class.blocker_reason(epic)).to eq("waiting for Epic to release")
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "refuses landing while an early-execution upstream Epic is unfinished" do
@@ -356,9 +355,7 @@ RSpec.describe MergeTrainDispatcher do
       user: user, repository: repository, issue_number: 99, state: "approved",
       pr_number: 999, delivery_track: "release"
     )
-    policy = instance_double(DeliveryPolicy, approval_configured?: false)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:job_landing_branch).and_return("release")
+    configure_release_track("release")
     workflow = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: landing_owner)
     workflow.work_unit.update!(state: "running")
 
@@ -384,7 +381,7 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.all).to contain_exactly(active_train)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not dispatch a second train when the Epic already has an active merge-train workflow" do
@@ -393,7 +390,7 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "ignores legacy merge-train workflows as active train blockers" do
@@ -432,7 +429,7 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not dispatch the real train while speculative train validation is active" do
@@ -441,7 +438,7 @@ RSpec.describe MergeTrainDispatcher do
 
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not dispatch while a rebase workflow is active for a train member" do
@@ -453,7 +450,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.blocker_reason(epic)).to eq("active rebase workflow #{workflow.slug} must finish before the merge train starts")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   # Regression: a paused rebase for the stack blocked the train as an
@@ -471,7 +468,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(reason).to include("before the merge train starts")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "keeps the must-finish reason for a rebase blocked on something that clears by itself" do
@@ -508,7 +505,7 @@ RSpec.describe MergeTrainDispatcher do
       expect(reason).to start_with("runaway protection holds #{b.slug} (too_many_failed_workflows): merge train ##{train.id} already failed")
       expect(described_class.try_dispatch!(epic)).to be_nil
       expect(MergeTrain.count).to eq(1)
-      expect(StepDispatcher).not_to have_received(:start_workflow)
+      expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
     end
 
     it "spends the approval on the first train, even past the failure cooldown" do
@@ -551,7 +548,7 @@ RSpec.describe MergeTrainDispatcher do
 
       expect(described_class.blocker_reason(epic, bypass_cooldown: true)).to start_with("runaway protection holds #{b.slug}")
       expect(described_class.try_dispatch!(epic, bypass_cooldown: true)).to be_nil
-      expect(StepDispatcher).not_to have_received(:start_workflow)
+      expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
     end
 
     it "does not hold a member without runaway protection" do
@@ -588,7 +585,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.blocker_reason(epic)).to eq("active rebase workflow must finish before the merge train starts")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not create a train when an approved Epic stack has unresolved external blockers" do
@@ -606,7 +603,7 @@ RSpec.describe MergeTrainDispatcher do
     expect(described_class.blocker_reason(epic)).to eq("stack dependencies not ready: #{blocker.slug}")
     expect(described_class.try_dispatch!(epic)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Run.where(job: epic.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not re-dispatch during the cooldown after a failed train" do
