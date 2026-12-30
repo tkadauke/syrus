@@ -110,7 +110,6 @@ RSpec.describe "Data Invariants application", type: :request do
       scope_type: "instance", created_by: admin, payload: "private", allowed_tools: [ "other_tool" ])
     scheduled = scheduled_rule("postgresql", credential)
     url = "#{api}/rules/#{scheduled.id}/schedule"
-    expect(CredentialStore::Broker).not_to receive(:with_credential_payload)
 
     post url, params: { interval_seconds: 1 }, as: :json
     expect(response).to have_http_status(:not_found)
@@ -125,6 +124,7 @@ RSpec.describe "Data Invariants application", type: :request do
     post url, params: { interval_seconds: 1 }, as: :json
     expect(response).to have_http_status(:not_found)
     expect(scheduled.reload.interval_seconds).to eq(60)
+    expect(credential.access_events.where(action: "lease")).to be_empty
   end
 
   it "requires the schedule editor's scheduled MySQL grant without leasing a password" do
@@ -133,7 +133,6 @@ RSpec.describe "Data Invariants application", type: :request do
       allowed_tools: [ "mysql_db_browser_admin" ])
     scheduled = scheduled_rule("mysql", credential)
     url = "#{api}/rules/#{scheduled.id}/schedule"
-    expect(CredentialStore::Broker).not_to receive(:with_credential_env)
 
     post url, params: { interval_seconds: 1 }, as: :json
     expect(response).to have_http_status(:not_found)
@@ -143,6 +142,7 @@ RSpec.describe "Data Invariants application", type: :request do
     post url, params: { interval_seconds: 60 }, as: :json
     expect(response).to have_http_status(:ok)
     expect(scheduled.reload.interval_seconds).to eq(60)
+    expect(credential.access_events.where(action: "lease")).to be_empty
   end
 
   it "shows only authorized history with typed bounds and redacted failures" do
@@ -330,7 +330,7 @@ RSpec.describe "Data Invariants application", type: :request do
       post url, params: { name: target.name, connection_id: profile.id, confirm_reset: true }, as: :json
       expect(response).to have_http_status(:ok)
       expect(rule.reload).to be_connection_changed
-      expect(DataInvariants::Database).not_to receive(:for)
+      expect(PG).not_to receive(:connect)
       post "#{api}/rules/#{rule.id}/test", params: { version_id: version.id }, as: :json
       expect(response).to have_http_status(:not_found)
     end
@@ -340,18 +340,26 @@ RSpec.describe "Data Invariants application", type: :request do
       version = activate_fixture(rule)
       second = activate_fixture(other)
       draft = target.rules.create!(name: "Draft")
-      queued = rule.checks.create!(target:, rule_version: version, scheduled_at: Time.current, trigger_kind: "manual")
+      waiting = target.rules.create!(name: "Waiting")
+      waiting_version = activate_fixture(waiting)
+      queued = [ version, waiting_version ].map do |published|
+        published.rule.checks.create!(target:, rule_version: published, scheduled_at: Time.current, trigger_kind: "manual")
+      end
       running = other.checks.create!(target:, rule_version: second, scheduled_at: Time.current, trigger_kind: "manual", state: "running")
       replacement = profile.dup
       replacement.update!(label: "Archive", default_database: "archive")
-      expect(DataInvariants::Check).to receive(:disable_active!).once.and_call_original
-      post url, params: { name: target.name, connection_id: replacement.id, confirm_reset: true }, as: :json
+      metrics = capture_performance_budget do
+        post url, params: { name: target.name, connection_id: replacement.id, confirm_reset: true }, as: :json
+      end
+      # At most one bulk write for each distinct transition, independent of the number of rules.
+      updates = metrics.fetch(:queries).grep(/\AUPDATE .*?data_invariants_checks/i)
+      expect(updates.size).to be <= 2
       expect(response).to have_http_status(:ok)
-      expect([ rule.reload, other.reload ]).to all(be_connection_changed)
+      expect([ rule.reload, other.reload, waiting.reload ]).to all(be_connection_changed)
       expect(draft.reload).not_to be_connection_changed
-      expect(queued.reload).to have_attributes(state: "disabled", finished_at: be_present)
+      expect(queued.map(&:reload)).to all(have_attributes(state: "disabled", finished_at: be_present))
       expect(running.reload).to have_attributes(state: "disabling", finished_at: nil)
-      expect(DataInvariants::Database).not_to receive(:for)
+      expect(PG).not_to receive(:connect)
       post "#{api}/rules/#{rule.id}/test", params: { version_id: version.id }, as: :json
       expect(response).to have_http_status(:not_found)
     end
@@ -437,7 +445,9 @@ RSpec.describe "Data Invariants application", type: :request do
     credential.update!(allowed_surfaces: [ "api" ])
     source = DataInvariants::Database::Source.new("private", 1)
     # Stand in for a read-only server at the driver boundary.
-    database = instance_double(DataInvariants::Database::Postgresql, source_current?: true)
+    database = remote.database(context: Syrus::Host::ToolContext.new(surface: :api, role: nil, user: user))
+    allow(database).to receive(:source_current?).and_return(true)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
     allow(DataInvariants::Database).to receive(:for).with(remote, context: have_attributes(user: user, surface: :api)).and_return(database)
     allow(database).to receive(:authorize_execution!).with(have_attributes(user: user, surface: :api))
     allow(database).to receive(:preview) do |_, binds:, on_plan:, on_columns:, **|

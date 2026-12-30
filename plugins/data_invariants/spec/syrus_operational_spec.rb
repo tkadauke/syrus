@@ -89,7 +89,7 @@ RSpec.describe "Syrus operational rule packs v1" do
   def attempt(at, kind: "implement", provider: "codex", state: "failed", code: nil, flow: nil)
     flow ||= Workflow.create!(job: job, trigger_kind: "initial", state: state, finished_at: at)
     step = Step.create!(workflow: flow, kind: kind, position: flow.steps.count, state: state)
-    run = Run.create!(job: job, step: step, trigger_kind: "initial", state: "skipped")
+    run = Factories.run(job: job, step: step, state: "skipped")
     run.update_columns(state: state, finished_at: at, agent_provider: provider)
     if state == "failed"
       RunDiagnostic.create!(run: run, error_class: "Error", error_message: "failure #{run.id}", problem_code: code)
@@ -128,7 +128,7 @@ RSpec.describe "Syrus operational rule packs v1" do
     RunDiagnostic.find_by!(run: first).destroy!
     30.times do |index|
       rows("retry_storms", []) if index == 29
-      run = Run.create!(job: job, step: first.step, trigger_kind: "initial", state: "skipped")
+      run = Factories.run(job: job, step: first.step, state: "skipped")
       run.update_columns(state: "failed", finished_at: Time.current)
       RunFailureClassification.create!(run: run, classification: "provider_transient", retryable: true, classified_at: Time.current)
     end

@@ -41,7 +41,7 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     end
   end
 
-  def check_search_coverage(manifests, providers)
+  def search_coverage(manifests, providers)
     advertised = providers.flat_map do |owner, source|
       next [] unless source.respond_to?(:search_database_tables)
 
@@ -52,16 +52,18 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
         [ owner, table, ref ] if ref.start_with?("search_")
       end
     end
-    expect(released).to match_array(advertised)
+    [ released, advertised ]
   end
 
   it "matches search releases to all registered indexes and their owners in both directions" do
-    check_search_coverage(manifests, registry.providers_with_owner_for("global_search:source"))
+    released, advertised = search_coverage(manifests, registry.providers_with_owner_for("global_search:source"))
+    expect(released).to match_array(advertised)
   end
 
   it "rejects an orphaned release after an owner's last search source disappears" do
     stale = { "example" => { "tables" => { "old_fts" => "search_example/v1/old_fts" } } }
-    expect { check_search_coverage(stale, []) }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /old_fts/)
+    released, advertised = search_coverage(stale, [])
+    expect(released - advertised).to eq([ %w[example old_fts search_example/v1/old_fts] ])
   end
 
   it "withdraws all contributions when the hosting plugin is disabled" do
@@ -120,8 +122,10 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     allow(DataInvariants::Database::LocalMysql).to receive(:dialect).and_return("mysql")
     allow(DataInvariants::Database::LocalMysql).to receive(:reader).and_return(nil)
     allow_any_instance_of(DataInvariants::Target).to receive(:credential_available?).and_return(true)
-    database = instance_double(DataInvariants::Database::LocalMysql, source_current?: true, authorize_execution!: true)
-    allow(DataInvariants::Database).to receive(:for).and_return(database)
+    database = target.database(context: context)
+    allow(database).to receive_messages(source_current?: true, authorize_execution!: true)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(DataInvariants::Database).to receive(:for).with(target, any_args).and_return(database)
     source = DataInvariants::Database::Source.new("local", 1)
     %i[verify preview].each do |operation|
       allow(database).to receive(operation) do |_, on_columns:, **, &block|
@@ -171,9 +175,9 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     expect(DataInvariants::Scheduler.manual!(rule, user: user).state).to eq("disabled")
     expect { DataInvariants::Scheduler.schedule_due! }.not_to change(DataInvariants::Check, :count)
     expect { activation.activate!(version_id: version.id, operation: "full_reset") }.to raise_error(DataInvariants::RuleActivation::Invalid)
+    expect(database).not_to receive(:scan)
     DataInvariants::CheckJob.perform_now(queued.id)
     expect(queued.reload.state).to eq("disabled")
-    expect(database).to have_received(:scan).twice
     installed.reject! { |plugin| plugin.name == owner }
     expect(completed.reload.rule_version.evaluation.fetch("pack")).to include("id" => pack.id, "checksum" => pack.checksum)
     expect(completed.rule_version.sql).to eq(version.sql)

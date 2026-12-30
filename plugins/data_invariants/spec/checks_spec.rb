@@ -22,7 +22,8 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
     adapter = target.database(context: context)
-    allow(DataInvariants::Database).to receive(:for).and_return(adapter)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(DataInvariants::Database).to receive(:for).with(target, any_args).and_return(adapter)
     # Reuse the driver's two-pass fixture for the activation preview.
     allow(adapter).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
       adapter.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
@@ -125,12 +126,16 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     scheduled = rule.checks.find_by!(trigger_kind: "scheduled")
     expect(scheduled).to have_attributes(user_id: publisher.id, rule_version: candidate)
     expect(scheduled.runtime_usage.fetch("chat_session_id")).to eq(chat.id)
-    expect(DataInvariants::Database).to receive(:for).with(target, context: having_attributes(chat_session: chat, user: publisher))
-      .and_wrap_original do |factory, *args, **options|
-        factory.call(*args, **options).tap { |adapter| allow(adapter).to receive(:with_client).and_yield(client, source) }
-      end
+    # The publishing chat authorizes the read and the scheduled API grant leases it.
+    credential.update_columns(allowed_surfaces: %w[chat api])
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(client).to receive(:set_notice_processor)
+    allow(PG).to receive(:connect).and_yield(client)
     described_class.perform_now(scheduled.id)
     expect(scheduled.reload.state).to eq("completed")
+    leases = credential.access_events.where(action: "lease", tool_name: "database.scheduled_read")
+    expect(leases).not_to be_empty
+    expect(leases).to all(have_attributes(chat_session_id: chat.id, user_id: publisher.id))
   end
 
   it "serves the same lifecycle controls to signed-in administrators" do
@@ -168,23 +173,27 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect { DataInvariants::Callbacks.on_tick }.to change(rule.checks, :count).by(1)
   end
 
-  it "uses only the locked target lookup for scheduling jitter" do
-    reads = []
-    capture = lambda do |*, payload|
-      reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_targets/i)
+  it "adds no target reads for scheduling jitter beyond manual admission" do
+    target_reads = lambda do |&schedule|
+      reads = []
+      capture = lambda do |*, payload|
+        reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_targets/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record", &schedule)
+      reads.size
     end
-    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-      DataInvariants::Scheduler.schedule_due!
-    end
-    expect(reads.size).to eq(1)
-    expect(rule.checks.sole.trigger_kind).to eq("scheduled")
+    baseline = target_reads.call { check }
+    check.cancel!
+    expect(target_reads.call { DataInvariants::Scheduler.schedule_due! }).to be <= baseline
+    expect(rule.checks.where(trigger_kind: "scheduled").sole).to be_present
   end
 
   it "honors cancellation while waiting for replica observations" do
     time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     allow(Process).to receive(:clock_gettime).and_call_original
     allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { time }
-    expect(client).to receive(:block).with(0.25).once do |seconds|
+    allow(client).to receive(:block) do |seconds|
+      expect(seconds).to be_positive.and(be <= DataInvariants::RuntimeBudget::POLL_INTERVAL)
       time += seconds
       DataInvariants::Check.find(check.id).cancel!
       false
@@ -196,22 +205,25 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
   it "batches the latest scheduled checks for rules that are not due" do
     version = rule.current_version
+    DataInvariants::Scheduler.due!(rule)
+    reads = lambda do
+      queries = []
+      capture = lambda do |*, payload|
+        queries << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_(rules|checks)/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect { DataInvariants::Callbacks.on_tick }.not_to have_enqueued_job(described_class)
+      end
+      queries.size
+    end
+    baseline = reads.call
     12.times do |index|
       sibling = target.rules.create!(name: "Sibling #{index}", max_rows: rule.max_rows)
       sibling.versions.build(version.attributes.slice("sql", "number", "evaluation")).save!(context: :publication)
       DataInvariants::RuleActivation.new(sibling, context).activate!(version_id: sibling.current_version.id, operation: "full_reset")
       DataInvariants::Scheduler.due!(sibling).cancel!
     end
-    DataInvariants::Scheduler.due!(rule)
-
-    reads = []
-    capture = lambda do |*, payload|
-      reads << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_(rules|checks)/i)
-    end
-    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-      expect { DataInvariants::Callbacks.on_tick }.not_to have_enqueued_job(described_class)
-    end
-    expect(reads.size).to be <= 4
+    expect(reads.call).to be <= baseline
   end
 
   it "rechecks a shared PostgreSQL grant before committing a resumed page" do
@@ -363,12 +375,13 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     check.start!
     budget = DataInvariants::RuntimeBudget.new(target, check)
     time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    allow(budget).to receive(:now) { time }
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { time }
     expect do
       budget.query(5000) do
         budget.row!(rows.first)
         DataInvariants::Check.find(check.id).cancel!
-        time += 0.3
+        time += DataInvariants::RuntimeBudget::POLL_INTERVAL
         budget.row!(rows.last)
       end
     end.to raise_error(DataInvariants::Database::Rejected)
@@ -535,6 +548,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   it "keeps a jittered check queued until its scheduled time" do
     target.update!(runtime_limits: { jitter_seconds: 1800 })
     rule.update!(interval_seconds: 3600)
+    allow(DataInvariants::Scheduler).to receive(:rand).and_call_original
     allow(DataInvariants::Scheduler).to receive(:rand).with(0..1800).and_return(1800)
     scheduled = DataInvariants::Scheduler.due!(rule)
     [ -1.minute, 1.second, 14.minutes ].each do |offset|

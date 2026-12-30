@@ -48,7 +48,8 @@ RSpec.describe DataInvariants::Keyset do
 
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
-    allow(DataInvariants::Database).to receive(:for).and_return(database)
+    allow(DataInvariants::Database).to receive(:for).and_call_original
+    allow(DataInvariants::Database).to receive(:for).with(target, any_args).and_return(database)
     # Reuse the driver's two-pass fixture for the activation preview.
     allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
       database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
@@ -93,7 +94,10 @@ RSpec.describe DataInvariants::Keyset do
       expect(run_check).to have_attributes(outcome: "violations", pages_completed: 2, rows_processed: 4,
         page_checkpoint: { "key" => [ 2, 1 ] }, cursor_upper: nil)
       expect(calls.map(&:last)).to eq([ [ 1, nil, nil, 3 ], [ 0, 1, 6, 3 ] ])
-      expect(calls.first.first).to include("(page_rows.tenant, page_rows.id) > (#{markers})", "LIMIT #{limit}")
+      calls.each do |sql, _|
+        expect(sql).to match(/\((?:\w+\.)?tenant,\s*(?:\w+\.)?id\) > \(#{Regexp.escape(markers)}\)/i)
+        expect(sql).to include("LIMIT #{limit}")
+      end
       expect(@writer.get_first_value("SELECT COUNT(*) FROM accounts")).to eq(6)
     end
 
@@ -181,6 +185,7 @@ RSpec.describe DataInvariants::Keyset do
       check.start!
       check.update!(page_checkpoint: { "key" => [ 1, 6 ] }, pages_completed: 1)
       plugin = PluginRecord.find_by!(name: "data_invariants")
+      allow(Syrus::Host::PluginRecords).to receive(:find_by_name).and_call_original
       allow(Syrus::Host::PluginRecords).to receive(:find_by_name).with(plugin.name).and_return(plugin)
       # SQLite has no row locks. Simulate the disable transaction finishing
       # while retry admission waits, then verify the lock order and fresh state.

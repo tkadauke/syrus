@@ -53,7 +53,7 @@ RSpec.describe DataInvariants::MonitorBridge, type: :request do
       expect(banner.cta[:path]).to eq("/data_invariants/violations")
       body = report(include_resolved: true)
       expect(body["ok"]).to be(false)
-      expect(body["invariants"].last).to include("key" => "data_invariants", "violation_count" => 1)
+      expect(body["invariants"]).to include(a_hash_including("key" => "data_invariants", "violation_count" => 1))
       expect(body["violations"].sole).to include("subject_id" => @episode.id, "detection_count" => 2,
         "severity" => "critical", "details" => { "path" => "/data_invariants/violations/#{@episode.id}", "rule_id" => rule.id })
       expect(response.body).not_to include("secret_")
@@ -85,7 +85,7 @@ RSpec.describe DataInvariants::MonitorBridge, type: :request do
     another.save!
     stub_const("Invariants::MonitorBridge::LIMIT", 1)
     body = report
-    expect(body["invariants"].last["violation_count"]).to eq(2)
+    expect(body["invariants"]).to include(a_hash_including("key" => "data_invariants", "violation_count" => 2))
     expect(body["violations"].sole["subject_id"]).to eq(another.id)
     another.resolve!(reason: "Fixed")
     expect(report["violations"].sole["subject_id"]).to eq(@episode.id)
@@ -108,7 +108,7 @@ RSpec.describe DataInvariants::MonitorBridge, type: :request do
 
   it "withdraws tolerated and resolved episodes" do
     ENV[flag] = "1"
-    expect(report["violations"].length).to eq(1)
+    expect(report["violations"].sole.fetch("subject_id")).to eq(@episode.id)
     @episode.waive!(reason: "Reviewed")
     expect(report["violations"]).to be_empty
     @episode.resolve!(reason: "Repaired")
