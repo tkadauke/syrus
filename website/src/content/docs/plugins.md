@@ -549,9 +549,12 @@ affected repository can redact a post and its earlier versions. The timeline
 keeps the reason, actor and time. Redaction cannot recall independent copies.
 
 Agents receive timeline content during a live call. Syrus omits timeline tool
-arguments and results from chat messages and workflow logs so reopening a
-tool call cannot reveal a redacted post. Read the timeline again for current
-content.
+arguments and results from chat messages, workflow logs and admin transcript
+views. Downloads replace each affected provider record with a redaction
+marker, including any other content in that record. If Syrus cannot safely
+separate the records, the download contains only a marker. The original
+provider session remains available internally for resume. Read the timeline
+again for current content.
 
 Readers of any affected repository can see response updates and evidence.
 Syrus masks recognized credentials in response text, including token assignments
