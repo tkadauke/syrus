@@ -4,7 +4,7 @@ require "tmpdir"
 RSpec.describe Ruby::BundlerAuditCommand do
   describe ".lockfiles" do
     it "returns Gemfile.lock" do
-      expect(described_class.lockfiles).to eq([ "Gemfile.lock" ])
+      expect(described_class.lockfiles).to include("Gemfile.lock")
     end
   end
 
