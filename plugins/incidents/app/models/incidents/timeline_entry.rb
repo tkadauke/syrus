@@ -16,7 +16,8 @@ module Incidents
       ids = body.to_s.scan(/(?<![\w@])@user-([1-9]\d{0,17})\b/).flatten.map(&:to_i).uniq & readers
       ids.delete(user_id)
       mentions.where.not(user_id: ids).delete_all
-      (ids - mentions.pluck(:user_id)).each { |id| mentions.create!(user_id: id) }
+      new_ids = ids - mentions.pluck(:user_id)
+      mentions.insert_all!(new_ids.map { |id| { user_id: id } }) if new_ids.any?
     end
   end
 end
