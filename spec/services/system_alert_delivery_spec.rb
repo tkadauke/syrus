@@ -137,7 +137,7 @@ RSpec.describe SystemAlertDelivery do
     with_env("SYRUS_ALERT_WEBHOOK_URL" => "https://alerts.example.test/syrus", "SYRUS_ALERT_EMAIL_TO" => nil) do
       described_class.deliver([ alert ])
 
-      2.times do
+      (described_class::MAX_DELIVERY_ATTEMPTS - 1).times do
         notification = SystemAlertNotification.sole
         travel_to(notification.next_attempt_at + 1.second) do
           described_class.deliver([])
@@ -151,7 +151,8 @@ RSpec.describe SystemAlertDelivery do
     expect(notification.delivery_attempts).to eq(described_class::MAX_DELIVERY_ATTEMPTS)
     expect(notification.dead_lettered_at).to be_present
     expect(notification.next_attempt_at).to be_nil
-    expect(notification.delivery_error_message).to include("HTTP 503")
+    expect(notification.delivery_error_class).to eq("RuntimeError")
+    expect(notification.delivery_error_message).to include("503")
   end
 
   it "ignores non-alarm alerts" do

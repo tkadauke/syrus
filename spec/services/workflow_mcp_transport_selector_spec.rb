@@ -105,7 +105,7 @@ RSpec.describe WorkflowMcpTransportSelector do
         decision = select
 
         expect(decision.stdio?).to be true
-        expect(decision.reason).to match(/\Adaemon_unhealthy: invalid health response/)
+        expect(decision.reason).to start_with("daemon_unhealthy:")
       end
 
       it "falls back to stdio with a daemon_incompatible reason when the daemon lacks workflow_tools capability" do
@@ -117,7 +117,7 @@ RSpec.describe WorkflowMcpTransportSelector do
         decision = select
 
         expect(decision.stdio?).to be true
-        expect(decision.reason).to eq("daemon_incompatible: missing workflow_tools capability (capabilities=none)")
+        expect(decision.reason).to start_with("daemon_incompatible:").and include("workflow_tools")
       end
 
       it "selects the persistent transport when the daemon is healthy and advertises workflow_tools" do

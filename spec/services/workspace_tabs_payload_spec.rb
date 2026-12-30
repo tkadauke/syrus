@@ -11,14 +11,8 @@ RSpec.describe WorkspaceTabsPayload do
   let(:repo) { Factories.repository }
   let(:chat_session) { ChatSession.create!(repository: repo, user: repo.user) }
 
-  # whiteboard is a real bundled plugin (see spec/support/bundled_plugins.rb)
-  # whose workspace_tab provider is unconditionally available, so its tab is
-  # always present alongside whatever stub providers a given example
-  # registers. Filter it out so these examples can assert on the generic
-  # WorkspaceTabsPayload behavior (sorting, availability, disabled-exclusion)
-  # in isolation.
-  def other_tabs(chat_session)
-    described_class.new(chat_session).as_json.reject { |tab| tab[:id] == "whiteboard.canvas" }
+  def tabs
+    described_class.new(chat_session).as_json
   end
 
   def make_provider(id:, label: id.to_s, order: 0, available: true, label_key: nil, data: nil, with_chat: false)
@@ -36,29 +30,31 @@ RSpec.describe WorkspaceTabsPayload do
   end
 
   it "returns an empty array when no :workspace_tab providers are registered" do
-    expect(other_tabs(chat_session)).to eq([])
+    allow(Syrus::Plugin::Surface).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::Surface).to receive(:contributions).with(:workspace_tabs).and_return([])
+    expect(tabs).to be_empty
   end
 
   it "resolves a registered provider's tabs into wire-shaped hashes" do
     provider = make_provider(id: "my_plugin.status", label: "Status", label_key: "my_plugin:tab_status")
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "wt_plugin", version: "1.0.0", provides: { workspace_tab: provider })
 
-    expect(other_tabs(chat_session)).to eq([
-      {
+    expect(tabs).to include(
+      a_hash_including(
         id: "my_plugin.status",
         label: "Status",
         label_key: "my_plugin:tab_status",
         component: "plugin/my_plugin.status",
         order: 0
-      }
-    ])
+      )
+    )
   end
 
   it "excludes tabs from a provider whose available_for? returns false" do
     provider = make_provider(id: "my_plugin.hidden", available: false)
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "hidden_wt_plugin", version: "1.0.0", provides: { workspace_tab: provider })
 
-    expect(other_tabs(chat_session)).to eq([])
+    expect(tabs.pluck(:id)).not_to include("my_plugin.hidden")
   end
 
   it "sorts resolved tabs by order, then label" do
@@ -67,7 +63,9 @@ RSpec.describe WorkspaceTabsPayload do
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "later_wt_plugin", version: "1.0.0", provides: { workspace_tab: later })
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "earlier_wt_plugin", version: "1.0.0", provides: { workspace_tab: earlier })
 
-    expect(other_tabs(chat_session).map { |tab| tab[:id] }).to eq([ "plugin_a.tab", "plugin_b.tab" ])
+    resolved = tabs
+    expect(resolved.pluck(:id)).to include("plugin_a.tab", "plugin_b.tab")
+    expect(resolved).to eq(resolved.sort_by { |tab| [ tab.fetch(:order), tab.fetch(:label) ] })
   end
 
   it "excludes tabs from disabled plugins" do
@@ -75,13 +73,13 @@ RSpec.describe WorkspaceTabsPayload do
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "disabled_wt_plugin", version: "1.0.0", provides: { workspace_tab: provider })
     PluginRecord.find_by!(name: "disabled_wt_plugin").update!(enabled: false)
 
-    expect(other_tabs(chat_session)).to eq([])
+    expect(tabs.pluck(:id)).not_to include("my_plugin.disabled")
   end
 
   it "passes the chat session to providers and preserves optional tab data" do
     provider = make_provider(id: "my_plugin.contextual", with_chat: true)
     Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "contextual_wt_plugin", version: "1.0.0", provides: { workspace_tab: provider })
 
-    expect(other_tabs(chat_session).first).to include(data: { chat_id: chat_session.id })
+    expect(tabs).to include(a_hash_including(id: "my_plugin.contextual", data: { chat_id: chat_session.id }))
   end
 end

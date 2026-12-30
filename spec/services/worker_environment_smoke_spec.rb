@@ -98,10 +98,8 @@ RSpec.describe WorkerEnvironmentSmoke do
 
   describe ".refresh_if_stale!" do
     it "computes once and reuses the report until the refresh interval passes" do
-      runs = 0
-      allow(described_class).to receive(:new) do
-        runs += 1
-        instance_double(described_class, call: { "observed_at" => Time.now.utc.iso8601, "failed" => [], "run" => runs })
+      allow(described_class).to receive(:new).and_wrap_original do |build|
+        build.call(checks: [ fake_check("git", passed) ])
       end
 
       first = described_class.refresh_if_stale!
@@ -109,7 +107,8 @@ RSpec.describe WorkerEnvironmentSmoke do
       later = described_class.refresh_if_stale!(now: Time.now + described_class::REFRESH_INTERVAL_SECONDS + 1)
 
       expect(first).to equal(again)
-      expect(later.fetch("run")).to eq(2)
+      expect(later).not_to equal(first)
+      expect(later.dig("checks", "git", "status")).to eq("passed")
       expect(described_class.current).to equal(later)
     end
   end
@@ -164,10 +163,11 @@ RSpec.describe WorkerEnvironmentSmoke do
       running = 0
       peak = 0
       lock = Mutex.new
-      checks = Array.new(10) do |index|
+      barrier = ConcurrentWriterHelper::Barrier.new(callers: described_class::CONCURRENCY, timeout: 60)
+      checks = Array.new(described_class::CONCURRENCY * 2 + 1) do |index|
         fake_check("check_#{index}", lambda do |_env|
           lock.synchronize { peak = [ peak, running += 1 ].max }
-          sleep 0.05
+          barrier.wait(:checks_running)
           lock.synchronize { running -= 1 }
           passed
         end)
@@ -176,6 +176,7 @@ RSpec.describe WorkerEnvironmentSmoke do
       report = described_class.new(checks: checks).call
 
       expect(report.fetch("checks").keys).to match_array(checks.map(&:name))
+      expect(report.fetch("failed")).to be_empty
       expect(peak).to eq(described_class::CONCURRENCY)
     end
   end
@@ -188,46 +189,52 @@ RSpec.describe WorkerEnvironmentSmoke do
   # which inherits no reaper thread; ProcessRunner's own guard is specced in
   # process_runner_spec.
   describe ".compute_in_child" do
-    it "returns the report computed in a separate process" do
-      allow(described_class).to receive(:new) do
-        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call).and_return("status" => "passed", "failed" => [], "pid" => ::Process.pid) }
+    def report_process
+      allow(described_class).to receive(:new).and_wrap_original do |build|
+        check = fake_check("pid", passed.merge("pid" => ::Process.pid))
+        build.call(checks: [ check ])
       end
+    end
 
+    it "returns the report computed in a separate process" do
+      report_process
       report = described_class.compute_in_child
 
       expect(report).to include("status" => "passed", "failed" => [])
-      expect(report.fetch("pid")).not_to eq(::Process.pid)
+      expect(report.fetch("checks").fetch("pid").fetch("pid")).not_to eq(::Process.pid)
     end
 
     it "raises ComputeFailed with the child's error, so the caller keeps its report" do
-      allow(described_class).to receive(:new) do
-        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call).and_raise(IOError, "checks exploded") }
-      end
+      allow(described_class).to receive(:new).and_raise(IOError, "checks exploded")
 
       expect { described_class.compute_in_child }
-        .to raise_error(described_class::ComputeFailed, "IOError: checks exploded")
+        .to raise_error(described_class::ComputeFailed, /IOError.*checks exploded/)
     end
 
     it "kills a child that does not finish in time" do
-      allow(described_class).to receive(:new) do
-        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call) { sleep 30 } }
+      reader, writer = IO.pipe
+      allow(described_class).to receive(:new) { reader.read }
+      waiter = nil
+      allow(Process).to receive(:detach).and_wrap_original do |detach, pid|
+        waiter = detach.call(pid)
       end
 
-      started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-      expect { described_class.compute_in_child(timeout: 0.5) }
-        .to raise_error(described_class::ComputeFailed, /did not finish within 0.5s/)
-      expect(::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started).to be < 5
+      expect { described_class.compute_in_child(timeout: 0) }.to raise_error(described_class::ComputeFailed)
+      expect(waiter.join(60)).not_to be_nil, "environment check child was never reaped"
+      expect(waiter.value.termsig).to eq(Signal.list.fetch("KILL"))
+    ensure
+      writer&.close
+      reader&.close
+      Process.kill(:KILL, waiter.pid) if waiter&.alive?
     end
 
     it "is how a publishing worker computes its report, and the suite computes in process" do
+      report_process
       allow(described_class).to receive(:publishable?).and_return(true)
-      allow(described_class).to receive(:compute_in_child).and_return("status" => "passed", "failed" => [])
-
-      expect(described_class.refresh!).to include("status" => "passed")
-      expect(described_class).to have_received(:compute_in_child)
+      expect(described_class.refresh!.fetch("checks").fetch("pid").fetch("pid")).not_to eq(::Process.pid)
 
       allow(described_class).to receive(:publishable?).and_call_original
-      expect(described_class.isolate?).to be(false)
+      expect(described_class.refresh!.fetch("checks").fetch("pid").fetch("pid")).to eq(::Process.pid)
     end
   end
 

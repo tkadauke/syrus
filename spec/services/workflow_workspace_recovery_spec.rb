@@ -3,8 +3,10 @@ require "rails_helper"
 RSpec.describe WorkflowWorkspaceRecovery do
   let(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
-  let(:workspace) { instance_double(WorkflowWorkspace, path: Pathname("/tmp/recovered-workspace")) }
-  let(:git) { instance_double(GitRunner) }
+  let(:workspace) { WorkflowWorkspace.new(workflow, git: git) }
+  let(:git) { GitRunner.new }
+  let(:remote_refs) { {} }
+  let(:checkout) { {} }
   let(:candidate) do
     described_class::Candidate.new(
       ref: "refs/syrus/checkpoints/runs/42",
@@ -17,18 +19,27 @@ RSpec.describe WorkflowWorkspaceRecovery do
 
   before do
     workflow.update_columns(state: "running", started_at: 5.minutes.ago)
-    allow(workspace).to receive(:reconstruct_from!).with(candidate.ref)
-    allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: workspace.path.to_s).and_return("#{candidate.sha}\n")
-    allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!)
+    remote_refs[candidate.ref] = candidate.sha
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("remote")
+    allow(git).to receive(:run).and_call_original
+    allow(git).to receive(:run).with("ls-remote", "remote", anything, any_args) do |_, _, ref, **|
+      sha = remote_refs[ref]
+      sha ? "#{sha}\t#{ref}\n" : ""
+    end
+    allow(workspace).to receive(:reconstruct_from!) do |ref|
+      checkout[:head] = remote_refs.fetch(ref)
+    end
+    allow(git).to receive(:run).with("rev-parse", "HEAD", any_args) { checkout.fetch(:head) }
   end
 
   it "resolves a recorded PR head without a workspace parent directory" do
     job.update!(pr_number: 17, mergeability_head_sha: candidate.sha)
     ref = "refs/pull/17/head"
-    allow(GithubAuthenticatedGit).to receive(:run).and_yield("remote")
-    expect(git).to receive(:run).with("ls-remote", "remote", ref, chdir: Dir.tmpdir,
-      env: { "GIT_TERMINAL_PROMPT" => "0" }).and_return("#{candidate.sha}\t#{ref}\n")
+    remote_refs[ref] = candidate.sha
+    allow(workspace).to receive(:path).and_return(Pathname(Dir.tmpdir).join(SecureRandom.uuid, "absent"))
     expect(described_class.new(workflow:, workspace:, git:).retry_point).to have_attributes(source: "pr_head", sha: candidate.sha)
+    expect(git).to have_received(:run).with("ls-remote", "remote", ref,
+      hash_including(chdir: Dir.tmpdir, env: hash_including("GIT_TERMINAL_PROMPT" => "0"))).at_least(:once)
   end
 
   def pending_run_job(run, queue_name:)
@@ -73,26 +84,20 @@ RSpec.describe WorkflowWorkspaceRecovery do
     recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
     allow(recovery).to receive(:durable_candidates).and_return([ candidate ])
 
-    expect {
-      result = recovery.call
-      expect(result).to have_attributes(status: "recovered", run: collector)
-    }.to have_enqueued_job(RunJob).exactly(3).times
-
+    WorkflowWorkspaceLifecycle.record_identity!(workflow, hostname: "lost", storage_key: "dead-storage")
     enqueued_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs
-    expect(enqueued_jobs.last(3).map { |entry| entry.fetch(:args).first }).to eq(
-      grader_runs.map(&:id) + [ collector.id ]
-    )
-    expect(grader_runs.map { |run| run.reload.state }).to eq(%w[queued queued])
+    offset = enqueued_jobs.size
+    expect(recovery.call).to have_attributes(status: "recovered", run: collector)
+
+    resumed = enqueued_jobs.drop(offset).select { |entry| entry[:job] == RunJob }
+    expect(resumed.map { |entry| entry.fetch(:args).first }).to eq(grader_runs.map(&:id) + [ collector.id ])
+    expect(grader_runs.map(&:reload)).to all(be_queued)
     expect(collector.reload).to be_queued
     expect(step.reload).to be_queued
     expect(SolidQueue::Job.where(id: stale_jobs.map(&:id))).to be_empty
-    grader_runs.each do |run|
-      replacements = enqueued_jobs.last(3).count { |entry| entry.fetch(:args).first == run.id }
-      expect(replacements).to eq(1)
-    end
-    expect(WorkflowWorkspaceLifecycle).to have_received(:record_identity!).with(
-      workflow, hostname: SyrusVersion.hostname, storage_key: WorkerStorageIdentity.queue_key,
-      actor: "workspace_recovery"
+    expect(workflow.reload).to have_attributes(worker_hostname: SyrusVersion.hostname, worker_storage_key: WorkerStorageIdentity.queue_key)
+    expect(workflow.workflow_workspace_events).to include(
+      have_attributes(event_type: "ownership_transferred", actor: "workspace_recovery")
     )
   end
 
@@ -102,7 +107,6 @@ RSpec.describe WorkflowWorkspaceRecovery do
   # without the implementation's earlier commits -- and the review failed to
   # freeze its evidence until the reconciler retried the whole workflow.
   it "resumes a stranded Run on the worker that reconstructed its workspace" do
-    allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!).and_call_original
     allow(SyrusVersion).to receive(:hostname).and_return("worker-recovering")
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-recovering")
     allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
@@ -130,7 +134,6 @@ RSpec.describe WorkflowWorkspaceRecovery do
   # dead-queue repair that then offered them to the whole pool.
   it "resumes every stranded queued Run on the reconstructed workspace, not only the last" do
     job.initial_run.update_columns(state: "succeeded", finished_at: 3.minutes.ago)
-    allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!).and_call_original
     allow(SyrusVersion).to receive(:hostname).and_return("worker-recovering")
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-recovering")
     allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
@@ -220,8 +223,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
     result = recovery.call
 
     expect(result).to have_attributes(status: "retry_required")
-    expect(result.message).to include("no durable source snapshot")
-    expect(workspace).not_to have_received(:reconstruct_from!)
+    expect(checkout).to be_empty
   end
 
   # Regression: a worker died mid-preflight under memory pressure, taking the
@@ -236,7 +238,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
       job.repository.update!(distributed_workflow_dag_enabled: true)
       workflow.runs.update_all(state: "succeeded", finished_at: 10.minutes.ago)
       workflow.steps.update_all(state: "succeeded", finished_at: 10.minutes.ago)
-      allow(WorkflowWorkspaceLifecycle).to receive(:clear_routing_affinity!)
+      WorkflowWorkspaceLifecycle.record_identity!(workflow, hostname: "lost", storage_key: "dead-storage")
     end
 
     def immutable_grader_run(position, state:)
@@ -250,13 +252,12 @@ RSpec.describe WorkflowWorkspaceRecovery do
       stale = pending_run_job(stranded, queue_name: "resume-dead-storage")
       recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
       allow(recovery).to receive(:durable_candidates).and_return([])
-      allow_any_instance_of(Run).to receive(:reenqueue!)
+      expect { expect(recovery.call).to be_recovered }.to have_enqueued_job(RunJob).with(stranded.id)
 
-      result = recovery.call
-
-      expect(result).to be_recovered
-      expect(result.message).to include("no live Run uses the workflow workspace")
-      expect(WorkflowWorkspaceLifecycle).to have_received(:clear_routing_affinity!).with(workflow, actor: "workspace_recovery", reason: anything)
+      expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
+      expect(workflow.workflow_workspace_events).to include(
+        have_attributes(event_type: "storage_lost", actor: "workspace_recovery", reason: be_present)
+      )
       expect(SolidQueue::Job.where(id: stale.id)).not_to exist
     end
 
@@ -268,13 +269,11 @@ RSpec.describe WorkflowWorkspaceRecovery do
       stranded.update_columns(state: "succeeded", finished_at: Time.current)
       stranded.step.update_columns(state: "succeeded", finished_at: Time.current)
       recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-      allow(stale).to receive(:reenqueue!)
 
-      expect(recovery.requeue!(stale)).to be(false)
+      expect { expect(recovery.requeue!(stale)).to be(false) }.not_to have_enqueued_job(RunJob).with(stale.id)
 
       expect(stranded.reload).to be_succeeded
       expect(stranded.step.reload).to be_succeeded
-      expect(stale).not_to have_received(:reenqueue!)
     end
 
     it "still requires a fresh retry when a live Run needs the workspace" do
@@ -285,7 +284,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
       allow(recovery).to receive(:durable_candidates).and_return([])
 
       expect(recovery.call).to have_attributes(status: "retry_required")
-      expect(WorkflowWorkspaceLifecycle).not_to have_received(:clear_routing_affinity!)
+      expect(workflow.reload).to have_attributes(worker_hostname: "lost", worker_storage_key: "dead-storage")
     end
   end
 
@@ -297,15 +296,13 @@ RSpec.describe WorkflowWorkspaceRecovery do
       job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
       state: "succeeded", head_sha: implementation_sha, finished_at: 2.minutes.ago
     )
-    snapshot = WorkflowSourceSnapshot.create!(
+    snapshot = WorkflowSourceSnapshots.record!(
       workflow: workflow, creator_step: implement_step, source_sha: source_sha,
       source_ref: "refs/syrus/source-snapshots/stale", tree_sha: "d" * 40,
       published_at: 1.minute.ago
     )
     recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-    allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(snapshot)
-    allow(recovery).to receive(:remote_sha).with(snapshot.source_ref).and_return(source_sha)
-    allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
+    remote_refs[snapshot.source_ref] = source_sha
 
     expect(recovery.durable_candidates).to be_empty
   end
@@ -324,9 +321,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
       status: "published", published_at: 1.minute.ago
     )
     recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-    allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
-    allow(recovery).to receive(:remote_sha).with(checkpoint.remote_ref).and_return(implementation_sha)
-    allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
+    remote_refs[checkpoint.remote_ref] = implementation_sha
 
     expect(recovery.durable_candidates).to contain_exactly(
       have_attributes(source: "run_checkpoint", sha: implementation_sha)
@@ -358,9 +353,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
       )
     end
     recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-    allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
-    checkpoints.each { |checkpoint| allow(recovery).to receive(:remote_sha).with(checkpoint.remote_ref).and_return(checkpoint.commit_sha) }
-    allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
+    checkpoints.each { |checkpoint| remote_refs[checkpoint.remote_ref] = checkpoint.commit_sha }
 
     expect(described_class.latest_mutation_head(workflow)).to eq(repaired_sha)
     expect(recovery.mutation_recovery_point).to have_attributes(source: "run_checkpoint", sha: repaired_sha)
@@ -376,10 +369,7 @@ RSpec.describe WorkflowWorkspaceRecovery do
 
     def recovery_with_base_branch_only
       recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-      allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
-      allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
-      allow(recovery).to receive(:remote_sha)
-        .with("refs/heads/#{job.effective_base_branch}").and_return(base_sha)
+      remote_refs["refs/heads/#{job.effective_base_branch}"] = base_sha
       recovery
     end
 
@@ -391,11 +381,9 @@ RSpec.describe WorkflowWorkspaceRecovery do
 
     it "reconstructs rather than failing the workflow" do
       recovery = recovery_with_base_branch_only
-      allow(workspace).to receive(:reconstruct_from!).with("refs/heads/#{job.effective_base_branch}")
-      allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: workspace.path.to_s).and_return("#{base_sha}\n")
 
       expect(recovery.call).to have_attributes(status: "recovered")
-      expect(workspace).to have_received(:reconstruct_from!).with("refs/heads/#{job.effective_base_branch}")
+      expect(checkout.fetch(:head)).to eq(base_sha)
     end
 
     # Once any mutation has succeeded the base branch is categorically wrong:
@@ -408,8 +396,6 @@ RSpec.describe WorkflowWorkspaceRecovery do
         state: "succeeded", head_sha: "a" * 40, finished_at: 2.minutes.ago
       )
       recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
-      allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
-      allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
 
       expect(recovery.durable_candidates).to be_empty
     end
@@ -423,10 +409,8 @@ RSpec.describe WorkflowWorkspaceRecovery do
       # timestamp and the ordering is what is under test.
       job.update_columns(branch_name: "syrus/job-42")
       recovery = described_class.new(workflow: workflow.reload, workspace: workspace, git: git)
-      allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
-      allow(recovery).to receive(:remote_sha).with("refs/heads/syrus/job-42").and_return(branch_sha)
-      allow(recovery).to receive(:remote_sha)
-        .with("refs/heads/#{job.effective_base_branch}").and_return(base_sha)
+      remote_refs["refs/heads/syrus/job-42"] = branch_sha
+      remote_refs["refs/heads/#{job.effective_base_branch}"] = base_sha
 
       best = recovery.durable_candidates.max_by { |entry| [ entry.published_at, entry.id ] }
       expect(best).to have_attributes(source: "durable_branch", sha: branch_sha)

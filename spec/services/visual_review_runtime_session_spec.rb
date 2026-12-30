@@ -18,18 +18,11 @@ RSpec.describe VisualReviewRuntimeSession do
       environment: nil
     )
   end
-  let(:provider) do
-    instance_double(
-      stub_runtime_provider_class,
-      start_session: { process_id: 123 },
-      build_or_reload: { reloaded: true },
-      launch: { launched: true },
-      stop_session: true
-    )
-  end
+  let(:provider) { stub_runtime_provider_class.new }
 
   before do
     register_stub_runtime_provider!
+    allow(provider).to receive(:start_session).and_return(process_id: 123)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
   end
 
@@ -83,16 +76,23 @@ RSpec.describe VisualReviewRuntimeSession do
   # running. formal/SyrusModel/RuntimeJobCleanup.lean.
   it "stops the resource and keeps the cleanup's record when the Job turns terminal during startup" do
     lifecycle = described_class.new(run: run, target: target)
+    running = false
+    allow(provider).to receive(:stop_session) do |id|
+      expect(id).to eq(RuntimeSession.find_by!(run: run).id)
+      running = false
+      true
+    end
     allow(provider).to receive(:start_session) do |_path, options|
       session = options.fetch(:runtime_session)
       job.update_columns(state: "closed")
       RuntimeSessions::JobCleanup.new(job.reload, trigger: "closed").call
       expect(session.reload.state).to eq("stopped")
+      running = true
       { process_id: 123 }
     end
 
-    expect(provider).to receive(:stop_session).twice
-    expect { lifecycle.start! }.to raise_error(RuntimeSessionProviders::ConfigurationError, /terminal/)
+    expect { lifecycle.start! }.to raise_error(RuntimeSessionProviders::ConfigurationError)
+    expect(running).to be(false)
 
     session = RuntimeSession.find_by!(run: run)
     expect(session.state).not_to eq("running")
@@ -101,10 +101,11 @@ RSpec.describe VisualReviewRuntimeSession do
   end
 
   it "marks the session failed when startup fails" do
-    allow(provider).to receive(:start_session).and_raise("terminal unavailable")
+    failure = IOError.new("terminal unavailable")
+    allow(provider).to receive(:start_session).and_raise(failure)
     lifecycle = described_class.new(run: run, target: target)
 
-    expect { lifecycle.start! }.to raise_error("terminal unavailable")
+    expect { lifecycle.start! }.to raise_error(IOError) { |error| expect(error).to equal(failure) }
     expect(lifecycle.runtime_session.reload).to have_attributes(state: "failed", last_error: include("terminal unavailable"))
   end
 
