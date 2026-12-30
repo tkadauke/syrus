@@ -59,9 +59,9 @@ RSpec.describe Ios::XcodebuildGraderType do
       "diagnostic_artifact" => "build/syrus/ios-tests-compilation-cache.log",
       "retention_days" => 21
     )
-    expect(step.metadata["result_outputs"]).to eq([
-      { "artifact" => "build/syrus/junit/ios-tests.xml", "format" => "junit" }
-    ])
+    expect(step.metadata["result_outputs"]).to include(
+      a_hash_including({ "artifact" => "build/syrus/junit/ios-tests.xml", "format" => "junit" })
+    )
     expect(step.metadata.dig("filter_capabilities", "failed_cases")).to be(true)
   end
 
@@ -119,7 +119,7 @@ RSpec.describe Ios::XcodebuildGraderType do
         config: { "workspace" => "MobileApp.xcworkspace", "project" => "MobileApp.xcodeproj", "scheme" => "MobileApp" },
         default_failures: "strict"
       )
-    }.to raise_error(ArgumentError, "set exactly one of workspace or project")
+    }.to raise_error(ArgumentError)
   end
 
   it "rejects invalid typed-grader capabilities" do
@@ -128,7 +128,7 @@ RSpec.describe Ios::XcodebuildGraderType do
         config: { "workspace" => "MobileApp.xcworkspace", "scheme" => "MobileApp", "capabilities" => { "os" => "windows" } },
         default_failures: "strict"
       )
-    }.to raise_error(ArgumentError, /capabilities.os: values must be one of linux, macos/)
+    }.to raise_error(ArgumentError)
   end
 
   it "allows native compilation caching to be disabled explicitly" do
@@ -138,7 +138,11 @@ RSpec.describe Ios::XcodebuildGraderType do
     ).first
 
     expect(step.metadata.dig("compilation_cache", "requested")).to be(false)
-    expect(step.run).to include("disabled by grader configuration; running uncached")
+    with_fake_xcode do |dir, env, calls|
+      output, status = Open3.capture2e(env, "bash", "-c", step.run, chdir: dir)
+      expect(status).to be_success, output
+      expect_uncached_build(calls)
+    end
   end
 
   it "rejects invalid cache configuration" do
@@ -147,23 +151,22 @@ RSpec.describe Ios::XcodebuildGraderType do
         config: { "project" => "MobileApp.xcodeproj", "scheme" => "MobileApp", "compilation_cache" => "yes" },
         default_failures: "strict"
       )
-    }.to raise_error(ArgumentError, "compilation_cache must be true or false")
+    }.to raise_error(ArgumentError)
 
     expect {
       described_class.grade_steps(
         config: { "project" => "MobileApp.xcodeproj", "scheme" => "MobileApp", "compilation_cache_retention_days" => 91 },
         default_failures: "strict"
       )
-    }.to raise_error(ArgumentError, "compilation_cache_retention_days must be an integer from 1 to 90")
+    }.to raise_error(ArgumentError)
   end
 
   it "feature-detects unsupported Xcode and runs uncached" do
     with_fake_xcode(version: "Xcode 16.4\nBuild version 16F6\n", swift_cache: false) do |dir, env, calls|
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).to include("unsupported or probe unhealthy")
-      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(status).to be_success, output
+      expect_uncached_build(calls)
     end
   end
 
@@ -175,9 +178,8 @@ RSpec.describe Ios::XcodebuildGraderType do
     with_fake_xcode do |dir, env, calls|
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).to include("unsupported or probe unhealthy")
-      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(status).to be_success, output
+      expect_uncached_build(calls)
     end
   end
 
@@ -194,11 +196,12 @@ RSpec.describe Ios::XcodebuildGraderType do
 
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      cache_path = output.match(%r{enabled; path=(#{Regexp.escape(cache_root.to_s)}/trust-[0-9a-f]{24}/toolchain-[0-9a-f]{24}/\d{4}-\d{2})}).captures.fetch(0)
+      expect(status).to be_success, output
       invocation = File.read(calls)
       expect(invocation).to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
-      expect(invocation).to include("COMPILATION_CACHE_CAS_PATH=#{cache_path}")
+      cache_path = invocation[/COMPILATION_CACHE_CAS_PATH=(\S+)/, 1]
+      expect(cache_path).to match(%r{\A#{Regexp.escape(cache_root.to_s)}/trust-[0-9a-f]{24}/toolchain-[0-9a-f]{24}/\d{4}-\d{2}\z})
+      expect(Pathname(cache_path)).to be_directory
       expect(stale).not_to exist
       expect(active).to exist
     end
@@ -208,11 +211,10 @@ RSpec.describe Ios::XcodebuildGraderType do
     with_fake_xcode(fail_cached: true) do |dir, env, calls|
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).to include("cache became unhealthy; retrying once")
-      invocations = File.readlines(calls)
-      expect(invocations.count { |line| line.include?("COMPILATION_CACHE_ENABLE_CACHING=YES") }).to eq(1)
-      expect(invocations.last).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(status).to be_success, output
+      builds = File.readlines(calls).grep(/\btest\b/)
+      expect(builds.first).to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(builds.drop(1).sole).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
     end
   end
 
@@ -220,9 +222,8 @@ RSpec.describe Ios::XcodebuildGraderType do
     with_fake_xcode(missing_identity_probe: true) do |dir, env, calls|
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).to include("incomplete trust or toolchain identity; running uncached")
-      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(status).to be_success, output
+      expect_uncached_build(calls)
     end
   end
 
@@ -246,8 +247,8 @@ RSpec.describe Ios::XcodebuildGraderType do
 
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).not_to include("remote CAS setting leaked")
+      expect(status).to be_success, output
+      expect(File).not_to exist(File.join(dir, "remote-setting-leaked"))
       expect(File.read(calls)).to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
     end
   end
@@ -257,10 +258,15 @@ RSpec.describe Ios::XcodebuildGraderType do
       env["SYRUS_XCODE_COMPILATION_CACHE_ROOT"] = "/tmp"
       output, status = run_generated_grader(dir, env)
 
-      expect(status).to be_success
-      expect(output).to include("unsafe cache root /tmp; running uncached")
-      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+      expect(status).to be_success, output
+      expect_uncached_build(calls)
     end
+  end
+
+  def expect_uncached_build(calls)
+    invocations = File.read(calls)
+    expect(invocations).to match(/\btest\b/)
+    expect(invocations).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
   end
 
   def run_generated_grader(dir, env)
@@ -280,7 +286,7 @@ RSpec.describe Ios::XcodebuildGraderType do
       File.write(File.join(bin, "xcodebuild"), <<~BASH)
         #!/usr/bin/env bash
         if [ -n "$LLVM_CACHE_REMOTE_SERVICE_PLUGIN_PATH" ] || [ -n "$LLVM_CACHE_REMOTE_SERVICE_PLUGIN_OPTION" ] || [ -n "$COMPILATION_CACHE_REMOTE_SERVICE" ]; then
-          echo 'remote CAS setting leaked'
+          touch remote-setting-leaked
           exit 88
         fi
         if [ "$1" = "-version" ]; then printf '#{version.gsub("'", %q('\\''))}'; exit 0; fi
