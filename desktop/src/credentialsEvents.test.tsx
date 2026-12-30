@@ -16,8 +16,8 @@ function deferred<T>() {
 function stubBridge(initialCredentials: Credentials | null | Promise<Credentials | null>) {
   let savedListener: ((credentials: Credentials) => void) | undefined
   let clearedListener: (() => void) | undefined
-  const unsubscribeSaved = vi.fn()
-  const unsubscribeCleared = vi.fn()
+  const subscribedToSave = deferred<void>()
+  const subscribedToClear = deferred<void>()
 
   const bridge = {
     platform: "darwin",
@@ -28,11 +28,13 @@ function stubBridge(initialCredentials: Credentials | null | Promise<Credentials
     getServerUrl: vi.fn().mockResolvedValue("https://old.example"),
     onCredentialsSaved: vi.fn((listener: (credentials: Credentials) => void) => {
       savedListener = listener
-      return unsubscribeSaved
+      subscribedToSave.resolve()
+      return () => { savedListener = undefined }
     }),
     onCredentialsCleared: vi.fn((listener: () => void) => {
       clearedListener = listener
-      return unsubscribeCleared
+      subscribedToClear.resolve()
+      return () => { clearedListener = undefined }
     }),
     fetchInboxJobs: vi.fn().mockResolvedValue([]),
     syrusCliStatus: vi.fn().mockResolvedValue({ available: true, bundledAvailable: true }),
@@ -46,7 +48,8 @@ function stubBridge(initialCredentials: Credentials | null | Promise<Credentials
 
   ;(window as unknown as { syrusDesktop: unknown }).syrusDesktop = bridge
   return {
-    bridge,
+    subscribedToSave: subscribedToSave.promise,
+    subscribedToClear: subscribedToClear.promise,
     emitSaved: (credentials: Credentials) => savedListener?.(credentials),
     emitCleared: () => clearedListener?.()
   }
@@ -114,7 +117,7 @@ describe("desktop credential events", () => {
     const events = stubBridge(initialCredentials.promise)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderApp(client)
-    await waitFor(() => expect(events.bridge.onCredentialsSaved).toHaveBeenCalledOnce())
+    await events.subscribedToSave
 
     act(() => events.emitSaved({ url: "https://new.example", token: "new-token" }))
     expect(await screen.findByText("https://new.example")).toBeDefined()
@@ -130,7 +133,7 @@ describe("desktop credential events", () => {
     const events = stubBridge(initialCredentials.promise)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderApp(client)
-    await waitFor(() => expect(events.bridge.onCredentialsCleared).toHaveBeenCalledOnce())
+    await events.subscribedToClear
 
     act(() => events.emitCleared())
     expect(await screen.findByRole("heading", { name: "Connect Syrus" })).toBeDefined()

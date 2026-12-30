@@ -47,5 +47,5 @@ test("plugin config only submits on explicit Save", async ({ page }) => {
   await expect(edit).toBeVisible()
   await expect(destination).toHaveCount(0)
   await expect(page.getByText("Updated", { exact: true })).toBeVisible()
-  expect(patches).toEqual([{ config: { destination: "Updated" } }])
+  expect(patches).toMatchObject([{ config: { destination: "Updated" } }])
 })

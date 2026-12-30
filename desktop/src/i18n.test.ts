@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { messages, normalizeLocale, translate } from "./i18n"
+import { messages, normalizeLocale, supportedLocales, translate } from "./i18n"
 
-const localizedLocales = ["de", "la"] as const
+const localizedLocales = supportedLocales.filter((locale) => locale !== "en")
 
 function placeholders(value: string) {
   return Array.from(value.matchAll(/\{\{(\w+)\}\}/g), (match) => match[1]).sort()
@@ -10,6 +10,7 @@ function placeholders(value: string) {
 describe("desktop i18n messages", () => {
   it("keeps desktop locale keys identical across supported locales", () => {
     const englishKeys = Object.keys(messages.en).sort()
+    expect(localizedLocales).toEqual(expect.arrayContaining(["de", "la"]))
 
     for (const locale of localizedLocales) {
       expect(Object.keys(messages[locale]).sort()).toEqual(englishKeys)

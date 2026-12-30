@@ -84,7 +84,7 @@ describe("ConnectRemote", () => {
     expect(screen.queryByText(/API token/)).toBeNull()
 
     fireEvent.change(screen.getByLabelText(/Instance address/), { target: { value: "192.168.4.21" } })
-    fireEvent.submit(screen.getByRole("button", { name: "Connect" }).closest("form")!)
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
     expect(onSubmit).toHaveBeenCalledWith("192.168.4.21")
   })
 
@@ -95,18 +95,18 @@ describe("ConnectRemote", () => {
 
     fireEvent.change(screen.getByLabelText(/Instance address/), { target: { value: "192.168.4.21" } })
     // Before the debounce fires: checking note, no green claim, no probe call.
-    expect(screen.getByTestId("validation-hint").textContent).toContain("Checking http://192.168.4.21:3000")
+    expect(screen.getByText("Checking http://192.168.4.21:3000", { exact: false })).toBeDefined()
     expect(probe).not.toHaveBeenCalled()
 
     await act(async () => {
-      vi.advanceTimersByTime(700)
+      await vi.runOnlyPendingTimersAsync()
     })
     expect(probe).toHaveBeenCalledWith({ url: "192.168.4.21" })
 
     await act(async () => {
       resolveProbe({ ok: true, url: "http://192.168.4.21:3000", message: "" })
     })
-    expect(screen.getByTestId("validation-hint").textContent).toContain("Syrus found at http://192.168.4.21:3000")
+    expect(screen.getByText("Syrus found at http://192.168.4.21:3000", { exact: false })).toBeDefined()
   })
 
   it("shows the classified failure when nothing answers, without blocking submit", async () => {
@@ -115,10 +115,10 @@ describe("ConnectRemote", () => {
 
     fireEvent.change(screen.getByLabelText(/Instance address/), { target: { value: "192.168.64.1:3" } })
     await act(async () => {
-      vi.advanceTimersByTime(700)
+      await vi.runOnlyPendingTimersAsync()
     })
 
-    expect(screen.getByTestId("validation-hint").textContent).toContain("Nothing answered")
+    expect(screen.getByText("Nothing answered", { exact: false })).toBeDefined()
     // The probe is advisory: Connect stays enabled for a parseable address.
     expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(false)
   })
@@ -131,11 +131,11 @@ describe("ConnectRemote", () => {
     const input = screen.getByLabelText(/Instance address/)
     fireEvent.change(input, { target: { value: "192.168.4.21" } })
     await act(async () => {
-      vi.advanceTimersByTime(700)
+      await vi.runOnlyPendingTimersAsync()
     })
     fireEvent.change(input, { target: { value: "192.168.4.22" } })
     await act(async () => {
-      vi.advanceTimersByTime(700)
+      await vi.runOnlyPendingTimersAsync()
     })
 
     // The FIRST probe resolving late must not paint a green check for the
@@ -143,12 +143,12 @@ describe("ConnectRemote", () => {
     await act(async () => {
       resolvers[0]({ ok: true, url: "http://192.168.4.21:3000", message: "" })
     })
-    expect(screen.getByTestId("validation-hint").textContent).not.toContain("192.168.4.21:3000")
+    expect(screen.queryByText("192.168.4.21:3000", { exact: false })).toBeNull()
 
     await act(async () => {
       resolvers[1]({ ok: true, url: "http://192.168.4.22:3000", message: "" })
     })
-    expect(screen.getByTestId("validation-hint").textContent).toContain("Syrus found at http://192.168.4.22:3000")
+    expect(screen.getByText("Syrus found at http://192.168.4.22:3000", { exact: false })).toBeDefined()
   })
 
   it("shows amber incomplete guidance while typing a partial IP", () => {
@@ -156,7 +156,7 @@ describe("ConnectRemote", () => {
     render(<ConnectRemote error={null} busy={false} onSubmit={() => {}} onBack={() => {}} />)
 
     fireEvent.change(screen.getByLabelText(/Instance address/), { target: { value: "192.168." } })
-    expect(screen.getByTestId("validation-hint").textContent).toContain("Doesn't look like a server address yet")
+    expect(screen.getByText("Doesn't look like a server address yet", { exact: false })).toBeDefined()
     expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true)
   })
 

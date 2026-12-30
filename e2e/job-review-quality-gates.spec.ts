@@ -27,10 +27,11 @@ async function openReviewTab(page: Page, expectedSnippets = ["app/services/dashb
 async function openWideLineComposerAndScrollDiff(page: Page) {
   await page.getByRole("button", { name: /^Comment on / }).first().click()
   await expect(page.getByTestId("diff-review-composer").getByRole("textbox")).toBeVisible()
-  const scrollLeft = await page.locator("[data-testid='diff-file-scroll']").first().evaluate((scrollRegion) => {
-    const codeCell = scrollRegion.querySelector("td.whitespace-pre")
-    if (!codeCell) throw new Error("diff code cell not found")
-    codeCell.textContent = "very_wide_diff_line_" + "x".repeat(360)
+  const scroller = page.getByTestId("diff-file-scroll").first()
+  await scroller.getByRole("cell", { name: /^@@ / }).first().evaluate((cell) => {
+    cell.textContent = "very_wide_diff_line_" + "x".repeat(360)
+  })
+  const scrollLeft = await scroller.evaluate((scrollRegion) => {
     if (scrollRegion.scrollWidth <= scrollRegion.clientWidth) throw new Error("wide diff fixture did not create horizontal overflow")
     scrollRegion.scrollLeft = scrollRegion.scrollWidth
     return scrollRegion.scrollLeft
@@ -189,17 +190,18 @@ test("covers review diff, coverage, diff comments, and workflow warning action",
   const layout = await page.evaluate(() => {
     const scroller = document.querySelector("[data-testid='diff-file-scroll']")?.getBoundingClientRect()
     const composer = document.querySelector("[data-testid='diff-review-composer'] textarea")?.getBoundingClientRect()
-    const grid = document.querySelector("[data-testid='agent-diff-viewer']")?.closest(".grid")
-    const sidebar = grid ? Array.from(grid.children).at(-1)?.getBoundingClientRect() : null
+    if (!composer) throw new Error("Review composer missing after scrolling")
+    const sidebar = document.querySelector("[data-testid=review-comments-panel]")?.getBoundingClientRect()
+    if (!sidebar || !scroller) throw new Error("Review layout requires comments, a composer and a diff")
 
     return {
       bodyScrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
-      composerRight: composer?.right ?? 0,
-      composerWidth: composer?.width ?? 0,
-      scrollerWidth: scroller?.width ?? 0,
-      sidebarRight: sidebar?.right ?? 0,
-      sidebarWidth: sidebar?.width ?? 0
+      composerRight: composer.right,
+      composerWidth: composer.width,
+      scrollerWidth: scroller.width,
+      sidebarRight: sidebar.right,
+      sidebarWidth: sidebar.width
     }
   })
 
@@ -387,13 +389,14 @@ test("keeps the mobile line comment composer fixed after horizontal diff scrolli
 
   const layout = await page.evaluate(() => {
     const composer = document.querySelector("[data-testid='diff-review-composer'] textarea")?.getBoundingClientRect()
+    if (!composer) throw new Error("Review composer missing after scrolling")
 
     return {
       bodyScrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
-      composerLeft: composer?.left ?? 0,
-      composerRight: composer?.right ?? 0,
-      composerWidth: composer?.width ?? 0
+      composerLeft: composer.left,
+      composerRight: composer.right,
+      composerWidth: composer.width
     }
   })
 

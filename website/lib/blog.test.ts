@@ -55,7 +55,7 @@ describe("allPosts", () => {
   });
 
   it("returns an empty list when the content directory does not exist", () => {
-    expect(allPosts(path.join(os.tmpdir(), "syrus-blog-does-not-exist"))).toEqual([]);
+    expect(allPosts(path.join(makeBlogRoot({}), "missing"))).toEqual([]);
   });
 });
 
