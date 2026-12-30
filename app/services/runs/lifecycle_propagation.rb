@@ -112,6 +112,8 @@ module Runs
     end
 
     def scheduled_in_place_step_retry?
+      return false if step.workflow && ManualAgenticRun.requires_fresh_confirmation?(step.workflow)
+
       classification = RunFailureClassifier.classify(run)
       return false unless in_place_retry_classification?(classification)
       return false unless Step::Kind.fetch(step.kind).deterministic_idempotent_repair?

@@ -66,11 +66,11 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: reserve!
-    sha: 9d894e51667890c2
+    sha: 7492e13c40899432
   - path: app/services/mcp/tools/manual_agentic_run_tool.rb
     owner: ManualAgenticRunTool
     method: call
-    sha: c0a23be9ab966833
+    sha: e452d01728e0ffeb
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: compose_prompt
@@ -102,7 +102,7 @@ models:
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: call
-    sha: 83934a6293839641
+    sha: 250ce3474b333d53
   - path: app/services/steps/push.rb
     owner: Push
     method: call
