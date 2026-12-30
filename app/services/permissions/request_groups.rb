@@ -6,6 +6,7 @@ module Permissions
     attr_reader :descriptors
 
     def group(requests)
+      RequestLifetime.preload_jobs(requests)
       requests.group_by { |request| read_key(request) || request.id }.values
     end
 
@@ -28,7 +29,7 @@ module Permissions
       return unless request.pending? && request.actionable? && request.subject_id && request.origin_id && request.runtime_role.present?
       return unless request.action.in?(%w[authorized_tool_call coworker_tool_call]) && request.payload["tool_name"].present?
       return unless request.authorization_items.size == 1 && RequestLifetime.active?(request)
-      return if request.payload["autonomy_refusal_reason"].present?
+      return if AuthorizationRequest.individual_review?(request)
       return if request.runtime_role.in?([ AgentRole::COWORKER_CHAT, AgentRole::COWORKER ]) &&
         RuleDraft.request_subject(request)["subject_selector_type"] != "agent"
 

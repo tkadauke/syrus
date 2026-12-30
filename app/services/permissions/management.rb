@@ -41,9 +41,10 @@ module Permissions
       policies.one? ? policies.first : "scoped"
     end
 
-    def authorize(descriptor:, role:, resource_scope:, arguments:, context:)
-      result = LeaseAuthorizer.call(descriptor:, owner: @user, role:, resource_scope:, arguments:,
+    def authorize(descriptor:, role:, resource_scope:, arguments:, context:, reserved_lease: nil)
+      authorizer = LeaseAuthorizer.new(descriptor:, owner: @user, role:, resource_scope:, arguments:,
         context:, rules: policy_rules)
+      result = reserved_lease ? authorizer.revalidate_reservation(reserved_lease) : authorizer.call
       DecisionAudit.record(
         decision: result.decision,
         actor: context[:agent_actor] || @user,
