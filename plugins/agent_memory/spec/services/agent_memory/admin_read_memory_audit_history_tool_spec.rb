@@ -21,14 +21,18 @@ RSpec.describe AgentMemory::Tools::AdminReadMemoryAuditHistoryTool do
     response = described_class.call(memory_id: memory.id, server_context: { chat_session: non_admin_chat_session })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("Unauthorized")
+    expect(response.content.to_json).not_to include(memory.content)
+    allowed = described_class.call(memory_id: memory.id, server_context: { chat_session: admin_chat_session })
+    expect(payload_from(allowed).fetch(:memory_id)).to eq(memory.id)
   end
 
   it "returns an error for an unknown memory" do
     response = described_class.call(memory_id: 0, server_context: { chat_session: admin_chat_session })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("not found")
+    memory = AgentMemory::Entry.create!(user: owner, kind: "feedback", scope: "global", content: "Available.")
+    found = described_class.call(memory_id: memory.id, server_context: { chat_session: admin_chat_session })
+    expect(payload_from(found).fetch(:memory_id)).to eq(memory.id)
   end
 
   it "returns the full audit trail for a created-then-updated memory, oldest first" do
