@@ -14,6 +14,41 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def media
+          before = Integer(params[:before], 10) if params[:before]
+          render json: ::Incidents::Media.new(params[:id]).list(before: before)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def upload
+          service = ::Incidents::Media.new(params[:id])
+          file = params[:payload]
+          raise ::Incidents::Decisions::Invalid unless file.is_a?(ActionDispatch::Http::UploadedFile) && file.size <= ::Incidents::MediaFile::LIMIT
+
+          parent = Integer(params[:parent_id], 10) if params[:parent_id]
+          render json: service.publish_file(::Incidents::MediaFile.new(file.original_filename, file.read),
+            body: params[:body], idempotency_key: params[:idempotency_key], parent_id: parent)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def download
+          upload = ::Incidents::Media.new(params[:id]).find(Integer(params[:media_id], 10))
+          blob = upload.file.blob
+          response.headers["X-Content-Type-Options"] = "nosniff"
+          response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+          if params[:preview] == "1" && blob.image?
+            send_data ::Incidents::MediaFile.thumbnail(blob.download), type: "image/png", disposition: "inline"
+          elsif params[:preview] == "1" && blob.video?
+            send_clip(blob)
+          else
+            send_data blob.download, filename: blob.filename.to_s, type: "application/octet-stream", disposition: "attachment"
+          end
+        rescue ArgumentError, TypeError, ActiveStorage::FileNotFoundError
+          head :not_found
+        end
+
         def timeline
           entry = Integer(params[:entry_id], 10) if params[:entry_id]
           render json: ::Incidents::Timeline.new(params[:id]).page(
@@ -115,6 +150,21 @@ module Api
         end
 
         private
+
+        def send_clip(blob)
+          response.headers["Accept-Ranges"] = "bytes"
+          ranges = Rack::Utils.byte_ranges(request.env, blob.byte_size, max_ranges: 1)
+          return send_data(blob.download, type: blob.content_type, disposition: "inline") unless ranges
+
+          if ranges.empty?
+            response.headers["Content-Range"] = "bytes */#{blob.byte_size}"
+            return head :range_not_satisfiable
+          end
+
+          range = ranges.first
+          response.headers["Content-Range"] = "bytes #{range.begin}-#{range.end}/#{blob.byte_size}"
+          send_data blob.download_chunk(range), type: blob.content_type, disposition: "inline", status: :partial_content
+        end
 
         def attachment
           ::Incidents::EvidenceAttachment.new(reference: params.require(:incident_id), evidence: params.require(:evidence),
