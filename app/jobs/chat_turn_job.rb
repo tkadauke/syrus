@@ -184,10 +184,23 @@ class ChatTurnJob < ApplicationJob
   ensure
     finalize_interrupted_scoped_event! if turn_started
     finalize_turn! if turn_started
+    settle_unclaimed_turn!(chat_session_id) unless turn_started
     Thread.current[:syrus_current_chat_session] = nil
   end
 
   private
+
+  # Whoever enqueued this job (WakeupTurn, the queued-message promoter, a user
+  # message) set the chat's busy flag for it. A job that ends without claiming
+  # the turn -- an MCP bridge chat, begin_turn_for! refusing it, or an
+  # exception before the claim, which discard_on swallows -- must hand that
+  # flag back, or the chat stays busy with nothing left to clear it and every
+  # wakeup for it waits forever (TurnFlag.lean).
+  def settle_unclaimed_turn!(chat_session_id)
+    ChatSession.find_by(id: chat_session_id)&.settle_unclaimed_turn!(except_job_id: job_id)
+  rescue StandardError => e
+    Rails.logger.error("[ChatTurnJob] settling the busy flag of chat #{chat_session_id}: #{e.class}: #{e.message}")
+  end
 
   # Containment is an instance-wide operator choice, not a property of which
   # kind of agent is on the other end of the chat. Asking the chat for its own

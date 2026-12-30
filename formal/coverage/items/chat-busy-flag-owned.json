@@ -1,0 +1,17 @@
+{
+  "id": "chat-busy-flag-owned",
+  "area": "frontend",
+  "title": "A chat's busy flag is raised only while a turn or turn job owns it",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ChatSession::WakeupTurn, ChatQueuedMessagePromoter, ChatSession#begin_turn_for!/end_turn_for! and ChatTurnJob's pre-claim exits",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "TurnFlag.lean",
+  "notes": "Proves Owned (flag raised implies a claimed turn or a pending turn job) after every finite schedule of requests, claims, pre-claim exits, admission requeues, turn ends and recalculations, so a quiescent chat's flag is down. Keeps the unfixed counterexample: a ChatTurnJob that exited before its claim left the flag raised with no owner, which kept a production chat busy for two days and its wakeup pending. This discharges chat-wakeup-liveness's assumption that a chat does not remain busy forever, for every busy state the modeled writers can produce. The fixture runs the real job through each pre-claim exit."
+}

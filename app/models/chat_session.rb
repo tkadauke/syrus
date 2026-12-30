@@ -478,6 +478,24 @@ class ChatSession < ApplicationRecord
     self.turn_in_flight = false
   end
 
+  # Lowers a busy flag no turn owns: no claimed turn is recorded and no
+  # ChatTurnJob other than `except_job_id` is still queued or running for this
+  # chat. Called by a ChatTurnJob that ends without claiming its turn. It only
+  # ever lowers the flag, so it cannot hide a turn that does own it.
+  def settle_unclaimed_turn!(except_job_id: nil)
+    transaction do
+      lock!
+      return false unless self[:turn_in_flight]
+      return false if current_turn_message_id.present?
+      return false if ChatTurnLiveness.new(self).other_chat_turn_job?(except_job_id:)
+
+      update_columns(turn_in_flight: false)
+      self.turn_in_flight = false
+    end
+
+    true
+  end
+
   def fail_current_turn!
     update_columns(current_turn_message_id: nil, turn_in_flight: false)
     self.current_turn_message_id = nil

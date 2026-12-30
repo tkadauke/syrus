@@ -20,7 +20,8 @@ models:
       Timestamps, queue failure classification, retry budgets, dangling tool
       calls, process cleanup, and database failures are outside the model.
       ChatTurnJob exits before begin_turn_for! cannot invoke an agent and are
-      represented by schedules without a claim; all returns and rescued
+      represented by schedules without a claim (the busy flag such an exit
+      must hand back is TurnFlag.lean's); all returns and rescued
       failures after a claim run the modeled ensure/finalize transition.
       Lifecycle synchronization can only add serialization and is omitted.
       Queued-message delivery models unique message ids, FIFO insertion, the
@@ -91,7 +92,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: perform
-    sha: cbea0d0659b51305
+    sha: 68dfc111f02e629a
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_turn!

@@ -221,6 +221,7 @@ import SyrusModel.SupersededWork
 import SyrusModel.TestDbNamespaces
 import SyrusModel.TrainEvidence
 import SyrusModel.TrainOrder
+import SyrusModel.TurnFlag
 import SyrusModel.UnitReentry
 import SyrusModel.UnknownKindHandback
 import SyrusModel.ValidationGate

@@ -1,0 +1,12 @@
+{"model": "turn_flag", "mode": "fixture", "cases": [
+  {"input":{"claimed":true,"exit":"bridge","other_job":true},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":true,"exit":"bridge","other_job":false},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":false,"exit":"bridge","other_job":true},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":false,"exit":"bridge","other_job":false},"output":{"turn_in_flight":false}},
+  {"input":{"claimed":true,"exit":"exception","other_job":true},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":true,"exit":"exception","other_job":false},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":false,"exit":"exception","other_job":true},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":false,"exit":"exception","other_job":false},"output":{"turn_in_flight":false}},
+  {"input":{"claimed":true,"exit":"refused","other_job":true},"output":{"turn_in_flight":true}},
+  {"input":{"claimed":true,"exit":"refused","other_job":false},"output":{"turn_in_flight":true}}
+]}

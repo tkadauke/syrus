@@ -1,0 +1,54 @@
+models:
+- model: TurnFlag.lean
+  conformance:
+    mode: fixture
+    oracle: turn_flag
+    spec: spec/formal/turn_flag_conformance_spec.rb
+    domain: >-
+      One chat whose busy flag an enqueuer raised for a ChatTurnJob, with a
+      claimed turn (backed by an attributed live agent, so begin_turn_for!
+      refuses) present or absent and another pending turn job present or
+      absent. The job ends without claiming through each pre-claim exit: an
+      MCP bridge chat, a refused claim, or an exception before the claim that
+      discard_on swallows. The proof covers every finite schedule of requests,
+      claims, pre-claim exits, admission requeues, turn ends and
+      recalculations. Pending jobs are those ChatTurnLiveness reads from
+      Ready, Claimed and Blocked executions; a Solid Queue row lost before it
+      ran and database failures are outside the model.
+  mirrors:
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: perform
+    sha: 68dfc111f02e629a
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: settle_unclaimed_turn!
+    sha: a1ae520dcd98e2c3
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: settle_unclaimed_turn!
+    sha: 50919d97df0729bc
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: begin_turn_for!
+    sha: 2e7c5627da330024
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: end_turn_for!
+    sha: a332869ab6f6e37e
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: fail_current_turn!
+    sha: ad8aa6f4e52b79c5
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: recalculate_turn_state!
+    sha: fec68ee4645c40b5
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: other_chat_turn_job?
+    sha: 73fe44f5b09f9600
+  - path: app/services/chat_session/wakeup_turn.rb
+    owner: WakeupTurn
+    method: run
+    sha: 7567f309718222c8

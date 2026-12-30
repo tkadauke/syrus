@@ -4,6 +4,7 @@ import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
+import SyrusModel.TurnFlag
 import SyrusModel.ChatProviderPin
 import SyrusModel.TrainEvidence
 import SyrusModel.TrainOrder
@@ -778,6 +779,27 @@ def chatTurns : Model :=
          own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
     (chatTriggerTable.flatMap fun (trigger, _) =>
       [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
+
+/-! ## `turn_flag`: `ChatTurnJob`'s pre-claim exit settles the busy flag -/
+
+structure TurnFlagInput where
+  /-- `bridge`, `refused` (begin_turn_for! returned false) or `exception` -/
+  exit : String
+  claimed : Bool
+  other_job : Bool
+  deriving ToJson, FromJson
+
+structure TurnFlagOutput where
+  turn_in_flight : Bool
+  deriving ToJson, FromJson
+
+def turnFlag : Model :=
+  Model.ofFn "turn_flag" .fixture
+    (fun (i : TurnFlagInput) => ({ turn_in_flight := TurnFlag.settledFlag i.claimed i.other_job } : TurnFlagOutput))
+    ((["bridge", "exception"].flatMap fun exit =>
+        [true, false].flatMap fun claimed => [true, false].map fun other => ⟨exit, claimed, other⟩) ++
+      -- begin_turn_for! refuses only while a live turn is claimed.
+      ([true, false].map fun other => ⟨"refused", true, other⟩))
 
 /-! ## `wakeup_delivery`: overdue sweep and locked fire decision -/
 
@@ -1992,13 +2014,13 @@ def operatorRepairs : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

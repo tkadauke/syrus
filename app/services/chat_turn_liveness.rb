@@ -60,6 +60,15 @@ class ChatTurnLiveness
     end
   end
 
+  # Whether a ChatTurnJob other than `except_job_id` (an ActiveJob id) is still
+  # queued or running for this chat, for any of its messages.
+  def other_chat_turn_job?(except_job_id: nil)
+    active_chat_turn_job_arguments.any? do |arguments|
+      job_argument_values(arguments).first.to_i == @chat_session.id &&
+        (except_job_id.nil? || self.class.job_payload_id(arguments) != except_job_id.to_s)
+    end
+  end
+
   def failed_chat_turn_job_error
     message = turn_message
     return unless message
