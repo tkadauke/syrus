@@ -187,10 +187,14 @@ RSpec.describe AutoRebase, :ci_only do
       abandoned = live.dirname.join("#{job.id}-abandoned")
       FileUtils.mkdir_p(abandoned)
       abandoned.join("clone-data").write("abandoned")
+      # A crashed worker releases its OS lock but leaves the sidecar on disk.
+      stale_lock = abandoned.dirname.join(".#{abandoned.basename}.lock")
+      stale_lock.open("w", 0o600) { |file| file.flock(File::LOCK_EX) }
 
       expect(described_class.new(job).call).to be_succeeded
 
       expect(abandoned).not_to exist
+      expect(stale_lock).not_to exist
       expect(live.join(".git")).to exist
     end)
 
