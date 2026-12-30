@@ -1,18 +1,36 @@
 require "rails_helper"
 
 RSpec.describe PollHotfixSyncJob do
-  include ActiveJob::TestHelper
+  include HotfixSyncConfig
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:content) { instance_double(RepositoryContent::Reader) }
+  let(:syncs) { Workflow.joins(:job).where(jobs: { repository_id: repository.id }, trigger_kind: "hotfix_sync") }
+  let(:target) { "develop" }
+  let(:enabled) { true }
 
-  before do
-    allow(RepositoryContent).to receive(:for).with(repository, user: user).and_return(content)
-    allow(content).to receive(:resolve) { |ref, **| RepositoryContent::Revision.new(id: ref) }
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_enabled?: true, hotfix_sync_source_branch: "main", hotfix_sync_target_branch: "develop")
-    )
+  before { stub_hotfix_config(repository, target: target, enabled: enabled) }
+
+  def stub_relation(relation)
+    base = stub_repository_content(repository, ref: "develop", files: {})
+    head = stub_repository_content(repository, ref: "main", files: {})
+    # The fake snapshot provider has no commit graph.
+    allow_any_instance_of(FakeRepositoryContentProvider).to receive(:relation).and_call_original
+    allow_any_instance_of(FakeRepositoryContentProvider).to receive(:relation).with(base.id, head.id).and_return(relation)
+  end
+
+  def expect_no_comparison
+    previous_calls = FakeRepositoryContentProvider.calls.size
+    expect { described_class.perform_now(repository.id) }.not_to change { syncs.count }
+    expect(FakeRepositoryContentProvider.calls.drop(previous_calls).map(&:first)).not_to include(:resolve)
+  end
+
+  def expect_sync
+    described_class.perform_now(repository.id)
+
+    sync = syncs.sole
+    expect(sync.artifact("hotfix_sync_source_branch")).to eq("main")
+    expect(sync.artifact("hotfix_sync_target_branch")).to eq("develop")
   end
 
   it "does nothing for an unknown repository id" do
@@ -22,80 +40,64 @@ RSpec.describe PollHotfixSyncJob do
   it "does nothing for an archived repository" do
     repository.archive!
 
-    expect(RepositoryContent).not_to receive(:for)
-    described_class.perform_now(repository.id)
+    expect_no_comparison
   end
 
-  it "does nothing when hotfix sync is not enabled" do
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_enabled?: false)
-    )
+  context "when hotfix sync is disabled" do
+    let(:enabled) { false }
 
-    expect(RepositoryContent).not_to receive(:for)
-    described_class.perform_now(repository.id)
+    it "does nothing when hotfix sync is not enabled" do
+      expect_no_comparison
+    end
   end
 
-  it "does nothing when the source and target branches resolve to the same branch" do
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_enabled?: true, hotfix_sync_source_branch: "main", hotfix_sync_target_branch: "main")
-    )
+  context "with the default branch as the target" do
+    let(:target) { "main" }
 
-    expect(RepositoryContent).not_to receive(:for)
-    described_class.perform_now(repository.id)
+    it "does nothing when the source and target branches resolve to the same branch" do
+      expect_no_comparison
+    end
   end
 
   it "does nothing when a hotfix sync is already pending for this repository" do
-    allow(HotfixSyncDispatcher).to receive(:pending_for?).with(repository).and_return(true)
+    HotfixSyncDispatcher.call!(repository: repository)
 
-    expect(RepositoryContent).not_to receive(:for)
-    described_class.perform_now(repository.id)
+    expect_no_comparison
   end
 
   it "does nothing when the development branch already contains the release branch's tip" do
-    allow(content).to receive(:relation).and_return(:identical)
+    stub_relation(:identical)
 
-    expect(HotfixSyncDispatcher).not_to receive(:call!)
-    described_class.perform_now(repository.id)
+    expect { described_class.perform_now(repository.id) }.not_to change { syncs.count }
   end
 
   it "does nothing when the release branch is behind the development branch" do
-    allow(content).to receive(:relation).and_return(:behind)
+    stub_relation(:behind)
 
-    expect(HotfixSyncDispatcher).not_to receive(:call!)
-    described_class.perform_now(repository.id)
+    expect { described_class.perform_now(repository.id) }.not_to change { syncs.count }
   end
 
   it "dispatches a hotfix sync when the release branch has commits missing from the development branch" do
-    allow(content).to receive(:relation)
-      .with(base: RepositoryContent::Revision.new(id: "develop"), head: RepositoryContent::Revision.new(id: "main"))
-      .and_return(:ahead)
-    allow(HotfixSyncDispatcher).to receive(:call!)
+    stub_relation(:ahead)
 
-    described_class.perform_now(repository.id)
-
-    expect(HotfixSyncDispatcher).to have_received(:call!).with(repository: repository, source_branch: "main", target_branch: "develop")
+    expect_sync
   end
 
   it "dispatches a hotfix sync when the branches have diverged" do
-    allow(content).to receive(:relation).and_return(:diverged)
-    allow(HotfixSyncDispatcher).to receive(:call!)
+    stub_relation(:diverged)
 
-    described_class.perform_now(repository.id)
-
-    expect(HotfixSyncDispatcher).to have_received(:call!).with(repository: repository, source_branch: "main", target_branch: "develop")
+    expect_sync
   end
 
   it "does not raise when the repository content provider is unavailable" do
-    allow(content).to receive(:relation).and_raise(RepositoryContent::Unavailable.new("rate limited"))
-    expect(HotfixSyncDispatcher).not_to receive(:call!)
+    allow_any_instance_of(FakeRepositoryContentProvider).to receive(:relation).and_raise(RepositoryContent::Unavailable.new("rate limited"))
 
-    expect { described_class.perform_now(repository.id) }.not_to raise_error
+    expect { described_class.perform_now(repository.id) }.not_to change { syncs.count }
   end
 
   it "does nothing when a branch has not reached the mirror or host yet" do
-    allow(content).to receive(:resolve).with("main").and_raise(RepositoryContent::UnknownRevision.new("unknown"))
-    expect(HotfixSyncDispatcher).not_to receive(:call!)
+    stub_repository_content(repository, ref: "develop", files: {})
 
-    expect { described_class.perform_now(repository.id) }.not_to raise_error
+    expect { described_class.perform_now(repository.id) }.not_to change { syncs.count }
   end
 end

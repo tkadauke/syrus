@@ -4,15 +4,26 @@ require "rails_helper"
 # message how the turn should open, and a plugin that claims one replaces the
 # user's text for that turn.
 RSpec.describe "ChatTurnJob plugin turn orientation" do
-  let(:user) { Factories.user }
-  let(:chat) { ChatSession.create!(user: user) }
-  let(:message) { ChatMessage.create!(chat_session: chat, role: "user", content: { "text" => "hi" }) }
+  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let(:chat) { ChatSession.create!(user: user, chat_provider: "claude") }
+  let(:message) { ChatMessage.create!(chat_session: chat, role: "user", content: { "text" => "orientation test note" }) }
 
-  def orientation(user_note: "hi")
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, chat)
-    job.instance_variable_set(:@user_message, message)
-    job.send(:plugin_turn_orientation, user_note: user_note)
+  def prompt_for_turn(input = message)
+    prompt = nil
+    previous = ChatTurnJob.agent_runner
+    ChatTurnJob.agent_runner = lambda do |**request|
+      prompt = request.fetch(:prompt)
+      AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
+        is_error: false, outcome: "success", final_text: "Done", session_id: nil)
+    end
+    Dir.mktmpdir("chat-orientation") do |dir|
+      chat.update!(workspace_path: dir)
+      ChatTurnJob.perform_now(chat.id, input.id)
+    end
+    expect(prompt).to be_present
+    prompt
+  ensure
+    ChatTurnJob.agent_runner = previous
   end
 
   # Only this extension point is stubbed; everything else the job reaches for
@@ -29,23 +40,25 @@ RSpec.describe "ChatTurnJob plugin turn orientation" do
     end
   end
 
-  it "returns nothing when no plugin claims the message" do
+  it "keeps the original note when no plugin claims the message" do
     stub_orientation_providers([])
 
-    expect(orientation).to be_nil
+    expect(prompt_for_turn).to include(message.content.fetch("text"))
   end
 
   it "uses the first provider that claims the message" do
     stub_orientation_providers([ provider { nil }, provider { |note| "oriented: #{note}" }, provider { "never reached" } ])
 
-    expect(orientation).to eq("oriented: hi")
+    prompt = prompt_for_turn
+    expect(prompt).to include("oriented: orientation test note")
+    expect(prompt).not_to include("never reached")
   end
 
   # A provider that cannot orient the turn must not cost the user their turn.
   it "falls through to a normal turn when a provider raises" do
     stub_orientation_providers([ provider { raise "boom" }, provider { "recovered" } ])
 
-    expect(orientation).to eq("recovered")
+    expect(prompt_for_turn).to include("recovered")
   end
 
   it "continues the turn when a family provider fails during dispatch", :reset_plugin_registry do
@@ -71,13 +84,13 @@ RSpec.describe "ChatTurnJob plugin turn orientation" do
       ])
     end
 
-    expect(orientation).to eq("recovered")
+    expect(prompt_for_turn).to include("recovered")
   end
 
   it "treats a blank answer as no claim" do
     stub_orientation_providers([ provider { "  " }, provider { "claimed" } ])
 
-    expect(orientation).to eq("claimed")
+    expect(prompt_for_turn).to include("claimed")
   end
 
   it "includes cross-chat provenance in the built prompt for a bridged turn" do
@@ -93,9 +106,7 @@ RSpec.describe "ChatTurnJob plugin turn orientation" do
         "thread_id" => thread.id
       }
     )
-    job = build_job_for_prompt(bridged_message)
-
-    prompt = job.send(:prompt_for, nil, user_text: "Can you check the deploy blocker?")
+    prompt = prompt_for_turn(bridged_message)
 
     expect(prompt).to include("Cross-chat bridge message")
     expect(prompt).to include("Origin chat: ##{origin_chat.id} (Release planning)")
@@ -105,9 +116,7 @@ RSpec.describe "ChatTurnJob plugin turn orientation" do
   end
 
   it "does not include cross-chat provenance in the built prompt for a normal user turn" do
-    job = build_job_for_prompt(message)
-
-    prompt = job.send(:prompt_for, nil, user_text: "hi")
+    prompt = prompt_for_turn(message)
 
     expect(prompt).not_to include("Cross-chat bridge message")
     expect(prompt).not_to include("not typed directly by the human operator")
@@ -131,12 +140,5 @@ RSpec.describe "ChatTurnJob plugin turn orientation" do
     expect(prompt).to include("call `reply_in_chat_thread` with that thread id")
     expect(prompt).to include("Plain text written only in this coworker chat is not delivered")
     expect(prompt).to include("bridge thread ##{thread.id}")
-  end
-
-  def build_job_for_prompt(prompt_message)
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, chat)
-    job.instance_variable_set(:@user_message, prompt_message)
-    job
   end
 end

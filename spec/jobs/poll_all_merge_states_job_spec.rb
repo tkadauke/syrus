@@ -88,7 +88,7 @@ RSpec.describe PollAllMergeStatesJob do
     # ticks) that a `2.hours.ago` `updated_at` recorded before travelling
     # still reads as stale once we jump to it.
     def slot_time_for(job, aligned:)
-      slots = [ GithubPollingBudget.send(:interval_for, :merge_state).to_i / GithubPollingBudget::BASE_TICK_SECONDS, 1 ].max
+      slots = [ GithubPollingBudget::PollingKind.for(:merge_state).interval.to_i / GithubPollingBudget::BASE_TICK_SECONDS, 1 ].max
       base_tick = Time.current.to_i / GithubPollingBudget::BASE_TICK_SECONDS
       target = job.id % slots
       target = (target + 1) % slots unless aligned
