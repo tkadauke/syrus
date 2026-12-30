@@ -21,6 +21,7 @@ import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.SmartDecision
+import SyrusModel.ScopeMatching
 import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.ServedPreviewAuthority
@@ -44,7 +45,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ repairLadderModels ++ probeWaitModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels ++ backfillTModels ++ landingReclassificationModels ++ jobStateReapprovalModels ++ githubCredentialIdentityModels ++ imagePullabilityModels ++ servedPreviewAuthorityModels ++ appApiInvocationScopeModels ++ workflowSuccessModels ++ [SyrusModel.SmartDecision.Oracle.model]
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ repairLadderModels ++ probeWaitModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels ++ backfillTModels ++ landingReclassificationModels ++ jobStateReapprovalModels ++ githubCredentialIdentityModels ++ imagePullabilityModels ++ servedPreviewAuthorityModels ++ appApiInvocationScopeModels ++ workflowSuccessModels ++ [SyrusModel.SmartDecision.Oracle.model, SyrusModel.ScopeMatching.Oracle.model]
 
 end Oracle
 end SyrusModel

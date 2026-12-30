@@ -488,6 +488,46 @@ RSpec.describe RunJob, :ci_only do
   # ----- Initial workflow ----------------------------------------
 
   describe "Initial workflow (issue → PR)" do
+    it "hands both ready checkpoints to the provider once despite duplicate worker delivery" do
+      requests = []
+      resumed_prompts = []
+      RunJob.agent_runner = lambda do |**args|
+        current = Thread.current[:syrus_current_run]
+        next default_agent_runner(**args) unless current.step.kind == "implement"
+
+        if requests.empty?
+          [ 1, 2 ].each do |page|
+            request = ChatPendingAction.create!(
+              request_kind: "authorization_request", user:, repository:, origin: current,
+              subject: user, runtime_role: AgentRole::WORKFLOW_IMPLEMENT,
+              deduplication_key: "read-page-#{page}", purpose: "Read a page"
+            )
+            request.checkpoint_authorization!(payload: { page: })
+            requests << request
+          end
+          AgentInvocation::Result.new(turns: 1, exit_status: nil, timed_out: false, is_error: false,
+            outcome: "stopped", stopped: true, final_text: nil, session_id: "paused")
+        else
+          resumed_prompts << args.fetch(:prompt)
+          default_agent_runner(**args)
+        end
+      end
+
+      drain_workflow!(job)
+      expect(requests.size).to eq(2)
+      requests.reverse_each do |request|
+        AuthorizationContinuations::Coordinator.call(request:, outcome: :approved,
+          tool_result: "result-for-page-#{request.checkpoint_payload.fetch('page')}")
+      end
+      2.times { RunJob.perform_now(requests.first.origin_id) }
+
+      expect(resumed_prompts.size).to eq(1)
+      requests.each do |request|
+        expect(request.reload.checkpoint_state).to eq("resumed")
+        expect(resumed_prompts.first.scan("result-for-page-#{request.checkpoint_payload.fetch('page')}").size).to eq(1)
+      end
+    end
+
     it "releases a checkpointed provider without advancing or failing the background Job" do
       RunJob.agent_runner = ->(**_) {
         current_run = Thread.current[:syrus_current_run]
