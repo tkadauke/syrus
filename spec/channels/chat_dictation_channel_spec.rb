@@ -32,7 +32,7 @@ RSpec.describe ChatDictationChannel, type: :channel do
 
   it "rejects subscriptions when backend streaming is unavailable" do
     enable_speech_to_text!
-    allow(ChatSpeechToText::Providers).to receive(:configured).and_return(instance_double(ChatSpeechToText::Providers::Base, streaming?: false))
+    allow(ChatSpeechToText::Providers).to receive(:configured).and_return(ChatSpeechToText::Providers::Base.new)
 
     subscribe(chat_session_id: chat.id)
 
@@ -142,20 +142,31 @@ RSpec.describe ChatDictationChannel, type: :channel do
   it "checks out a connection inside the Rails executor for timeout work" do
     enable_speech_to_text!
     stub_streaming_provider!
+    waiting = Queue.new
+    resume = Queue.new
+    allow_any_instance_of(described_class).to receive(:start_timeout_thread).and_call_original
+    allow_any_instance_of(described_class).to receive(:sleep) do
+      waiting << Thread.current
+      resume.pop
+    end
     subscribe(chat_session_id: chat.id)
-    execution = []
-    allow(Rails.application.executor).to receive(:wrap) do |&block|
-      execution << :executor
-      block.call
-    end
-    allow(ActiveRecord::Base.connection_pool).to receive(:with_connection) do |&block|
-      execution << :connection
-      block.call
+    worker = waiting.pop(timeout: 60) || raise("Dictation worker did not start polling")
+    perform :receive, { "type" => "start", "content_type" => "audio/webm" }
+    context = []
+    allow(provider_stream).to receive(:cancel).and_wrap_original do |original, *args|
+      context << [ Rails.application.executor.active?, ActiveRecord::Base.connection_pool.active_connection? ]
+      original.call(*args)
     end
 
-    subscription.send(:with_rails_context) { execution << :work }
-
-    expect(execution).to eq(%i[executor connection work])
+    travel(ChatSpeechToText::StreamingSession::IDLE_TIMEOUT + 1.second) do
+      resume << true
+      expect(worker.join(60)).to equal(worker), "Dictation worker did not finish timeout cancellation"
+    end
+    expect(context).to include([ true, be_truthy ])
+    expect(provider_stream.cancelled).to be(true)
+  ensure
+    unsubscribe if subscription
+    worker&.kill&.join(60)
   end
 
   class FakeStreamingProvider

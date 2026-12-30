@@ -6,22 +6,50 @@ RSpec.describe Syrus::PrecompressedAssetBuilder do
 
   after { FileUtils.rm_rf(output_path) }
 
+  # A PATH-only executable exercises the real process sandbox without
+  # requiring the worker to have the Brotli CLI installed.
+  def install_brotli(fail_compression: false)
+    executable = output_path.join("brotli")
+    executable.write(<<~SH)
+      #!/bin/sh
+      if [ "$1" = "--version" ]; then
+        echo probed > "#{output_path}/probe"
+        exit 0
+      fi
+      [ -f "#{output_path}/probe" ] || exit 1
+      #{'echo "compression broke" >&2; exit 1' if fail_compression}
+      for arg in "$@"; do
+        case "$arg" in
+          --quality=*) quality="${arg#*=}" ;;
+          --output=*) target="${arg#*=}" ;;
+          --force) force=yes ;;
+          *) source="$arg" ;;
+        esac
+      done
+      [ "$force" = yes ] && [ "$quality" = 11 ] && cat "$source" > "$target"
+    SH
+    executable.chmod(0o755)
+    path = [ output_path, ENV.fetch("PATH") ].join(File::PATH_SEPARATOR)
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("PATH").and_return(path)
+  end
+
   it "runs Brotli probes and compression through ProcessRunner" do
+    install_brotli
     asset = output_path.join("app.js")
     asset.write("console.log('hello')")
-    success = instance_double(ProcessRunner::CaptureResult, success?: true, stderr: "")
-    runner = instance_double(ProcessRunner, capture: success)
-    allow(ProcessRunner).to receive(:new).and_return(runner)
+    allow(ProcessRunner).to receive(:new).and_call_original
 
     written = builder.call
 
     expect(written).to include(Pathname.new("#{asset}.br"), Pathname.new("#{asset}.gz"))
+    expect(output_path.join("app.js.br").read).to eq(asset.read)
     expect(ProcessRunner).to have_received(:new).with(hash_including(
       command: [ "brotli", "--version" ], network: "grader"
-    ))
+    )).at_least(:once)
     expect(ProcessRunner).to have_received(:new).with(hash_including(
-      command: [ "brotli", "--quality=11", "--force", "--output=#{asset}.br", asset.to_s ]
-    ))
+      command: a_collection_including("brotli", asset.to_s)
+    )).at_least(:once)
   end
 
   # Regression: these spawns asked for `kind: "generate"`, which makes
@@ -33,13 +61,10 @@ RSpec.describe Syrus::PrecompressedAssetBuilder do
   it "does not register asset compression as a tracked agent spawn" do
     asset = output_path.join("app.js")
     asset.write("console.log('hello')")
-    success = instance_double(ProcessRunner::CaptureResult, success?: true, stderr: "")
-    allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, capture: success))
+    install_brotli
 
     expect { builder.call }.not_to change(SpawnedProcess, :count)
-
-    expect(ProcessRunner).to have_received(:new).at_least(:once)
-    expect(ProcessRunner).not_to have_received(:new).with(hash_including(:kind))
+    expect(output_path.join("app.js.br")).to exist
   end
 
   # `env: {}` left the sandbox's own minimal PATH, so `brotli` and `node` were
@@ -47,33 +72,24 @@ RSpec.describe Syrus::PrecompressedAssetBuilder do
   # false of a developer machine where Homebrew installs brotli under
   # /opt/homebrew/bin. Both probes exited 127, brotli_available? went false,
   # and the build produced gzip-only assets without complaining.
-  #
-  # Asserted here rather than only through the `.br` file: on a host whose
-  # PATH does include brotli, a regression to `env: {}` still produces the
-  # file, so the file alone does not guard this.
   it "gives the compression probe the PATH of the process running the build" do
+    install_brotli
     output_path.join("app.js").write("console.log('hello')")
-    success = instance_double(ProcessRunner::CaptureResult, success?: true, stderr: "")
-    allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, capture: success))
 
     builder.call
 
-    expect(ProcessRunner).to have_received(:new)
-      .with(hash_including(env: { "PATH" => ENV.fetch("PATH") })).at_least(:once)
-    expect(ProcessRunner).not_to have_received(:new).with(hash_including(env: {}))
+    expect(output_path.join("probe")).to exist
+    expect(output_path.join("app.js.br").read).to eq(output_path.join("app.js").read)
   end
 
   it "preserves the compressor failure message" do
     asset = output_path.join("app.js")
     asset.write("console.log('hello')")
-    probe = instance_double(ProcessRunner::CaptureResult, success?: true, stderr: "")
-    failure = instance_double(ProcessRunner::CaptureResult, success?: false, stderr: "compression broke")
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, capture: probe),
-      instance_double(ProcessRunner, capture: failure)
-    )
+    install_brotli(fail_compression: true)
 
-    expect { builder.call }.to raise_error("brotli failed for #{asset}: compression broke")
+    expect { builder.call }.to raise_error(RuntimeError) do |error|
+      expect(error.message).to include("brotli", asset.to_s, "compression broke")
+    end
   end
 
   it "does not precompress sourcemaps unless the production build explicitly enables them" do

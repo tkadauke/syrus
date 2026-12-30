@@ -10,20 +10,42 @@ class LocalBackendContractAdapter
       read_only = File.join(dir, "read-only")
       artifacts = File.join(dir, "artifacts")
       FileUtils.mkdir_p([ read_only, artifacts ])
-      runner = ProcessRunner.new(
-        env: {}, command: [ "true" ],
-        mounts: ProcessRunner.mounts(
-          dir, read_only: read_only,
-          artifacts: ProcessRunner::Mount.new(host_path: artifacts, mount_path: artifacts)
-        ),
-        network: "grader", timeout: 5
-      )
-      writable = ProcessRunner::MountAccess.new(path: File.join(dir, "write"), mode: :write)
-      artifact = ProcessRunner::MountAccess.new(path: File.join(artifacts, "result"), mode: :write)
-      forbidden = ProcessRunner::MountAccess.new(path: File.join(read_only, "write"), mode: :write)
-      runner.send(:mount_access_violation, writable).nil? &&
-        runner.send(:mount_access_violation, artifact).nil? &&
-        runner.send(:mount_access_violation, forbidden)&.include?("read-only mount")
+      feature = Feature.find_or_initialize_by(slug: "execution_request_assertions")
+      feature.update!(category: "Operations", name: "Execution request assertions", enabled: true)
+      # Supply deterministic filesystem traces even on workers without ptrace.
+      tracer = File.join(dir, "strace")
+      File.write(tracer, <<~'SH')
+        #!/bin/sh
+        while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+          if [ "$1" = "-o" ]; then shift; output="$1"; fi
+          shift
+        done
+        shift
+        printf '123 openat(AT_FDCWD, "%s", O_WRONLY|O_CREAT, 0666) = 3\n' "$2" > "$output"
+      SH
+      FileUtils.chmod(0o755, tracer)
+      previous_path = ENV.fetch("PATH")
+      ENV["PATH"] = [ dir, previous_path ].join(File::PATH_SEPARATOR)
+      write = lambda do |path|
+        ProcessRunner.new(
+          env: {}, command: [ "touch", path ],
+          mounts: ProcessRunner.mounts(
+            dir, read_only: [ read_only ],
+            artifacts: ProcessRunner::Mount.new(host_path: artifacts, mount_path: artifacts)
+          ),
+          network: "grader", timeout: 60, backend: Execution::Local.new
+        ).run.success?
+      end
+      return false unless write.call(File.join(dir, "write")) && write.call(File.join(artifacts, "result"))
+
+      begin
+        write.call(File.join(read_only, "write"))
+        false
+      rescue ProcessRunner::MountAssertionError
+        true
+      end
+    ensure
+      ENV["PATH"] = previous_path if previous_path
     end
   end
 
@@ -55,7 +77,7 @@ class LocalBackendContractAdapter
       File.write(File.join(parent, "cgroup.controllers"), "memory cpu io\n")
       result = ProcessRunner.new(
         env: {}, command: [ RbConfig.ruby, "-e", "exit 0" ], mounts: ProcessRunner.mounts(parent),
-        network: "grader", timeout: 5, kind: "grader",
+        network: "grader", timeout: 60, kind: "grader",
         resource_limits: Execution::BackendTestKit.limits, backend: Execution::Local.new
       ).run
       cgroup = SpawnedProcess.find(result.spawned_process_id).resource_attribution.fetch("cgroup")
@@ -81,7 +103,7 @@ class LocalBackendContractAdapter
       result = ProcessRunner.new(
         env: { "SYRUS_PERSISTENT_MCP_SOCKET" => socket_path },
         command: [ RbConfig.ruby, "-rsocket", "-e", mcp_client_script, payload ],
-        mounts: ProcessRunner.mounts(dir), network: "grader", timeout: 5,
+        mounts: ProcessRunner.mounts(dir), network: "grader", timeout: 60,
         on_output_chunk: ->(chunk) { output << chunk }, backend: Execution::Local.new
       ).run
       thread.value

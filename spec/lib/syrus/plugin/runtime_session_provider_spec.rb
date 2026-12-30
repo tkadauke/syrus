@@ -95,8 +95,9 @@ RSpec.describe Syrus::Plugin::RuntimeSessionProvider do
     end
 
     it "detects and reports capabilities at the class level" do
-      expect(concrete_class.detect(double(:repository), {})).to be true
-      expect(concrete_class.capabilities(double(:repository), {})).to eq(stream: "none")
+      repository = Factories.repository
+      expect(concrete_class.detect(repository, {})).to be true
+      expect(concrete_class.capabilities(repository, {})).to eq(stream: "none")
     end
 
     it "implements the instance lifecycle without raising" do

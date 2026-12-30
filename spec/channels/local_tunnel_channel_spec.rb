@@ -16,22 +16,35 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     # Prevent background threads from firing in most specs
     allow_any_instance_of(described_class).to receive(:start_heartbeat_thread)
     allow_any_instance_of(described_class).to receive(:start_dispatch_thread)
-    allow_any_instance_of(described_class).to receive(:drain_queued_tool_calls)
   end
 
-  # #unsubscribed is where stop_threads lives, and an example that returns
-  # without unsubscribing never reaches it. One example below deliberately
-  # runs the real heartbeat thread, and for 99 days it leaked that thread
-  # into the rest of the worker's suite: a loop reloading the session every
-  # 10ms that then blocked on the connection pool at teardown, so the rspec
-  # process could not exit. The grader sat in total silence until its
-  # 60-minute wall clock killed it -- 136 times, each one reported exit 124
-  # on a suite where every example had passed. Unsubscribe here so no
-  # example can leave a live channel behind.
+  # Gate the real worker at its polling boundary. Each release completes
+  # one iteration before the worker announces its next wait.
+  def start_worker(worker)
+    @waiting = Queue.new
+    @resume = Queue.new
+    allow_any_instance_of(described_class).to receive(worker).and_call_original
+    allow_any_instance_of(described_class).to receive(:sleep) do
+      @waiting << Thread.current
+      @resume.pop
+    end
+    subscribe_to(daemon_session)
+    @worker = wait_for_poll
+  end
+
+  def wait_for_poll
+    @waiting.pop(timeout: 60) || raise("Channel worker did not reach the next poll")
+  end
+
+  def poll
+    @resume << true
+    wait_for_poll
+  end
+
   after do
     unsubscribe if subscription.present? && !subscription.rejected?
-  rescue StandardError => e
-    warn "[local_tunnel_channel_spec] cleanup failed: #{e.class}: #{e.message}"
+  ensure
+    @worker&.kill&.join(60)
   end
 
   def enable_local_mode
@@ -105,13 +118,7 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     subscribe_to(daemon_session)
     perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
     daemon_session.mark_connected!(repo: "owner/repo", branch: "main", connection_id: "replacement")
-    pending_call = LocalToolCall.create!(
-      local_daemon_session: daemon_session,
-      chat_session: chat,
-      tool_use_id: "still-pending",
-      tool_name: "run_command",
-      state: "pending"
-    )
+    pending_call = daemon_session.dispatch_tool_call!("run_command", { command: "ls" })
 
     unsubscribe
 
@@ -159,18 +166,12 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     it "completes the matching tool call on tool_result message" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-abc",
-        tool_name: "read_file",
-        tool_input: { path: "/repo/README.md" },
-        state: "dispatched"
-      )
+      tool_call = daemon_session.dispatch_tool_call!("read_file", { path: "/repo/README.md" })
+      expect(tool_call.dispatch!).to be(true)
 
       perform :receive, {
         "type"        => "tool_result",
-        "tool_use_id" => "call-abc",
+        "tool_use_id" => tool_call.tool_use_id,
         "content"     => [{ "type" => "text", "text" => "# Project" }]
       }
 
@@ -181,16 +182,10 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     it "fails the tool call when tool_result has no content" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-xyz",
-        tool_name: "run_command",
-        tool_input: { command: "ls" },
-        state: "dispatched"
-      )
+      tool_call = daemon_session.dispatch_tool_call!("run_command", { command: "ls" })
+      expect(tool_call.dispatch!).to be(true)
 
-      perform :receive, { "type" => "tool_result", "tool_use_id" => "call-xyz" }
+      perform :receive, { "type" => "tool_result", "tool_use_id" => tool_call.tool_use_id }
 
       expect(tool_call.reload.state).to eq("failed")
     end
@@ -209,24 +204,14 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     it "drains pending tool calls on connect and transmits them" do
       subscribe_to(daemon_session)
 
-      # Restore real drain so we can observe it
-      allow_any_instance_of(described_class).to receive(:drain_queued_tool_calls).and_call_original
-
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-1",
-        tool_name: "list_files",
-        tool_input: { path: "/repo" },
-        state: "pending"
-      )
+      tool_call = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
 
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
 
       tool_call_frame = transmissions.find { |t| t["type"] == "tool_call" }
       expect(tool_call_frame).to include(
         "type"        => "tool_call",
-        "tool_use_id" => "call-1",
+        "tool_use_id" => tool_call.tool_use_id,
         "tool"        => "list_files"
       )
       expect(tool_call.reload.state).to eq("dispatched")
@@ -235,82 +220,88 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     it "does not transmit a call already claimed by another dispatch path" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
-      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-once", tool_name: "list_files", tool_input: { path: "/repo" }, state: "pending")
+      tool_call = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
       expect(LocalToolCall.find(tool_call.id).dispatch!).to be(true)
 
       subscription.receive_from_subscription({ "type" => "dispatch", "tool_call_id" => tool_call.id })
 
-      expect(transmissions.count { |frame| frame["tool_use_id"] == "call-once" }).to eq(0)
+      expect(transmissions.count { |frame| frame["tool_use_id"] == tool_call.tool_use_id }).to eq(0)
     end
 
     it "transmits only once when two dispatch paths load the same pending call" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
-      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-race", tool_name: "list_files", tool_input: { path: "/repo" }, state: "pending")
+      tool_call = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
       broadcast_copy = LocalToolCall.find(tool_call.id)
       poll_copy = LocalToolCall.find(tool_call.id)
 
-      subscription.send(:dispatch_tool_call, broadcast_copy)
-      subscription.send(:dispatch_tool_call, poll_copy)
+      # Both deliveries see a pending snapshot, even after the first claim.
+      allow(LocalToolCall).to receive(:find_by).and_call_original
+      allow(LocalToolCall).to receive(:find_by).with(id: tool_call.id).and_return(broadcast_copy, poll_copy)
+      2.times { subscription.receive_from_subscription("type" => "dispatch", "tool_call_id" => tool_call.id) }
 
-      expect(transmissions.count { |frame| frame["tool_use_id"] == "call-race" }).to eq(1)
+      expect(transmissions.count { |frame| frame["tool_use_id"] == tool_call.tool_use_id }).to eq(1)
       expect(tool_call.reload.state).to eq("dispatched")
     end
 
     it "transmits inside the dispatch claim's critical section" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
-      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-timeout-race", tool_name: "write_file", tool_input: { path: "/repo/file", content: "x" }, state: "pending")
+      tool_call = daemon_session.dispatch_tool_call!("write_file", { path: "/repo/file", content: "x" })
       claim_open = false
-      transmitted_while_claim_open = false
-      allow(tool_call).to receive(:dispatch!) do |&block|
-        claim_open = true
-        block.call(tool_call)
-        claim_open = false
-        true
+      allow(LocalToolCall).to receive(:find_by).and_call_original
+      allow(LocalToolCall).to receive(:find_by).with(id: tool_call.id).and_return(tool_call)
+      allow(tool_call).to receive(:dispatch!).and_wrap_original do |dispatch, &transmit|
+        dispatch.call do |claimed|
+          claim_open = true
+          transmit.call(claimed)
+        ensure
+          claim_open = false
+        end
       end
-      allow(subscription).to receive(:transmit) { transmitted_while_claim_open = claim_open }
+      allow(subscription).to receive(:transmit).and_wrap_original do |original, frame|
+        expect(claim_open).to be(true) if frame[:tool_use_id] == tool_call.tool_use_id
+        original.call(frame)
+      end
 
-      subscription.send(:dispatch_tool_call, tool_call)
-
-      expect(transmitted_while_claim_open).to be(true)
+      subscription.receive_from_subscription("type" => "dispatch", "tool_call_id" => tool_call.id)
+      expect(transmissions).to include(a_hash_including("tool_use_id" => tool_call.tool_use_id))
     end
 
     it "does not dispatch a call whose requester timed out before reconnect" do
-      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-expired", tool_name: "write_file", tool_input: { path: "/repo/file", content: "x" }, state: "pending", deadline_at: 1.second.ago)
+      tool_call = daemon_session.dispatch_tool_call!("write_file", { path: "/repo/file", content: "x" }, timeout: -1.second)
       expect { tool_call.wait_for_result }.to raise_error(LocalToolCall::TimedOut)
 
       subscribe_to(daemon_session)
-      allow_any_instance_of(described_class).to receive(:drain_queued_tool_calls).and_call_original
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
 
-      expect(transmissions.none? { |frame| frame["tool_use_id"] == "call-expired" }).to eq(true)
+      expect(transmissions.none? { |frame| frame["tool_use_id"] == tool_call.tool_use_id }).to eq(true)
       expect(tool_call.reload.state).to eq("timed_out")
     end
 
     it "does not dispatch a call again when the daemon reconnects mid-call" do
       subscribe_to(daemon_session)
-      allow_any_instance_of(described_class).to receive(:drain_queued_tool_calls).and_call_original
-      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-reconnect", tool_name: "run_command", tool_input: { command: "sleep 1" }, state: "pending")
+      tool_call = daemon_session.dispatch_tool_call!("run_command", { command: "sleep 1" })
 
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
 
-      expect(transmissions.count { |frame| frame["tool_use_id"] == "call-reconnect" }).to eq(1)
+      expect(transmissions.count { |frame| frame["tool_use_id"] == tool_call.tool_use_id }).to eq(1)
       expect(tool_call.reload.state).to eq("dispatched")
     end
 
     it "does not drain pending calls before connect or after disconnect" do
-      subscribe_to(daemon_session)
-      allow(subscription).to receive(:drain_queued_tool_calls)
-
-      subscription.send(:dispatch_tick)
-      expect(subscription).not_to have_received(:drain_queued_tool_calls)
+      start_worker(:start_dispatch_thread)
+      pending = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
+      poll
+      expect(pending.reload.state).to eq("pending")
 
       perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
+      expect(pending.reload.state).to eq("dispatched")
       daemon_session.mark_disconnected!
-      subscription.send(:dispatch_tick)
-      expect(subscription).to have_received(:drain_queued_tool_calls).once
+      later = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
+      poll
+      expect(later.reload.state).to eq("pending")
     end
   end
 
@@ -318,43 +309,38 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     before { enable_local_mode }
 
     it "checks out a connection inside the Rails executor" do
-      subscribe_to(daemon_session)
-      execution = []
-      allow(Rails.application.executor).to receive(:wrap) do |&block|
-        execution << :executor
-        block.call
-      end
-      allow(ActiveRecord::Base.connection_pool).to receive(:with_connection) do |&block|
-        execution << :connection
-        block.call
+      start_worker(:start_dispatch_thread)
+      perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
+      pending = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
+      context = []
+      allow(subscription).to receive(:transmit).and_wrap_original do |original, frame|
+        context << [ Rails.application.executor.active?, ActiveRecord::Base.connection_pool.active_connection? ]
+        original.call(frame)
       end
 
-      subscription.send(:with_rails_context) { execution << :work }
-
-      expect(execution).to eq(%i[executor connection work])
+      poll
+      expect(pending.reload.state).to eq("dispatched")
+      expect(context).to include([ true, be_truthy ])
     end
 
     it "retries dispatch polling after a transient error" do
-      subscribe_to(daemon_session)
-      recovered = Queue.new
-      attempts = 0
-      allow(subscription).to receive(:start_dispatch_thread).and_call_original
-      allow(subscription).to receive(:sleep)
-      allow(subscription).to receive(:with_rails_context).and_yield
-      allow(subscription).to receive(:dispatch_tick) do
-        attempts += 1
-        raise ActiveRecord::ConnectionNotEstablished, "temporary" if attempts == 1
+      start_worker(:start_dispatch_thread)
+      perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
+      pending = daemon_session.dispatch_tool_call!("list_files", { path: "/repo" })
+      pool = ActiveRecord::Base.connection_pool
+      unavailable = true
+      allow(pool).to receive(:with_connection).and_wrap_original do |original, **kwargs, &block|
+        raise ActiveRecord::ConnectionNotEstablished if Thread.current == @worker && unavailable
 
-        recovered << true
-        Thread.stop
+        original.call(**kwargs, &block)
       end
-
-      subscription.send(:start_dispatch_thread)
-      Timeout.timeout(2) { recovered.pop }
-
-      expect(attempts).to eq(2)
-    ensure
-      subscription.instance_variable_get(:@dispatch_thread)&.kill
+      poll
+      expect(pending.reload.state).to eq("pending")
+      unavailable = false
+      poll # Release the error backoff.
+      poll
+      expect(pending.reload.state).to eq("dispatched")
+      expect(transmissions).to include(a_hash_including("tool_use_id" => pending.tool_use_id))
     end
   end
 
@@ -364,30 +350,18 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     it "transmits cancel_tool_call for a dispatched call" do
       subscribe_to(daemon_session)
       perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-1",
-        tool_name: "run_command",
-        tool_input: { command: "sleep 100" },
-        state: "dispatched"
-      )
+      tool_call = daemon_session.dispatch_tool_call!("run_command", { command: "sleep 100" })
+      expect(tool_call.dispatch!).to be(true)
 
       subscription.receive_from_subscription({ "type" => "cancel", "tool_call_id" => tool_call.id })
 
-      expect(transmissions).to include({ "type" => "cancel_tool_call", "tool_use_id" => "call-1" })
+      expect(transmissions).to include({ "type" => "cancel_tool_call", "tool_use_id" => tool_call.tool_use_id })
     end
 
     it "ignores a cancel broadcast for a call that hasn't been dispatched" do
       subscribe_to(daemon_session)
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-2",
-        tool_name: "run_command",
-        tool_input: { command: "sleep 100" },
-        state: "pending"
-      )
+      perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
+      tool_call = daemon_session.dispatch_tool_call!("run_command", { command: "sleep 100" })
 
       subscription.receive_from_subscription({ "type" => "cancel", "tool_call_id" => tool_call.id })
 
@@ -396,14 +370,10 @@ RSpec.describe LocalTunnelChannel, type: :channel do
 
     it "ignores a cancel broadcast for a call that already completed" do
       subscribe_to(daemon_session)
-      tool_call = LocalToolCall.create!(
-        local_daemon_session: daemon_session,
-        chat_session: chat,
-        tool_use_id: "call-3",
-        tool_name: "run_command",
-        tool_input: { command: "sleep 100" },
-        state: "completed"
-      )
+      perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
+      tool_call = daemon_session.dispatch_tool_call!("run_command", { command: "sleep 100" })
+      expect(tool_call.dispatch!).to be(true)
+      tool_call.complete!(result: [])
 
       subscription.receive_from_subscription({ "type" => "cancel", "tool_call_id" => tool_call.id })
 
@@ -424,28 +394,18 @@ RSpec.describe LocalTunnelChannel, type: :channel do
     before { enable_local_mode }
 
     it "marks daemon disconnected and transmits a disconnected frame when heartbeat is stale" do
-      allow_any_instance_of(described_class).to receive(:start_heartbeat_thread).and_call_original
-      stub_const("#{described_class}::HEARTBEAT_INTERVAL", 0.01.seconds)
-
-      disconnected_frame = { "type" => "disconnected", "reason" => "heartbeat_timeout" }
-      subscribe_to(daemon_session)
+      start_worker(:start_heartbeat_thread)
       perform :receive, { "type" => "connect", "repo" => "owner/repo", "branch" => "main" }
-      daemon_session.update_columns(last_heartbeat_at: 2.minutes.ago, updated_at: 2.minutes.ago)
-      Timeout.timeout(2) do
-        sleep 0.01 until daemon_session.reload.disconnected_at.present? &&
-                         transmissions.include?(disconnected_frame)
+      travel 2.minutes do
+        poll
+        expect(daemon_session.reload.disconnected_at).to be_present
+        expect(transmissions).to include({ "type" => "disconnected", "reason" => "heartbeat_timeout" })
       end
 
-      expect(daemon_session.reload.disconnected_at).not_to be_nil
-      expect(transmissions).to include(disconnected_frame)
-
-      # The thread this example started must not outlive it. Without this the
-      # process it belongs to cannot exit at all.
-      heartbeat = subscription.instance_variable_get(:@heartbeat_thread)
-      expect(heartbeat).to be_alive
+      expect(@worker).to be_alive
       unsubscribe
-      heartbeat.join(5)
-      expect(heartbeat).not_to be_alive
+      expect(@worker.join(60)).to equal(@worker), "Heartbeat worker did not exit after unsubscribe"
+      expect(@worker).not_to be_alive
     end
   end
 end
