@@ -28,6 +28,13 @@ module Api
           raise ::Incidents::Decisions::Invalid
         end
 
+        def disposition
+          args = params.permit(:link_id, :follow_up_id, :replacement_job_id, :disposition, :owner_user_id, :due_on, :rationale).to_h.symbolize_keys
+          render json: ::Incidents::FollowUps.new(params[:id]).decide(**args)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def unlink_work
           render json: ::Incidents::Work.new(params[:id]).unlink(link_id: params[:link_id])
         end
