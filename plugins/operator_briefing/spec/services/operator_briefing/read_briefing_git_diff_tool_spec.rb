@@ -81,6 +81,19 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
     expect(payload(response)[:patch]).not_to include("sk-secret-value-abcdefghijklmnop")
   end
 
+  it "reports renames even when the repository disables rename detection" do
+    git("init")
+    git("config", "--local", "diff.renames", "false")
+    commit("old.rb", "unchanged", at: window_start - 1.hour)
+    git("mv", "old.rb", "new.rb")
+    commit("new.rb", "unchanged", at: window_start + 1.hour)
+
+    response = described_class.call(server_context: { run: run })
+
+    expect(response).not_to be_error, response.content.first[:text]
+    expect(payload(response).fetch(:patch)).to include("rename from old.rb", "rename to new.rb")
+  end
+
   it "caps payloads at the requested bounded byte limit" do
     git("init")
     commit("large.rb", "x" * 1_500, at: window_start + 1.hour)
@@ -93,10 +106,11 @@ RSpec.describe OperatorBriefing::Tools::ReadBriefingGitDiffTool do
     expect(result[:patch].bytesize).to eq(1_000)
   end
 
-  it "returns a tool error when git cannot produce the diff" do
+  it "identifies the unavailable Git diff and includes Git's diagnostic" do
     response = described_class.call(server_context: { run: run })
 
     expect(response).to be_error
+    expect(response.content.first[:text]).to include("git diff unavailable")
     expect { git("log") }.to raise_error(GitRunner::GitError) do |error|
       expect(error.output).to be_present
       expect(response.content.first[:text]).to include(error.output.strip)
