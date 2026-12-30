@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "@app/components/PluginBacklinks"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -1901,6 +1902,7 @@ function DesignDocTitleBar({
             <Text className="truncate" variant="heading-sm">
               {title}
             </Text>
+            <PluginBacklinks type="doc" id={doc.id} />
             <Text className="mt-1 flex items-center gap-1" variant="caption" tone="muted">
               <CopyableSlug className="text-xs font-medium" slug={doc.display_id} />
               <span>
@@ -1959,6 +1961,7 @@ function DesignDocTitleBar({
     >
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-[14rem] flex-1">
+          <PluginBacklinks type="doc" id={doc.id} />
           <Input aria-label={t("aria_title_input")} disabled={!canManageMetadata} value={title} onChange={(event) => setTitle(event.target.value)} />
           <Text className="mt-1 flex items-center gap-1" variant="caption" tone="muted">
             <CopyableSlug className="text-xs font-medium" slug={doc.display_id} />

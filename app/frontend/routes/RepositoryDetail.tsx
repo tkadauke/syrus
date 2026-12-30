@@ -1,3 +1,4 @@
+import { PluginBacklinks } from "../components/PluginBacklinks"
 import { type RepositoryDetailQueryKey, appendSearch, buttonClass, repositoryDetailPageSearch, repositoryDetailQueryKey } from "./repositoryDetail/shared"
 import { PanelMessage } from "../components/PanelMessage"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
@@ -128,6 +129,7 @@ function RepositoryDetail({
           <div className="grid gap-6 lg:grid-cols-[62%_38%]">
             <div className="space-y-6">
               <RepositorySummary payload={payload} />
+              <PluginBacklinks type="repository" id={payload.repository.id} />
               <Actions payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
               <NeedsTriageJobs payload={payload} prefix={prefix} queryKey={queryKey} onNotice={setNotice} />
               {payload.delivery ? (

@@ -14,3 +14,26 @@ la:
       completed: Perfectus
       resolved: Solutus
       reviewed: Recognitus
+    link: Cum casu coniunge
+    propose: Casum propone
+    relations:
+      primary: Causa praecipua
+      introduced: Causa adiuvans
+      suspected: Suspecta
+      confirmed: Confirmata
+      investigated: Investigatio
+      mitigated: Mitigatio
+      fixed: Correctio
+      prevents: Praeventio
+      detected: Deprehensio
+      verified_recovery: Recuperatio comprobata
+      evidence: Testimonium
+      explains: Explicatio
+      proposes_prevention: Praeventio proposita
+      guides_recovery: Dux recuperationis
+      affected: Affectum
+      implicated: Implicatum
+      related_to: Coniunctus cum
+      duplicate_of: Exemplar alterius
+      recurred_from: Iteratio casus
+      occurred_during: Accidit inter
