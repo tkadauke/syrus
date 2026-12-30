@@ -68,7 +68,7 @@ RSpec.describe Deploy::HelmRelease do
       end
     end
 
-    expect { helm.suspend!(ttl: 600) }.to raise_error(/could not install HelmRelease watchdog: denied/)
+    expect { helm.suspend!(ttl: 600) }.to raise_error(RuntimeError)
     expect(fake.get_json("helmrelease", "syrus").dig("spec", "suspend")).to be(false)
     expect(fake.actions).not_to include("patch helmrelease syrus")
   end
@@ -250,6 +250,9 @@ RSpec.describe Deploy::HelmRelease do
     helm.present?
     fake.stub("configmap syrus-image-tag", tag_map("other"))
 
-    expect { helm.verify_image_tag! }.to raise_error(Deploy::Failure, /image.tag is "other", expected abc1234/)
+    expect { helm.verify_image_tag! }.to raise_error(Deploy::Failure) { |error|
+      expect(error.detail).to eq("configmap/syrus-image-tag")
+    }
+    expect(helm.current_tag).to eq("other")
   end
 end

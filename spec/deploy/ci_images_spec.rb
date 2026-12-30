@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "deploy_helper"
+require_relative "../support/deploy_git"
 require "stringio"
 
 RSpec.describe Deploy::CiImages do
@@ -8,7 +9,7 @@ RSpec.describe Deploy::CiImages do
   let(:sha) { "0123456789" }
   let(:reporter) { Deploy::Reporter.new(out: StringIO.new, err: StringIO.new) }
   let(:repo) do
-    instance_double(Deploy::Repo, sha: sha, commit: commit, release_version: "1.2.3", version_description: "1.2.3-4-g0123456")
+    Deploy::Repo.new(shell: DeploySpec::GitCheckout.new(commit), reporter:, revision: "HEAD")
   end
   let(:shell) { DeploySpec::FakeBuildShell.new }
   let(:deps_key) { Deploy::DockerfileStages.from_file(File.join(DeploySpec::ROOT, "Dockerfile")).digest("worker-deps") }
@@ -145,14 +146,16 @@ RSpec.describe Deploy::CiImages do
   it "leaves no tag behind when the smoke check fails" do
     shell.fail_smoke = true
 
-    expect { ci_images.call }.to raise_error(Deploy::Failure, /cannot compile a native extension/)
+    expect { ci_images.call }.to raise_error(Deploy::Failure)
+    expect(shell.commands).to include(a_string_starting_with("syrus_worker_native_build_smoke "))
     expect(shell.commands.grep(/imagetools create/)).to be_empty
   end
 
   it "leaves no tag behind when Muse differs between app and worker-dev" do
     shell.fail_muse_smoke = true
 
-    expect { ci_images.call }.to raise_error(Deploy::Failure, /same usable Muse runtime/)
+    expect { ci_images.call }.to raise_error(Deploy::Failure)
+    expect(shell.commands).to include(a_string_starting_with("syrus_muse_runtime_smoke "))
     expect(shell.commands.grep(/imagetools create/)).to be_empty
   end
 

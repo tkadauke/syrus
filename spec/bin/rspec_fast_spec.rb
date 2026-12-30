@@ -87,14 +87,16 @@ RSpec.describe "bin/rspec-fast", :ci_only do
       doc = REXML::Document.new(merged)
 
       expect(doc.root.name).to eq("testsuites")
-      expect(doc.root.elements.to_a("testsuite").size).to eq(2)
+      suites = doc.root.elements.to_a("testsuite")
+      expect(suites.map { |suite| suite.attributes["tests"] }).to contain_exactly("2", "3")
       # Totals are summed across workers, not taken from whichever file was last.
       expect(doc.root.attributes["tests"]).to eq("5")
       expect(doc.root.attributes["failures"]).to eq("1")
       expect(doc.root.attributes["skipped"]).to eq("1")
       # JunitXmlParser reads a <testsuites> wrapper, which is why the merge
       # produces one; it is exercised against Rails in the parser's own spec.
-      expect(doc.root.elements.to_a("testsuite/testcase").size).to eq(3)
+      cases = suites.map { |suite| suite.elements.to_a("testcase").map { |test| test.attributes["name"] }.sort }
+      expect(cases).to contain_exactly(%w[a b], %w[c])
     end
   end
 

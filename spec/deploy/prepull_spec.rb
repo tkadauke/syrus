@@ -128,7 +128,8 @@ RSpec.describe Deploy::Prepull do
       "ghcr.io/tkadauke/syrus-worker-dev:abc1234",
       "ghcr.io/tkadauke/syrus:abc1234"
     ])
-    expect(containers.map { |container| container["name"] }.uniq.size).to eq(2)
+    names = containers.map { |container| container.fetch("name") }
+    expect(names).to eq(names.uniq)
   end
 
   # The bash implementation interpolated a variable nothing ever assigned.
