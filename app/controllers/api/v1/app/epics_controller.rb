@@ -69,8 +69,8 @@ module Api
         def preview
           epic = find_epic
           jobs = visible_epic_jobs(epic).with_latest_workflow_snapshot.includes(:deployment_stage_statuses).to_a
-          landing = epic.landing?(jobs: jobs)
           statuses = ::App::WorkStatus.jobs_by_id(jobs)
+          landing = statuses.any? { |_, status| status[:effective_state] == "landing" }
           serialized_jobs = jobs.map { |job| preview_job_json(job, statuses.fetch(job.id)) }
           preview_jobs = serialized_jobs.sort_by { |job| [preview_attention_priority(job[:state]), job[:id]] }.first(5)
           deployment_plan = RepoDeploymentStagesReader.for_repository(epic.repository)
@@ -102,8 +102,9 @@ module Api
           dependents = EpicDependency.effective(
             epic.dependent_links.where(epic_id: visible_epics.select(:id)).includes(epic: :repository).to_a
           ).sort_by(&:epic_id).map(&:epic)
-          ids = (dependencies + dependents).map(&:id)
-          landing_ids = Job.visible_to(Current.user).landing.where(epic_id: ids).distinct.pluck(:epic_id).to_set
+          landing_ids = graph.nodes.filter_map do |node|
+            node[:epic_id] if node[:kind] == "epic" && node.dig(:work_status, :effective_state) == "landing"
+          end.to_set
           render json: {
             graph: graph_json(graph),
             dependencies: dependencies.map { |target| dependency_epic_json(target, landing: landing_ids.include?(target.id)) },

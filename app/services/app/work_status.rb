@@ -13,6 +13,7 @@ module App
       paused = snapshot.blocked_job_ids(reasons: WorkUnit::PAUSE_BLOCKED_REASONS, include_landing: true)
       repairs = snapshot.active_repair_work_by_job_id
       landings = snapshot.active_landing_work_by_job_id
+      lanes = snapshot.active_landing_lane_job_ids
       running = snapshot.running_job_ids
 
       records.to_h do |record|
@@ -21,20 +22,21 @@ module App
           record, workflow: workflows[id],
           blocked_reason: ("dependency_failed" if failed_dependencies.include?(id)),
           paused: paused.include?(id), repairing: repairs.key?(id),
-          landing: landings.key?(id), running: running.include?(id)
+          landing: (lanes.include?(id) if landings.key?(id)), running: running.include?(id)
         )
         [ id, status ]
       end
     end
 
-    def job(record, workflow: nil, blocked_reason: nil, repairing: false, landing: false, running: false, paused: false)
+    def job(record, workflow: nil, blocked_reason: nil, repairing: false, landing: nil, running: false, paused: false)
       return classify(record.state, record.closure_reason) if record.state.in?(%w[closed restricted])
 
       workflow_state = workflow&.state || record[:latest_workflow_state]
       trigger = workflow&.trigger_kind || record[:latest_workflow_trigger_kind]
       if workflow_state.in?(%w[queued running])
         repairing ||= WorkDefinitions.active_repair_work_kinds.include?(trigger)
-        landing ||= WorkDefinitions.landing_workflow_kinds.include?(trigger)
+        # An explicit false means the landing work is still waiting for its lane.
+        landing = WorkDefinitions.landing_workflow_kinds.include?(trigger) if landing.nil?
         running ||= workflow_state == "running"
       end
       blocker = if blocked_reason == "dependency_failed"
