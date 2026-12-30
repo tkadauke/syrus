@@ -72,7 +72,9 @@ RSpec.describe "Landing reclassification conformance" do
   end
 
   it "matches every oracle decision" do
-    expect(cases.size).to eq(144)
+    codes = %w[pausing deferring other]
+    expect_input_coverage(cases, flags: %w[other_pausing paused], job_state: %w[approved implemented landing],
+      new_code: codes, stored_code: [ nil, *codes ])
     user
     repository
 

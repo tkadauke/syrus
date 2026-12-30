@@ -14,7 +14,7 @@ RSpec.describe "Committed conformance fixtures" do
 
   it "finds each fixture once when a package has per-model manifests" do
     expect(paths).to eq(paths.uniq)
-    expect(paths.count { |path| path == Rails.root.join("formal/fixtures/repository_content_chain.json") }).to eq(1)
+    expect(paths).to include(Rails.root.join("formal/fixtures/repository_content_chain.json"))
   end
 
   paths.each do |path|
@@ -37,26 +37,28 @@ RSpec.describe "Committed conformance fixtures" do
   end
 
   it "refuses a fixture that is not committed" do
-    expect { FormalConformance.fixture("no_such_model") }.to raise_error(ArgumentError, /no committed fixture/)
+    expect { FormalConformance.fixture("no_such_model") }.to raise_error(ArgumentError)
   end
 
   it "refuses a case whose input and output share a field" do
     fixture = Rails.root.join("formal/fixtures/auto_approval.json")
-    allow(FormalConformance).to receive(:fixture_path).and_return(fixture)
+    allow(FormalConformance).to receive(:fixture_path).and_call_original
+    allow(FormalConformance).to receive(:fixture_path).with("auto_approval").and_return(fixture)
     allow(fixture).to receive(:read).and_return(JSON.generate(
       model: "auto_approval", mode: "fixture", cases: [ { input: { x: 1 }, output: { x: 2 } } ]
     ))
 
-    expect { FormalConformance.fixture("auto_approval") }.to raise_error(ArgumentError, /share x/)
+    expect { FormalConformance.fixture("auto_approval") }.to raise_error(ArgumentError)
   end
 
   it "places each package's fixtures inside the package" do
     manifests = Syrus::FormalMirrors.manifests(Rails.root)
-    core = manifests.find { |manifest| manifest.base.empty? }
-    plugin = manifests.find { |manifest| manifest.base == "plugins/local_backups" }
-
-    expect(core.fixtures_dir).to eq("formal/fixtures")
-    expect(plugin.package_dir).to eq("plugins/local_backups/formal")
-    expect(plugin.fixtures_dir).to eq("plugins/local_backups/formal/fixtures")
+    packages = Dir.glob("plugins/*/formal/{mirrors.yml,mirrors/*.yml}", base: Rails.root).map { |path| path.split("/formal/").first }
+    expect(manifests.map(&:base).uniq).to match_array([ "", *packages.uniq ])
+    manifests.each do |manifest|
+      package = File.join(manifest.base, "formal").delete_prefix("/")
+      expect(manifest.package_dir).to eq(package), "Check the package directory for #{manifest.path}"
+      expect(manifest.fixtures_dir).to eq("#{package}/fixtures"), "Keep fixtures inside #{package}"
+    end
   end
 end

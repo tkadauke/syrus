@@ -18,8 +18,12 @@ RSpec.describe "BundleSelection model conformance" do
   graphs = cases.group_by { |example| example.values_at("n", "edges") }
 
   it "covers every graph and every cap" do
-    expect(graphs.size).to eq(1158)
-    expect(graphs.values.map { |examples| examples.map { |e| e.fetch("cap") } }.uniq).to eq([ [ 1, 2, 3, 4, 5 ] ])
+    by_size = cases.group_by { |row| row.fetch("n") }
+    (0..5).each do |size|
+      links = (0...size).to_a.permutation(2).select { |from, to| size <= 3 || from > to }
+      rows = by_size.fetch(size).map { |row| row.merge("edges" => row.fetch("edges").sort) }
+      expect_input_coverage(rows, edges: edge_sets(links), cap: (1..5).to_a)
+    end
     expect(cases.count { |c| c.fetch("members") != (0...c.fetch("n")).first(c.fetch("cap")) }).to be > 100
   end
 

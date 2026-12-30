@@ -4,7 +4,8 @@ RSpec.describe "RepositoryRoles model conformance" do
   cases = FormalConformance.cases("repository_roles")
 
   it "exhausts direct role, best team role, and global-admin combinations" do
-    expect(cases.size).to eq(32)
+    roles = %w[none read write admin]
+    expect_input_coverage(cases, flags: %w[global_admin], direct_role: roles, team_role: roles)
   end
 
   cases.each_with_index do |example, case_index|

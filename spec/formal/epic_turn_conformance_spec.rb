@@ -17,8 +17,18 @@ RSpec.describe "EpicTurn model conformance" do
   let(:epic) { Factories.epic(user: user, repository: repository, epic_dependency_policy: "linear") }
 
   it "covers every state of three children, every admitted chain and every queued candidate" do
-    expect(cases.size).to eq(624)
-    expect(cases.map { |c| c.fetch("waits_on") }.uniq.size).to eq(13)
+    children = [ 0, 1, 2 ]
+    chains = (1..3).flat_map do |length|
+      children.permutation(length).map do |order|
+        dependencies = Array.new(children.size)
+        order.each_cons(2) { |parent, child| dependencies[child] = parent }
+        dependencies
+      end
+    end
+    states = %w[queued running failed succeeded].repeated_permutation(children.size).to_a
+    expect_input_coverage(cases, states:, waits_on: chains.uniq, candidate: children) do |row|
+      row.fetch("states").fetch(row.fetch("candidate")) == "queued"
+    end
   end
 
   cases.each do |example|
