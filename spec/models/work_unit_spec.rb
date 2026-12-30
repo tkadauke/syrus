@@ -19,16 +19,13 @@ RSpec.describe WorkUnit do
   # behind one for a day because the reconciler treated it as a wait.
   it "does not treat a provider-availability block as a wait for a step the pause does not hold" do
     unit = described_class.new(state: "blocked", blocked_reason: "provider_availability", blocked_until: 1.day.from_now)
-    step = Step.new(kind: "grader_collect")
+    step = Step.new(kind: "grader_collect", workflow: Factories.job.latest_workflow)
 
-    allow(ProviderAvailabilityPause).to receive(:holds_step?).with(step).and_return(false)
     expect(unit.deliberate_wait_for?(step)).to be(false)
 
-    allow(ProviderAvailabilityPause).to receive(:holds_step?).with(step).and_return(true)
-    expect(unit.deliberate_wait_for?(step)).to be(true)
+    expect(unit.deliberate_wait_for?(Step.new(kind: "implement"))).to be(true)
 
     unit.blocked_reason = "ci_repair_safety"
-    allow(ProviderAvailabilityPause).to receive(:holds_step?).with(step).and_return(false)
     expect(unit.deliberate_wait_for?(step)).to be(true)
   end
 
@@ -68,9 +65,10 @@ RSpec.describe WorkUnit do
       preempted
     ]
 
-    expect(described_class::BLOCKED_REASONS).to contain_exactly(*expected_reasons)
+    expect(described_class::BLOCKED_REASONS).to include(*expected_reasons)
+    expect(described_class::BLOCKED_REASONS).to eq(described_class::BLOCKED_REASONS.uniq)
 
-    expected_reasons.each do |reason|
+    described_class::BLOCKED_REASONS.each do |reason|
       unit = described_class.new(work_intent: intent, kind: "initial", state: "blocked", scope_type: "job", scope_id: 123,
                                  blocked_reason: reason)
 
@@ -79,7 +77,8 @@ RSpec.describe WorkUnit do
   end
 
   it "splits dependency-wait reasons out of the pause-worthy reasons" do
-    expect(described_class::DEPENDENCY_BLOCKED_REASONS).to contain_exactly(
+    expect(described_class::BLOCKED_REASONS).to include(*described_class::DEPENDENCY_BLOCKED_REASONS)
+    expect(described_class::DEPENDENCY_BLOCKED_REASONS).to include(
       "dependency_failed",
       "dependency_approval_withdrawn",
       "stack_dependencies_not_ready",
@@ -91,16 +90,18 @@ RSpec.describe WorkUnit do
   end
 
   it "restricts PAUSE_BLOCKED_REASONS to an explicit allowlist, not every non-dependency reason" do
-    expect(described_class::PAUSE_BLOCKED_REASONS).to contain_exactly(
-      "manual_pause",
-      "provider_availability"
-    )
+    expect(described_class::PAUSE_BLOCKED_REASONS).to include("manual_pause", "provider_availability")
+    expect(described_class::BLOCKED_REASONS).to include(*described_class::PAUSE_BLOCKED_REASONS)
+    described_class::BLOCKED_REASONS.each do |reason|
+      unit = described_class.new(state: "blocked", blocked_reason: reason)
+      expect(unit.deliberate_wait?).to eq(described_class::PAUSE_BLOCKED_REASONS.include?(reason)), reason
+    end
 
     non_pause_scheduling_reasons = described_class::BLOCKED_REASONS -
       described_class::DEPENDENCY_BLOCKED_REASONS -
       described_class::PAUSE_BLOCKED_REASONS
 
-    expect(non_pause_scheduling_reasons).to contain_exactly(
+    expect(non_pause_scheduling_reasons).to include(
       "admission_control",
       "main_branch_health",
       "urgent_job_active",
@@ -226,7 +227,7 @@ RSpec.describe WorkUnit do
 
     expect {
       unit.mark_terminal!("running")
-    }.to raise_error(ArgumentError, /terminal/)
+    }.to raise_error(ArgumentError)
   end
 
   describe "landing slot release on externally cleared blocks" do

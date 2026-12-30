@@ -29,7 +29,6 @@ RSpec.describe PendingActionGroup do
 
       expect(group).to be_persisted
       expect(group).to be_pending
-      expect(group.chat_pending_actions.count).to eq(2)
       expect(group.chat_pending_actions.pluck(:pending_action_group_id).uniq).to eq([ group.id ])
       expect(group.chat_pending_actions.map(&:payload).map { |p| p["job_id"] }).to contain_exactly(job_one.id, job_two.id)
     end
@@ -72,7 +71,7 @@ RSpec.describe PendingActionGroup do
       result = group.confirm_all!(user: user)
 
       expect(result).to be_all_succeeded
-      expect(result.successes.size).to eq(2)
+      expect(result.successes.map(&:pending_action)).to match_array(group.chat_pending_actions)
       expect(result.failures).to be_empty
       expect(job_one.reload).to be_open
       expect(job_two.reload).to be_open
@@ -103,8 +102,9 @@ RSpec.describe PendingActionGroup do
     it "reports a failing member without blocking the others from applying" do
       succeeding_job = closed_job
       failing_job = closed_job
+      failure = ArgumentError.new("Reopen failed")
       allow_any_instance_of(Job).to receive(:reopen!).and_wrap_original do |original, *args|
-        raise ArgumentError, "Reopen failed" if original.receiver == failing_job
+        raise failure if original.receiver == failing_job
 
         original.call(*args)
       end
@@ -116,10 +116,9 @@ RSpec.describe PendingActionGroup do
       result = group.confirm_all!(user: user)
 
       expect(result.any_failed?).to be true
-      expect(result.successes.size).to eq(1)
-      expect(result.failures.size).to eq(1)
-      expect(result.failures.first.pending_action.payload["job_id"]).to eq(failing_job.id)
-      expect(result.failures.first.error).to include("Reopen failed")
+      expect(result.successes.sole.pending_action.payload["job_id"]).to eq(succeeding_job.id)
+      expect(result.failures.sole.pending_action.payload["job_id"]).to eq(failing_job.id)
+      expect(result.failures.sole.error).to eq(failure.message)
 
       expect(succeeding_job.reload).to be_open
       expect(failing_job.reload.state).to eq("closed") # unchanged -- reopen never applied
@@ -131,7 +130,8 @@ RSpec.describe PendingActionGroup do
       by_job_id = group.chat_pending_actions.index_by { |pa| pa.payload["job_id"] }
       expect(by_job_id[succeeding_job.id]).to be_confirmed
       expect(by_job_id[failing_job.id]).to be_failed
-      expect(by_job_id[failing_job.id].execution_error).to include("Reopen failed")
+      expect(by_job_id[failing_job.id].execution_error_code).to eq(failure.class.name)
+      expect(by_job_id[failing_job.id].execution_error).to include(failure.message)
     end
 
     it "aggregates applied, skipped or ineligible, and failed members separately" do
@@ -171,7 +171,7 @@ RSpec.describe PendingActionGroup do
 
       result = group.confirm_all!(user: user)
 
-      expect(result.member_results.size).to eq(1)
+      expect(result.member_results.sole.pending_action).to eq(group.chat_pending_actions.where.not(id: already_cancelled.id).sole)
       expect(already_cancelled.reload).to be_cancelled
     end
 

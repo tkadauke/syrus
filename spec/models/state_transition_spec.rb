@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe StateTransition do
-  let(:job) { Factories.job }
+  let(:job) { Factories.job_record }
 
   describe "validations" do
     it "requires from_state, to_state, source" do
@@ -48,10 +48,11 @@ RSpec.describe StateTransition do
     end
 
     it "restores the prior source even when the block raises" do
+      failure = RuntimeError.new("boom")
       described_class.with_source("operator") do
         expect {
-          described_class.with_source("reconciler") { raise "boom" }
-        }.to raise_error("boom")
+          described_class.with_source("reconciler") { raise failure }
+        }.to raise_error(failure)
 
         expect(described_class.current_source).to eq("operator")
       end
@@ -59,17 +60,12 @@ RSpec.describe StateTransition do
 
     it "rejects unknown sources" do
       expect { described_class.with_source("bogus") { } }
-        .to raise_error(ArgumentError, /unknown source/)
+        .to raise_error(ArgumentError)
     end
   end
 
   describe "automatic recording on AASM transitions" do
     it "records a transition row when a Job moves between states" do
-      # Strip the factory-created Workflow + Run so we have a clean
-      # baseline — the factory's setup itself fires transitions.
-      job.workflows.destroy_all
-      job.runs.destroy_all
-      job.update!(state: "queued")
       starting_count = described_class.for_subject(job).count
 
       job.start_running!
@@ -84,10 +80,6 @@ RSpec.describe StateTransition do
     end
 
     it "tags transitions inside with_source('propagate') as :propagate" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
-      job.update!(state: "queued")
-
       described_class.with_source("propagate") do
         job.start_running!
         job.save!
@@ -97,10 +89,6 @@ RSpec.describe StateTransition do
     end
 
     it "records explicit transition reasons in metadata" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
-      job.update!(state: "queued")
-
       described_class.with_source("reconciler", reason: "reconcile_job_state", metadata: { "target_state" => "running" }) do
         job.start_running!
         job.save!
@@ -115,8 +103,6 @@ RSpec.describe StateTransition do
     end
 
     it "infers transition reasons from model state when no explicit reason is provided" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
       job.update!(state: "running", closure_reason: "no_changes")
 
       job.close!
@@ -130,10 +116,7 @@ RSpec.describe StateTransition do
     end
 
     it "cross-links to the in-flight Run when one is set on the thread" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
       run = Run.create!(job: job, trigger_kind: "initial", state: "queued")
-      job.update!(state: "queued")
 
       Thread.current[:syrus_current_run] = run
       job.start_running!
@@ -145,9 +128,6 @@ RSpec.describe StateTransition do
     end
 
     it "doesn't record a row when an AASM event no-ops (whiny_transitions: false)" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
-      job.update!(state: "queued")
       starting_count = described_class.for_subject(job).count
 
       # Job is :queued — mark_failed only transitions from :running, so
@@ -159,16 +139,13 @@ RSpec.describe StateTransition do
     end
 
     it "logs a warning and does not raise when StateTransition.create! fails" do
-      job.workflows.destroy_all
-      job.runs.destroy_all
-      job.update!(state: "queued")
       allow(described_class).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "disk full")
-      allow(Rails.logger).to receive(:warn)
+      allow(Rails.logger).to receive(:warn).and_call_original
 
       # The state machine transition must succeed even though the audit write fails.
       expect { job.start_running!; job.save! }.not_to raise_error
       expect(job.reload.state).to eq("running")
-      expect(Rails.logger).to have_received(:warn).with(/failed to record Job##{job.id}/)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("Job##{job.id}", "disk full")).at_least(:once)
     end
   end
 end

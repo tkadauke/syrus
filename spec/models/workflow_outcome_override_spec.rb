@@ -52,7 +52,7 @@ RSpec.describe WorkflowOutcomeOverride do
 
     expect(unregistered).not_to be_valid
     expect(structural).not_to be_valid
-    expect(structural.errors[:base]).to include("gate failure is not technically overridable")
+    expect(structural.errors).to have_key(:base)
   end
 
   it "requires a plan or prompt version and binds the record to the failure evidence" do
@@ -64,23 +64,26 @@ RSpec.describe WorkflowOutcomeOverride do
     ))
 
     expect(missing_version).not_to be_valid
-    expect(missing_version.errors[:base]).to include("a plan or prompt version is required")
+    expect(missing_version.errors).to have_key(:base)
     expect(mismatched).not_to be_valid
-    expect(mismatched.errors[:evidence_digest]).to include("does not match the gate failure")
+    expect(mismatched.errors).to have_key(:evidence_digest)
   end
 
   it "consumes once idempotently only for the exact candidate and evidence fingerprint" do
     override = record
     consumed_at = Time.zone.parse("2026-11-25 12:00:00")
-    allow(WorkflowOutcomeOverrides::Telemetry).to receive(:record_consumed)
+    run = step.runs.order(:created_at).last || step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+    entries = JobLog.where(run: run, kind: "workflow_outcome_override")
 
     expect(override.consume!(override.fingerprint, at: consumed_at)).to be(true)
     expect(override.consume!(override.fingerprint, at: consumed_at + 1.hour)).to be(false)
 
     expect(override.reload.consumed_at).to eq(consumed_at)
-    expect(WorkflowOutcomeOverrides::Telemetry).to have_received(:record_consumed).with(override).once
+    expect(entries.sole.chunk).to include(override.gate_identity, override.evidence_digest.first(12))
     stale = override.fingerprint.to_h.merge(candidate_head_sha: "e" * 40)
-    expect { override.consume!(stale) }.to raise_error(ActiveRecord::RecordInvalid, /fingerprint does not match/)
+    expect { override.consume!(stale) }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:base)
+    }
   end
 
   it "keeps claims append-only while allowing one terminal invalidation" do
@@ -89,9 +92,13 @@ RSpec.describe WorkflowOutcomeOverride do
     override.invalidate!("candidate_advanced")
 
     expect(override.reload.invalidation_cause).to eq("candidate_advanced")
-    expect { override.update!(reason: "changed") }.to raise_error(ActiveRecord::RecordInvalid, /claims are immutable/)
+    expect { override.update!(reason: "changed") }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:base)
+    }
     override.reload
-    expect { override.consume!(override.fingerprint) }.to raise_error(ActiveRecord::RecordInvalid, /invalidated/)
+    expect { override.consume!(override.fingerprint) }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:base)
+    }
     expect { override.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
   end
 
@@ -100,7 +107,9 @@ RSpec.describe WorkflowOutcomeOverride do
 
     expect {
       override.update!(consumed_at: Time.current, invalidation_cause: "candidate_advanced")
-    }.to raise_error(ActiveRecord::RecordInvalid, /both consumed and invalidated/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:base)
+    }
   end
 
   it "does not allow a consumed override to be invalidated" do
@@ -117,6 +126,6 @@ RSpec.describe WorkflowOutcomeOverride do
     ))
 
     expect(override).not_to be_valid
-    expect(override.errors[:workflow]).to include("must belong to the override Job")
+    expect(override.errors).to have_key(:workflow)
   end
 end

@@ -85,8 +85,8 @@ RSpec.describe RuntimeSession, type: :model do
     )
 
     expect(session).not_to be_valid
-    expect(session.errors[:workflow]).to include("must belong to the owning Job")
-    expect(session.errors[:run]).to include("must belong to the owning Job")
+    expect(session.errors.where(:workflow, :runtime_job_mismatch)).to be_present
+    expect(session.errors.where(:run, :runtime_job_mismatch)).to be_present
   end
 
   describe "#active?" do

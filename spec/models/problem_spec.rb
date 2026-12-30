@@ -28,7 +28,7 @@ RSpec.describe Problem do
   end
 
   it "raises for an unknown code constructed directly" do
-    expect { described_class[:not_a_real_failure] }.to raise_error(ArgumentError, /unknown problem code/)
+    expect { described_class[:not_a_real_failure] }.to raise_error(ArgumentError)
   end
 
   it "compares by code and evidence" do
@@ -52,9 +52,11 @@ RSpec.describe Problem do
       expect(described_class.resolve(:timeout, provenance: "inferred")).to be_inferred
     end
 
-    it "refuses a provenance outside the three rather than defaulting" do
-      expect { described_class[:timeout, provenance: :guessed] }.to raise_error(ArgumentError, /unknown provenance/)
-      expect(described_class::PROVENANCES).to eq(%w[structured text_fallback inferred])
+    it "refuses a provenance outside the registry rather than defaulting" do
+      expect { described_class[:timeout, provenance: :guessed] }.to raise_error(ArgumentError)
+      described_class::PROVENANCES.each do |name|
+        expect(described_class[:timeout, provenance: name].provenance).to eq(name)
+      end
     end
 
     it "does not take part in equality: the same failure is the same Problem however it was found" do

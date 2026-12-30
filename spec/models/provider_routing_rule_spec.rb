@@ -285,31 +285,32 @@ RSpec.describe ProviderRoutingRule do
     expect(rule(trigger: { type: "chat_role", role: AgentRole::CHAT_PLANNER }, action: panel)).not_to be_valid
   end
 
-  it "accepts distinct reviewer targets using the same execution provider" do
-    provider = class_double("ReviewerTargetProvider", target_type: "coworker")
-    allow(provider).to receive(:available?).and_return(true)
-    allow(provider).to receive(:audit_snapshot) { |resolution:| resolution.fetch(:display) }
-    allow(provider).to receive(:uniqueness_key) { |resolution:| "coworker:#{resolution.fetch(:reference)}" }
-    allow(provider).to receive(:resolve) do |reference:, **|
-      record = Struct.new(:id) { def self.polymorphic_name = "TestReviewer" }.new(reference.to_i)
-      { type: "coworker", reference: reference, display: { "name" => "Reviewer #{reference}" }, record: record }
+  def register_reviewer_targets(&resolve)
+    provider = Class.new do
+      include Syrus::Plugin::ReviewerTargetProvider
+
+      def self.target_type = "coworker"
+      define_singleton_method(:resolve, &resolve)
     end
-    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:reviewer_target_providers).and_return([ provider ])
+  end
+
+  it "accepts distinct reviewer targets using the same execution provider" do
+    reviewers = [ user, Factories.user ].index_by { |reviewer| reviewer.id.to_s }
+    register_reviewer_targets do |reference:, **|
+      { type: "coworker", reference: reference, display: { "name" => "Reviewer #{reference}" }, record: reviewers.fetch(reference) }
+    end
     panel = {
       strategy: "panel",
-      candidates: [
-        { provider: "claude", reviewer_target: { type: "coworker", reference: "1" } },
-        { provider: "claude", reviewer_target: { type: "coworker", reference: "2" } }
-      ],
+      candidates: reviewers.keys.map { |id| { provider: "claude", reviewer_target: { type: "coworker", reference: id } } },
       consensus: "majority", on_unavailable: "fail", min_members: 2
     }
 
     record = rule(trigger: { type: "step", kind: "coworker_review" }, action: panel)
 
     expect(record).to be_valid
-    expect(record.action_candidates.map { |candidate| candidate.dig("reviewer_target", "display", "name") }).to eq([ "Reviewer 1", "Reviewer 2" ])
+    expect(record.action_candidates.map { |candidate| candidate.dig("reviewer_target", "display", "name") }).to eq(reviewers.keys.map { |id| "Reviewer #{id}" })
   end
 
   it "requires named targets for dedicated coworker review but preserves provider-only security review" do
@@ -323,17 +324,10 @@ RSpec.describe ProviderRoutingRule do
 
   it "refreshes reviewer display snapshots during rule mutation" do
     name = "Maya"
-    provider = class_double("ReviewerTargetProvider", target_type: "coworker")
-    allow(provider).to receive(:available?).and_return(true)
-    allow(provider).to receive(:audit_snapshot) { |resolution:| resolution.fetch(:display) }
-    allow(provider).to receive(:uniqueness_key) { |resolution:| "coworker:#{resolution.fetch(:reference)}" }
-    allow(provider).to receive(:resolve) do |reference:, **|
-      record = Struct.new(:id) { def self.polymorphic_name = "User" }.new(user.id)
-      { type: "coworker", reference: reference, display: { "name" => name }, record: record }
+    reviewer = user
+    register_reviewer_targets do |reference:, **|
+      { type: "coworker", reference: reference, display: { "name" => name }, record: reviewer }
     end
-    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
-    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
-    allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:reviewer_target_providers).and_return([ provider ])
     record = rule(trigger: { type: "step", kind: "coworker_review" }, action: { strategy: "fallback_order", candidates: [
       { provider: "codex", reviewer_target: { type: "coworker", reference: "opaque" } }
     ] })
@@ -366,9 +360,9 @@ RSpec.describe ProviderRoutingRule do
     malformed_hold = rule(action: { type: "hold", reason: { message: "wait" } })
 
     expect(unknown).not_to be_valid
-    expect(unknown.errors[:action].join).to include("unknown type")
+    expect(unknown.errors.where(:action, :unknown_type)).to be_present
     expect(malformed_hold).not_to be_valid
-    expect(malformed_hold.errors[:action].join).to include("reason must be a string")
+    expect(malformed_hold.errors.where(:action, :hold_reason_must_be_string)).to be_present
   end
 
   it "serializes legacy route actions with an explicit discriminator" do
@@ -412,7 +406,7 @@ RSpec.describe ProviderRoutingRule do
     record = rule(candidates: [ { "provider" => "codex", "model" => "gpt-9.9-imaginary" } ])
 
     expect(record).not_to be_valid
-    expect(record.errors[:candidates].join).to include("not in codex's known models")
+    expect(record.errors.where(:candidates, :entry_unknown_model)).to be_present
   end
 
   it "does not hard-fail on an unrecognized model when the provider has no model catalog yet" do

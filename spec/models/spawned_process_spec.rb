@@ -22,14 +22,18 @@ RSpec.describe SpawnedProcess do
   it "refuses to create rows with unknown kinds" do
     expect {
       described_class.create!(base_attrs.merge(kind: "mcp_sidecar"))
-    }.to raise_error(ActiveRecord::RecordInvalid, /KINDS/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors.where(:kind, :inclusion)).to be_present
+    }
   end
 
   it "rejects unknown outcomes on finalize" do
     sp = described_class.create!(base_attrs)
     expect {
       sp.update!(finished_at: Time.current, outcome: "exploded")
-    }.to raise_error(ActiveRecord::RecordInvalid, /Outcome/i)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors.where(:outcome, :inclusion)).to be_present
+    }
   end
 
   it "exposes running? / finished? from finished_at" do
