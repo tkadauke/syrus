@@ -80,3 +80,35 @@ RSpec.describe "RepairLadder cursor conformance" do
     end
   end
 end
+
+RSpec.describe "Deployment retry conformance" do
+  cases = FormalConformance.cases("deploy_fix")
+
+  it "covers both history states for each pair of revision observations" do
+    revisions = [ nil, " ", "dev", "abc1234", "def5678" ]
+    expect(cases.map { |row| row.values_at("failed", "current", "spent") })
+      .to match_array(revisions.product(revisions, [ false, true ]))
+  end
+
+  cases.each do |row|
+    it "checks #{row['failed'].inspect} against #{row['current'].inspect} with spent=#{row['spent']}" do
+      job = Factories.job_record(agent_provider: "claude", state: "failed")
+      workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed", agent_provider: "claude")
+      step = workflow.steps.create!(kind: "implement", state: "failed", position: 1)
+      run = step.runs.create!(job:, trigger_kind: "initial", state: "failed", agent_provider: "claude")
+      run.update_columns(app_revision: row.fetch("failed"))
+      run.create_run_diagnostic!(problem_code: "syrus_defect", problem_provenance: "structured", error_class: "KeyError")
+      RunFailureClassifier.persist!(run)
+      if row.fetch("spent")
+        AutoRetryAttempt.create!(job:, workflow:, run:, agent_provider: "codex", failure_classification: "syrus_defect",
+          retry_kind: "deploy_fix", attempt_number: 1, scheduled_at: Time.current, skipped_reason: "refused")
+      end
+
+      allow(SyrusVersion).to receive(:current).and_return(row.fetch("current"))
+      expect(WorkEngine::RelaunchCircuit.deploy_changed?(run)).to eq(row.fetch("changed"))
+      WorkEngine::Reconciler.call(source: "spec", run_id: run.id, execute_repairs: true)
+      expect(workflow.auto_retry_attempts.pending.where(retry_kind: "deploy_fix").exists?).to eq(row.fetch("eligible"))
+      expect(WorkEngine::RelaunchCircuit.new(workflow, "syrus_defect").used).to eq(row.fetch("after"))
+    end
+  end
+end

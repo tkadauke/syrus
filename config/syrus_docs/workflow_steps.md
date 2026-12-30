@@ -35,8 +35,20 @@ Present in: `initial`, `pr_comment`, `chat_feedback`, `ci_failure`, `retry`, `au
 
 ## Agentic implementation steps
 
-Each Workflow stores a concrete `agent_provider` when Syrus creates it, and
-retrying a failed Step inside that Workflow keeps using the pinned provider.
+Each Workflow stores a concrete `agent_provider` when Syrus creates it.
+Retries normally keep that provider. If an agent hits a usage, rate, turn,
+or context limit, Syrus can retry the failed Step once on a healthy alternate
+allowed by its routing rules. For a transient provider failure, Syrus first
+tries to resume an available session, then tries a fresh session before
+switching. A switch starts a fresh session in the same Workflow, leaves the
+Workflow's provider setting intact and never increases the turn budget.
+
+For a recognized Syrus code defect, automatic recovery waits until the
+running revision differs from the failed Run's revision. Missing revisions
+and development builds cannot establish a change. Syrus retries once.
+If the same defect recurs, another deployment does not grant another retry.
+Unclassified application errors require operator review.
+
 Each Job also has a future-workflow provider setting: `default` or any enabled
 plugin-registered agent provider such as `claude`, `codex`, `muse`, or `agy`.
 `default` resolves the current repository/user default at workflow creation
@@ -1409,7 +1421,7 @@ When a worker process is killed mid-step (deploy rolling restart, OOM, node evic
 
 The replacement is scheduled through `AutoRetryAttempt`/`AutoRetryJob`, not dispatched synchronously from the failed Run callback. Worker affinity is cleared before the replacement Run is created, so queue placement can choose a fresh worker instead of returning to the host that just lost the Run. Scheduling uses deterministic per-Run jitter within `Run::WORKER_DIED_STEP_RETRY_JITTER_SECONDS` to smooth rolling-restart bursts while still starting replacement work quickly.
 
-**Agentic steps** (e.g., `implement`, `respond`) do not use in-place retry. They use the work-engine reconciler's session-resume path so the agent can pick up where it left off with prior conversation context intact. Successful provider session transcripts are retained until the normal `ProviderSession::RETAIN_AFTER_TERMINAL` pruning window expires so later workflow steps can rehydrate resume state after worker movement or deploys.
+**Agentic steps** (e.g., `implement`, `respond`) do not use this worker-loss replacement policy. They use the work-engine reconciler's session-resume path so the agent can pick up where it left off with prior conversation context intact. Successful provider session transcripts are retained until the normal `ProviderSession::RETAIN_AFTER_TERMINAL` pruning window expires so later workflow steps can rehydrate resume state after worker movement or deploys.
 
 If Codex resume state is unavailable (`thread/resume failed`, missing rollout JSONL, or equivalent), Syrus classifies the failure as `agent_resume_unavailable`. Automatic failed-step retries carry an explicit no-resume marker so step-specific session fallbacks cannot keep selecting the same stale provider thread. Short synthesis steps such as `test_plan` may retry once in a fresh provider session using bounded durable context from the Job, PR summary, and implementation diff before falling back to deterministic artifacts.
 
