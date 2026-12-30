@@ -9,6 +9,11 @@ module Incidents
     validates :action, :revision, :rationale, :evidence, :idempotency_key, presence: true
     validates :idempotency_key, length: { maximum: 128 }
 
+    scope :with_readable_target, ->(repositories) {
+      target = "json_extract(incident_decision_requests.proposal, '$.repository_id')"
+      where("#{target} IS NULL OR #{target} IN (?)", repositories.select(:id))
+    }
+
     scope :pending, -> { where.missing(:decision) }
 
     # Operator edits create an immutable replacement in the filing transaction.

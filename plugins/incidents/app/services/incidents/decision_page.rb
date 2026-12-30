@@ -69,9 +69,7 @@ module Incidents
     def incident_requests
       filed = DecisionEvent.where(result_incident_id: @incident.id).select(:decision_request_id)
       filing = visible_filings(DecisionRequest.where(incident_id: nil, id: filed))
-      target = "json_extract(incident_decision_requests.proposal, '$.repository_id')"
-      related = DecisionRequest.where(incident_id: @incident.id)
-        .where("#{target} IS NULL OR #{target} IN (?)", readable.select(:id))
+      related = DecisionRequest.where(incident_id: @incident.id).with_readable_target(readable)
       related.or(filing)
     end
   end

@@ -7,7 +7,8 @@ module Api
         before_action :require_incidents
 
         def index
-          render_index(policy.scope)
+          updates = ::Incidents::SubscriptionUpdates.new(Syrus::Host::Current.user, policy).recent unless params[:before].present?
+          render_index(policy.scope, updates: updates)
         end
 
         def repository_index
@@ -40,13 +41,13 @@ module Api
           @policy ||= ::Incidents::Policy.new(Syrus::Host::Current.user)
         end
 
-        def render_index(scope)
+        def render_index(scope, updates: nil)
           page = scope.order(id: :desc)
           cursor = params[:before].to_s
           page = page.where("id < ?", cursor.to_i) if cursor.match?(/\A[0-9]{1,18}\z/)
           rows = page.limit(PER_PAGE + 1).to_a
           next_before = rows[-2].id if rows.size > PER_PAGE
-          render json: { incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before }
+          render json: { incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before, updates: updates }
         end
 
         def summary(record)

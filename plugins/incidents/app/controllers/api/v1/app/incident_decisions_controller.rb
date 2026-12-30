@@ -50,7 +50,11 @@ module Api
           row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
-          render json: { decision: serialize(row.filed_revision(@human)) }
+          decision = serialize(row.filed_revision(@human))
+          if (source = row.incident)
+            decision[:source] = { display_id: source.display_id, title: source.title, web_path: source.web_path }
+          end
+          render json: { decision: decision }
         end
 
         def preview

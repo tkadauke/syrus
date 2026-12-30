@@ -185,3 +185,13 @@ it("shows prior history exposure and creates a shared request without approving 
   })
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
 })
+
+it("links subscription updates to their incidents", async () => {
+  const source = { ...incident, created_at: "2026-01-01T12:00:00Z" }
+  const updates = [{ ...source, action: "handover", outcome: null }, { ...source, action: "resolve", outcome: "accepted" }]
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [], decisions: [], updates }))
+  visit("/incidents")
+  expect(await screen.findByText("Lead changed", { exact: false })).toBeInTheDocument()
+  expect(screen.getByText(/Resolve incident · Accepted/)).toBeInTheDocument()
+  expect(screen.getAllByRole("link", { name: /INC-7 · Delayed builds/ })[0]).toHaveAttribute("href", incident.web_path)
+})

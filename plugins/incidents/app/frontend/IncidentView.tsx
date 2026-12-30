@@ -26,7 +26,8 @@ type Detail = Summary & {
   repositories: { id: number; slug: string }[]
 }
 
-type Page = { incidents: Summary[]; next_before: number | null }
+type Update = { display_id: string; title: string; action: string; outcome: string | null; created_at: string }
+type Page = { updates?: Update[]; incidents: Summary[]; next_before: number | null }
 
 function useIncidentData<T>(path: string) {
   return useQuery({
@@ -78,6 +79,24 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
         {!filing && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
       {filing && <Filing repositoryId={repositoryId} close={() => setFiling(false)} />}
+      {!!data.updates?.length && (
+        <Card>
+          <h2 className="font-semibold">{t("updates")}</h2>
+          <ul className="divide-y divide-border">
+            {data.updates.map((update, index) => (
+              <li key={index} className="break-words py-2 text-sm">
+                <Link className="text-brand hover:underline" to={`/incidents/${update.display_id}`}>
+                  {update.display_id} · {update.title}
+                </Link>
+                <p>
+                  {update.outcome ? `${t(update.action)} · ${t(update.outcome)}` : t("leadChanged")} ·{" "}
+                  <time dateTime={update.created_at}>{new Date(update.created_at).toLocaleString()}</time>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {!repositoryId && !before && <Decisions />}
       {data.incidents.length === 0 ? (
         <p>{t("empty")}</p>

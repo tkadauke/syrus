@@ -30,6 +30,41 @@ RSpec.describe "Incident participation", type: :request do
       args.merge(incident: incident.display_id, operation: operation), { chat_session: chat })
   end
 
+  it "delivers only current subscriptions, readable targets and events since subscription" do
+    updates = lambda do
+      get "/api/v1/app/incidents"
+      expect(response).to be_successful
+      response.parsed_body.fetch("updates")
+    end
+    sign_in_as(peer)
+    change_role("join")
+    change_role("subscribe")
+    sign_in_as(user)
+    change_role("handover", target: "user-#{peer.id}", handover_id: 0, reason: "Shift")
+    expect(response).to be_successful
+    expect(updates.call).to be_empty
+    base = "/api/v1/app/incident_decisions"
+    post base, params: { operation: "expand_audience", incident_id: incident.id, rationale: "Dependencies",
+      evidence: "Trace", idempotency_key: "expand", proposal: { repository_id: other.id } }, as: :json
+    row = response.parsed_body.fetch("decision")
+    post "#{base}/#{row['id']}/decide", params: { outcome: "denied", revision: row["revision"], reason: "Private" }, as: :json
+    expect(response).to be_successful
+    sign_in_as(peer)
+    expect(updates.call.sole).to include("action" => "handover", "display_id" => incident.display_id, "title" => incident.title)
+    grant = RepositoryMembership.create!(repository: other, user: peer, role: "read")
+    expect(updates.call.pluck("outcome")).to contain_exactly("denied", "requested", nil)
+    grant.destroy!
+    expect(updates.call.sole.fetch("action")).to eq("handover")
+    change_role("unsubscribe")
+    expect(updates.call).to be_empty
+    change_role("subscribe")
+    expect(updates.call).to be_empty
+    change_role("handover", target: "user-#{user.id}", handover_id: Incidents::ParticipationEvent.where(operation: "handover").maximum(:id), reason: "Return")
+    expect(updates.call.size).to eq(1)
+    RepositoryMembership.find_by!(user: peer, repository: repo).destroy!
+    expect(updates.call).to be_empty
+  end
+
   it "keeps subscriptions independent and accepts only the interactive reader's own role" do
     sign_in_as(peer)
     change_role("subscribe")
@@ -99,7 +134,8 @@ RSpec.describe "Incident participation", type: :request do
     request = Incidents::DecisionRequest.sole
     expect(request.requester.coworker_id).to eq(9)
     get "/api/v1/app/incident_decisions/#{request.id}"
-    expect(response.parsed_body.fetch("decision")).to include("can_decide" => true, "action" => "expand_audience")
+    expect(response.parsed_body.fetch("decision")).to include("can_decide" => true, "action" => "expand_audience",
+      "source" => { "display_id" => incident.display_id, "title" => incident.title, "web_path" => incident.web_path })
     sign_in_as(peer)
     get "/api/v1/app/incident_decisions/#{request.id}"
     expect(response).to have_http_status(:forbidden)
