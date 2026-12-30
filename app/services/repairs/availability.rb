@@ -202,17 +202,30 @@ module Repairs
     # Reconciliation checks its payload-specific preconditions at execution.
     def reconcile = available(:reconcile)
 
+    # Without a typed ladder, check applicable recovery actions directly.
+    # Abandon and hold stop work. Reconcile needs a specific diagnosis and
+    # CI repair's lock preflight alone does not establish a CI failure.
+    UNCLASSIFIED_REPAIRS = (OPERATIONS - %w[break_glass abandon hold reconcile repair_ci]).freeze
+
     # Drop spent rungs and skip infeasible repairs. A pending retry still
     # owns the failure, even when its charge has advanced the cursor.
     def break_glass
       return hidden(:break_glass, :terminal_job) if job.closed?
       return disabled(:break_glass, :active_work_lock) if WorkUnits::Ownership.active_for_job_kind?(job, Workflows::BreakGlassRepair.trigger_kind)
-      return available(:break_glass) unless workflow&.failed?
-      return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
+      return disabled(:break_glass, :earlier_repair_available) if job.auto_retry_attempts.pending.exists?
+      if workflow&.failed?
+        return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
-      run = workflow.runs.where(state: "failed").reorder(id: :desc).first
-      code = WorkEngine::RelaunchCircuit.problem(run) || workflow.problem_code
-      return available(:break_glass) if code.blank?
+        run = workflow.runs.where(state: "failed").reorder(id: :desc).first
+        code = WorkEngine::RelaunchCircuit.problem(run) || workflow.problem_code
+      end
+      if code.blank?
+        if ReconcileJobStatesJob::Plan.for(job) || UNCLASSIFIED_REPAIRS.any? { |op| public_send(op).available? }
+          return disabled(:break_glass, :earlier_repair_available)
+        end
+
+        return available(:break_glass)
+      end
 
       ladder = RepairLadder.scenario(code)
       key = { job_id: job.id, agent_provider: run&.agent_provider.presence || workflow.agent_provider }
@@ -220,7 +233,7 @@ module Repairs
       cursor = RepairLadderCursor.find_by(**key, problem_code: canonical)
       used = [ cursor&.rung_index.to_i, WorkEngine::RelaunchCircuit.new(workflow, code).used ].max
       remaining = ladder.rungs.drop(used).take_while { |rung| !rung.break_glass? }
-      if workflow.auto_retry_attempts.pending.exists? || remaining.any? { |rung| public_send(rung.operation).available? }
+      if remaining.any? { |rung| public_send(rung.operation).available? }
         return disabled(:break_glass, :earlier_repair_available)
       end
 

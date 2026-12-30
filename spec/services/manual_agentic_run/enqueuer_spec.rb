@@ -39,6 +39,8 @@ RSpec.describe ManualAgenticRun::Enqueuer do
   end
 
   it "launches GitHub access through the dedicated repair WorkUnit and role" do
+    # No failed Step remains to retry on this ladder.
+    Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved")
     # Test uses a single database without live Solid Queue workers.
     allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ {
       hostname: "broker", capability_diagnostics: {}, queues: [ "runs_gh_broker" ], capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
@@ -74,7 +76,7 @@ RSpec.describe ManualAgenticRun::Enqueuer do
 
   context "when repairing a failed tree" do
     let(:failed) do
-      Workflow.create!(job:, trigger_kind: "initial", state: "failed", last_workspace_hostname: "owner",
+      Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved", last_workspace_hostname: "owner",
         last_workspace_storage_key: "disk")
     end
 
@@ -109,6 +111,8 @@ RSpec.describe ManualAgenticRun::Enqueuer do
   end
 
   it "returns the original locks when reservation fails before the intervention is recorded" do
+    # No failed Step remains to retry on this ladder.
+    Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved")
     waiting = attach_work_unit(Workflow.create!(job:, trigger_kind: "initial", agent_provider: "claude"))
     allow(RecoveryIntervention).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
 

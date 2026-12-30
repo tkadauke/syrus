@@ -29,74 +29,6 @@ models:
     owner: LifecyclePropagation
     method: scheduled_in_place_step_retry?
     sha: 1c55ad788455cbf4
-  - path: app/services/break_glass/completion.rb
-    owner: Completion
-    method: self.call
-    sha: 711f837e2ed18e71
-  - path: app/services/break_glass/revert.rb
-    owner: Revert
-    method: initialize
-    sha: 640bee8f77c8a73e
-  - path: app/services/break_glass/revert.rb
-    owner: Revert
-    method: call
-    sha: f5b6a2db3206c8bf
-  - path: app/services/break_glass/revert.rb
-    owner: Revert
-    method: restore
-    sha: 42afe7e75dd1d0c6
-  - path: app/services/break_glass/github_inverse.rb
-    owner: GithubInverse
-    method: initialize
-    sha: a104a6bc3a2d92c5
-  - path: app/services/break_glass/github_inverse.rb
-    owner: GithubInverse
-    method: call
-    sha: 498125ee2ae91aa7
-  - path: app/services/break_glass/github_inverse.rb
-    owner: GithubInverse
-    method: restore_ref
-    sha: 2229eacfe3da5dd3
-  - path: app/services/break_glass/github_inverse.rb
-    owner: GithubInverse
-    method: client
-    sha: 941c51c1ff7c33a6
-  - path: app/services/break_glass/validator.rb
-    owner: Validator
-    method: initialize
-    sha: 221ca75443ef0ae3
-  - path: app/services/break_glass/validator.rb
-    owner: Validator
-    method: violations
-    sha: d3bb8dd64f50e4f9
-  - path: app/services/break_glass/validator.rb
-    owner: Validator
-    method: reviewed?
-    sha: e9bead7b1317bbaa
-  - path: app/services/break_glass/validator.rb
-    owner: Validator
-    method: active_work?
-    sha: 0f4098cac5a0963a
-  - path: app/models/work_unit.rb
-    owner: WorkUnit
-    method: holds_runtime_locks?
-    sha: c54f00b069251ae5
-  - path: app/models/work_unit.rb
-    owner: WorkUnit
-    method: lock_keys_for_runtime
-    sha: 28ccb70071c33f69
-  - path: app/models/workflow.rb
-    owner: Workflow
-    method: complete_break_glass
-    sha: 280c8bf4178ef006
-  - path: app/models/workflow.rb
-    owner: Workflow
-    method: schedule_auto_retry!
-    sha: e5c0812cecbb10b5
-  - path: app/services/repairs/availability.rb
-    owner: Availability
-    method: break_glass
-    sha: 8f4b2444384333f9
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
@@ -200,11 +132,11 @@ models:
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: call
-    sha: 5a8f83f9eefc3a25
+    sha: 46e24e2829307955
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: prepare
-    sha: 6ff27dc22f486ec0
+    sha: 0d0cd2cbc7c02afe
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: snapshot
