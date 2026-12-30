@@ -56,6 +56,8 @@ RSpec.describe AgentMemory::ChatToolSet do
   end
 
   it "classifies every non-admin ordinary memory chat tool in the coworker catalog" do
+    # Other catalog plugins build their own tool contexts while it resolves.
+    allow(McpToolContext).to receive(:from_chat_session).and_call_original
     allow(McpToolContext).to receive(:from_chat_session).with(chat_session).and_return(
       instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT)
     )
