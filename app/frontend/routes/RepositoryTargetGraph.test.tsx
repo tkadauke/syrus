@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
@@ -129,11 +129,11 @@ describe("RepositoryTargetGraphRoute", () => {
     )
     fireEvent.click(await screen.findByRole("button", { name: "Open details for //:hub" }))
     const dialog = screen.getByRole("dialog", { name: "Target details" })
-    expect(dialog.querySelectorAll("button.font-mono").length).toBe(50)
+    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 50))
     fireEvent.click(screen.getByRole("button", { name: "Show 50 more (70 remaining)" }))
-    expect(dialog.querySelectorAll("button.font-mono").length).toBe(100)
+    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 100))
     fireEvent.click(screen.getByRole("button", { name: "Show 20 more (20 remaining)" }))
-    expect(dialog.querySelectorAll("button.font-mono").length).toBe(120)
+    expect(within(dialog).getAllByRole("button", { name: /\/\/:dep\d+/ }).map((button) => button.textContent)).toEqual(deps.slice(0, 120))
   })
 
   it("renders a focused graph neighborhood with dependency expansion controls", async () => {
@@ -183,7 +183,8 @@ describe("RepositoryTargetGraphRoute", () => {
 
     expect(await screen.findByText("//pkg:lib0000")).toBeInTheDocument()
     expect(screen.queryByText("//pkg:lib0999")).not.toBeInTheDocument()
-    expect(document.querySelectorAll("[data-index]").length).toBeLessThan(80)
+    // Allow overscan around the visible window while keeping a thousand targets out of the DOM.
+    expect(screen.getAllByRole("button", { name: /Open details for \/\/pkg:lib/ }).length).toBeLessThan(80)
   })
 
   it("updates the URL-backed focus target from the search form", async () => {

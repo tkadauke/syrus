@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
@@ -65,25 +65,39 @@ function renderPage() {
   )
 }
 
+const rulesPath = "/api/v1/app/admin/runtime_image_build_network_rules"
+
+function mockRules(initial = payload) {
+  let rules = initial.rules
+  return vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (String(input) === rulesPath && init?.method === "POST") {
+      const created = { ...JSON.parse(String(init.body)), id: 2 }
+      rules = [...rules, created]
+      return jsonResponse(created)
+    }
+    if (String(input) === rulesPath + "/1" && init?.method === "PATCH") {
+      const updated = { ...rules[0], ...JSON.parse(String(init.body)) }
+      rules = [updated]
+      return jsonResponse(updated)
+    }
+    return jsonResponse({ ...initial, rules })
+  })
+}
+
 describe("EnvironmentNetworkRules", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("lists existing rules and creates a destination through the session API", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, init) =>
-        Promise.resolve(jsonResponse(init?.method === "POST" ? { ...payload.rules[0], id: 2, host: "registry.example" } : payload))
-      )
+    const fetchSpy = mockRules()
     renderPage()
 
     expect(await screen.findByText("github.com:443")).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Host"), { target: { value: "registry.example" } })
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
-    expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/app/admin/runtime_image_build_network_rules")
-    expect(fetchSpy.mock.calls[1][1]?.method).toBe("POST")
-    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({
+    expect(await screen.findByText("registry.example:443")).toBeInTheDocument()
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === rulesPath && init?.method === "POST")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
       source_class: "source_host",
       host: "registry.example",
       port: 443,
@@ -92,17 +106,7 @@ describe("EnvironmentNetworkRules", () => {
   })
 
   it("creates an internal mirror scoped to an optional ecosystem", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, init) =>
-        Promise.resolve(
-          jsonResponse(
-            init?.method === "POST"
-              ? { ...payload.rules[0], id: 2, source_class: "internal_mirror", host: "npm.internal", ecosystem: "npm", required: true }
-              : payload
-          )
-        )
-      )
+    const fetchSpy = mockRules()
     renderPage()
     await screen.findByText("github.com:443")
 
@@ -112,20 +116,13 @@ describe("EnvironmentNetworkRules", () => {
     fireEvent.click(screen.getByLabelText("Required mirror"))
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ source_class: "internal_mirror", ecosystem: "npm", required: true })
+    expect(await screen.findByText("npm.internal:443")).toBeInTheDocument()
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === rulesPath && init?.method === "POST")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ source_class: "internal_mirror", ecosystem: "npm", required: true })
   })
 
   it("creates an OS mirror with the ecosystem used by scoped mirror enforcement", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, init) =>
-        Promise.resolve(
-          jsonResponse(
-            init?.method === "POST" ? { ...payload.rules[0], id: 2, source_class: "os_mirror", host: "deb.debian.org", ecosystem: "debian" } : payload
-          )
-        )
-      )
+    const fetchSpy = mockRules()
     renderPage()
     await screen.findByText("github.com:443")
 
@@ -134,8 +131,9 @@ describe("EnvironmentNetworkRules", () => {
     fireEvent.change(screen.getByLabelText("Ecosystem"), { target: { value: "debian" } })
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ source_class: "os_mirror", ecosystem: "debian" })
+    expect(await screen.findByText("deb.debian.org:443")).toBeInTheDocument()
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === rulesPath && init?.method === "POST")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ source_class: "os_mirror", ecosystem: "debian" })
   })
 
   it("preserves and updates an existing internal mirror ecosystem", async () => {
@@ -143,11 +141,7 @@ describe("EnvironmentNetworkRules", () => {
       ...payload,
       rules: [{ ...payload.rules[0], source_class: "internal_mirror", host: "npm.internal", ecosystem: "npm", required: true }]
     }
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockImplementation((_input, init) =>
-        Promise.resolve(jsonResponse(init?.method === "PATCH" ? { ...scopedPayload.rules[0], ecosystem: "pypi" } : scopedPayload))
-      )
+    const fetchSpy = mockRules(scopedPayload)
     renderPage()
     await screen.findByText("npm.internal:443")
 
@@ -157,8 +151,8 @@ describe("EnvironmentNetworkRules", () => {
     fireEvent.change(screen.getByLabelText("Ecosystem"), { target: { value: "pypi" } })
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
-    expect(fetchSpy.mock.calls[1][1]?.method).toBe("PATCH")
-    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ ecosystem: "pypi", required: true })
+    expect(await screen.findByText(/· pypi/)).toBeInTheDocument()
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === rulesPath + "/1" && init?.method === "PATCH")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ ecosystem: "pypi", required: true })
   })
 })

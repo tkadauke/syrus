@@ -1,9 +1,8 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { RepositoryMembersSection } from "./RepositoryMembers"
-import * as useConfirmModule from "../hooks/useConfirm"
 
 function membershipsPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -32,6 +31,10 @@ function membershipsPayload(overrides: Record<string, unknown> = {}) {
     github_collaborator_discrepancies: [],
     ...overrides
   }
+}
+
+function grantForm(field: string) {
+  return within(screen.getByLabelText<HTMLInputElement>(field).form!)
 }
 
 function renderSection(payload = membershipsPayload()) {
@@ -87,8 +90,8 @@ describe("RepositoryMembersSection", () => {
     await screen.findByText("Ada Lovelace")
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "writer@example.com" } })
-    fireEvent.change(screen.getAllByLabelText("Role")[0], { target: { value: "write" } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0])
+    fireEvent.change(grantForm("Email").getByLabelText("Role"), { target: { value: "write" } })
+    fireEvent.click(grantForm("Email").getByRole("button", { name: "Add" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/memberships", expect.objectContaining({ method: "POST" }))
@@ -100,20 +103,20 @@ describe("RepositoryMembersSection", () => {
     renderSection()
 
     await screen.findByText("Ada Lovelace")
-    const selects = screen.getAllByDisplayValue("Admin")
+    const select = screen.getByDisplayValue("Admin")
     // Regression guard: appending "w-auto" after inputClass()'s "w-full" lost
     // the CSS specificity tie (Tailwind emits w-full after w-auto), so the
     // select silently stayed full width and squeezed the member row's name/
     // email column down to one character per line.
-    expect(selects[0].className).toMatch(/\bw-auto\b/)
-    expect(selects[0].className).not.toMatch(/\bw-full\b/)
+    expect(select.className).toMatch(/\bw-auto\b/)
+    expect(select.className).not.toMatch(/\bw-full\b/)
   })
 
   it("uses semantic brand tokens for the add-member primary action", async () => {
     renderSection()
 
     await screen.findByText("Ada Lovelace")
-    const addButton = screen.getAllByRole("button", { name: "Add" })[0]
+    const addButton = grantForm("Email").getByRole("button", { name: "Add" })
 
     expect(addButton.className).toContain("bg-brand")
     expect(addButton.className).toContain("text-on-brand")
@@ -178,8 +181,7 @@ describe("RepositoryMembersSection", () => {
       await screen.findByText("Ada Lovelace")
 
       fireEvent.change(screen.getByLabelText("Team name"), { target: { value: "Platform" } })
-      const addButtons = screen.getAllByRole("button", { name: "Add" })
-      fireEvent.click(addButtons[addButtons.length - 1])
+      fireEvent.click(grantForm("Team name").getByRole("button", { name: "Add" }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/team_grants", expect.objectContaining({ method: "POST" }))
@@ -188,7 +190,6 @@ describe("RepositoryMembersSection", () => {
     })
 
     it("removes a team grant after confirmation", async () => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn().mockResolvedValue(true), dialog: <></> })
       const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
         const url = String(input)
         if (url === "/api/v1/app/repositories/1/team_grants/20" && init?.method === "DELETE") {
@@ -209,9 +210,11 @@ describe("RepositoryMembersSection", () => {
         </QueryClientProvider>
       )
 
-      await screen.findByText("Platform")
-      const removeButtons = screen.getAllByRole("button", { name: "Remove" })
-      fireEvent.click(removeButtons[removeButtons.length - 1])
+      const member = (await screen.findByText("Platform")).closest("li")!
+      fireEvent.click(within(member).getByRole("button", { name: "Remove" }))
+      const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" })
+      expect(confirm).toHaveClass("bg-danger")
+      fireEvent.click(confirm)
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/team_grants/20", expect.objectContaining({ method: "DELETE" }))
@@ -220,13 +223,6 @@ describe("RepositoryMembersSection", () => {
   })
 
   describe("remove", () => {
-    let mockConfirm: ReturnType<typeof vi.fn>
-
-    beforeEach(() => {
-      mockConfirm = vi.fn().mockResolvedValue(true)
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-    })
-
     it("asks for confirmation and calls the delete API", async () => {
       const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
         const url = String(input)
@@ -242,13 +238,11 @@ describe("RepositoryMembersSection", () => {
         </QueryClientProvider>
       )
 
-      await screen.findByText("Grace Hopper")
-      const removeButtons = screen.getAllByRole("button", { name: "Remove" })
-      fireEvent.click(removeButtons[removeButtons.length - 1])
-
-      await waitFor(() => {
-        expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-      })
+      const member = (await screen.findByText("Grace Hopper")).closest("li")!
+      fireEvent.click(within(member).getByRole("button", { name: "Remove" }))
+      const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" })
+      expect(confirm).toHaveClass("bg-danger")
+      fireEvent.click(confirm)
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repositories/1/memberships/11", expect.objectContaining({ method: "DELETE" }))
       })

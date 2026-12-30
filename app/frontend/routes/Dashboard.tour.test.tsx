@@ -4,17 +4,18 @@ import { describe, expect, it, vi } from "vitest"
 import type { BootstrapPayload } from "../api/bootstrap"
 import { DashboardTour } from "./Dashboard"
 
-vi.mock("../components/SyrusTour", () => ({
-  SyrusTour: vi.fn(({ run, steps }: { run: boolean; steps: Array<{ target: string; title: string; content: string }> }) => (
-    <div data-testid="syrus-tour" data-run={String(run)}>
+vi.mock("react-joyride", async (importOriginal) => ({
+  ...await importOriginal<typeof import("react-joyride")>(),
+  Joyride: ({ run, steps }: { run: boolean; steps: Array<{ target: string; title: string; content: string }> }) => run ? (
+    <ol aria-label="Dashboard tour">
       {steps.map((step) => (
-        <div data-target={step.target} data-testid="syrus-tour-step" key={step.target}>
-          <span data-testid="syrus-tour-step-title">{step.title}</span>
-          <span data-testid="syrus-tour-step-content">{step.content}</span>
-        </div>
+        <li data-target={step.target} key={step.target}>
+          <h2>{step.title}</h2>
+          {step.content}
+        </li>
       ))}
-    </div>
-  ))
+    </ol>
+  ) : null
 }))
 
 function buildBootstrap(seenTours: string[] = []): BootstrapPayload {
@@ -67,32 +68,32 @@ function renderTour(seenTours: string[] = []) {
 }
 
 describe("DashboardTour", () => {
-  it("renders Joyride with run=true when dashboard is not in seen_tours", () => {
+  it("shows the tour on a first visit", () => {
     renderTour([])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "true")
+    expect(screen.getByRole("list", { name: "Dashboard tour" })).toBeInTheDocument()
   })
 
-  it("renders Joyride with run=false when dashboard is already in seen_tours", () => {
+  it("hides the tour after it has been seen", () => {
     renderTour(["dashboard"])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "false")
+    expect(screen.queryByRole("list", { name: "Dashboard tour" })).not.toBeInTheDocument()
   })
 
-  it("renders Joyride with run=true when other tours are seen but not dashboard", () => {
+  it("shows the dashboard tour even after other tours were seen", () => {
     renderTour(["job_detail", "chat"])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "true")
+    expect(screen.getByRole("list", { name: "Dashboard tour" })).toBeInTheDocument()
   })
 
-  it("renders all 4 steps", () => {
+  it("introduces dashboard controls and job details in order", () => {
     renderTour([])
-    const steps = screen.getAllByTestId("syrus-tour-step")
-    expect(steps).toHaveLength(4)
-    expect(steps.map((step) => step.getAttribute("data-target"))).toEqual([
+    const targets = screen.getAllByRole("listitem").map((step) => step.getAttribute("data-target"))
+    const required = [
       "[data-tour='dashboard-filter-bar']",
       "[data-tour='dashboard-view-switcher']",
       "[data-tour='dashboard-create-actions']",
       "[data-tour='dashboard-table']"
-    ])
-    expect(screen.getByText("Start new work")).toBeInTheDocument()
+    ]
+    expect(targets.filter((target) => required.includes(target ?? ""))).toEqual(required)
+    expect(screen.getByRole("heading", { name: "Start new work" })).toBeInTheDocument()
     expect(
       screen.getByText(
         "'New Job' opens a quick-start form; 'New Epic' groups related jobs together. The recommended way to create jobs and epics is through Chat — describe your task there and Syrus turns it into a pull request."

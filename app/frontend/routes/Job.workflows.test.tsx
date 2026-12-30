@@ -188,9 +188,14 @@ describe("App Job workflows and timeline", () => {
     expect(await screen.findByRole("button", { name: "Workflows (12)" })).toBeInTheDocument()
     expect(await screen.findByText("WF-15")).toBeInTheDocument()
     expect(screen.getByText("WF-16")).toBeInTheDocument()
-    expect(screen.getAllByText("Showing 11-12 of 12")).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "Previous" })[0]).toHaveAttribute("href", "/app-shell/jobs/42?tab=workflows&workflows_page=1")
-    expect(screen.getAllByText("Next")[0]).toHaveClass("text-gray-300")
+    const pagination = screen.getAllByRole("navigation", { name: "Workflow pagination" })
+    expect(pagination).toHaveLength(2)
+    for (const controls of pagination) {
+      expect(controls).toHaveTextContent("Showing 11-12 of 12")
+      expect(within(controls).getByRole("link", { name: "Previous" })).toHaveAttribute("href", "/app-shell/jobs/42?tab=workflows&workflows_page=1")
+      expect(within(controls).getByText("Next")).toBeInTheDocument()
+      expect(within(controls).queryByRole("link", { name: "Next" })).not.toBeInTheDocument()
+    }
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/v1/app/jobs/42?workflows_page=2",
       expect.objectContaining({ credentials: "same-origin", headers: { Accept: "application/json" } })

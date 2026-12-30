@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { RouteErrorBoundary } from "../components/RouteErrorBoundary"
 import { ChunkWarmupQueue, FOREGROUND_QUIET_MS, type ChunkWarmupEnvironment } from "../lib/chunkWarmup"
@@ -43,7 +43,9 @@ describe("lazyRoute", () => {
   it("keeps the loading state while stale-chunk recovery reloads the page", async () => {
     // staleChunkRecovery suppresses the first failure per revision and reloads,
     // which resolves Vite's preload wrapper with no module.
-    const Page = lazyRoute(async () => undefined as unknown as { Page: () => JSX.Element }, "Page")
+    let resolveImport!: () => void
+    const pending = new Promise<void>((resolve) => (resolveImport = resolve))
+    const Page = lazyRoute(() => pending as unknown as Promise<{ Page: () => JSX.Element }>, "Page")
 
     render(
       <RouteErrorBoundary>
@@ -53,7 +55,10 @@ describe("lazyRoute", () => {
       </RouteErrorBoundary>
     )
 
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await act(async () => {
+      resolveImport()
+      await pending
+    })
     expect(screen.getByRole("status")).toHaveTextContent("Loading...")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
