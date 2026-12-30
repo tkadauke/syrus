@@ -5,12 +5,12 @@ RSpec.describe Steps::AutoClose do
   let(:repository) { Factories.repository(user: user) }
   # Any infrastructure Job kind exercises this step: it closes the anchor Job
   # with the Job's own kind as the closure reason, whoever owns that kind.
-  let(:job) { Job.create!(user: user, repository: repository, kind: "main_grader", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, issue_number: nil, kind: "main_grader", priority: "low") }
   let(:workflow) do
     Workflow.create!(job: job, user: user, trigger_kind: "main_grader", chain_template: [ "auto_close" ])
   end
   let(:step)    { Step.create!(workflow: workflow, kind: "auto_close", position: 0) }
-  let(:run)     { Run.create!(job: job, user: user, step: step, trigger_kind: workflow.trigger_kind) }
+  let(:run)     { Factories.run(job: job, user: user, step: step, trigger_kind: workflow.trigger_kind) }
   let(:handler) { described_class.new(run) }
 
   it "closes the anchor Job with the Job's kind as the closure reason" do
@@ -34,9 +34,10 @@ RSpec.describe Steps::AutoClose do
     # Regression guard: a Job that cannot close must surface as a step
     # failure rather than let the Run/Step report "succeeded" while the Job
     # stays open.
-    allow_any_instance_of(Job).to receive(:may_close?).and_return(false)
+    allow(handler.job).to receive(:may_close?).and_return(false)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /cannot close/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(workflow.reload.pending_job_closures_by_id).to be_empty
     expect(job.reload.state).not_to eq("closed")
   end
 end

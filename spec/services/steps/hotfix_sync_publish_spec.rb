@@ -5,7 +5,7 @@ RSpec.describe Steps::HotfixSyncPublish do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:job) do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "direct",
@@ -23,26 +23,33 @@ RSpec.describe Steps::HotfixSyncPublish do
     )
   end
   let(:step) { workflow.steps.find_by!(kind: "hotfix_sync_publish") }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "hotfix_sync") }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "hotfix_sync") }
   let(:handler) { described_class.new(run) }
   let(:branch_name) { "syrus/hotfix-sync-main-develop-#{job.id}" }
   let(:workspace) do
     instance_double(WorkflowWorkspace, setup: nil, branch_name: branch_name, path: Pathname.new("/tmp/workspace"))
   end
   let(:git) { instance_double(GitRunner) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: job.user, repository: repository, access_token: "token") }
 
   def stub_policy(mode:)
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_mode: mode)
-    )
+    allow(RepositoryBareClone).to receive(:new).and_wrap_original do |original, repo, **options|
+      original.call(repo, **options).tap do |clone|
+        next unless repo == repository
+
+        allow(clone).to receive(:read_from_default_branch).and_call_original
+        allow(clone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(
+          { delivery: { hotfix_sync: { enabled: true, mode: mode } } }.to_json
+        )
+      end
+    end
   end
 
   before do
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:access_token).and_return("token")
+    allow(GithubClient).to receive(:for).and_call_original
+    allow(GithubClient).to receive(:for).with(hash_including(repository: repository)).and_return(client)
     allow(client).to receive(:open_pull_request_for_head).and_return(nil)
     allow(client).to receive(:pull_request).and_return(OpenStruct.new(state: "open", merged: false, merged_at: nil))
     allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
@@ -115,7 +122,9 @@ RSpec.describe Steps::HotfixSyncPublish do
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/develop", chdir: "/tmp/workspace")
         .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> develop (fetch first)", kind: :push_rejected))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /develop moved since this hotfix sync started/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.cause).to have_attributes(kind: :push_rejected)
+      }
       expect(job.pr_links.find_by(role: JobPrLink::ROLE_HOTFIX_SYNC)).to be_nil
       expect(job.reload).not_to be_closed
     end

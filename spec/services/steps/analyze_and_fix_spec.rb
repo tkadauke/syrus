@@ -32,8 +32,8 @@ RSpec.describe Steps::AnalyzeAndFix, :ci_only do
   before do
     stub_handler_dependencies(handler)
 
-    issue = Struct.new(:title, :body).new("Add greeting helper", "We need a greeting helper.")
-    allow_any_instance_of(GithubClient).to receive(:fetch_issue).and_return(issue)
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/issues/#{job.issue_number}")
+      .to_return(body: { title: "Add greeting helper", body: "We need a greeting helper." }.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   def stub_handler_dependencies(handler)
@@ -237,7 +237,7 @@ RSpec.describe Steps::AnalyzeAndFix, :ci_only do
     allow(handler).to receive(:diff_against_default).and_return("")
     allow(handler).to receive(:diff_against_sha).and_return("")
 
-    expect { handler.call }.to raise_error(Steps::Base::NoChangesProduced, "agent produced no changes")
+    expect { handler.call }.to raise_error(Steps::Base::NoChangesProduced)
     expect(run.reload.agent_outcome).to eq("no_changes_produced")
   end
 

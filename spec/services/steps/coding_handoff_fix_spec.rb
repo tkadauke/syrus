@@ -53,8 +53,8 @@ RSpec.describe Steps::CodingHandoffFix do
       { sha: "abcdef123456", subject: "Implement from chat" }
     ])
 
-    issue = Struct.new(:title, :body).new("Repair handoff", "Keep the committed handoff behavior.")
-    allow_any_instance_of(GithubClient).to receive(:fetch_issue).and_return(issue)
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/issues/#{job.issue_number}")
+      .to_return(body: { title: "Repair handoff", body: "Keep the committed handoff behavior." }.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   it "builds and persists the coding handoff repair prompt with grader feedback" do

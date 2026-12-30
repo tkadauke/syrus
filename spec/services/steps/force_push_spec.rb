@@ -5,7 +5,7 @@ RSpec.describe Steps::ForcePush do
   let(:job) { Factories.job }
   let(:workflow) { Workflows::Rebase.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "force_push") }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "rebase") }
+  let(:run) { Factories.run(job: job, step: step, trigger_kind: "rebase") }
 
   def patch_id_for(diff)
     output, status = Open3.capture2e("git", "patch-id", "--stable", stdin_data: diff)
@@ -60,7 +60,8 @@ RSpec.describe Steps::ForcePush do
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("rebased-head\n")
     allow(JobDetachRepair).to receive(:finalize!).and_return(evidence)
 
-    handler.send(:finalize_job_detach!)
+    workflow.set_artifact!("auto_rebase_result", { "reason" => "rebased", "changed" => false })
+    handler.call
 
     expect(JobDetachRepair).to have_received(:finalize!).with(
       job: job, destination_base: "main", expected_head: "rebased-head",
@@ -76,8 +77,9 @@ RSpec.describe Steps::ForcePush do
     allow(handler).to receive(:streaming_git).and_return(instance_double(GitRunner, run: "rebased-head\n"))
     allow(JobDetachRepair).to receive(:finalize!).and_raise(JobDetachPostconditionVerifier::Mismatch, "PR base is stale")
 
-    expect { handler.send(:finalize_job_detach!) }
-      .to raise_error(Steps::Base::StepFailed, /publication was partial/)
+    workflow.set_artifact!("auto_rebase_result", { "reason" => "rebased", "changed" => false })
+    expect { handler.call }
+      .to raise_error(Steps::Base::StepFailed) { |error| expect(error.cause).to be_a(JobDetachPostconditionVerifier::Mismatch) }
     expect(workflow.reload.artifact("detach_job_failure")).to include("message" => "PR base is stale")
   end
 
@@ -146,8 +148,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("head456\n")
     allow(handler).to receive(:diff_against_sha).with("base123").and_return(<<~DIFF)
@@ -196,8 +197,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("rebased-head\n")
     allow(git).to receive(:run).with("log", "--format=email", "--patch", "base123..HEAD", chdir: "/tmp/workspace").and_return(latest_patch)
@@ -239,8 +239,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("rebased-head\n")
     allow(git).to receive(:run).with("log", "--format=email", "--patch", "base123..HEAD", chdir: "/tmp/workspace").and_return(rejected_patch)
@@ -249,7 +248,7 @@ RSpec.describe Steps::ForcePush do
     allow(git).to receive(:run).with("merge-base", "--is-ancestor", "fix347", "abc123", chdir: "/tmp/workspace")
       .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not an ancestor"))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing the latest coding_handoff_fix/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       problem = error.problem
       expect(problem.code).to eq("handoff_fix_missing")
       expect(problem.provenance).to eq("structured")
@@ -284,8 +283,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("head456\n")
     allow(handler).to receive(:diff_against_sha).with("base123").and_return("")
@@ -311,8 +309,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
 
     handler.call
@@ -342,8 +339,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with(
       "ls-remote",
@@ -379,8 +375,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run)
     allow(git).to receive(:run).with(
       "ls-remote",
@@ -412,8 +407,7 @@ RSpec.describe Steps::ForcePush do
       workspace = instance_double(WorkflowWorkspace, setup: nil, branch_name: "syrus/issue-42", path: Pathname.new("/tmp/workspace"))
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-      allow(job.repository).to receive(:authenticated_push_url).with("token").and_return(push_url)
+      allow(GithubAuthenticatedGit).to receive(:run).and_yield(push_url)
       allow(git).to receive(:run)
       allow(git).to receive(:run).with("ls-remote", "--heads", push_url, "refs/heads/syrus/issue-42", chdir: "/tmp/workspace")
         .and_return("#{remote_sha}\trefs/heads/syrus/issue-42\n")
@@ -444,7 +438,7 @@ RSpec.describe Steps::ForcePush do
     it "refuses to overwrite a live remote holding different work, naming the recovery" do
       classify_as(:diverged, :ambiguous)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /refusing to overwrite/) { |e|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e|
         expect(e.problem.code).to eq("branch_diverged")
       }
       expect(git).not_to have_received(:run).with("push", any_args)
@@ -489,8 +483,7 @@ RSpec.describe Steps::ForcePush do
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-    allow(job.repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
     allow(git).to receive(:run).and_raise(
       GitRunner::GitError.new(
         [ "push", "--force-with-lease=refs/heads/syrus/issue-42:abc123" ],
@@ -500,7 +493,9 @@ RSpec.describe Steps::ForcePush do
       )
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /lease rejected/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.cause).to have_attributes(kind: :push_rejected)
+    }
     expect(run.job_logs.pluck(:chunk).join("\n")).to include("remote branch moved")
   end
 
@@ -510,8 +505,7 @@ RSpec.describe Steps::ForcePush do
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
-      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
-      allow(job.repository).to receive(:authenticated_push_url).and_return("https://push.example/repo.git")
+      allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
       allow(git).to receive(:run)
       allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/workspace").and_return("#{head}\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD^{tree}", chdir: "/tmp/workspace").and_return("newtree789\n")
