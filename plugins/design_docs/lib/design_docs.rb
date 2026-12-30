@@ -24,6 +24,7 @@ module DesignDocs
     lifecycle callback_providers: "DesignDocs::Callbacks",
               domain_subscribers: "DesignDocs::Subscribers"
     provides sidebar_pages: "DesignDocs::SidebarPages",
+             "incidents:work_target" => "DesignDocs::WorkTarget",
              repo_page_tabs: "DesignDocs::RepoPageTabs",
              workspace_tabs: "DesignDocs::WorkspaceTabs",
              "global_search:source" => "DesignDocs::SearchSource"

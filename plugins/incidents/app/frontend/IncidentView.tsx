@@ -1,3 +1,4 @@
+import { LinkSource } from "./Work"
 import { GroupChat } from "./GroupChat"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
@@ -69,8 +70,14 @@ function Entry({ record }: { record: Summary }) {
 
 export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   const { t } = useT("incidents")
+  const [params, setParams] = useSearchParams()
+  const from = params.get("from")
+  const ref = params.get("ref")
+  const source =
+    !repositoryId && from && ["job", "failure", "incident"].includes(from) && ref && /^[1-9]\d*$/.test(ref)
+      ? { from, ref, relation: params.get("relation") ?? undefined }
+      : undefined
   const [filing, setFiling] = useState(false)
-  const [params] = useSearchParams()
   const before = params.get("before")
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
   const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
@@ -80,9 +87,23 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
     <section className="mx-auto max-w-3xl space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
-        {!filing && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
+        {!filing && !source && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
       </div>
-      {filing && <Filing repositoryId={repositoryId} close={() => setFiling(false)} />}
+      {source && params.has("link") ? (
+        <LinkSource source={source} />
+      ) : (
+        (filing || source) && (
+          <Filing
+            key={params.toString()}
+            origin={source}
+            repositoryId={repositoryId ?? params.get("repo") ?? undefined}
+            close={() => {
+              setFiling(false)
+              if (source) setParams({})
+            }}
+          />
+        )
+      )}
       {!!data.updates?.length && (
         <Card>
           <h2 className="font-semibold">{t("updates")}</h2>
@@ -168,7 +189,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
       <GroupChat key={record.display_id} reference={record.display_id} />
-      <Timeline reference={record.display_id} composer={composer} />
+      <Timeline planned={record.planned} reference={record.display_id} composer={composer} />
       <Decisions reference={record.display_id} />
       <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
