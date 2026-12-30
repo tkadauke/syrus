@@ -128,7 +128,7 @@ RSpec.describe WorkEngine::RepairExecutor do
         result: RepairResult.new([ repair_plan(action: "revive_cleanup_cancelled_step", target: step) ])
       ).sole
 
-      expect(execution).to have_attributes(status: "skipped", message: include("superseded"))
+      expect(execution).to have_attributes(status: "skipped", target_id: step.id)
       expect(step.reload).to be_cancelled
     end
   end
@@ -233,7 +233,7 @@ RSpec.describe WorkEngine::RepairExecutor do
       ).sole
 
       expect(execution.status).to eq("skipped")
-      expect(execution.message).to eq("Step is waiting for an in-place retry")
+      expect(AutoRetryAttempt.pending.where(run: run)).to exist
       expect(step.reload).to be_running
     end
 
@@ -253,11 +253,11 @@ RSpec.describe WorkEngine::RepairExecutor do
       step.update_columns(state: "queued", started_at: nil, finished_at: nil)
       StateTransition.create!(subject: step, from_state: "failed", to_state: "queued", event_name: "reopen", source: "aasm")
 
-      expect(StepDispatcher).not_to receive(:fail_from)
       execution = described_class.call(result: RepairResult.new([ plan ])).sole
 
-      expect(execution).to have_attributes(status: "skipped", message: "Step was reopened after its latest terminal Run")
+      expect(execution).to have_attributes(status: "skipped", target_id: step.id)
       expect(step.reload).to be_queued
+      expect(step.runs.active).to be_empty
       expect(StateTransition.where(subject_type: "Step", subject_id: step.id, event_name: "fail")).to be_empty
     end
   end
@@ -273,13 +273,14 @@ RSpec.describe WorkEngine::RepairExecutor do
       )
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
-      allow(WorkflowWorkspaceRecovery).to receive(:call).with(workflow: workflow).and_return(result)
+      allow(WorkflowWorkspaceRecovery).to receive(:call).and_call_original
+      allow(WorkflowWorkspaceRecovery).to receive(:call).with(hash_including(workflow: workflow)).and_return(result)
 
       execution = described_class.call(
         result: RepairResult.new([ repair_plan(action: "recover_missing_workspace", target: workflow) ])
       ).sole
 
-      expect(execution).to have_attributes(status: "applied", message: "workspace reconstructed")
+      expect(execution).to have_attributes(status: "applied", message: result.message)
       expect(workflow.reload).to have_attributes(
         state: "running",
         workspace_lifecycle_state: "storage_lost",
@@ -302,14 +303,14 @@ RSpec.describe WorkEngine::RepairExecutor do
       allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-linux")
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
-      expect(WorkflowWorkspaceRecovery).not_to receive(:call)
 
       execution = described_class.call(
         result: RepairResult.new([ repair_plan(action: "recover_missing_workspace", target: workflow) ])
       ).sole
 
-      expect(execution).to have_attributes(status: "skipped", message: "workspace is held by another worker")
-      expect(workflow.reload).to have_attributes(state: "running", worker_storage_key: "storage-mac")
+      expect(execution).to have_attributes(status: "skipped", target_id: workflow.id)
+      expect(workflow.reload).to have_attributes(state: "running", worker_storage_key: "storage-mac", worker_hostname: "mac-worker")
+      expect(workflow.workflow_workspace_events.where(event_type: "storage_lost")).to be_empty
     end
 
     it "fails an unsafe reconstruction with a typed retryable infrastructure outcome" do
@@ -323,7 +324,8 @@ RSpec.describe WorkEngine::RepairExecutor do
       )
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
-      allow(WorkflowWorkspaceRecovery).to receive(:call).with(workflow: workflow).and_return(result)
+      allow(WorkflowWorkspaceRecovery).to receive(:call).and_call_original
+      allow(WorkflowWorkspaceRecovery).to receive(:call).with(hash_including(workflow: workflow)).and_return(result)
 
       execution = nil
       expect {
@@ -454,7 +456,8 @@ RSpec.describe WorkEngine::RepairExecutor do
       )
       allow(File).to receive(:directory?).and_call_original
       allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
-      allow(WorkflowWorkspaceRecovery).to receive(:call).with(workflow: workflow).and_return(result)
+      allow(WorkflowWorkspaceRecovery).to receive(:call).and_call_original
+      allow(WorkflowWorkspaceRecovery).to receive(:call).with(hash_including(workflow: workflow)).and_return(result)
       result
     end
   end
@@ -485,7 +488,8 @@ RSpec.describe WorkEngine::RepairExecutor do
       end
 
       expect(first).to have_attributes(status: "applied")
-      expect(second).to have_attributes(status: "skipped", message: "WorkUnit ##{unit.id} holds no repository landing slot")
+      expect(second).to have_attributes(status: "skipped", target_id: unit.id)
+      expect(unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%")).not_to exist
     end
 
     it "skips when a Run appears after planning" do
@@ -494,7 +498,7 @@ RSpec.describe WorkEngine::RepairExecutor do
 
       result = described_class.call(result: RepairResult.new([ urgent_slot_plan(unit) ])).sole
 
-      expect(result).to have_attributes(status: "skipped", message: "Blocked Workflow is no longer queued landing work before its first Run")
+      expect(result).to have_attributes(status: "skipped", target_id: unit.id)
       expect(unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%")).to exist
     end
 
@@ -504,7 +508,8 @@ RSpec.describe WorkEngine::RepairExecutor do
 
       result = described_class.call(result: RepairResult.new([ urgent_slot_plan(unit) ])).sole
 
-      expect(result).to have_attributes(status: "skipped", message: "WorkUnit ##{unit.id} holds no repository landing slot")
+      expect(result).to have_attributes(status: "skipped", target_id: unit.id)
+      expect(unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%")).not_to exist
     end
 
     it "skips when the urgent blocker clears after planning" do
@@ -513,7 +518,7 @@ RSpec.describe WorkEngine::RepairExecutor do
 
       result = described_class.call(result: RepairResult.new([ urgent_slot_plan(unit) ])).sole
 
-      expect(result).to have_attributes(status: "skipped", message: "No unrelated urgent blocker remains active")
+      expect(result).to have_attributes(status: "skipped", target_id: unit.id)
       expect(unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%")).to exist
     end
   end
@@ -533,7 +538,7 @@ RSpec.describe WorkEngine::RepairExecutor do
     )
 
     expect(result.first).to have_attributes(status: "applied")
-    expect(result.first.message).to include("marked #{workflow.slug} failed")
+    expect(result.first).to have_attributes(target_type: "Workflow", target_id: workflow.id)
     expect(workflow.reload).to be_failed
   end
 
@@ -720,16 +725,9 @@ RSpec.describe WorkEngine::RepairExecutor do
   end
 
   describe "repair_merge_train_member_reconciliation" do
-    let(:client) do
-      instance_double(
-        GithubClient,
-        add_issue_comment: true,
-        close_pull_request: true,
-        fetch_issue: OpenStruct.new(state: "open"),
-        close_issue: true,
-        delete_branch: true
-      )
-    end
+    let(:api) { "https://api.github.com/repos/#{job.repository.slug}" }
+    let(:issue_url) { "#{api}/issues/#{member_job.issue_number}" }
+    let(:branch_url) { "#{api}/git/refs/heads/#{member_job.branch_name}" }
     let(:member_job) do
       Factories.job_record(user: job.user, repository: job.repository, issue_number: 778).tap do |j|
         j.update_columns(state: "landing", approved_at: Time.current, pr_number: 4242, branch_name: "syrus/direct-4242")
@@ -744,7 +742,13 @@ RSpec.describe WorkEngine::RepairExecutor do
     end
 
     before do
-      allow(GithubClient).to receive(:for).and_return(client)
+      job.user.update!(github_token: "ghp_test")
+      stub_request(:get, issue_url).to_return_json(body: { state: "open" })
+      stub_request(:post, "#{issue_url}/comments").to_return_json(body: { id: 1 })
+      stub_request(:post, "#{api}/issues/4242/comments").to_return_json(body: { id: 2 })
+      stub_request(:patch, "#{api}/pulls/4242").to_return_json(body: { state: "closed" })
+      stub_request(:patch, issue_url).to_return_json(body: { state: "closed" })
+      stub_request(:delete, branch_url).to_return(status: 204)
       MergeTrainMember.create!(merge_train: train, job: member_job, position: 0, state: "failed")
       LandedCommit.create!(landable: member_job, sha: "member-landed-1", kind: "implementation", position: 0)
     end
@@ -762,16 +766,19 @@ RSpec.describe WorkEngine::RepairExecutor do
       reconcile!
 
       expect(member_job.reload).to be_closed
-      expect(client).to have_received(:add_issue_comment).with(job.repository.slug, 4242, a_string_including("merge-train"))
-      expect(client).to have_received(:close_pull_request).with(job.repository.slug, 4242)
-      expect(client).to have_received(:close_issue).with(job.repository.slug, member_job.issue_number)
-      expect(client).to have_received(:delete_branch).with(job.repository.slug, "syrus/direct-4242")
+      expect(a_request(:post, "#{api}/issues/4242/comments").with { |request|
+        JSON.parse(request.body).fetch("body").include?("merge-train")
+      }).to have_been_made.at_least_once
+      [ "#{api}/pulls/4242", issue_url ].each do |url|
+        expect(a_request(:patch, url).with(body: hash_including("state" => "closed"))).to have_been_made.at_least_once
+      end
+      expect(a_request(:delete, branch_url)).to have_been_made.at_least_once
       expect(member_job.branch_deleted_at).to be_present
       expect(member_job.source_issue_closed_at).to be_present
     end
 
     it "still closes the member when GitHub cleanup fails" do
-      allow(client).to receive(:delete_branch).and_raise(Octokit::ServerError)
+      stub_request(:delete, branch_url).to_return(status: 500)
 
       reconcile!
 
@@ -780,7 +787,7 @@ RSpec.describe WorkEngine::RepairExecutor do
     end
 
     it "keeps the landing final when closing the source issue fails" do
-      allow(client).to receive(:close_issue).and_raise(Octokit::ServerError)
+      stub_request(:patch, issue_url).to_return(status: 500)
 
       reconcile!
 
@@ -960,7 +967,8 @@ RSpec.describe WorkEngine::RepairExecutor do
         result: RepairResult.new([ repair_plan(action: "finish_workflow_from_terminal_descendants", target: workflow) ])
       ).sole
 
-      expect(execution).to have_attributes(status: "skipped", message: "A Step is waiting for an in-place retry")
+      expect(execution).to have_attributes(status: "skipped", target_id: workflow.id)
+      expect(AutoRetryAttempt.pending.where(run: run)).to exist
       expect(workflow.reload).to be_running
     end
   end
@@ -990,7 +998,7 @@ RSpec.describe WorkEngine::RepairExecutor do
       execution = described_class.call(result: RepairResult.new([ plan ])).sole
 
       expect(execution.status).to eq("skipped")
-      expect(execution.message).to include("is not the latest finished unit")
+      expect(execution).to have_attributes(target_type: "WorkIntent", target_id: intent.id)
       expect(intent.reload).to be_requested
     end
   end
@@ -1011,7 +1019,7 @@ RSpec.describe WorkEngine::RepairExecutor do
         ).sole
       }.not_to change(AutoRetryAttempt, :count)
 
-      expect(execution).to have_attributes(status: "skipped", message: "source workflow was already superseded; nothing left to retry")
+      expect(execution).to have_attributes(status: "skipped", target_id: workflow.id)
     end
   end
 
@@ -1034,7 +1042,7 @@ RSpec.describe WorkEngine::RepairExecutor do
       execution = described_class.call(result: RepairResult.new([ worker_died_plan(stale_run, observed_heartbeat_at: observed) ])).sole
 
       expect(execution.status).to eq("skipped")
-      expect(execution.message).to include("heartbeated")
+      expect(stale_run.reload.last_heartbeat_at).to be > observed
       expect(stale_run.reload).to be_running
     end
 

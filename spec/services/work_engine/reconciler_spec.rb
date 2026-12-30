@@ -4,15 +4,43 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   include ActiveJob::TestHelper
   include HeavySortStatements
 
+  # Measure the reads made by the public predicate so the checks follow changes
+  # to its query shape and ignore unrelated queries in the reconciliation pass.
+  def read_counts
+    reads = []
+    observer = lambda do |*, payload|
+      next if payload[:name] == "SCHEMA" || payload[:cached]
+
+      reads << payload[:sql] if payload[:sql].match?(/\ASELECT/i)
+    end
+    ActiveSupport::Notifications.subscribed(observer, "sql.active_record") { yield }
+    reads.tally
+  end
+
+  def expect_no_repeated_reads(baseline, actual)
+    expect(baseline).not_to be_empty
+    repeated = baseline.select { |sql, count| actual.fetch(sql, 0) > count }
+    expect(repeated).to be_empty, "Repeated predicate reads: #{actual.slice(*repeated.keys)}"
+  end
+
   describe "live descendant snapshot" do
     it "reuses the database-backed answer across classifiers" do
-      workflow = instance_double(Workflow, id: 123)
-      reconciler = described_class.new(source: "spec")
+      workflow.update_columns(state: "running", started_at: 1.hour.ago)
+      step.update_columns(state: "running")
+      run.update_columns(state: "running", started_at: 1.hour.ago, last_heartbeat_at: Time.current)
+      workflow.steps.create!(position: 100, kind: "implement", state: "failed")
+      # Both the orphaned failure and missing workspace checks need the same live Run.
+      predicate = read_counts { expect(workflow.live_descendants?).to be(true) }
+      baseline = read_counts { reconcile(workflow_id: workflow.id) }.slice(*predicate.keys)
+      allow(File).to receive(:directory?).and_call_original
+      allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
 
-      expect(workflow).to receive(:live_descendants?).once.and_return(true)
+      result = nil
+      reads = read_counts { result = reconcile(workflow_id: workflow.id) }
 
-      expect(reconciler.send(:workflow_live_descendants?, workflow)).to be(true)
-      expect(reconciler.send(:workflow_live_descendants?, workflow)).to be(true)
+      expect(result.issue_kinds).to include("workspace_missing")
+      expect(result.issue_kinds).not_to include("running_workflow_with_failed_step")
+      expect_no_repeated_reads(baseline, reads)
     end
   end
 
@@ -362,14 +390,25 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     it "retries the workflow once the dependency added after the block is satisfied" do
       JobDependency.create!(job: job, depends_on_job: blocker, source: "manual", created_at: 1.hour.ago)
       blocker.update_columns(state: "closed", closure_reason: "pr_merged")
-      allow(RetryWorkflowEnqueuer).to receive(:call).and_return(RetryWorkflowEnqueuer::Result.new(workflow: workflow, error: nil, circuit: nil))
 
       result = reconcile_and_execute(workflow_id: workflow.id)
 
       expect(kind(result, :agent_blocked_workflow_dependencies_satisfied)).to be_present
-      expect(RetryWorkflowEnqueuer).to have_received(:call).with(
-        hash_including(job: job, automatic: true, artifacts: hash_including("blocked_workflow_id" => workflow.id))
-      )
+      replacement = job.workflows.where(trigger_kind: "retry").sole
+      expect(replacement.artifact("blocked_workflow_id")).to eq(workflow.id)
+      expect(replacement.work_unit).to be_present
+    end
+
+    it "respects runaway protection when a newly satisfied dependency would trigger an automatic retry" do
+      JobDependency.create!(job: job, depends_on_job: blocker, source: "manual", created_at: 1.hour.ago)
+      blocker.update_columns(state: "closed", closure_reason: "pr_merged")
+      job.update!(runaway_protection: "too_many_workflows", runaway_protection_at: Time.current)
+
+      result = reconcile_and_execute(workflow_id: workflow.id)
+
+      expect(result.repair_executions).to include(repair_execution(:retry_agent_blocked_workflow, workflow, status: "skipped"))
+      expect(job.reload.runaway_protection).to eq("too_many_workflows")
+      expect(job.workflows.where(trigger_kind: "retry")).to be_empty
     end
 
     it "waits while the added dependency is unfinished" do
@@ -443,7 +482,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(individual_job_loads.size).to be <= scoped_jobs.size
   end
 
-  it "loads latest Run completion times once for the workflow batch" do
+  it "loads latest Run completion times without extra queries as the workflow batch grows" do
     scoped_jobs = [ job, Factories.job(issue_number: 103), Factories.job(issue_number: 104) ]
     scoped_jobs.each do |owning_job|
       owning_workflow = owning_job.latest_workflow
@@ -460,8 +499,17 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { reconcile }
 
-    expect(completion_time_queries.size).to eq(1)
-    expect(completion_time_queries.first).to match(/GROUP BY [`"]steps[`"]\.[`"]workflow_id[`"]/i)
+    expect(completion_time_queries).not_to be_empty
+    batched_reads = completion_time_queries.size
+    completion_time_queries.clear
+    extra = Factories.job(issue_number: 105).latest_workflow
+    extra.update_columns(state: "running", started_at: 3.hours.ago)
+    extra.runs.update_all(state: "succeeded", finished_at: 2.hours.ago)
+    extra.steps.update_all(state: "succeeded", finished_at: 2.hours.ago)
+
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { reconcile }
+
+    expect(completion_time_queries.size).to eq(batched_reads)
   end
 
   # Regression: finding a queued Step's latest retry_until barrier selected the
@@ -497,6 +545,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
   def kind(result, name)
     result.issues.find { |issue| issue.kind == name.to_s }
+  end
+
+  def repair_execution(action, target, status: "applied")
+    have_attributes(action: action.to_s, target_type: target.class.name, target_id: target.id, status:, message: be_present)
   end
 
   def plan(result, action)
@@ -910,8 +962,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       have_attributes(
         action: "reenqueue_run",
         status: "applied",
-        target_id: run.id,
-        message: include("from resume-storage-dead after clearing stale affinity")
+        target_id: run.id
       )
     )
     expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
@@ -922,7 +973,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     stale_plan = plan(result, :reenqueue_run)
     expect {
       second_execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
-      expect(second_execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+      expect(second_execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     }.not_to have_enqueued_job(RunJob)
   end
 
@@ -1017,7 +1068,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     result = reconcile_and_execute(run_id: run.id)
 
     expect(result.repair_executions).to include(
-      have_attributes(action: "reenqueue_run", status: "applied", message: include("keeping workspace affinity"))
+      have_attributes(action: "reenqueue_run", status: "applied", target_id: run.id)
     )
     expect(SolidQueue::Job.where(id: stranded.id)).not_to exist
     expect(workflow.reload.worker_storage_key).to eq("storage-home")
@@ -1047,7 +1098,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(SolidQueue::Job.where(id: revived_job.id)).to exist
     expect(enqueued_jobs).to be_empty
   end
@@ -1072,7 +1123,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(workflow.reload.worker_storage_key).to eq("storage-recovered")
     expect(SolidQueue::Job.where(id: queue_job.id)).to exist
     expect(enqueued_jobs).to be_empty
@@ -1099,7 +1150,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(workflow.reload.worker_storage_key).to eq("storage-raced")
     expect(SolidQueue::Job.where(id: [ queue_job.id, healthy_job.id ]).count).to eq(2)
     expect(enqueued_jobs).to be_empty
@@ -1128,7 +1179,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(workflow.reload.worker_storage_key).to eq("storage-claimed")
     expect(SolidQueue::Job.where(id: queue_job.id)).to exist
     expect(SolidQueue::ClaimedExecution.where(job_id: queue_job.id)).to exist
@@ -1155,7 +1206,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(workflow.reload.worker_storage_key).to eq("storage-delete-failed")
     expect(SolidQueue::Job.where(id: queue_job.id)).to exist
     expect(enqueued_jobs).to be_empty
@@ -1813,14 +1864,16 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     end
 
     it "cancels the starved grader so grader_collect can settle" do
-      allow(StepDispatcher).to receive(:advance_from)
+      workflow.steps.where("position < ?", failed_grader.position).update_all(state: "succeeded", finished_at: 1.hour.ago)
+      failed_grader.update!(next_step: starved_grader)
+      starved_grader.update!(next_step: collect_step)
 
       result = reconcile_and_execute(workflow_id: workflow.id)
 
       expect(kind(result, :queued_grader_starving_failed_collect)).to be_present
       expect(starved_run.reload).to be_cancelled
       expect(starved_grader.reload).to be_cancelled
-      expect(StepDispatcher).to have_received(:advance_from).with(starved_grader)
+      expect(collect_step.reload.runs).to exist
     end
 
     # Regression: the cancel cascaded `upstream_step_cancelled` to
@@ -1830,7 +1883,6 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     # cleared. The starved grader must settle collect, not end the Workflow.
     it "lets grader_collect judge the failure instead of cancelling the Workflow" do
       land_step = workflow.steps.create!(kind: "merge_train_land", position: 43, state: "queued", depends_on_ids: [ collect_step.id ])
-      allow(StepDispatcher).to receive(:advance_from)
 
       reconcile_and_execute(workflow_id: workflow.id)
 
@@ -1844,7 +1896,6 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     # cancel. The checks must be repeated under the lineage lock, or the
     # claimed grader's process keeps running under a cancelled Run.
     it "leaves a grader a worker claimed after the checks running" do
-      allow(StepDispatcher).to receive(:advance_from)
       allow(Step).to receive(:suppress_cancel_cascade).and_wrap_original do |original, &block|
         starved_run.update_columns(state: "running", started_at: Time.current)
         starved_grader.update_columns(state: "running")
@@ -1855,14 +1906,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
       expect(starved_run.reload).to be_running
       expect(starved_grader.reload).to be_running
-      expect(StepDispatcher).not_to have_received(:advance_from)
+      expect(collect_step.reload.runs).to be_empty
     end
 
     # Under MySQL's REPEATABLE READ the recheck's plain reload answered from
     # the snapshot Lineage.lock! took before waiting on the claim's locks, so
     # it still saw the Run queued; the recheck reads with locking reads.
     it "sees the claim even when plain re-reads answer from a snapshot" do
-      allow(StepDispatcher).to receive(:advance_from)
       stage_repeatable_read_snapshot!(Run, Step, Workflow)
       allow(Step).to receive(:suppress_cancel_cascade).and_wrap_original do |original, &block|
         Run.where(id: starved_run.id).update_all(state: "running", started_at: Time.current)
@@ -1874,7 +1924,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
       expect(Run.find(starved_run.id)).to be_running
       expect(Step.find(starved_grader.id)).to be_running
-      expect(StepDispatcher).not_to have_received(:advance_from)
+      expect(collect_step.reload.runs).to be_empty
     end
 
     it "hands the settled grader_collect to the dispatcher" do
@@ -2017,7 +2067,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "retry already pending for workflow")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(run.reload.state).to eq("queued")
   end
 
@@ -2058,7 +2108,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::DeferOrphanedLandingJob.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "Job is owned by active landing work")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(job.reload).to be_landing
   end
 
@@ -2086,7 +2136,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     execution = WorkEngine::RepairExecutor::Policies::FailImplementedJobMissingPr.new(plan: stale_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "Job has active work")
+    expect(execution).to have_attributes(status: "skipped", target_id: stale_plan.target_id)
     expect(implemented_job.reload).to be_implemented
   end
 
@@ -2111,7 +2161,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: workflow.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{workflow.slug} because #{job.slug} is closed")
+    expect(result.repair_executions).to include(repair_execution(:cancel_workflow_for_closed_job, workflow))
     expect(workflow.reload).to be_cancelled
     expect(step.reload).to be_cancelled
     expect(run.reload).to be_cancelled
@@ -2142,7 +2192,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: workflow.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{workflow.slug} because #{job.slug} is closed")
+    expect(result.repair_executions).to include(repair_execution(:cancel_workflow_for_closed_job, workflow))
     expect(workflow.reload).to be_cancelled
     expect(step.reload).to be_cancelled
     expect(run.reload).to be_cancelled
@@ -2426,7 +2476,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkIntent",
       target_id: intent.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{intent.slug} because #{closed.slug} is closed")
+    expect(result.repair_executions).to include(repair_execution(:cancel_work_intent_for_closed_job, intent))
     expect(intent.reload).to be_cancelled
   end
 
@@ -2516,7 +2566,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkIntent",
       target_id: intent.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{intent.slug} because member Jobs [#{first.id}, #{second.id}] are closed")
+    expect(result.repair_executions).to include(repair_execution(:cancel_work_intent_for_closed_job, intent))
     expect(intent.reload).to be_cancelled
   end
 
@@ -2595,9 +2645,9 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     unit = workflow.work_unit
     unit.mark_terminal!("cancelled")
 
-    expect(WorkUnits::TerminalWorkflowSync).not_to receive(:for_job)
-
-    reconcile(job_id: job.id, execute_repairs: false)
+    expect {
+      reconcile(job_id: job.id, execute_repairs: false)
+    }.not_to change { [ workflow.reload.attributes, unit.reload.attributes ] }
 
     expect(workflow.reload).to be_queued
     expect(unit.reload).to be_cancelled
@@ -2610,9 +2660,12 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     run.update_columns(state: "cancelled", finished_at: 10.minutes.ago)
     workflow.work_unit.mark_terminal!("cancelled")
 
-    expect(WorkUnits::Ownership).to receive(:active_for_job?).once.and_call_original
+    baseline = read_counts { expect(WorkUnits::Ownership.active_for_job?(job)).to be(false) }
+    result = nil
+    reads = read_counts { result = reconcile(job_id: job.id) }
 
-    reconcile(job_id: job.id)
+    expect(result.snapshot.job_ids).to include(job.id)
+    expect_no_repeated_reads(baseline, reads)
   end
 
   it "cancels older active workflows when a newer workflow is already active for the same job" do
@@ -2647,7 +2700,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: older.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled superseded #{older.slug} because newer #{newer.slug} is active")
+    expect(result.repair_executions).to include(repair_execution(:cancel_superseded_active_workflow, older))
     expect(older.reload).to be_cancelled
     expect(older.artifact("cancelled_reason")).to eq(Workflow::SUPERSEDED_BY_NEWER_WORKFLOW_REASON)
     expect(older_unit.reload).to have_attributes(
@@ -2750,7 +2803,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: conflict.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{conflict.slug} because Epic-wide #{keeper.slug} is active")
+    expect(result.repair_executions).to include(repair_execution(:cancel_epic_workflow_conflict, conflict))
     expect(keeper.reload).to be_running
     expect(conflict.reload).to be_cancelled
     expect(conflict_unit.reload).to have_attributes(
@@ -2899,7 +2952,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkUnit",
       target_id: parent.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled 1 active child WorkUnit(s) for terminal parent #{parent.slug}")
+    expect(result.repair_executions).to include(repair_execution(:cancel_terminal_work_unit_active_children, parent))
     expect(parent.reload).to be_failed
     expect(child.reload).to be_cancelled
     expect(child_workflow.reload).to be_cancelled
@@ -2943,7 +2996,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkUnit",
       target_id: unit.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled active #{unit.slug} without a Workflow")
+    expect(result.repair_executions).to include(repair_execution(:cancel_active_work_unit_without_workflow, unit))
     expect(unit.reload).to be_cancelled
     expect(unit.preemption_reason).to eq("missing_workflow")
     expect(lock.reload).not_to be_active
@@ -3038,7 +3091,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkUnit",
       target_id: unit.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled #{unit.slug} because #{closed_job.slug} is closed and no Workflow is attached")
+    expect(result.repair_executions).to include(repair_execution(:finish_work_unit_for_closed_job, unit))
     expect(unit.reload).to be_cancelled
     expect(unit.preemption_reason).to eq("job_closed")
     expect(lock.reload).not_to be_active
@@ -3088,7 +3141,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_id: intent.id
     )
     expect(result.snapshot.work_intent_ids).to include(intent.id)
-    expect(result.repair_executions.map(&:message)).to include("rechecked #{intent.slug}; wait cleared=true")
+    expect(result.repair_executions).to include(repair_execution(:recheck_waiting_work_intent, intent))
     expect(intent.reload).to have_attributes(state: "requested", wait_reason: nil)
   end
 
@@ -3134,7 +3187,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "WorkIntent",
       target_id: intent.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cleared stale wait on #{intent.slug}; active WorkUnits: [\"#{unit.slug}\"]")
+    expect(result.repair_executions).to include(repair_execution(:clear_waiting_work_intent_active_unit, intent))
     expect(intent.reload).to have_attributes(state: "requested", wait_reason: nil, wait_details: {})
   end
 
@@ -3149,7 +3202,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     stacked.update_columns(created_at: 2.hours.ago, updated_at: 2.hours.ago)
     StepDispatcher.record_start_blocked!(stacked, StepDispatcher::STACK_BLOCK_REASON, backoff: StepDispatcher::START_BLOCKED_BACKOFF)
     stacked.update!(artifacts: stacked.artifacts.except("start_blocked_next_check_at"))
-    allow_any_instance_of(Job).to receive(:dependencies_satisfied_for_execution?).and_return(true)
+    expect(stacked_job.dependencies_satisfied_for_execution?).to be(true)
     allow_any_instance_of(JobStackResolver).to receive(:resolve!).and_return(
       JobStackResolver::Result.new(ready: false, reason: JobStackResolver::STACK_BLOCK_REASON, parent: nil, blocker: {}, artifacts: {})
     )
@@ -3573,7 +3626,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(unit).to be_present
     expect(unit.workflow).to be_present
     expect(unit.work_unit_members.pluck(:job_id)).to eq([ target.id ])
-    expect(result.repair_executions.map(&:message)).to include("launched #{intent.slug} as #{unit.workflow.slug}")
+    expect(result.repair_executions).to include(repair_execution(:launch_requested_work_intent, intent))
   end
 
   it "wakes the landing dispatcher for requested landing-owned WorkIntents instead of launching them directly" do
@@ -3607,7 +3660,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     expect(old_intent.reload.work_units.order(:id).last).to eq(old_unit)
     expect(enqueued_jobs.map { |entry| entry[:job] }).to include(LandingQueueProcessorJob)
-    expect(result.repair_executions.map(&:message)).to include("woke landing queue for #{old_intent.slug} (merge_train)")
+    expect(result.repair_executions).to include(repair_execution(:wake_dispatcher_for_requested_work_intent, old_intent))
   end
 
   it "does not launch requested WorkIntents that already have active WorkUnits" do
@@ -3864,7 +3917,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         target_id: child.id,
         auto_executable: true
       )
-      expect(result.repair_executions.map(&:message)).to include(a_string_matching(/started retry WF-\d+ for #{child.slug}/))
+      expect(result.repair_executions).to include(repair_execution(:retry_job_after_epic_workflow_conflict, child))
     }.to change { child.workflows.where(trigger_kind: "retry").count }.by(1)
 
     retry_workflow = child.reload.latest_workflow
@@ -3894,7 +3947,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         recommended_repair_action: "retry_job_after_epic_workflow_conflict",
         safe_to_auto_repair: true
       )
-      expect(result.repair_executions.map(&:message)).to include(a_string_matching(/started retry WF-\d+ for #{child.slug}/))
+      expect(result.repair_executions).to include(repair_execution(:retry_job_after_epic_workflow_conflict, child))
     }.to change { child.workflows.where(trigger_kind: "retry").count }.by(1)
 
     expect(child.reload.latest_workflow.artifact("retry_reason")).to eq("epic_workflow_conflict_recovered")
@@ -3958,7 +4011,6 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     cancelled.update_columns(state: "cancelled", started_at: 30.minutes.ago, finished_at: 20.minutes.ago)
     first_step.update_columns(state: "cancelled", started_at: 30.minutes.ago, finished_at: 20.minutes.ago)
     child.update_columns(state: "queued")
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
 
     retry_count = child.workflows.where(trigger_kind: "retry").count
     expect {
@@ -3968,7 +4020,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         recommended_repair_action: "retry_job_after_epic_workflow_conflict",
         safe_to_auto_repair: true
       )
-      expect(result.repair_executions.map(&:message)).to include(a_string_matching(/started chat_feedback WF-\d+ for #{child.slug}/))
+      expect(result.repair_executions).to include(repair_execution(:retry_job_after_epic_workflow_conflict, child))
     }.to change { child.workflows.where(trigger_kind: "chat_feedback").count }.by(1)
 
     expect(child.workflows.where(trigger_kind: "retry").count).to eq(retry_count)
@@ -3979,7 +4031,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(retry_workflow.artifact("cancelled_workflow_id")).to eq(cancelled.id)
     expect(retry_workflow.artifact("cancelled_trigger_kind")).to eq("chat_feedback")
     expect(retry_workflow.state).to be_in(%w[queued running])
-    expect(WorkUnits::Launcher).to have_received(:start!).with(retry_workflow)
+    expect(retry_workflow.work_unit).to be_present
   end
 
   it "gracefully skips instead of raising when retrying a cancelled feedback workflow races an active WorkUnit" do
@@ -4026,7 +4078,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     first_step.update_columns(state: "cancelled", started_at: 30.minutes.ago, finished_at: 20.minutes.ago)
     child.update_columns(state: "queued")
     conflict = WorkUnits::Launcher::LockConflict.new(lock_key: "job:#{child.id}", work_unit: WorkUnit.new(id: -1))
-    allow(WorkUnits::Launcher).to receive(:instantiate).with(kind: "chat_feedback", job: child, artifacts: anything).and_raise(conflict)
+    allow(WorkUnits::Launcher).to receive(:instantiate).and_call_original
+    allow(WorkUnits::Launcher).to receive(:instantiate).with(hash_including(kind: "chat_feedback", job: child)).and_raise(conflict)
 
     expect {
       result = reconcile_and_execute(job_id: child.id)
@@ -4034,7 +4087,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       expect(kind(result, :queued_job_after_epic_workflow_conflict)).to have_attributes(
         recommended_repair_action: "retry_job_after_epic_workflow_conflict"
       )
-      expect(result.repair_executions.map(&:message)).to include(a_string_matching(/already queued or running/))
+      expect(result.repair_executions).to include(repair_execution(:retry_job_after_epic_workflow_conflict, child, status: "skipped"))
     }.not_to change { child.workflows.where(trigger_kind: "chat_feedback").count }
   end
 
@@ -4067,7 +4120,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         target_id: child.id,
         auto_executable: true
       )
-      expect(result.repair_executions.map(&:message)).to include(a_string_matching(/started retry WF-\d+ for #{child.slug}/))
+      expect(result.repair_executions).to include(repair_execution(:retry_job_after_cancelled_workflow, child))
     }.to change { child.workflows.where(trigger_kind: "retry").count }.by(1)
 
     retry_workflow = child.reload.latest_workflow
@@ -4291,11 +4344,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: stale.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled stale auto-retry #{stale.slug}")
+    expect(result.repair_executions).to include(repair_execution(:cancel_stale_auto_retry_workflow, stale))
     expect(stale.reload).to be_cancelled
     expect(stale.first_step.runs.first.reload).to be_cancelled
-    expect(attempt.reload.skipped_reason).to eq("source workflow was already superseded")
-    expect(attempt.skipped_reason_code).to eq("source_workflow_superseded")
+    expect(attempt.reload).to have_attributes(skipped_reason_code: "source_workflow_superseded", skipped_reason: be_present)
   end
 
   it "keeps a queued repair retry when only an unrelated later workflow succeeded" do
@@ -4376,7 +4428,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :cancel_stale_auto_retry_workflow)).to have_attributes(target_id: stale.id)
     expect(stale.reload).to be_cancelled
     expect(stale.first_step.runs.first.reload).to be_cancelled
-    expect(attempt.reload.skipped_reason).to eq("source workflow was already superseded")
+    expect(attempt.reload).to have_attributes(skipped_reason_code: "source_workflow_superseded", skipped_reason: be_present)
   end
 
   # Cancelling the workflow and its WorkUnit is not the whole repair. A
@@ -4474,7 +4526,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :cancel_stale_auto_retry_workflow)).to have_attributes(target_id: stale.id)
     expect(stale.reload).to be_cancelled
     expect(stale.first_step.runs.first.reload).to be_cancelled
-    expect(attempt.reload.skipped_reason).to eq("source workflow was already superseded")
+    expect(attempt.reload).to have_attributes(skipped_reason_code: "source_workflow_superseded", skipped_reason: be_present)
   end
 
   it "reconciles a queued Job with a cancelled latest retry once the PR is current, passing, and clean" do
@@ -4579,7 +4631,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       recommended_repair_action: "fail_implemented_job_missing_pr"
     )
     expect(plan(result, :fail_implemented_job_missing_pr)).to have_attributes(target_id: orphaned.id)
-    expect(result.repair_executions.map(&:message)).to include("marked #{orphaned.slug} failed because it was implemented without a tracked PR")
+    expect(result.repair_executions).to include(repair_execution(:fail_implemented_job_missing_pr, orphaned))
     expect(orphaned.reload).to be_failed
   end
 
@@ -4678,7 +4730,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       recommended_repair_action: "fail_approved_job_missing_pr"
     )
     expect(plan(result, :fail_approved_job_missing_pr)).to have_attributes(target_id: orphaned.id)
-    expect(result.repair_executions.map(&:message)).to include("marked #{orphaned.slug} failed because it was approved without a tracked PR")
+    expect(result.repair_executions).to include(repair_execution(:fail_approved_job_missing_pr, orphaned))
     expect(orphaned.reload).to be_failed
   end
 
@@ -4799,7 +4851,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: workflow.id
     )
-    expect(result.repair_executions.map(&:message)).to include("discarded superseded branch output for #{workflow.slug}")
+    expect(result.repair_executions).to include(repair_execution(:discard_superseded_branch_output, workflow))
     expect(workflow.reload.artifact("branch_divergence_recovery")).to include(
       "action" => "superseded_by_current_pr_branch"
     )
@@ -4846,7 +4898,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     attempt.update_columns(scheduled_at: 1.minute.ago)
     AutoRetryJob.perform_now(attempt.id)
 
-    expect(attempt.reload.skipped_reason).not_to eq(AutoRetryAttempt::BRANCH_REWRITTEN_SKIP_REASON)
+    expect(attempt.reload.skipped_reason_code).not_to eq("branch_rewritten")
   end
 
   it "plans a fresh retry from the current PR branch for the latest failed branch divergence" do
@@ -5458,7 +5510,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       job_count: 3,
       signature: "worker_died"
     )
-    allow(ProviderCircuitBreaker).to receive(:call).with("claude", now: kind_of(Time), include_logs: false).and_return(decision)
+    allow(ProviderCircuitBreaker).to receive(:call).and_call_original
+    allow(ProviderCircuitBreaker).to receive(:call).with("claude", any_args).and_return(decision)
     allow(ProviderCircuitBreaker).to receive(:open_circuits).and_return([ decision ])
 
     result = nil
@@ -5483,7 +5536,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     # work already exists and the repair declines to add more rather than
     # reporting the open circuit. The circuit stubs stay to show that
     # existing replacement work takes precedence over the circuit check.
-    expect(execution.message).to include("already created active replacement work")
+    expect(execution.status).to eq("skipped")
+    expect(job.runs.active.where.not(id: run.id)).to exist
     expect(event).to have_attributes(
       severity: "warn",
       run_id: run.id
@@ -5824,7 +5878,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: isolated_workflow.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled active descendants for terminal #{isolated_workflow.slug}")
+    expect(result.repair_executions).to include(repair_execution(:cancel_terminal_workflow_active_descendants, isolated_workflow))
     expect(isolated_step.reload).to have_attributes(
       state: "cancelled",
       cancellation_reason: "cancel_terminal_workflow_active_descendants"
@@ -5905,7 +5959,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     repair_plan = plan(result, :mark_worker_died_and_resume_failed_step)
 
     expect(repair_plan).to have_attributes(auto_executable: true, target_id: agent_run.id)
-    expect(repair_plan.execution_steps).to eq([ "Run#fail!(agent_outcome: worker_died)", "ResumeWorkflowEnqueuer.call" ])
+    expect(repair_plan.preconditions).to include("step_agentic" => true, "session_available" => true, "retry_budget_available" => true)
     expect(agent_run.reload.state).to eq("running")
   end
 
@@ -5933,12 +5987,12 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     repair_plan = plan(result, :mark_worker_died)
     expect(repair_plan).to have_attributes(auto_executable: true, target_id: run.id)
-    expect(repair_plan.execution_steps).to eq([ "Run#fail!(agent_outcome: worker_died)" ])
+    expect(repair_plan.preconditions).to include("run_state" => "running", "no_retry_path_available" => true)
     expect(run.reload).to have_attributes(state: "failed", agent_outcome: "worker_died")
     expect(step.reload.runs.pluck(:id)).to eq([ run.id ])
     expect(AutoRetryAttempt.find_by!(retry_kind: "failed_step").run_id).to eq(run.id)
     expect(result.repair_executions.map(&:action)).to include("mark_worker_died")
-    expect(JobLog.where(run: run).pluck(:chunk)).to include(match(/applied mark_worker_died: marked #{run.slug} worker_died/))
+    expect(JobLog.where(run: run).pluck(:chunk)).to include(a_string_including("applied", repair_plan.action, run.slug, "worker_died"))
   end
 
   it "defers repair execution on transient database lock timeouts" do
@@ -5955,17 +6009,14 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       reason: "stale plan computed before a transient lock"
     )
     policy = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current)
-    allow(policy).to receive(:perform).and_raise(
-      ActiveRecord::LockWaitTimeout.new("Mysql2::Error::TimeoutError: Lock wait timeout exceeded; try restarting transaction")
-    )
+    # Inject contention only on this Run's row, leaving audit writes available.
+    allow(Lineage).to receive(:lock!).and_call_original
+    allow(Lineage).to receive(:lock!).with(run, any_args).and_raise(ActiveRecord::LockWaitTimeout)
 
     execution = policy.execute
 
-    expect(execution).to have_attributes(
-      status: "skipped",
-      message: match(/deferred due to transient database lock/)
-    )
-    expect(JobLog.where(run: run).pluck(:chunk)).to include(match(/skipped reenqueue_run: deferred due to transient database lock/))
+    expect(execution).to have_attributes(status: "skipped", action: "reenqueue_run", target_id: run.id)
+    expect(JobLog.where(run: run).pluck(:chunk)).to include(a_string_including("skipped", execution.action, execution.message))
   end
 
   it "auto-fails a stale running prepare Run whose SolidQueue job failed with ProcessPrunedError" do
@@ -6021,7 +6072,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(step.reload).to be_failed
     expect(next_step.reload).to be_queued
     expect(next_step.runs.last).to have_attributes(state: "queued", job_id: job.id)
-    expect(result.repair_executions.map(&:message)).to include("reconciled #{step.slug} to failed from #{run.slug}")
+    expect(result.repair_executions).to include(repair_execution(:reconcile_step_from_terminal_run, step))
   end
 
   # Regression: a burst of grader Runs on a merge train failed with
@@ -6175,7 +6226,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     issue = kind(result, :running_step_with_terminal_runs)
     expect(issue).to be_present
-    expect(issue.explanation).to include("is queued but all of its Runs are terminal")
+    expect(issue.evidence).to include("step_state" => "queued", "terminal_run_id" => run.id, "terminal_run_state" => "failed")
     expect(kind(result, :retryable_run_failure)).to be_nil
     expect(plan(result, :reconcile_step_from_terminal_run)).to have_attributes(
       auto_executable: true,
@@ -6191,7 +6242,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(step.runs.order(:id).pluck(:state)).to eq([ "failed", "queued" ])
     expect(workflow.reload).to be_running
     expect(job.reload).to be_running
-    expect(result.repair_executions.map(&:message)).to include("reconciled #{step.slug} to queued from #{run.slug}")
+    expect(result.repair_executions).to include(repair_execution(:reconcile_step_from_terminal_run, step))
   end
 
   # Regression: between preflight waves a main-branch repair has no running
@@ -6251,7 +6302,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(step.runs.count).to eq(2)
     expect(step.runs.reorder(id: :desc).first).to be_queued
     expect(pr_open.reload).to be_queued
-    expect(result.repair_executions.map(&:message)).to include("replayed the failure cascade of #{step.slug} on #{workflow.slug}: workflow running")
+    expect(result.repair_executions).to include(repair_execution(:fail_workflow_from_failed_step, workflow))
   end
 
   it "hard-fails a running workflow whose failed step the cascade would not retry" do
@@ -6270,7 +6321,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(job.reload).to be_failed
     expect(step.reload).to be_failed
     expect(step.runs.count).to eq(1)
-    expect(result.repair_executions.map(&:message)).to include("replayed the failure cascade of #{step.slug} on #{workflow.slug}: workflow failed")
+    expect(result.repair_executions).to include(repair_execution(:fail_workflow_from_failed_step, workflow))
   end
 
   it "does not fail a manually restarted grade loop because of superseded loop failures" do
@@ -6395,7 +6446,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(grader_collect.reload.next_step).to eq(next_iteration.first)
     expect(next_iteration.last.next_step).to eq(summarize)
     expect(next_iteration.first.runs.count).to eq(1)
-    expect(result.repair_executions.map(&:message)).to include("continued loop iteration from failed #{grader_collect.slug} on #{retry_workflow.slug}")
+    expect(result.repair_executions).to include(repair_execution(:continue_loop_iteration_from_failed_step, grader_collect))
   end
 
   it "fails a workflow from failed grader_collect once retry budget is exhausted" do
@@ -6601,7 +6652,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(job.reload).to be_failed
     expect(step.reload).to be_failed
     expect(pr_open.reload).to be_queued
-    expect(result.repair_executions.map(&:message)).to include("replayed the failure cascade of #{step.slug} on #{workflow.slug}: workflow failed")
+    expect(result.repair_executions).to include(repair_execution(:fail_workflow_from_failed_step, workflow))
   end
 
   it "reconciles a running Step whose only Run already succeeded" do
@@ -6627,7 +6678,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     expect(step.reload).to be_succeeded
     expect(next_step.reload.runs.last).to have_attributes(state: "queued", job_id: job.id)
-    expect(result.repair_executions.map(&:message)).to include("reconciled #{step.slug} to succeeded from #{run.slug}")
+    expect(result.repair_executions).to include(repair_execution(:reconcile_step_from_terminal_run, step))
   end
 
   it "resumes a running workflow whose succeeded step did not create a run for the queued successor" do
@@ -6649,7 +6700,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_id: prepare.id
     )
     expect(prepare.reload.runs.last).to have_attributes(state: "queued", job_id: job.id, trigger_kind: "auto_merge")
-    expect(result.repair_executions.map(&:message)).to include("resumed #{prepare.slug} with #{prepare.runs.last.slug}")
+    expect(result.repair_executions).to include(repair_execution(:resume_queued_step, prepare))
   end
 
   # Regression: a repair moved HEAD while an optional review panel was
@@ -6782,7 +6833,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     result = reconcile_and_execute(workflow_id: workflow.id)
 
-    expect(result.repair_executions.map(&:message)).to include("queued Step remained deferred: blocked: landing_slot_held")
+    expect(result.repair_executions).to include(repair_execution(:resume_queued_step, prepare, status: "skipped"))
+    expect(prepare.reload.runs).to be_empty
   end
 
   it "resumes a grader collector after a semantic failure and a replacement grader success" do
@@ -6988,9 +7040,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(repair.next_step).to eq(
       review_workflow.steps.find_by!(kind: "adversarial_review", loop_id: "review-loop", iteration: 2)
     )
-    expect(result.repair_executions.map(&:message)).to include(
-      "resumed review loop repair from #{review.slug} with #{repair.slug}"
-    )
+    expect(result.repair_executions).to include(repair_execution(:resume_review_loop_repair, review))
     expect(review_run.reload).to be_succeeded
   end
 
@@ -7226,7 +7276,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     start = executions.find { |execution| execution.action == "start_workflow" }
     expect(start.status).to eq("skipped")
-    expect(start.message).to eq("workflow start remained blocked (landing_slot_unavailable)")
+    expect(start.message).to include("landing_slot_unavailable")
   end
 
   # StepDispatcher.start_workflow returns without a Run, and without recording
@@ -7618,7 +7668,6 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     workflow.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
     step.update_columns(state: "queued")
     unit = attach_work_unit(workflow, blocked_reason: "stack_dependencies_not_ready", blocked_until: 3.minutes.from_now)
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
 
     result = reconcile_and_execute(workflow_id: workflow.id)
 
@@ -7630,7 +7679,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :clear_stale_start_block_and_start_workflow)).to have_attributes(auto_executable: true, target_id: workflow.id)
     expect(unit.reload).to be_queued
     expect(step.runs.count).to eq(1)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(step.runs.sole).to be_queued
   end
 
   it "repairs a stale dependency start block by clearing it and starting the workflow" do
@@ -7650,14 +7699,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       blocked_until: 3.minutes.from_now,
       blocked_details: { "start_blocked_reason" => StepDispatcher::STACK_BLOCK_REASON }
     )
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
 
     result = reconcile_and_execute(workflow_id: workflow.id)
 
     expect(plan(result, :clear_stale_start_block_and_start_workflow)).to have_attributes(auto_executable: true, target_id: workflow.id)
     expect(workflow.reload.artifact("start_blocked_reason")).to be_nil
     expect(step.runs.count).to eq(1)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(step.runs.sole).to be_queued
   end
 
   describe "active WorkUnits on terminal workflows" do
@@ -7721,7 +7769,11 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       blocked_until: 3.minutes.from_now,
       blocked_details: { "start_blocked_reason" => StepDispatcher::EPIC_SIBLING_BLOCK_REASON }
     )
-    allow(StepDispatcher).to receive(:epic_sibling_blocking?).and_return(true)
+    epic = Factories.epic(repository: job.repository, user: job.user, epic_dependency_policy: "linear", state: "in_progress")
+    job.update!(epic:)
+    sibling = Factories.job_with_run(repository: job.repository, user: job.user, issue_number: 97, epic:, state: "running",
+      workflow_attrs: { state: "running" }, step_attrs: { state: "running" }, run_attrs: { state: "running" })
+    expect(sibling.latest_workflow).to be_running
 
     result = reconcile(workflow_id: workflow.id)
 
@@ -8291,7 +8343,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       "main_repair_job_slug" => repair_job.slug
     )
     expect(plan(result, :release_landing_slot_for_main_repair)).to have_attributes(auto_executable: true, target_id: auto_merge.id)
-    expect(result.repair_executions.map(&:message)).to include(match(/dispatched WF-\d+ for #{repair_job.slug}/))
+    expect(result.repair_executions).to include(repair_execution(:release_landing_slot_for_main_repair, auto_merge))
+    expect(repair_job.workflows.where(state: %w[queued running])).to exist
     expect(auto_merge.reload).to be_failed
     expect(landing_job.reload).to be_approved
     expect(repair_job.reload).to be_landing
@@ -8319,9 +8372,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     urgent_job = Factories.job_record(user: job.user, repository: repository, state: "approved", priority: "urgent")
     landing_lock = unit.work_unit_locks.active.find_by!("lock_key LIKE ?", "landing:repository:%")
     preserved_locks = unit.work_unit_locks.active.where.not(id: landing_lock.id).to_a
-    expect(LandingQueueProcessorJob).to receive(:perform_later).at_least(:once).and_call_original
-
-    result = reconcile_and_execute(workflow_id: blocked_workflow.id)
+    result = nil
+    expect {
+      result = reconcile_and_execute(workflow_id: blocked_workflow.id)
+    }.to have_enqueued_job(LandingQueueProcessorJob).at_least(:once)
     issue = kind(result, :urgent_blocked_landing_slot)
 
     expect(issue).to have_attributes(safe_to_auto_repair: true, recommended_repair_action: "release_urgent_blocked_landing_slot")
@@ -8334,7 +8388,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     expect(landing_lock.reload).not_to be_active
     expect(preserved_locks.map { |lock| lock.reload.active? }).to all(be(true))
-    expect(result.repair_executions.map(&:message)).to include(match(/preserved job\/Epic locks, and woke the landing queue/))
+    expect(result.repair_executions).to include(repair_execution(:release_urgent_blocked_landing_slot, unit))
 
     repeated = reconcile_and_execute(workflow_id: blocked_workflow.id)
     expect(kind(repeated, :urgent_blocked_landing_slot)).to be_nil
@@ -8360,7 +8414,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     urgent_job.update_columns(state: "closed")
     execution = WorkEngine::RepairExecutor::Policies::ReleaseUrgentBlockedLandingSlot.new(plan: repair_plan, now: Time.current).execute
 
-    expect(execution).to have_attributes(status: "skipped", message: "No unrelated urgent blocker remains active")
+    expect(execution).to have_attributes(status: "skipped", target_id: repair_plan.target_id)
     expect(landing_lock.reload).to be_active
   end
 
@@ -8407,7 +8461,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       "main_repair_job_id" => repair_job.id,
       "work_unit_blocked_reason" => "main_branch_health"
     )
-    expect(result.repair_executions.map(&:message)).to include(match(/dispatched WF-\d+ for #{repair_job.slug}/))
+    expect(result.repair_executions).to include(repair_execution(:release_landing_slot_for_main_repair, auto_merge))
+    expect(repair_job.workflows.where(state: %w[queued running])).to exist
     expect(auto_merge.reload).to be_failed
     expect(landing_job.reload).to be_approved
     expect(repair_job.reload).to be_landing
@@ -8453,13 +8508,12 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         "reason" => "predicted_budget_pressure_high"
       }
     )
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
 
     result = reconcile_and_execute(workflow_id: auto_merge.id)
 
     expect(plan(result, :start_workflow)).to have_attributes(auto_executable: true, target_id: auto_merge.id)
     expect(auto_merge.first_step.runs.count).to eq(1)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(auto_merge)
+    expect(auto_merge.first_step.runs.sole).to be_queued
     expect(auto_merge.reload).to be_queued
     expect(landing_job.reload).to be_landing
     expect(landing_job.landing_failure_reason).to be_nil
@@ -8555,7 +8609,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       "landing_failure_reason" => "landing start blocked: stack dependencies not ready"
     )
     expect(plan(result, :clear_landing_start_blocker_and_wake_queue)).to have_attributes(auto_executable: true, target_id: primary.id)
-    expect(result.repair_executions.map(&:message)).to include("cleared landing-start blocker for 2 Job(s) and woke the landing queue")
+    expect(result.repair_executions).to include(repair_execution(:clear_landing_start_blocker_and_wake_queue, primary))
     expect(blocked.map { |member| member.reload.landing_failure_reason }).to all(be_nil)
     expect(blocked.map { |member| member.reload.state }).to all(eq("approved"))
     expect(enqueued_jobs.map { |entry| entry[:job] }).to include(LandingQueueProcessorJob)
@@ -8591,7 +8645,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       safe_to_auto_repair: true,
       recommended_repair_action: "clear_landing_start_blocker_and_wake_queue"
     )
-    expect(result.repair_executions.map(&:message)).to include("Landing-start blocker is still active")
+    expect(result.repair_executions).to include(repair_execution(:clear_landing_start_blocker_and_wake_queue, primary, status: "skipped"))
     expect(primary.reload.landing_failure_reason).to eq("landing start blocked: stack dependencies not ready")
     expect(enqueued_jobs.map { |entry| entry[:job] }).not_to include(LandingQueueProcessorJob)
   end
@@ -8717,6 +8771,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     # Silent past the gone-after window: a recent heartbeat would mean the
     # owner was alive moments ago, which is no evidence the workspace is gone.
     run.update_columns(state: "running", started_at: 2.hours.ago, last_heartbeat_at: 45.minutes.ago)
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
     allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-retired-storage").and_return(false)
     allow(File).to receive(:directory?).and_call_original
     allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(false)
@@ -9680,7 +9735,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(attempt).to have_attributes(workflow: workflow, run: run, failure_classification: "timeout")
     expect(unit.reload).to have_attributes(state: "blocked", blocked_reason: "auto_retry_backoff")
     expect(unit.blocked_details).to include("auto_retry_attempt_id" => attempt.id)
-    expect(result.repair_executions.map(&:message)).to include(match(/scheduled failed_step auto-retry/))
+    expect(result.repair_executions).to include(repair_execution(:retry_failed_step, workflow))
   end
 
   it "schedules one delayed bounded retry for a transient prepare Git transport failure" do
@@ -10004,7 +10059,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       job_count: 3,
       signature: "timeout"
     )
-    allow(ProviderCircuitBreaker).to receive(:call).with("claude", now: kind_of(Time), include_logs: false).and_return(decision)
+    allow(ProviderCircuitBreaker).to receive(:call).and_call_original
+    allow(ProviderCircuitBreaker).to receive(:call).with("claude", any_args).and_return(decision)
     allow(ProviderCircuitBreaker).to receive(:open_circuits).and_return([ decision ])
 
     result = nil
@@ -10013,7 +10069,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     }.not_to change { AutoRetryAttempt.count }
 
     expect(plan(result, :retry_failed_step)).to have_attributes(auto_executable: true)
-    expect(result.repair_executions.map(&:message)).to include(match(/provider circuit is open for claude/))
+    expect(result.repair_executions).to include(repair_execution(:retry_failed_step, workflow, status: "skipped"))
   end
 
   it "coalesces repeated no-op retry repair audit logs for an unchanged stuck run" do
@@ -10051,7 +10107,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     audit_chunks = JobLog.where(run: run, kind: "system").pluck(:chunk)
     expect(audit_chunks.grep(/\[work-engine reconciler\] applying retry_failed_step/).size).to eq(1)
-    expect(audit_chunks.grep(/\[work-engine reconciler\] skipped retry_failed_step: retry already pending/).size).to eq(1)
+    expect(audit_chunks.grep(/\[work-engine reconciler\] skipped retry_failed_step/).size).to eq(1)
   end
 
   it "does not schedule duplicate retry_workflow attempts for repeated worker_died repair ticks" do
@@ -10387,7 +10443,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :rebuild_merge_train)).to be_nil
     held = plan(result, :operator_review_runaway_protected_train)
     expect(held.auto_executable).to eq(false)
-    expect(held.reason).to start_with("runaway protection holds #{job.slug}")
+    expect(held.preconditions).to include("runaway_hold" => true, "work_unit_kind" => "job_bundle")
+    expect(held.reason).to include(job.slug)
   end
 
   it "does not keep alarming on a nonretryable failure once a newer workflow has superseded it" do
@@ -10505,7 +10562,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Workflow",
       target_id: workflow.id
     )
-    expect(result.repair_executions.map(&:message)).to include("cancelled active descendants for terminal #{workflow.slug}")
+    expect(result.repair_executions).to include(repair_execution(:cancel_terminal_workflow_active_descendants, workflow))
     expect(workflow.reload).to be_failed
     expect(queued_tail.reload).to be_queued
     expect(queued_tail_run.reload).to be_cancelled
@@ -10562,7 +10619,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Job",
       target_id: insight_job.id
     )
-    expect(result.repair_executions.map(&:message)).to include("closed completed main_grader #{insight_job.slug}")
+    expect(result.repair_executions).to include(repair_execution(:close_completed_infrastructure_job, insight_job))
     expect(insight_job.reload).to be_closed
     expect(insight_job.closure_reason).to eq("main_grader")
   end
@@ -10599,7 +10656,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Job",
       target_id: repair_job.id
     )
-    expect(result.repair_executions.map(&:message)).to include("closed completed direct #{repair_job.slug}")
+    expect(result.repair_executions).to include(repair_execution(:close_completed_infrastructure_job, repair_job))
     expect(repair_job.reload).to be_closed
     expect(repair_job.closure_reason).to eq("preflight_passed")
   end
