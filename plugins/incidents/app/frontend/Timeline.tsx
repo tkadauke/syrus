@@ -199,10 +199,10 @@ export function Timeline({ reference }: { reference: string }) {
               {item.previous_body && (
                 <details>
                   <summary className="cursor-pointer">{t("previousBody")}</summary>
-                  <Markdown text={item.previous_body} linkifySlugs={false} />
+                  <Markdown text={item.previous_body} linkifySlugs={false} highlightCode={false} />
                 </details>
               )}
-              {item.body && <Markdown text={item.body} linkifySlugs={false} />}
+              {item.body && <Markdown text={item.body} linkifySlugs={false} highlightCode={false} />}
               {item.body === null && <em>{t("redacted")}</em>}
               {item.reason && <p>{item.operation === "redact" ? t(item.reason) : item.reason}</p>}
               {Object.entries(item.fields ?? {}).map(([key, value]) => (
