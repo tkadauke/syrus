@@ -14,6 +14,7 @@ import { routePrefix, withRoutePrefix } from "../lib/routing"
 
 export function PermissionInboxRoute() {
   const { t } = useT("settings")
+  const [resolved, setResolved] = useState<number | null>(null)
   const location = useLocation()
   const inboxPath = withRoutePrefix("/permissions/inbox", routePrefix(location.pathname))
   const page = Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1)
@@ -45,7 +46,8 @@ export function PermissionInboxRoute() {
       </header>
       <FilterBar filter={filterTree} filterSchema={fields} pathname={inboxPath} search={location.search} />
       {query.isError ? <PanelMessage tone="error">{t("approval_inbox.load_error")}</PanelMessage> : null}
-      <RequestSection requests={pending} title={t("approval_inbox.pending_title")} />
+      {resolved != null ? <p role="status" className="text-sm text-text-secondary">{t("settings:approval_inbox.resolved", { count: resolved })}</p> : null}
+      <RequestSection onResolved={setResolved} requests={pending} title={t("approval_inbox.pending_title")} />
       <RequestSection requests={completed} title={t("approval_inbox.history_title")} />
       {!query.isLoading && !requests.length ? <PanelMessage>{t("approval_inbox.empty")}</PanelMessage> : null}
       {query.data && query.data.pagination.total_pages > 1 ? (
@@ -71,16 +73,16 @@ export function PermissionInboxRoute() {
   )
 }
 
-function RequestSection({ requests, title }: { requests: PermissionRequest[]; title: string }) {
+function RequestSection({ requests, title, onResolved }: { requests: PermissionRequest[]; title: string; onResolved?: (count: number) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<number[]>([])
-  const selectedRequests = requests.filter((request) => selected.includes(request.id))
+  const selectedRequests = requests.filter((request) => canSelect(request) && selected.includes(request.id))
   const durations = compatibleDurations(selectedRequests)
   const [duration, setDuration] = useState("invocation")
   const batchDuration = durations.includes(duration) ? duration : durations[0]
   const batch = useMutation({
-    mutationFn: (decision: "approved" | "denied") => batchDecidePermissionRequests(selected, decision, decision === "approved" ? batchDuration : undefined),
+    mutationFn: (decision: "approved" | "denied") => batchDecidePermissionRequests(selectedRequests.map(({ id }) => id), decision, decision === "approved" ? batchDuration : undefined),
     onSuccess: () => {
       setSelected([])
       void queryClient.invalidateQueries({ queryKey: ["permission_requests"] })
@@ -91,7 +93,7 @@ function RequestSection({ requests, title }: { requests: PermissionRequest[]; ti
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        {selected.length ? (
+        {selectedRequests.length ? (
           <div className="flex items-center gap-2">
             {durations.length ? (
               <Select aria-label={t("approval_inbox.duration")} fullWidth={false} onChange={(event) => setDuration(event.target.value)} value={batchDuration}>
@@ -122,7 +124,7 @@ function RequestSection({ requests, title }: { requests: PermissionRequest[]; ti
       <div className="space-y-4">
         {requests.map((request) => (
           <div className="flex items-start gap-3" key={request.id}>
-            {request.state === "pending" && request.actionable ? (
+            {canSelect(request) ? (
               <Input
                 aria-label={t("approval_inbox.select_request", { purpose: request.purpose || request.id })}
                 checked={selected.includes(request.id)}
@@ -133,7 +135,7 @@ function RequestSection({ requests, title }: { requests: PermissionRequest[]; ti
               />
             ) : null}
             <div className="min-w-0 flex-1">
-              <PermissionRequestCard request={request} />
+              <PermissionRequestCard onResolved={onResolved} request={request} />
             </div>
           </div>
         ))}
@@ -152,6 +154,10 @@ function decodeFilterTree(search: string) {
   } catch {
     return filterTreeFromPayload(null)
   }
+}
+
+function canSelect(request: PermissionRequest) {
+  return request.state === "pending" && request.actionable && !request.group && !request.executable && !request.grant_only
 }
 
 function compatibleDurations(requests: PermissionRequest[]) {

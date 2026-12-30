@@ -10,7 +10,7 @@ and warning-free (and therefore within the descriptor's breadth ceiling).
 
 The domain is arbitrary combinations of the three breadths, three durable
 durations, and the Boolean facts those methods inspect.  It abstracts the
-contents of resource constraints to `resourceNamed`, the origin identity to
+contents of resource constraints to `resourceNamed`, a Job origin or a Run with a parent Job to
 `originJob`, and preview validation to `catalogAllows`; those are inputs to the
 mirrored methods rather than decisions made by them.  `supported?`, prefix
 editing, invocation-only approval, and applying an option are outside the
@@ -78,6 +78,7 @@ def offered (i : Input) : Bool :=
 def withinAuthority (i : Input) : Prop :=
   i.catalogAllows = true ∧
   i.durationRequested = true ∧
+  (i.duration = .job → i.originJob = true) ∧
   (i.permissionAction = true → rank i.duration ≤ rank i.requestMaximum) ∧
   (i.permissionAction = true → i.coworkerRole = true → i.breadth ≠ .family) ∧
   (i.breadth = .resource → i.resourceNamed = true) ∧

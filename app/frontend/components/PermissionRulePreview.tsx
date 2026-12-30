@@ -32,6 +32,11 @@ export function PermissionRulePreview({ preview, headingLevel = 3 }: { preview: 
             </li>
           ))}
         </ul>
+        {preview.additional_matches != null ? (
+          <p role="status">{t("approval_inbox.estimate", { count: preview.additional_matches })}</p>
+        ) : null}
+        {draft.chat_session_id ? <p>{t("approval_inbox.chat_scope", { id: draft.chat_session_id })}</p> : null}
+        {draft.job_id ? <p>{t("approval_inbox.job_scope", { id: draft.job_id })}</p> : null}
         {draft.expires_at ? (
           <p className="mt-1 text-text-muted">{t("permission_editor.expires_at", { time: new Date(draft.expires_at).toLocaleString() })}</p>
         ) : null}
