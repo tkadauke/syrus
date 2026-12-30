@@ -140,8 +140,21 @@ describe("AchievementsWorkbench", () => {
   it("renders every emblem, metal, scope, and badge state combination", async () => {
     renderPage()
     const catalog = await screen.findByTestId("workbench-emblem-catalog")
-    const combinationKey = (element: Element) => ["glyph", "rarity", "scope", "state"].map((name) => element.getAttribute(`data-${name}`)).join(":")
-    const actual = [...catalog.querySelectorAll("[data-glyph][data-rarity][data-scope][data-state]:not([data-testid])")].map(combinationKey).sort()
+    const actual = within(catalog)
+      .getAllByTestId("achievement-badge")
+      .map((badge) => {
+        // Hidden badges conceal their glyph, so identify the intended combination from the catalog entry.
+        const entry = badge.parentElement?.closest<HTMLElement>("[data-glyph][data-rarity][data-scope][data-state]")
+        expect(entry).toBeInTheDocument()
+        const { glyph, rarity, scope, state } = entry!.dataset
+        const combination = `${glyph}:${rarity}:${scope}:${state}`
+        expect(badge.dataset.rarity, combination).toBe(rarity)
+        expect(badge.dataset.scope, combination).toBe(scope)
+        expect(badge.dataset.state, combination).toBe(state)
+        expect(badge.dataset.glyph, combination).toBe(state === "hidden" ? undefined : glyph)
+        return combination
+      })
+      .sort()
     const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
       ["bronze", "silver", "gold", "imperial"].flatMap((rarity) =>
         ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`))

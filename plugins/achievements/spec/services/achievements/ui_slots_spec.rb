@@ -31,9 +31,14 @@ RSpec.describe Achievements::UiSlots do
   it "contributes generic profile and instance panels with only host identifiers" do
     other = Factories.user
 
-    profile = slots(slot: "profile.detail", context: { profile_user: other, user: user }).find { |entry| entry[:id] == "achievements.profile_honors" }
-    expect(profile).to include(component: "achievements/ProfileHonors", props: { profile_user_id: other.id, owner: false })
-    expect(slots(slot: "instance.detail", context: { instance: { name: "Syrus" }, user: user }).find { |entry| entry[:id] == "achievements.instance_annals" })
-      .to include(component: "achievements/InstanceAnnals")
+    profiles = slots(slot: "profile.detail", context: { profile_user: other, user: user })
+    expect(profiles.select { |entry| entry[:id] == "achievements.profile_honors" }).to contain_exactly(
+      a_hash_including(component: "achievements/ProfileHonors", props: { profile_user_id: other.id, owner: false })
+    )
+
+    panels = slots(slot: "instance.detail", context: { instance: { name: "Syrus" }, user: user })
+    expect(panels.select { |entry| entry[:id] == "achievements.instance_annals" }).to contain_exactly(
+      a_hash_including(component: "achievements/InstanceAnnals")
+    )
   end
 end
