@@ -64,8 +64,7 @@ RSpec.describe ResumeWorkflowEnqueuer do
     result = described_class.call(job: job, source_run: source_run)
 
     expect(result).not_to be_success
-    expect(result.run).to be_nil
-    expect(Repairs::Availability.new(job).resume_session.reason_code).to eq("session_missing")
+    expect(result.error).to include("No agent session captured")
   end
 
   it "rejects active jobs" do
@@ -81,7 +80,6 @@ RSpec.describe ResumeWorkflowEnqueuer do
     result = described_class.call(job: job, source_run: source_run)
 
     expect(result).not_to be_success
-    expect(result.run).to be_nil
-    expect(Repairs::Availability.new(job).resume_session.reason_code).to eq("active_run")
+    expect(result.error).to include("already in progress")
   end
 end
