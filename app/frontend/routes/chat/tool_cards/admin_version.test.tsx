@@ -96,7 +96,9 @@ describe("admin_version tool card", () => {
     const versionLinks = screen.getAllByRole("link", { name: "abc123" })
     for (const link of versionLinks) expect(link).toHaveAttribute("href", "https://github.com/acme/syrus/commit/abc123")
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy abc123 to clipboard" })[0])
     await waitFor(() => expect(copied).toBe("abc123"))
     fireEvent.click(screen.getByRole("button", { name: "Copy worker-1 to clipboard" }))

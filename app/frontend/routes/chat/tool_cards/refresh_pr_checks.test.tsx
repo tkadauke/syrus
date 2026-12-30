@@ -75,7 +75,9 @@ describe("refresh_pr_checks tool card", () => {
     expect(screen.getByRole("link", { name: "abc123456789" })).toHaveAttribute("href", `https://github.com/acme/widgets/commit/${parsedResult.head_sha}`)
     expect(screen.getByRole("link", { name: "def123456789" })).toHaveAttribute("href", `https://github.com/acme/widgets/commit/${parsedResult.base_sha}`)
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getByRole("button", { name: `Copy ${parsedResult.head_sha} to clipboard` }))
     await waitFor(() => expect(copied).toBe(parsedResult.head_sha))
 

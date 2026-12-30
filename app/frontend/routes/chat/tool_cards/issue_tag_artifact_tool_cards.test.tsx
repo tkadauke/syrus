@@ -87,9 +87,7 @@ describe("issue, tag, and artifact tool cards", () => {
     }
 
     expect(listOpenIssuesToolCard.collapsedSummary?.(context("list_open_issues", { parsedResult }))).toBe("2 issues")
-    render(
-      <>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { input: { state: "open", label: "bug", limit: 2 }, parsedResult }))}</>
-    )
+    render(<>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { input: { state: "open", label: "bug", limit: 2 }, parsedResult }))}</>)
 
     expect(screen.getByText("State:")).toBeInTheDocument()
     expect(screen.getByText("Label:")).toBeInTheDocument()
@@ -203,12 +201,8 @@ describe("issue, tag, and artifact tool cards", () => {
     for (const tag of tags) {
       // Tag rows have no landmark role. Find the smallest group containing this tag and its Job links.
       const groupsTagAndJobs = (element: Element) =>
-        element.contains(tag.label) &&
-        !tags.some((other) => other !== tag && element.contains(other.label)) &&
-        links.some((link) => element.contains(link))
-      const row = screen.getByText((_, element) =>
-        !!element && groupsTagAndJobs(element) && !Array.from(element.children).some(groupsTagAndJobs)
-      )
+        element.contains(tag.label) && !tags.some((other) => other !== tag && element.contains(other.label)) && links.some((link) => element.contains(link))
+      const row = screen.getByText((_, element) => !!element && groupsTagAndJobs(element) && !Array.from(element.children).some(groupsTagAndJobs))
       const count = tag.job_ids.length
       expect(within(row).getByText(tag.name)).toBeInTheDocument()
       expect(within(row).getByText(`${count} ${count === 1 ? "Job" : "Jobs"}`)).toBeInTheDocument()

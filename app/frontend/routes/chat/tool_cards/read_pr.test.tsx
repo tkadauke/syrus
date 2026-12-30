@@ -45,7 +45,9 @@ describe("read_pr tool card", () => {
     const link = screen.getByRole("link", { name: "PR #7" })
     expect(link).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/7")
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getByRole("button", { name: "Copy PR #7 to clipboard" }))
     await waitFor(() => expect(copied).toBe("PR #7"))
     expect(screen.getByText("Add tool cards")).toBeInTheDocument()

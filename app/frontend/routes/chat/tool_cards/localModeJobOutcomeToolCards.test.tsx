@@ -174,7 +174,9 @@ describe("Local Mode job-outcome tool card family", () => {
 
   it("registers reviewable open_in_local_mode success and error examples", () => {
     expectCatalogExamples(openInLocalModeExamples, ["opened", "error"])
-    expect(exampleById(openInLocalModeExamples, "opened")).toMatchObject({ parsedResult: expect.objectContaining({ branch_name: expect.stringContaining("syrus/direct-") }) })
+    expect(exampleById(openInLocalModeExamples, "opened")).toMatchObject({
+      parsedResult: expect.objectContaining({ branch_name: expect.stringContaining("syrus/direct-") })
+    })
     expect(exampleById(openInLocalModeExamples, "error").resultError).toBe(true)
 
     const successContext = toolCardContextForExample("open_in_local_mode", exampleById(openInLocalModeExamples, "opened"))

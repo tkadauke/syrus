@@ -113,12 +113,7 @@ describe("pending action tool card family", () => {
   })
 
   it("registers every visual-review state for the landing blocker override card", () => {
-    expectCatalogExamples(overrideLandingBlockerOnceExamples, [
-      "pending_override",
-      "applied_override",
-      "validation_error",
-      "missing_input"
-    ])
+    expectCatalogExamples(overrideLandingBlockerOnceExamples, ["pending_override", "applied_override", "validation_error", "missing_input"])
   })
 
   it("registers every retry Job state for visual review", () => {
@@ -210,7 +205,9 @@ describe("pending action tool card family", () => {
   })
 
   it("preserves CI repair details in errors and labels wholly missing input", () => {
-    render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, exampleById(rerunCiRepairExamples, "validation_error")))}</>)
+    render(
+      <>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, exampleById(rerunCiRepairExamples, "validation_error")))}</>
+    )
     expect(screen.getByText("invalid_request")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-4201" })).toHaveAttribute("href", "/jobs/4201")
     expect(screen.getByText("manual review", { selector: "strong" })).toBeInTheDocument()

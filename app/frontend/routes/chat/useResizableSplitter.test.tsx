@@ -16,16 +16,18 @@ describe("useResizableSplitter", () => {
 
   it("removes active window resize listeners when unmounted mid-drag", () => {
     const clampWidth = vi.fn((width: number) => width)
-    const { result, unmount } = renderHook(() => useResizableSplitter({
-      widthKey: "splitter-width",
-      collapsedKey: "splitter-collapsed",
-      initialWidth: 160,
-      initialCollapsed: false,
-      defaultWidth: 160,
-      snapClosedWidth: 40,
-      reopenWidth: 72,
-      clampWidth
-    }))
+    const { result, unmount } = renderHook(() =>
+      useResizableSplitter({
+        widthKey: "splitter-width",
+        collapsedKey: "splitter-collapsed",
+        initialWidth: 160,
+        initialCollapsed: false,
+        defaultWidth: 160,
+        snapClosedWidth: 40,
+        reopenWidth: 72,
+        clampWidth
+      })
+    )
 
     act(() => {
       result.current.beginResize(resizeStartEvent(100))
@@ -57,16 +59,18 @@ describe("useResizableSplitter", () => {
   })
 
   it("clears the delayed dragged reset timer when unmounted after mouseup", () => {
-    const { result, unmount } = renderHook(() => useResizableSplitter({
-      widthKey: "splitter-width",
-      collapsedKey: "splitter-collapsed",
-      initialWidth: 160,
-      initialCollapsed: false,
-      defaultWidth: 160,
-      snapClosedWidth: 40,
-      reopenWidth: 72,
-      clampWidth: (width) => width
-    }))
+    const { result, unmount } = renderHook(() =>
+      useResizableSplitter({
+        widthKey: "splitter-width",
+        collapsedKey: "splitter-collapsed",
+        initialWidth: 160,
+        initialCollapsed: false,
+        defaultWidth: 160,
+        snapClosedWidth: 40,
+        reopenWidth: 72,
+        clampWidth: (width) => width
+      })
+    )
 
     act(() => {
       result.current.beginResize(resizeStartEvent(100))
