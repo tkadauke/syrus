@@ -69,8 +69,9 @@ RSpec.describe WorkUnits::Scheduler do
   end
 
   it "uses the work unit definition's gates by default" do
-    stub_definition = instance_double(WorkDefinitions::Initial, unit_gates: [], lock_conflicts_enforced?: false)
-    allow(unit).to receive(:definition).and_return(stub_definition)
+    definition = unit.definition.dup
+    allow(definition).to receive(:unit_gates).and_return([])
+    allow(unit).to receive(:definition).and_return(definition)
     unit.request_pause!
 
     result = described_class.evaluate!(unit)

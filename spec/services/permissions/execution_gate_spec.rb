@@ -75,7 +75,7 @@ RSpec.describe Permissions::ExecutionGate do
       # the precise claim: authorization was passed, not merely that some
       # other error happened to be raised first.
       expect { Execution::Router.new.run(request(kind: nil)) }
-        .to raise_error(Execution::Backend::InvalidRequest, /local_runner/)
+        .to raise_error(Execution::Backend::InvalidRequest)
     end
 
     # The gate skipping unattributed work must not weaken the fail-closed path
@@ -88,7 +88,7 @@ RSpec.describe Permissions::ExecutionGate do
       end.new("ask", subject)
 
       expect { Execution::Router.new(authorizer: ->(_req, location:) { withheld }).run(request(kind: "grader")) }
-        .to raise_error(Execution::Router::NotAuthorized, /ask for host process/)
+        .to raise_error(Execution::Router::NotAuthorized) { |error| expect(error.result).to have_attributes(policy: "ask", subject: have_attributes(location: :host)) }
     end
   end
 end

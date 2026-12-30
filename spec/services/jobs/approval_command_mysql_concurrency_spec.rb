@@ -47,23 +47,15 @@ RSpec.describe Jobs::ApprovalCommand, "MySQL concurrency", :ci_only do
       mergeability_checked_at: Time.current
     )
     allow(LandingQueueProcessor).to receive(:try_land!).and_call_original
-    barrier = Queue.new
-    release = Queue.new
     results = Queue.new
-    threads = 2.times.map do
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          barrier << true
-          release.pop
-          results << described_class.call(job: Job.find(@job.id), user: @user)
-        end
-      rescue StandardError => e
-        results << e
+    writers = 2.times.map do
+      lambda do |barrier|
+        job = Job.find(@job.id)
+        barrier.wait(:before_approval)
+        results << described_class.call(job:, user: @user)
       end
     end
-    2.times { barrier.pop }
-    2.times { release << true }
-    threads.each(&:join)
+    run_concurrent_writers(writers, timeout: 120, barrier_timeout: 60)
 
     receipts = 2.times.map { results.pop }
     expect(receipts).to contain_exactly(

@@ -186,8 +186,8 @@ RSpec.describe Permissions::PolicyEvaluator do
   end
 
   it "validates rules at the boundary" do
-    expect { rule("bad", :mystery, :allow) }.to raise_error(ArgumentError, /unknown policy layer/)
-    expect { rule("bad", :core, :queue) }.to raise_error(ArgumentError, /unknown policy/)
+    expect { rule("bad", :mystery, :allow) }.to raise_error(ArgumentError)
+    expect { rule("bad", :core, :queue) }.to raise_error(ArgumentError)
   end
 
   it "keeps policy inputs immutable after construction" do

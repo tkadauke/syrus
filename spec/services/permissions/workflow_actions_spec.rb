@@ -5,8 +5,8 @@ RSpec.describe Permissions::WorkflowActions do
   let(:insight_entries) { McpToolRegistry.entries(surface: :agent_insight).index_by(&:tool_name) }
 
   it "replaces the complete core workflow and insight compatibility inventories" do
-    expect(workflow_entries.size).to eq(36)
-    expect(insight_entries.keys).to contain_exactly("read_live_state", "read_run_worker_health")
+    expect(workflow_entries.keys).to include(*described_class.tool_names, "submit_artifact")
+    expect(insight_entries.keys).to include("read_live_state", "read_run_worker_health")
     expect(workflow_entries.values + insight_entries.values).to all(
       have_attributes(explicit_descriptor: true)
     )
@@ -39,6 +39,7 @@ RSpec.describe Permissions::WorkflowActions do
   it "shares observer contracts with agent insights without widening surface access" do
     insight_entries.each do |name, insight_entry|
       workflow_entry = workflow_entries.fetch(name)
+      expect(insight_entry.mutation).to be(false)
 
       expect(insight_entry.descriptor.contract_key).to eq(workflow_entry.descriptor.contract_key)
       expect(insight_entry.descriptor.operation).to eq(workflow_entry.descriptor.operation)

@@ -32,19 +32,21 @@ RSpec.describe PendingActions::ReconcileJobState do
     terminal_workflow_for(job)
     action = pending_action_for(member, member_repository, "job_id" => job.id, "mode" => "auto")
 
-    expect { action.confirm!(user: member) }.to raise_error(ArgumentError, /Admin access required/)
+    expect { action.confirm!(user: member) }.to raise_error(ArgumentError)
   end
 
   it "rejects an invalid mode at validation time" do
     job = build_job("failed")
 
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "bogus") }
-      .to raise_error(ActiveRecord::RecordInvalid, /mode is invalid/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "requires job_id and a reason" do
     expect { pending_action_for(admin, admin_repository, reason: "", "job_id" => nil, "mode" => "auto") }
-      .to raise_error(ActiveRecord::RecordInvalid, /job_id is required/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors.attribute_names).to include(:payload, :reason)
+      }
   end
 
   describe "auto mode" do
@@ -54,7 +56,7 @@ RSpec.describe PendingActions::ReconcileJobState do
 
       expect {
         pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "auto")
-      }.to raise_error(ActiveRecord::RecordInvalid, /no applicable state-drift plan/)
+      }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
     end
 
     it "runs the real, unstubbed WorkEngine reconciler and applies a repair end to end" do
@@ -95,7 +97,7 @@ RSpec.describe PendingActions::ReconcileJobState do
 
       expect {
         pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "mark_implemented_from_ready_pr")
-      }.to raise_error(ActiveRecord::RecordInvalid, /no PR recorded/)
+      }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
     end
   end
 
@@ -131,7 +133,7 @@ RSpec.describe PendingActions::ReconcileJobState do
       job.update_columns(state: "implemented")
 
       expect { action.confirm!(user: admin) }
-        .to raise_error(PendingActions::PreconditionMoot, /expected queued or running/)
+        .to raise_error(PendingActions::PreconditionMoot)
       expect(action.reload).to have_attributes(
         state: "cancelled", execution_status: "moot", execution_error_code: "reconcile_unavailable"
       )

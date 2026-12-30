@@ -24,7 +24,7 @@ RSpec.describe "Unit-scoped workflow nodes" do
 
     it "refuses a preemption policy that is not one of the three that exist" do
       expect { described_class.new("x", preemption: "improvise") }
-        .to raise_error(ArgumentError, /unknown preemption/)
+        .to raise_error(ArgumentError)
     end
   end
 

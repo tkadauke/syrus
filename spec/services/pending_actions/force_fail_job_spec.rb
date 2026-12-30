@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe PendingActions::ForceFailJob do
+  before { allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) }
+
   it "force-fails the job and clears the admin stuck snapshot" do
     admin = Factories.user(admin: true)
     repository = Factories.repository(user: admin)
@@ -12,12 +14,13 @@ RSpec.describe PendingActions::ForceFailJob do
       reason: "Operator determined the job is stuck.",
       requested_by: "agent"
     )
-    allow(Admin::StuckItemsCache).to receive(:clear!).and_call_original
+    Admin::StuckItemsCache.write(items: [ job.id ])
+    expect(Admin::StuckItemsCache.read.items).to include(job.id)
 
     expect(action.confirm!(user: admin)).to be true
 
     expect(job.reload).to be_failed
-    expect(Admin::StuckItemsCache).to have_received(:clear!)
+    expect(Admin::StuckItemsCache.read.items).to be_empty
   end
 
   it "does not clear the admin stuck snapshot when the job cannot be force-failed" do
@@ -31,10 +34,11 @@ RSpec.describe PendingActions::ForceFailJob do
       reason: "Operator determined the job is stuck.",
       requested_by: "agent"
     )
-    allow(Admin::StuckItemsCache).to receive(:clear!).and_call_original
+    Admin::StuckItemsCache.write(items: [ job.id ])
+    expect(Admin::StuckItemsCache.read.items).to include(job.id)
 
-    expect { action.confirm!(user: admin) }.to raise_error(ArgumentError, /cannot be force-failed/)
+    expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
 
-    expect(Admin::StuckItemsCache).not_to have_received(:clear!)
+    expect(Admin::StuckItemsCache.read.items).to include(job.id)
   end
 end

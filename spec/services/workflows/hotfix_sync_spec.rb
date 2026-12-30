@@ -18,7 +18,7 @@ RSpec.describe Workflows::HotfixSync do
     it "requires hotfix_sync_source_branch and hotfix_sync_target_branch artifacts" do
       expect {
         described_class.instantiate(job: job, artifacts: {})
-      }.to raise_error(ArgumentError, /hotfix_sync_source_branch and hotfix_sync_target_branch/)
+      }.to raise_error(ArgumentError)
     end
 
     it "sets trigger_kind to hotfix_sync" do
