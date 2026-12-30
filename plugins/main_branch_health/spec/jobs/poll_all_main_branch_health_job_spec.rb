@@ -1,23 +1,24 @@
 require "rails_helper"
 
 RSpec.describe PollAllMainBranchHealthJob do
+  include ActiveJob::TestHelper
+
   it "enqueues PollMainBranchHealthJob for each active repository with health checks enabled" do
     r1 = Factories.repository(main_branch_health_enabled: true)
     r2 = Factories.repository(main_branch_health_enabled: true)
     archived = Factories.repository(main_branch_health_enabled: true)
     archived.archive!
-    Factories.repository(main_branch_health_enabled: false)
+    disabled = Factories.repository(main_branch_health_enabled: false)
 
-    expect {
-      described_class.perform_now
-    }.to have_enqueued_job(PollMainBranchHealthJob).exactly(2).times
-      .and have_enqueued_job(PollMainBranchHealthJob).with(r1.id)
-      .and have_enqueued_job(PollMainBranchHealthJob).with(r2.id)
+    described_class.perform_now
+
+    [ r1, r2 ].each { |repo| expect(PollMainBranchHealthJob).to have_been_enqueued.with(repo.id).once }
+    [ archived, disabled ].each { |repo| expect(PollMainBranchHealthJob).not_to have_been_enqueued.with(repo.id) }
   end
 
   it "skips repositories whose GitHub App installation is rate-limited" do
     user = Factories.user
-    repo = Factories.repository(user: user)
+    repo = Factories.repository(user: user, main_branch_health_enabled: true)
     installation = Factories.installation(
       user: user,
       account_login: repo.owner,
@@ -33,8 +34,8 @@ RSpec.describe PollAllMainBranchHealthJob do
   end
 
   it "does nothing when polling is globally paused" do
-    allow(AppSetting).to receive(:polling_paused?).and_return(true)
-    Factories.repository
+    AppSetting.current.update!(polling_paused: true)
+    Factories.repository(main_branch_health_enabled: true)
 
     expect {
       described_class.perform_now

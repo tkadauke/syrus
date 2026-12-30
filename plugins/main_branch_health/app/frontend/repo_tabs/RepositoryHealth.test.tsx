@@ -138,7 +138,7 @@ describe("RepositoryHealthRoute", () => {
   it("renders the main branch health section on the Health tab", async () => {
     renderRoute()
 
-    expect(await screen.findByText("Main branch health")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Main branch health" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "acme/widgets" })).toHaveAttribute("href", "/app-shell/repositories/1")
   })
 

@@ -10,8 +10,7 @@ require "rails_helper"
 # state (implemented, otherwise running), the warning is a pending
 # visual_review_blocked_evidence warning recorded as the visual review records
 # it. An implemented Job that may not be approved cannot be built (see the
-# domain note), so that case stubs may_approve?. The inline landing after an
-# approval (LandingQueueProcessor.try_land!) is stubbed.
+# domain note), so that case stubs may_approve?.
 #
 # The approver's place in the whole hold (approval, landing, dismissal,
 # override) is checked by repair_evidence_hold_conformance_spec.rb, which
@@ -19,8 +18,6 @@ require "rails_helper"
 RSpec.describe "Main branch RepairApproval model conformance" do
   cases = FormalConformance.cases("repair_approval")
   let(:user) { Factories.user }
-
-  before { allow(LandingQueueProcessor).to receive(:try_land!) }
 
   it "covers every combination of the approver's inputs" do
     keys = %w[repair enabled implemented approvable warning_pending]

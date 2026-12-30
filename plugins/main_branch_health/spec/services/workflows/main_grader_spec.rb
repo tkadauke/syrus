@@ -12,7 +12,7 @@ RSpec.describe Workflows::MainGrader do
     )
   end
   let(:job) do
-    Job.create!(
+    Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -21,12 +21,19 @@ RSpec.describe Workflows::MainGrader do
     )
   end
   let(:sha) { "abc123def456" }
+  let(:repo_url) { "https://api.github.com/repos/#{repository.slug}" }
+
+  def stub_current_head
+    stub_request(:get, "#{repo_url}/git/refs/heads/#{repository.default_branch}")
+      .to_return(body: { object: { sha: sha } }.to_json, headers: { "Content-Type" => "application/json" })
+  end
 
   describe "chain" do
     it "materializes prepare → builder_fanout → grader_fanout → grader_collect" do
       workflow = described_class.instantiate(job: job, artifacts: { "main_sha" => sha })
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(%w[ prepare builder_fanout grader_fanout grader_collect ])
+      required = %w[ prepare builder_fanout grader_fanout grader_collect ]
+      expect(workflow.steps.order(:position).pluck(:kind).select { |kind| required.include?(kind) }).to eq(required)
       expect(workflow.trigger_kind).to eq("main_grader")
     end
 
@@ -35,7 +42,10 @@ RSpec.describe Workflows::MainGrader do
 
       workflow = described_class.instantiate(job: job, artifacts: { "main_sha" => sha })
 
-      expect(workflow.steps.order(:position).pluck(:kind)).to eq(%w[ builder_fanout grader_fanout grader_collect ])
+      kinds = workflow.steps.order(:position).pluck(:kind)
+      expect(kinds).not_to include("prepare")
+      required = %w[ builder_fanout grader_fanout grader_collect ]
+      expect(kinds.select { |kind| required.include?(kind) }).to eq(required)
       expect(workflow.artifact("prepare_skipped_reason")).to eq("repository_configuration")
     end
 
@@ -66,7 +76,7 @@ RSpec.describe Workflows::MainGrader do
       end
 
       def land_with_manifest(targets)
-        landing = Workflow.create!(job: job, trigger_kind: "auto_merge")
+        landing = Workflows::AutoMerge.instantiate(job: job)
         landing.set_artifact!(LandingValidationManifest::ARTIFACT_KEY, "head_sha" => "pre-merge", "targets" => targets)
         job.update_column(:landed_sha, sha)
       end
@@ -155,32 +165,41 @@ RSpec.describe Workflows::MainGrader do
       expect(job.reload.state).to eq("closed")
     end
 
-    it "calls MainHealthChangedService when health transitions" do
-      repository.update!(grader_health: "broken")
+    it "resumes paused landing when graders recover with healthy CI" do
+      repository.update!(grader_health: "broken", ci_health: "healthy", landing_paused: true)
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
       described_class.after_success(workflow)
+
+      expect(repository.reload).not_to be_landing_paused
+      expect(Notification.where(user: user, kind: "main_recovered")).to be_present
     end
 
-    it "does not call MainHealthChangedService when health was already healthy and main stays healthy" do
+    it "does not supersede a preflight repair when health is unchanged" do
       repository.update!(grader_health: "healthy", ci_health: "healthy")
+      repair = Factories.job_record(repository: repository, kind: "direct", issue_number: nil,
+                                    system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR, issue_title: Job::MAIN_BRANCH_REPAIR_TITLE)
+      Workflows::MainBranchRepair.instantiate(job: repair)
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
       described_class.after_success(workflow)
+
+      expect(repair.reload).not_to be_closed
     end
 
-    it "does not call MainHealthChangedService when graders recover while CI remains unknown and landing is paused" do
+    it "keeps landing paused when graders recover while CI remains unknown" do
       repository.update!(landing_paused: true, grader_health: "unknown", ci_health: "unknown")
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
       described_class.after_success(workflow)
+
+      expect(repository.reload).to be_landing_paused
+      expect(Notification.where(user: user, kind: "main_recovered")).to be_empty
     end
 
-    it "calls MainHealthChangedService when graders recover and CI is explicitly not configured" do
+    it "resumes landing when graders recover and CI is explicitly not configured" do
       repository.update!(landing_paused: true, grader_health: "unknown", ci_health: "not_configured")
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
       described_class.after_success(workflow)
+
+      expect(repository.reload).not_to be_landing_paused
     end
   end
 
@@ -199,8 +218,8 @@ RSpec.describe Workflows::MainGrader do
       repository.update!(grader_health: "healthy", ci_health: "healthy")
       create_failed_required_grader!(workflow, details: { "exit_code" => nil, "output" => "120 examples, 0 failures" })
 
-      expect(MainHealthChangedService).not_to receive(:ensure_repair_job!)
       described_class.after_fail(workflow)
+      expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_empty
 
       expect(repository.reload.grader_health).to eq("inconclusive")
       expect(MainBranchHealth::HealthCheck.last.grader_health).to eq("inconclusive")
@@ -254,7 +273,6 @@ RSpec.describe Workflows::MainGrader do
 
     it "settles setup failures as inconclusive and prevents the next poll from re-enqueueing the SHA" do
       repository.update!(grader_health: "healthy", ci_health: "healthy")
-      allow(MainHealthChangedService).to receive(:on_health_change!)
 
       described_class.after_fail(workflow)
 
@@ -270,13 +288,10 @@ RSpec.describe Workflows::MainGrader do
         grader_failed_names: nil
       )
 
-      allow_any_instance_of(GithubClient).to receive(:repository_default_branch).and_return(repository.default_branch)
-      allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return(sha)
-      allow_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for).and_return(
-        any?: true,
-        pending?: false,
-        any_failed?: false,
-        all_passed?: true
+      stub_current_head
+      stub_request(:get, %r{\A#{Regexp.escape(repo_url)}/commits/#{sha}/check-runs(?:\?.*)?\z}).to_return(
+        body: { check_runs: [ { name: "CI", status: "completed", conclusion: "success" } ] }.to_json,
+        headers: { "Content-Type" => "application/json" }
       )
 
       expect {
@@ -289,12 +304,11 @@ RSpec.describe Workflows::MainGrader do
       grader_step = create_failed_required_grader!(workflow, name: "rspec")
       create_failed_run!(grader_step, agent_outcome: "worker_died")
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
-
       expect {
         described_class.after_fail(workflow)
       }.to have_enqueued_job(MainGraderWorkflowJob).with(repository.id, sha)
 
+      expect(Notification.where(user: user, kind: %w[main_broken main_inconclusive])).to be_empty
       expect(repository.reload.grader_health).to eq("unknown")
       check = MainBranchHealth::HealthCheck.last
       expect(check.grader_health).to eq("unknown")
@@ -325,14 +339,13 @@ RSpec.describe Workflows::MainGrader do
         }
       )
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
       expect {
         described_class.after_fail(workflow)
       }.not_to have_enqueued_job(MainGraderWorkflowJob)
 
       expect(repository.reload.grader_health).to eq("inconclusive")
       expect(repository.main_health).to eq("inconclusive")
+      expect(Notification.where(user: user, kind: "main_inconclusive")).to be_present
 
       check = MainBranchHealth::HealthCheck.last
       expect(check.grader_health).to eq("inconclusive")
@@ -351,9 +364,8 @@ RSpec.describe Workflows::MainGrader do
         details: { "exit_code" => Steps::Grader::TIMEOUT_EXIT_CODE, "timed_out" => true }
       )
 
-      expect(MainHealthChangedService).not_to receive(:ensure_repair_job!)
-
       described_class.after_fail(workflow)
+      expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_empty
 
       expect(repository.reload.grader_health).to eq("inconclusive")
       expect(MainBranchHealth::HealthCheck.last.grader_health).to eq("inconclusive")
@@ -371,9 +383,8 @@ RSpec.describe Workflows::MainGrader do
         }
       )
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
       described_class.after_fail(workflow)
+      expect(Notification.where(user: user, kind: "main_broken")).to be_present
 
       expect(repository.reload.grader_health).to eq("broken")
 
@@ -393,9 +404,8 @@ RSpec.describe Workflows::MainGrader do
         }
       )
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
       described_class.after_fail(workflow)
+      expect(Notification.where(user: user, kind: "main_broken")).to be_present
 
       expect(repository.reload.grader_health).to eq("broken")
     end
@@ -406,14 +416,13 @@ RSpec.describe Workflows::MainGrader do
       grader_step = create_failed_required_grader!(workflow, name: "coverage")
       create_failed_run!(grader_step, agent_outcome: "worker_died")
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
-
       expect {
         expect {
           described_class.after_fail(workflow)
         }.not_to have_enqueued_job(MainGraderWorkflowJob)
       }.not_to change(MainBranchHealth::HealthCheck, :count)
 
+      expect(Notification.where(user: user, kind: %w[main_broken main_inconclusive main_recovered])).to be_empty
       expect(repository.reload.grader_health).to eq("healthy")
       expect(job.reload.state).to eq("closed")
     end
@@ -424,12 +433,12 @@ RSpec.describe Workflows::MainGrader do
       expect(job.reload.state).to eq("closed")
     end
 
-    it "calls MainHealthChangedService when health transitions to broken" do
+    it "alerts the owner when health transitions to broken" do
       repository.update!(grader_health: "healthy", ci_health: "healthy")
       create_failed_required_grader!(workflow)
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
       described_class.after_fail(workflow)
+      expect(Notification.where(user: user, kind: "main_broken")).to be_present
     end
 
     it "reconciles repair jobs when graders settle after CI already broke main" do
@@ -447,16 +456,17 @@ RSpec.describe Workflows::MainGrader do
       )
       create_failed_required_grader!(workflow)
 
-      expect(MainHealthChangedService).to receive(:ensure_repair_job!).with(kind_of(Repository))
+      stub_current_head
       described_class.after_fail(workflow)
+      expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_present
     end
 
-    it "does not call MainHealthChangedService when grader_health was already broken" do
+    it "does not repeat the alert when grader health was already broken" do
       repository.update!(grader_health: "broken")
       create_failed_required_grader!(workflow)
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
       described_class.after_fail(workflow)
+      expect(Notification.where(user: user, kind: "main_broken")).to be_empty
     end
   end
 

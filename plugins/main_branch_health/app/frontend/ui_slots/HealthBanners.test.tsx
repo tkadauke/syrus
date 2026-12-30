@@ -94,7 +94,7 @@ describe("RepositoryHealthBanners", () => {
 
   it("renders nothing when the repository list is empty", () => {
     const { container } = renderBanners([])
-    expect(container.firstChild).toBeNull()
+    expect(container).toBeEmptyDOMElement()
   })
 
   it("does not say queued jobs are held when main repair is configured not to block work", () => {

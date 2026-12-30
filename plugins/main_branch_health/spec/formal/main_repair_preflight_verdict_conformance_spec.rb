@@ -13,7 +13,7 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
     it "answers #{expected_verdict} for required=#{required}, status=#{status}, attempt=#{attempt}, source_evidence=#{source_evidence}, current=#{current}" do
       user = Factories.user
       repository = Factories.repository(user:, main_branch_health_enabled: true, main_branch_repair_enabled: true)
-      job = Job.create!(user:, repository:, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
+      job = Factories.job_record(user:, repository:, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
                         issue_title: Job::MAIN_BRANCH_REPAIR_TITLE, issue_number: nil)
       workflow = Workflow.create!(job:, trigger_kind: "main_branch_repair", state: "running")
       collect = Step.create!(workflow:, kind: "preflight_grader_collect", position: 2, iteration: 1)
@@ -42,7 +42,8 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
         repository.update!(grader_health: "broken", ci_health: "broken",
                            last_health_checked_sha: current ? sha : "newer-head")
         handler = Steps::PreflightGraderCollect.new(run)
-        allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: Pathname.new(dir)))
+        allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+        allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(dir))
         handler.call
 
         verdict = if workflow.reload.artifact("preflight_passed")
@@ -56,7 +57,6 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
         end
         expect(verdict).to eq(expected_verdict)
 
-        allow(MainHealthChangedService).to receive(:on_health_change!)
         Workflows::MainBranchRepair.after_success(workflow)
         expect(repository.reload.main_health == "healthy").to eq(expected_healthy)
       end
