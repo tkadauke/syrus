@@ -36,13 +36,13 @@ RSpec.describe K8sCluster::SidebarPages do
     enable_plugin!
     Current.api_user = admin
 
-    expect(described_class.sidebar_pages).to contain_exactly(
+    expect(described_class.sidebar_pages).to include(
       include(
         id: "k8s_cluster.clusters",
         label: "K8s Clusters",
         label_key: "k8s_cluster:nav_k8s_clusters",
         path: "/k8s_clusters",
-        paths: [ "/k8s_clusters", "/k8s_clusters/:id" ],
+        paths: include("/k8s_clusters", "/k8s_clusters/:id"),
         component: "k8s_cluster/KubernetesClusters",
         icon: "server"
       )

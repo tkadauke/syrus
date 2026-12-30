@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::SecretsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,36 +14,33 @@ RSpec.describe K8sCluster::SecretsTool do
   end
 
   it "lists secrets without ever exposing data values" do
-    payload = {
-      available: true,
-      secrets: [ { name: "db-credentials", namespace: "default", type: "Opaque", key_count: 1, key_names: [ "password" ] } ]
-    }
-    service = instance_double(K8sCluster::Secrets, list: payload)
-    allow(K8sCluster::Secrets).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/namespaces/default/secrets", "db-credentials", data: { password: "c3VwZXItc2VjcmV0" })
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("secrets")).to include(hash_including("name" => "db-credentials"))
     expect(response.content.first[:text]).not_to include("c3VwZXItc2VjcmV0")
   end
 
   it "describes a single secret when name and namespace are given" do
-    payload = { available: true, secret: { name: "db-credentials", namespace: "default", type: "Opaque", key_names: [ "password" ] } }
-    service = instance_double(K8sCluster::Secrets, describe: payload)
-    allow(K8sCluster::Secrets).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/secrets/db-credentials", { metadata: { name: "db-credentials" }, data: { password: "c3VwZXItc2VjcmV0" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "db-credentials")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("db-credentials", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("secret")).to include("name" => "db-credentials", "key_names" => [ "password" ])
+    expect(response.content.first[:text]).not_to include("c3VwZXItc2VjcmV0")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "db-credentials")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -47,7 +48,6 @@ RSpec.describe K8sCluster::SecretsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

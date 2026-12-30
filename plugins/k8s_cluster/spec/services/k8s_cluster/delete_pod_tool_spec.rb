@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::DeletePodTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true, allow_writes: true) }
 
@@ -10,21 +14,23 @@ RSpec.describe K8sCluster::DeletePodTool do
   end
 
   it "deletes the pod" do
-    payload = { available: true, before: { phase: "Running" }, after: { deleted: true } }
-    service = instance_double(K8sCluster::Pods, delete: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    url = "#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1"
+    stub_kube_get(url, { status: { phase: "Running" } })
+    deletion = stub_request(:delete, url).to_return(body: "{}")
 
     response = call(cluster_id: cluster.id)
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:delete).with("web-1", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(deletion).to have_been_requested
+    expect(payload.dig("after", "deleted")).to be(true)
   end
 
   it "refuses when the cluster does not exist" do
     response = call(cluster_id: -1)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("was not found")
+    expect_tool_error(response, K8sCluster::AgenticAccess::ClusterNotFound)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -32,8 +38,7 @@ RSpec.describe K8sCluster::DeletePodTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 
   it "refuses when writes are disabled even though agentic access is enabled" do
@@ -41,7 +46,6 @@ RSpec.describe K8sCluster::DeletePodTool do
 
     response = call(cluster_id: read_only.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Write access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::WriteAccessDisabled)
   end
 end

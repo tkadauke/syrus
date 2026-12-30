@@ -45,7 +45,7 @@ RSpec.describe K8sCluster::Jobs do
 
       payload = described_class.new(cluster).list
 
-      expect(payload[:jobs].length).to eq(1)
+      expect(payload[:jobs]).to contain_exactly(hash_including(name: "migrate", namespace: "default"))
     end
 
     it "reports zero active/succeeded/failed counts when the API omits status" do

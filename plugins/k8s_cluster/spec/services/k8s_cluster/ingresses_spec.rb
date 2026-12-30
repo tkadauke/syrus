@@ -53,7 +53,7 @@ RSpec.describe K8sCluster::Ingresses do
 
       payload = described_class.new(cluster).list
 
-      expect(payload[:ingresses].length).to eq(1)
+      expect(payload[:ingresses]).to contain_exactly(hash_including(name: "web", namespace: "default"))
     end
 
     it "handles ingresses without rules or TLS" do

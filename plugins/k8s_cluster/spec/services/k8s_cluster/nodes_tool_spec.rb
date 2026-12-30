@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::NodesTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,25 +14,25 @@ RSpec.describe K8sCluster::NodesTool do
   end
 
   it "lists nodes when no name is given" do
-    payload = { available: true, nodes: [ { name: "node-1" } ] }
-    service = instance_double(K8sCluster::Nodes, list: payload)
-    allow(K8sCluster::Nodes).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/nodes", "node-1")
 
     response = call(cluster_id: cluster.id)
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list)
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("nodes")).to include(hash_including("name" => "node-1"))
   end
 
   it "describes a single node when name is given" do
-    payload = { available: true, node: { "metadata" => { "name" => "node-1" } } }
-    service = instance_double(K8sCluster::Nodes, describe: payload)
-    allow(K8sCluster::Nodes).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/api/v1/nodes/node-1", { metadata: { name: "node-1" } })
 
     response = call(cluster_id: cluster.id, name: "node-1")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("node-1")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("node", "metadata", "name")).to eq("node-1")
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -36,7 +40,6 @@ RSpec.describe K8sCluster::NodesTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

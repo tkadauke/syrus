@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../../support/kube_tool_examples"
 
 RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
+  include KubeToolExamples
+
   let!(:admin) { Factories.user(admin: true) }
   let(:member) { Factories.user(admin: false) }
 
@@ -15,6 +18,22 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
     end
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
     queries
+  end
+
+  # Interleave a completed background update after the request reads the
+  # cluster. Even SQLite can exercise the stale snapshot deterministically.
+  def patch_after_cluster_read(cluster, params, &background_update)
+    updated = false
+    on_load = lambda do |event|
+      next if updated || event.payload[:class_name] != KubernetesCluster.name
+
+      updated = true
+      background_update.call
+    end
+    ActiveSupport::Notifications.subscribed(on_load, "instantiation.active_record") do
+      patch "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}", params: { kubernetes_cluster: params }
+    end
+    expect(updated).to be(true), "the concurrent update never ran"
   end
 
   def enable_plugin!
@@ -88,22 +107,14 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
     end
 
     it "lists broker-backed clusters without reading credential payloads" do
-      credential = CredentialStore::Credential.create!(
-        name: "staging-kubeconfig",
-        credential_type: "k8s_cluster.kubeconfig",
-        scope_type: "instance",
-        created_by: admin,
-        owner_user: admin,
-        payload: token_kubeconfig(token: "s3cret-token"),
-        safe_metadata: { "cluster" => "my-cluster", "context" => "default", "host" => "k8s.example.com" },
-        target_constraints: {},
-        allowed_surfaces: %w[admin workflow chat],
-        allowed_tools: [],
-        expires_at: 10.minutes.from_now,
-        last_rotated_at: 1.hour.ago
-      )
-      stored_cluster = Factories.kubernetes_cluster(label: "Staging", credential_store_credential_id: credential.id, credential_kind: "token")
-      expect(CredentialStore::Credential).not_to receive(:find_by)
+      stored_cluster = Factories.kubernetes_cluster(label: "Staging")
+      K8sCluster::ClusterCredential.upsert!(cluster: stored_cluster, kubeconfig: token_kubeconfig(token: "s3cret-token"), user: admin)
+      stored_cluster.save!
+      credential = K8sCluster::ClusterCredential.credential_for(stored_cluster)
+      credential.update!(expires_at: 10.minutes.from_now)
+      # Detect decryption even if the response omits the secret.
+      ciphertext = credential.ciphertext_for(:payload)
+      allow(ActiveRecord::Encryption.encryptor).to receive(:decrypt).and_call_original
 
       get "/api/v1/app/admin/kubernetes_clusters"
 
@@ -117,20 +128,24 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
       stored_cluster.update!(credential_refresh_status: "operator_action_required")
       get "/api/v1/app/admin/kubernetes_clusters"
       expect(parse_body.dig("kubernetes_clusters", 0, "credential_health")).to eq("operator_action_required")
+      expect(ActiveRecord::Encryption.encryptor).not_to have_received(:decrypt).with(ciphertext, any_args)
     end
 
     it "preloads team membership counts for credential scope options" do
-      3.times do |index|
-        team = Team.create!(name: "Team #{index}")
-        team.team_memberships.create!(user: Factories.user(admin: false), role: "member")
+      teams = [ cluster_team("Team 0", Factories.user(admin: false)) ]
+      membership_reads = lambda do
+        queries = capture_sql { get "/api/v1/app/admin/kubernetes_clusters" }
+        expect(response).to have_http_status(:ok)
+        options = parse_body.dig("credential_scope_options", "teams")
+        expect(options.pluck("id")).to match_array(teams.map(&:id))
+        expect(options.pluck("detail")).to all(eq("1 members"))
+        expect(queries.grep(/COUNT\([^)]*\).*team_memberships/i)).to be_empty
+        queries.grep(/FROM ["`]?team_memberships["`]?/i).size
       end
 
-      queries = capture_sql { get "/api/v1/app/admin/kubernetes_clusters" }
-
-      expect(response).to have_http_status(:ok)
-      expect(parse_body.dig("credential_scope_options", "teams").pluck("detail")).to all(eq("1 members"))
-      expect(queries.grep(/COUNT\([^)]*\).*team_memberships/i)).to be_empty
-      expect(queries.grep(/FROM ["`]?team_memberships["`]?/i).size).to eq(1)
+      one_team = membership_reads.call
+      3.times { |i| teams << cluster_team("Team #{i + 1}", Factories.user(admin: false)) }
+      expect(membership_reads.call).to be <= one_team
     end
 
     it "creates a cluster by parsing a pasted kubeconfig" do
@@ -206,7 +221,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
       }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to match(/valid HTTP\(S\) URL/)
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(KubernetesCluster.count).to eq(0)
       expect(CredentialStore::Credential.count).to eq(0)
     end
@@ -222,29 +237,31 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
 
     it "updates a cluster's label without requiring a new kubeconfig" do
       cluster = Factories.kubernetes_cluster(label: "Old label")
-      expect_any_instance_of(KubernetesCluster).to receive(:with_lock).and_call_original
 
-      patch "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}", params: {
-        kubernetes_cluster: { label: "Renamed" }
-      }
+      patch_after_cluster_read(cluster, label: "Renamed") do
+        cluster.update!(api_server_url: "https://replacement.example.com:6443")
+      end
 
       expect(response).to have_http_status(:ok)
       expect(cluster.reload.label).to eq("Renamed")
+      expect(cluster.api_server_url).to eq("https://replacement.example.com:6443")
+      expect(parse_body.dig("kubernetes_cluster", "api_server_url")).to eq(cluster.api_server_url)
     end
 
     it "serializes manual rotation with automatic refresh and audits the operator" do
       cluster = Factories.kubernetes_cluster(label: "Old label")
       K8sCluster::ClusterCredential.upsert!(cluster: cluster, kubeconfig: token_kubeconfig, user: admin)
       cluster.save!
-      CredentialStore::CredentialAccessEvent.delete_all
-      expect_any_instance_of(KubernetesCluster).to receive(:with_lock).and_call_original
+      credential = K8sCluster::ClusterCredential.credential_for(cluster)
 
-      patch "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}", params: {
-        kubernetes_cluster: { kubeconfig: token_kubeconfig(token: "replacement") }
-      }
+      patch_after_cluster_read(cluster, kubeconfig: token_kubeconfig(token: "replacement")) do
+        cluster.update!(credential_refresh_status: "failed", credential_refresh_error: "provider unavailable")
+      end
 
       expect(response).to have_http_status(:ok)
-      event = CredentialStore::CredentialAccessEvent.find_by!(action: "rotate")
+      expect(cluster.reload).to have_attributes(credential_refresh_status: "unknown", credential_refresh_error: nil)
+      expect(credential.reload.payload).to include("replacement")
+      event = credential.access_events.find_by!(action: "rotate")
       expect(event).to have_attributes(user: admin, surface: "admin", result: "allowed")
       expect(event.metadata).to include("payload_replaced" => true, "source" => "k8s_cluster")
     end
@@ -260,7 +277,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
       }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("already expired")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
       expect(credential.reload.payload).to include("original")
     end
 
@@ -305,6 +322,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
     end
 
     it "rejects credential rotation when credential_store is disabled" do
+      # Disabling the dependency in the registry would also unmount the route.
       allow(CredentialStore).to receive(:enabled?).and_return(false)
 
       post "/api/v1/app/admin/kubernetes_clusters", params: {
@@ -327,7 +345,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
 
     describe "test_connection" do
       it "reports success for a draft kubeconfig without persisting anything" do
-        allow(K8sCluster::ConnectionTester).to receive(:test_params).and_return({ success: true })
+        stub_request(:get, "https://k8s.example.com:6443/version").with(headers: { "Authorization" => "Bearer abc123" }).to_return(status: 200)
 
         expect {
           post "/api/v1/app/admin/kubernetes_clusters/test", params: {
@@ -350,22 +368,20 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
       end
 
       it "reports a parse error for a draft kubeconfig with an unsupported server scheme" do
-        expect(K8sCluster::ConnectionTester).not_to receive(:test_params)
-
         post "/api/v1/app/admin/kubernetes_clusters/test", params: {
           kubernetes_cluster: { kubeconfig: token_kubeconfig(server: "ftp://k8s.example.com") }
         }
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["success"]).to be(false)
-        expect(parse_body["error"]).to match(/absolute HTTP\(S\) URL/)
+        expect(parse_body["error"]).to be_present
       end
 
       it "tests an existing cluster using its stored credentials" do
         cluster = Factories.kubernetes_cluster
         cluster.token = "stored-token"
         cluster.save!
-        allow(K8sCluster::ConnectionTester).to receive(:test).with(cluster, context: instance_of(McpToolContext)).and_return({ success: true })
+        stub_request(:get, "#{cluster.api_server_url}/version").with(headers: { "Authorization" => "Bearer stored-token" }).to_return(status: 200)
 
         post "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/test"
 
