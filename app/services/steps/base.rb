@@ -576,6 +576,7 @@ module Steps
     # Caller must call flush.call after the stream ends to drain any
     # trailing partial buffer.
     def buffered_log_sink
+      transcript_filter = ToolTranscriptFilter.new
       buffer     = +""
       last_kind  = nil
       last_flush = Time.current
@@ -592,6 +593,11 @@ module Steps
                        tool_use_id: nil, **|
         text = chunk.to_s
         next if text.strip.empty?  # mirrors #log: blank lines don't accumulate
+        if transcript_filter.omit?(tool_name, tool_use_id)
+          text = ToolPayloadRedactor::REDACTED
+          tool_input = {} if tool_input
+          tool_result_content = ToolPayloadRedactor::REDACTED if tool_result_content
+        end
         record_mcp_tool_usage(kind: kind,
                               tool_name: tool_name,
                               tool_input: tool_input,

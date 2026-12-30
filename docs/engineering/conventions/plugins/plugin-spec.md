@@ -45,6 +45,7 @@ A plugin is a gem loaded as trusted in-process code and requires a Syrus restart
 - `optionally_depends_on` — Optional plugin names.
 - `policy` — Policy-family Job visibility restrictions and repository filters (fail-closed composition).
 - `prepare_priority` — Ordering priority for prepare contributions.
+- `private_transcript_tools` — Tool names whose arguments and results are omitted from chat messages and workflow log entries. Live calls still receive the full payload.
 - `problem_provider` — Data declaration of a problem namespace and its stable problem kinds.
 - `provides` — Extension-point classes, or one family provider with implements/provisional capabilities and an optional key.
 - `repository_configuration` — Data declaration of a namespaced `.syrus.yml` key, schema version and legacy keys, with a parser constant name.
@@ -688,4 +689,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161790 bytes (UTF-8, including this line).
+Size: 161962 bytes (UTF-8, including this line).

@@ -548,6 +548,11 @@ Authors can edit their posts. A human responder with write access to an
 affected repository can redact a post and its earlier versions. The timeline
 keeps the reason, actor and time. Redaction cannot recall independent copies.
 
+Agents receive timeline content during a live call. Syrus omits timeline tool
+arguments and results from chat messages and workflow logs so reopening a
+tool call cannot reveal a redacted post. Read the timeline again for current
+content.
+
 Readers of any affected repository can see response updates and evidence.
 Syrus masks recognized credentials in response text, including token assignments
 and passwords in URLs. Remove sensitive details before sharing logs or links.
