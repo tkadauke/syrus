@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -5,6 +6,8 @@ import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
 // Load the route during collection so Vite transforms don't consume the first render timeout.
 import "./Chat"
+import { renderAppAt } from "../test/app/render"
+import { jsonResponse } from "../testSupport"
 import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload, sidebarChat, sidebarGroups } from "../test/app/chatPayloads"
 import { setScrollMetrics, stubChatStreamSize } from "../test/app/viewport"
@@ -55,6 +58,29 @@ describe("App chat messages", () => {
     }
   })
 
+  it("keeps the transcript scrollable and styles assistant prose, user bubbles and the workspace", async () => {
+    const payload = chatPayload({
+      messages: [
+        ...chatPayload().messages,
+        { type: "message", id: 10, role: "user", text: "Now inspect proposals", bookmarkable: true }
+      ]
+    })
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload))
+    renderAppAt("/app-shell/chats/8")
+
+    const assistant = await screen.findByText("Discuss aqueducts.")
+    expect(screen.getByRole("main", { name: "Chat" })).toHaveClass("h-full", "overflow-hidden")
+    expect(screen.getByTestId("chat-message-stream")).toHaveClass("h-full", "min-h-0", "overflow-x-hidden", "overflow-y-auto")
+    expect(assistant.closest(".chat-prose")).toHaveClass("text-text-primary")
+    expect(assistant.closest('[class~="sm:bg-surface"]')).toHaveClass("sm:border-border")
+    const user = screen.getByText("Now inspect proposals")
+    expect(user.closest(".chat-prose")).toBeNull()
+    expect(user).toHaveClass("whitespace-pre-wrap", "bg-brand", "text-on-brand")
+    expect(screen.getByPlaceholderText("Ask about this repository...")).toHaveClass("dark:bg-gray-900", "dark:text-gray-100")
+    expect(await screen.findByRole("complementary", { name: "Chat workspace" })).toHaveClass("min-h-0", "dark:bg-gray-900", "dark:border-gray-700")
+    expect(screen.getByRole("navigation", { name: "Chat workspace tabs" })).toHaveClass("dark:border-gray-700")
+  })
+
   it("renders a chat and sends a message from the app API", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const recentKey = ["chats", "recent"]
@@ -101,28 +127,21 @@ describe("App chat messages", () => {
     )
     const chatMain = await screen.findByRole("main", { name: "Chat" })
     expect(chatMain).toBeInTheDocument()
-    expect(chatMain).toHaveClass("h-full", "overflow-hidden")
     expect(await screen.findByText("Discuss aqueducts.")).toBeInTheDocument()
     // Mark-read listens for focus after the chat query has resolved. Dispatch
     // here so the assertion does not depend on lazy-chunk timing.
     window.dispatchEvent(new Event("focus"))
     expect(screen.getByRole("heading", { name: "Aqueduct planning" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "New chat" })).not.toBeInTheDocument()
-    expect(screen.getByTestId("chat-message-stream")).toHaveClass("h-full", "min-h-0", "overflow-x-hidden", "overflow-y-auto")
-    expect(screen.getByText("Discuss aqueducts.").closest(".chat-prose")).toHaveClass("text-text-primary")
-    expect(screen.getByText("Discuss aqueducts.").closest(".chat-prose")?.parentElement).toHaveClass("sm:bg-surface", "sm:border-border")
     // The workspace panel is lazy-loaded; wait for it rather than relying on a
     // chunk already loaded by an earlier test.
-    expect(await screen.findByRole("complementary", { name: "Chat workspace" })).toHaveClass("min-h-0", "dark:bg-gray-900", "dark:border-gray-700")
-    expect(screen.getByRole("navigation", { name: "Chat workspace tabs" })).toHaveClass("dark:border-gray-700")
+    const tabs = await screen.findByRole("navigation", { name: "Chat workspace tabs" })
     expect(screen.getByRole("button", { name: "Resize chat workspace" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Refresh repo" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Reset workspace" })).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "acme/widgets" })).not.toBeInTheDocument()
     expect(screen.queryByText(/^Version \d+$/)).not.toBeInTheDocument()
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Whiteboard" }))
-    })
+    fireEvent.click(await within(tabs).findByRole("button", { name: "Whiteboard" }))
     // Fullscreen is owned entirely by the whiteboard plugin's own tab
     // component (a fixed, full-viewport portal into document.body) rather
     // than a core Chat.tsx layout shift, so the chat column/tab bar stay
@@ -141,23 +160,15 @@ describe("App chat messages", () => {
     expect(screen.queryByRole("navigation", { name: "Recent chats" })).not.toBeInTheDocument()
     expect(screen.getByText("12.4k in", { exact: false })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "New chat" })).not.toBeInTheDocument()
-    expect(screen.getByPlaceholderText("Ask about this repository...")).toHaveClass("dark:bg-gray-900", "dark:text-gray-100")
     fireEvent.change(screen.getByPlaceholderText("Ask about this repository..."), { target: { value: "Now inspect proposals" } })
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8/message",
-        expect.objectContaining({
-          method: "POST",
-          credentials: "same-origin",
-          body: expect.stringContaining('"chat_message":{"text":"Now inspect proposals"}')
-        })
-      )
+      const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+      expect(post.credentials).toBe("same-origin")
+      expect(post.body).toMatchObject({ chat_message: { text: "Now inspect proposals" } })
     })
     expect(await screen.findByText("Now inspect proposals")).toBeInTheDocument()
-    expect(screen.getByText("Now inspect proposals").closest(".chat-prose")).toBeNull()
-    expect(screen.getByText("Now inspect proposals")).toHaveClass("whitespace-pre-wrap", "bg-brand", "text-on-brand")
     expect(screen.queryByText("Message sent.")).not.toBeInTheDocument()
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/8/mark_read", expect.objectContaining({ method: "PATCH" }))

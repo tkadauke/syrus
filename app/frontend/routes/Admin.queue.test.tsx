@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -366,22 +367,20 @@ describe("App admin queue", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save as new folder" }))
 
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/smart_folders",
-          expect.objectContaining({
-            method: "POST",
-            credentials: "same-origin",
-            headers: expect.objectContaining({
-              Accept: "application/json",
-              "Content-Type": "application/json"
-            }),
-            body: JSON.stringify({
-              filter: JSON.stringify(appliedFilter),
-              subject_type: "admin_queue",
-              smart_folder: { name: "Runs queue" }
-            })
-          })
-        )
+        const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/smart_folders")
+        expect(post).toMatchObject({
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+          body: {
+            filter: expect.any(String),
+            subject_type: "admin_queue",
+            smart_folder: { name: "Runs queue" }
+          }
+        })
+        expect(JSON.parse(String(post.body.filter))).toEqual(appliedFilter)
       })
     } finally {
       fetchSpy.mockRestore()

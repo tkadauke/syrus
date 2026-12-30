@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -940,7 +941,7 @@ describe("App admin pages", () => {
   })
 
   it("renders the app settings route from the app admin settings API and updates settings", async () => {
-    const baseSettings = {
+    const editableSettings = {
       signups_open: false,
       ui_engagement_telemetry_enabled: false,
       grade_max_iterations: 5,
@@ -962,34 +963,13 @@ describe("App admin pages", () => {
       wakeup_chain_limit: 100,
       workflow_admission_control_enabled: true,
       workflow_admission_policy: "whole_workflow",
+      chat_coding_workspace_budget_mb: 0
+    }
+    const baseSettings = {
+      ...editableSettings,
       workflow_admission_control_changed_at: null,
       workflow_admission_control_changed_by: null,
-      chat_coding_workspace_budget_mb: 0,
       clearable_secrets: []
-    }
-    const submittedSettings = {
-      signups_open: true,
-      ui_engagement_telemetry_enabled: false,
-      grade_max_iterations: 5,
-      adversarial_review_rounds: 0,
-      security_review_rounds: 0,
-      max_job_failures: 3,
-      merge_train_max_size: 20,
-      main_concern_report_threshold: 2,
-      report_issue_repo_slug: "tkadauke/syrus",
-      video_retention_days: 7,
-      video_storage_budget_mb: 2048,
-      max_concurrent_agent_runs: 3,
-      max_in_flight_workflows: 0,
-      prepared_layer_cache_gb: 100,
-      repository_full_poll_interval_hours: 24,
-      proactive_rebase_commit_threshold: 20,
-      show_work_unit_debug: false,
-      rebase_failure_cooldown_minutes: 60,
-      wakeup_chain_limit: 100,
-      workflow_admission_control_enabled: true,
-      workflow_admission_policy: "whole_workflow",
-      chat_coding_workspace_budget_mb: 0
     }
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
@@ -1030,20 +1010,20 @@ describe("App admin pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/settings",
-        expect.objectContaining({
-          method: "PATCH",
-          credentials: "same-origin",
-          headers: expect.objectContaining({
-            Accept: "application/json",
-            "Content-Type": "application/json"
-          }),
-          body: JSON.stringify({
-            app_setting: submittedSettings
-          })
-        })
-      )
+      const patch = latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/admin/settings")
+      expect(patch).toMatchObject({
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: {
+          app_setting: { ...editableSettings, signups_open: true }
+        }
+      })
+      for (const key of ["workflow_admission_control_changed_at", "workflow_admission_control_changed_by", "clearable_secrets"]) {
+        expect(patch.body.app_setting).not.toHaveProperty(key)
+      }
     })
     expect(await screen.findByText("Settings updated.")).toBeInTheDocument()
   })

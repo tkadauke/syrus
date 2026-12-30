@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -349,8 +350,8 @@ describe("App chat attachments and walkthroughs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     await waitFor(() => {
-      const post = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/chats/8/message" && init?.method === "POST")
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ chat_message: { text: "Review this diagram", attachments: [{ id: 991 }] } })
+      const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+      expect(post.body).toMatchObject({ chat_message: { text: "Review this diagram", attachments: [{ id: 991 }] } })
     })
     await waitFor(() => expect(screen.queryByText("flow-chart.png")).not.toBeInTheDocument())
   })

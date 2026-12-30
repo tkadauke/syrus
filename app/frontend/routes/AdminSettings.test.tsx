@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -56,7 +57,7 @@ function renderRoute() {
 describe("AdminSettings numeric fields", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("saves security review rounds", async () => {
+  function renderNumericSettings() {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
         return Promise.resolve(jsonResponse(adminPayload({ message: "Settings updated." })))
@@ -65,112 +66,52 @@ describe("AdminSettings numeric fields", () => {
     })
 
     renderRoute()
+    return () => waitFor(() => latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/admin/settings").body.app_setting)
+  }
+
+  it("saves security review rounds", async () => {
+    const savedSettings = renderNumericSettings()
     fireEvent.change(await screen.findByLabelText("Security review rounds"), { target: { value: "2" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
-    await waitFor(() =>
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/settings",
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.stringContaining('"security_review_rounds":2')
-        })
-      )
-    )
+    expect(await savedSettings()).toMatchObject({ security_review_rounds: 2 })
   })
 
   it("omits a blank numeric setting instead of coercing it to zero", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
-        return Promise.resolve(jsonResponse(adminPayload({ message: "Settings updated." })))
-      }
-      return Promise.resolve(jsonResponse(adminPayload()))
-    })
-
-    renderRoute()
+    const savedSettings = renderNumericSettings()
     const input = await screen.findByLabelText("Default max concurrent agent runs per subscription")
     fireEvent.change(input, { target: { value: "" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
-    await waitFor(() => {
-      const patchCall = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
-      expect(patchCall).toBeDefined()
-      const body = JSON.parse(String(patchCall?.[1]?.body))
-      expect(body.app_setting).not.toHaveProperty("max_concurrent_agent_runs")
-    })
+    expect(await savedSettings()).not.toHaveProperty("max_concurrent_agent_runs")
   })
 
   it("saves the in-flight workflow limit", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
-        return Promise.resolve(jsonResponse(adminPayload({ message: "Settings updated." })))
-      }
-      return Promise.resolve(jsonResponse(adminPayload()))
-    })
-
-    renderRoute()
+    const savedSettings = renderNumericSettings()
     const input = await screen.findByLabelText("Max in-flight workflows")
     fireEvent.change(input, { target: { value: "24" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/settings",
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.stringContaining('"max_in_flight_workflows":24')
-        })
-      )
-    })
+    expect(await savedSettings()).toMatchObject({ max_in_flight_workflows: 24 })
   })
 
   it("saves the wakeup chain limit", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
-        return Promise.resolve(jsonResponse(adminPayload({ message: "Settings updated." })))
-      }
-      return Promise.resolve(jsonResponse(adminPayload()))
-    })
-
-    renderRoute()
+    const savedSettings = renderNumericSettings()
     const input = await screen.findByLabelText("Wakeup chain limit")
     expect(input).toHaveValue(100)
     fireEvent.change(input, { target: { value: "250" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/settings",
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.stringContaining('"wakeup_chain_limit":250')
-        })
-      )
-    })
+    expect(await savedSettings()).toMatchObject({ wakeup_chain_limit: 250 })
   })
 
   it("preserves an explicitly entered zero", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
-      if (String(input) === "/api/v1/app/admin/settings" && init?.method === "PATCH") {
-        return Promise.resolve(jsonResponse(adminPayload({ message: "Settings updated." })))
-      }
-      return Promise.resolve(jsonResponse(adminPayload()))
-    })
-
-    renderRoute()
+    const savedSettings = renderNumericSettings()
     const input = await screen.findByLabelText("Default max concurrent agent runs per subscription")
     fireEvent.change(input, { target: { value: "0" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/settings",
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.stringContaining('"max_concurrent_agent_runs":0')
-        })
-      )
-    })
+    expect(await savedSettings()).toMatchObject({ max_concurrent_agent_runs: 0 })
   })
 })
 
