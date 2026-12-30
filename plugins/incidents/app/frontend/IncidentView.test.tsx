@@ -188,7 +188,10 @@ it("shows prior history exposure and creates a shared request without approving 
 
 it("links subscription updates to their incidents", async () => {
   const source = { ...incident, created_at: "2026-01-01T12:00:00Z" }
-  const updates = [{ ...source, action: "handover", outcome: null }, { ...source, action: "resolve", outcome: "accepted" }]
+  const updates = [
+    { ...source, action: "handover", outcome: null },
+    { ...source, action: "resolve", outcome: "accepted" }
+  ]
   vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [], decisions: [], updates }))
   visit("/incidents")
   expect(await screen.findByText("Lead changed", { exact: false })).toBeInTheDocument()
