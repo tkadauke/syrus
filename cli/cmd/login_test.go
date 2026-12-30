@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,12 +46,12 @@ func TestLoginPrefillsExistingUrlAndKeepsItOnEnter(t *testing.T) {
 		t.Fatalf("prompt must never echo the full saved token, got %q", prompts)
 	}
 
-	contents, err := os.ReadFile(filepath.Join(home, ".syrus", "credentials"))
+	creds, err := config.LoadCredentials(filepath.Join(home, ".syrus", "credentials"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(contents); got != "url=http://localhost:3000\ntoken=new-token\n" {
-		t.Fatalf("credentials file = %q", got)
+	if creds.URL != "http://localhost:3000" || creds.Token != "new-token" {
+		t.Fatalf("unexpected saved URL %q or token", creds.URL)
 	}
 }
 
@@ -74,11 +73,11 @@ func TestLoginFlagsSkipPrompts(t *testing.T) {
 		t.Fatalf("flags should skip the prompts, got %q", output.String())
 	}
 
-	contents, err := os.ReadFile(filepath.Join(home, ".syrus", "credentials"))
+	creds, err := config.LoadCredentials(filepath.Join(home, ".syrus", "credentials"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(contents); got != "url=https://syrus.example.com\ntoken=flag-token\n" {
-		t.Fatalf("credentials file = %q", got)
+	if creds.URL != "https://syrus.example.com" || creds.Token != "flag-token" {
+		t.Fatalf("unexpected saved URL %q or token", creds.URL)
 	}
 }

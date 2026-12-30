@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,31 +30,7 @@ func TestCheckoutCommandFetchesAndChecksOutJobBranch(t *testing.T) {
 		fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "git@github.com:acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-42-456":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b syrus/issue-42-456 refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42-456")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -65,18 +42,7 @@ func TestCheckoutCommandFetchesAndChecksOutJobBranch(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456"},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/syrus/issue-42-456"},
-		{"checkout", "--track", "-b", "syrus/issue-42-456", "refs/remotes/origin/syrus/issue-42-456"},
-		{"rev-parse", "--show-toplevel"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 	wantOutput := "Checked out syrus/issue-42-456 — run 'syrus test-plan JOB-456' to see the test plan.\n"
 	if output.String() != wantOutput {
 		t.Fatalf("output = %q", output.String())
@@ -89,14 +55,11 @@ func TestCheckoutCommandRunsPostCheckoutHooks(t *testing.T) {
 		fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(repoRoot, ".syrus.yml"), []byte("hooks:\n  post_checkout:\n    - echo first\n    - bin/setup\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	var gitCalls [][]string
-	branchRunner := checkoutGitStub(t, "syrus/issue-42-456", &gitCalls)
-
+	repo := checkoutFixture(t, "syrus/issue-42-456")
+	writeCheckoutConfig(t, repo.origin, "", "hooks:\n  post_checkout:\n    - echo first\n    - bin/setup\n")
+	fixtureGit(t, repo.origin, "add", ".")
+	fixtureGit(t, repo.origin, "commit", "-m", "add hooks")
+	repoRoot := repo.git("rev-parse", "--show-toplevel")
 	var hookCalls []struct {
 		dir     string
 		command string
@@ -109,15 +72,6 @@ func TestCheckoutCommandRunsPostCheckoutHooks(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { checkoutRunHookCommand = runHookCommand })
-
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		if strings.Join(args, " ") == "rev-parse --show-toplevel" {
-			gitCalls = append(gitCalls, append([]string{}, args...))
-			return repoRoot + "\n", nil
-		}
-		return branchRunner(ctx, dir, args...)
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -147,9 +101,8 @@ func TestCheckoutCommandSkipsPostCheckoutHooksWithNoHooksFlag(t *testing.T) {
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-42-456", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42-456")
+	repo.forbidHookDiscovery()
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("hook command should not run")
 		return nil
@@ -165,10 +118,7 @@ func TestCheckoutCommandSkipsPostCheckoutHooksWithNoHooksFlag(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	wantCalls := checkoutGitBranchCalls("syrus/issue-42-456")
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPRJob(t *testing.T) {
@@ -178,9 +128,8 @@ func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPRJob(t *testing.T) {
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "contributor/change", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "contributor/change")
+	repo.forbidHookDiscovery()
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("external PR hook command should not run")
 		return nil
@@ -195,9 +144,7 @@ func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPRJob(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !reflect.DeepEqual(calls, checkoutGitBranchCalls("contributor/change")) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestPostCheckoutHooksReportFailingCommandExitStatus(t *testing.T) {
@@ -230,26 +177,11 @@ func TestPostCheckoutHooksReportFailingCommandExitStatus(t *testing.T) {
 }
 
 func TestPostCheckoutHooksRunAffectedNestedProjectHooks(t *testing.T) {
-	repoRoot := t.TempDir()
-	writeCheckoutConfig(t, repoRoot, "", "hooks:\n  post_checkout:\n    - bin/root-hook\n")
-	writeCheckoutConfig(t, repoRoot, "apps/api", "project:\n  id: api\n  label: API\nhooks:\n  post_checkout:\n    - bin/api-hook\n")
-	writeCheckoutConfig(t, repoRoot, "apps/web", "hooks:\n  post_checkout:\n    - bin/web-hook\n")
-
-	var gitCalls [][]string
-	runner := func(ctx context.Context, dir string, args ...string) (string, error) {
-		gitCalls = append(gitCalls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		case "fetch origin +refs/heads/release/4.2:refs/remotes/origin/release/4.2":
-			return "", nil
-		case "diff --name-only refs/remotes/origin/release/4.2...HEAD":
-			return "apps/api/app.go\nREADME.md\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-
+	repo := checkoutFixture(t, "syrus/issue-42")
+	repo.prepareProjectHooks()
+	repo.git("fetch", "origin", "HEAD")
+	repo.git("checkout", "--detach", "FETCH_HEAD")
+	repoRoot := repo.git("rev-parse", "--show-toplevel")
 	hookCalls := []struct {
 		dir     string
 		command string
@@ -263,19 +195,11 @@ func TestPostCheckoutHooksRunAffectedNestedProjectHooks(t *testing.T) {
 	}
 
 	stderr := &bytes.Buffer{}
-	err := runPostCheckoutHooks(context.Background(), runner, hookRunner, &bytes.Buffer{}, stderr, postCheckoutHookOptions{baseBranch: "release/4.2", defaultBranch: "main", headRef: "HEAD", allowUntrusted: true})
+	err := runPostCheckoutHooks(t.Context(), runGit, hookRunner, &bytes.Buffer{}, stderr, postCheckoutHookOptions{baseBranch: "release/4.2", defaultBranch: "main", headRef: "HEAD", allowUntrusted: true})
 	if err != nil {
 		t.Fatalf("runPostCheckoutHooks returned error: %v", err)
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--show-toplevel"},
-		{"fetch", "origin", "+refs/heads/release/4.2:refs/remotes/origin/release/4.2"},
-		{"diff", "--name-only", "refs/remotes/origin/release/4.2...HEAD"},
-	}
-	if !reflect.DeepEqual(gitCalls, wantCalls) {
-		t.Fatalf("git calls = %#v", gitCalls)
-	}
 	wantHooks := []struct {
 		dir     string
 		command string
@@ -369,35 +293,9 @@ func TestCheckoutCommandHandlesAlreadyCheckedOutBranch(t *testing.T) {
 		fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "https://github.com/acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "branch --show-current":
-			return "syrus/issue-42-456\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-42-456":
-			return "", nil
-		case "status --porcelain":
-			return "", nil
-		case "rev-parse --verify refs/heads/syrus/issue-42-456", "rev-parse --verify refs/remotes/origin/syrus/issue-42-456":
-			return "abc123\n", nil
-		case "reset --hard refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42-456")
+	repo.git("checkout", "-b", repo.branch)
+	repo.advanceOrigin()
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -408,21 +306,7 @@ func TestCheckoutCommandHandlesAlreadyCheckedOutBranch(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456"},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/syrus/issue-42-456"},
-		{"status", "--porcelain"},
-		{"rev-parse", "--verify", "refs/heads/syrus/issue-42-456"},
-		{"rev-parse", "--verify", "refs/remotes/origin/syrus/issue-42-456"},
-		{"reset", "--hard", "refs/remotes/origin/syrus/issue-42-456"},
-		{"rev-parse", "--show-toplevel"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertHead(repo.branch, fixtureGit(t, repo.origin, "rev-parse", "HEAD"))
 }
 
 func TestCheckoutCommandUpdatesExistingBranchAfterForcePush(t *testing.T) {
@@ -431,45 +315,12 @@ func TestCheckoutCommandUpdatesExistingBranchAfterForcePush(t *testing.T) {
 		fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	originalTimestamp := checkoutBackupTimestamp
-	checkoutBackupTimestamp = func() string { return "20260624T120000Z" }
-	t.Cleanup(func() { checkoutBackupTimestamp = originalTimestamp })
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "https://github.com/acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-42-456":
-			return "", nil
-		case "rev-parse --verify refs/heads/syrus/issue-42-456":
-			return "old-sha\n", nil
-		case "rev-parse --verify refs/remotes/origin/syrus/issue-42-456":
-			return "new-sha\n", nil
-		case "merge-base --is-ancestor refs/heads/syrus/issue-42-456 refs/remotes/origin/syrus/issue-42-456":
-			return "", fmt.Errorf("exit status 1")
-		case "branch syrus/backup/syrus-issue-42-456-20260624T120000Z refs/heads/syrus/issue-42-456":
-			return "", nil
-		case "branch -f syrus/issue-42-456 refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "checkout syrus/issue-42-456":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42-456")
+	repo.git("checkout", "-b", repo.branch)
+	repo.git("commit", "--allow-empty", "-m", "local work")
+	original := repo.git("rev-parse", "HEAD")
+	repo.advanceOrigin()
+	repo.git("checkout", "base")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -480,22 +331,9 @@ func TestCheckoutCommandUpdatesExistingBranchAfterForcePush(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456"},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/syrus/issue-42-456"},
-		{"rev-parse", "--verify", "refs/heads/syrus/issue-42-456"},
-		{"rev-parse", "--verify", "refs/remotes/origin/syrus/issue-42-456"},
-		{"merge-base", "--is-ancestor", "refs/heads/syrus/issue-42-456", "refs/remotes/origin/syrus/issue-42-456"},
-		{"branch", "syrus/backup/syrus-issue-42-456-20260624T120000Z", "refs/heads/syrus/issue-42-456"},
-		{"branch", "-f", "syrus/issue-42-456", "refs/remotes/origin/syrus/issue-42-456"},
-		{"checkout", "syrus/issue-42-456"},
-		{"rev-parse", "--show-toplevel"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
+	repo.assertHead(repo.branch, fixtureGit(t, repo.origin, "rev-parse", "HEAD"))
+	if got := repo.git("for-each-ref", "--format=%(objectname)", "refs/heads/syrus/backup/syrus-issue-42-456-*"); got != original {
+		t.Fatalf("backup points at %s, want %s", got, original)
 	}
 }
 
@@ -505,28 +343,14 @@ func TestCheckoutCommandRejectsDirtyCheckedOutBranch(t *testing.T) {
 		fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "https://github.com/acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456":
-			return "", nil
-		case "branch --show-current":
-			return "syrus/issue-42-456\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-42-456":
-			return "", nil
-		case "status --porcelain":
-			return " M app/models/job.rb\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
+	repo := checkoutFixture(t, "syrus/issue-42-456")
+	repo.git("checkout", "-b", repo.branch)
+	original := repo.git("rev-parse", "HEAD")
+	repo.advanceOrigin()
+	if err := os.WriteFile("work.txt", []byte("unsaved"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo.git("add", "work.txt")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -542,16 +366,9 @@ func TestCheckoutCommandRejectsDirtyCheckedOutBranch(t *testing.T) {
 		t.Fatalf("error = %q", err.Error())
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-42-456:refs/remotes/origin/syrus/issue-42-456"},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/syrus/issue-42-456"},
-		{"status", "--porcelain"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
+	repo.assertHead(repo.branch, original)
+	if got := repo.git("show", ":work.txt"); got != "unsaved" {
+		t.Fatalf("lost staged changes: %q", got)
 	}
 }
 
@@ -645,6 +462,7 @@ func TestCheckoutCommandRejectsWrongRepository(t *testing.T) {
 }
 
 func TestCheckoutJobBranchAcceptsCredentialedGitHubRemote(t *testing.T) {
+	fetchErr := errors.New("fetch failed")
 	runner := func(ctx context.Context, dir string, args ...string) (string, error) {
 		switch strings.Join(args, " ") {
 		case "rev-parse --is-inside-work-tree":
@@ -652,7 +470,7 @@ func TestCheckoutJobBranchAcceptsCredentialedGitHubRemote(t *testing.T) {
 		case "remote get-url origin":
 			return "https://x-access-token:ghs_SECRET@github.com/acme/widgets.git\n", nil
 		case "fetch origin +refs/heads/topic:refs/remotes/origin/topic":
-			return "", errors.New("stop after repository validation")
+			return "", fetchErr
 		default:
 			t.Fatalf("unexpected git command: %v", args)
 			return "", nil
@@ -660,7 +478,7 @@ func TestCheckoutJobBranchAcceptsCredentialedGitHubRemote(t *testing.T) {
 	}
 
 	err := checkoutJobBranch(context.Background(), runner, "acme/widgets", "topic")
-	if err == nil || !strings.Contains(err.Error(), "stop after repository validation") {
+	if !errors.Is(err, fetchErr) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -706,32 +524,8 @@ func TestCheckoutCommandFallsBackToPlainBranchWithoutRunningHooks(t *testing.T) 
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(repoRoot, ".syrus.yml"), []byte("hooks:\n  post_checkout:\n    - echo hook-ran\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b main refs/remotes/origin/main":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.forbidHookDiscovery()
 
 	var hookCalls []string
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
@@ -756,6 +550,7 @@ func TestCheckoutCommandFallsBackToPlainBranchWithoutRunningHooks(t *testing.T) 
 	if len(hookCalls) != 0 {
 		t.Fatalf("hook calls = %#v", hookCalls)
 	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandPlainBranchFallbackRespectsNoHooksFlag(t *testing.T) {
@@ -765,24 +560,9 @@ func TestCheckoutCommandPlainBranchFallbackRespectsNoHooksFlag(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
+	repo := checkoutFixture(t, "main")
+	repo.forbidHookDiscovery()
 
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b main refs/remotes/origin/main":
-			return "", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("hook command should not run")
 		return nil
@@ -801,21 +581,18 @@ func TestCheckoutCommandPlainBranchFallbackRespectsNoHooksFlag(t *testing.T) {
 	if output.String() != "Checked out main.\n" {
 		t.Fatalf("output = %q", output.String())
 	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandFoundJobAndEpicDoNotFallBackToBranch(t *testing.T) {
 	t.Run("job", func(t *testing.T) {
-		var apiCalls int
 		server := checkoutServer(t, func(w http.ResponseWriter, r *http.Request) {
-			apiCalls++
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"job":{"kind":"issue","id":456,"state":"running","branch_name":"syrus/issue-42-456"},"repository":{"slug":"acme/widgets"}}`)
 		})
 		writeTestCredentials(t, server.URL)
 
-		var calls [][]string
-		checkoutRunGit = checkoutGitStub(t, "syrus/issue-42-456", &calls)
-		t.Cleanup(func() { checkoutRunGit = runGit })
+		repo := checkoutFixture(t, "syrus/issue-42-456")
 
 		command := NewRootCommand()
 		command.SetOut(&bytes.Buffer{})
@@ -825,27 +602,17 @@ func TestCheckoutCommandFoundJobAndEpicDoNotFallBackToBranch(t *testing.T) {
 		if err := command.Execute(); err != nil {
 			t.Fatalf("Execute returned error: %v", err)
 		}
-		if apiCalls != 1 {
-			t.Fatalf("apiCalls = %d, want 1", apiCalls)
-		}
-		wantCalls := checkoutGitCalls("syrus/issue-42-456")
-		if !reflect.DeepEqual(calls, wantCalls) {
-			t.Fatalf("git calls = %#v", calls)
-		}
+		repo.assertTracking()
 	})
 
 	t.Run("epic", func(t *testing.T) {
-		var apiCalls int
 		server := checkoutServer(t, func(w http.ResponseWriter, r *http.Request) {
-			apiCalls++
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"epic":{"id":42,"number":42,"title":"Add auth","repository_slug":"acme/widgets"},"jobs":[{"kind":"issue","id":45,"state":"open","title":"Add OAuth","branch_name":"syrus/issue-45","depends_on_job_ids":[]}]}`)
 		})
 		writeTestCredentials(t, server.URL)
 
-		var calls [][]string
-		checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-		t.Cleanup(func() { checkoutRunGit = runGit })
+		repo := checkoutFixture(t, "syrus/issue-45")
 
 		command := NewRootCommand()
 		command.SetOut(&bytes.Buffer{})
@@ -855,13 +622,7 @@ func TestCheckoutCommandFoundJobAndEpicDoNotFallBackToBranch(t *testing.T) {
 		if err := command.Execute(); err != nil {
 			t.Fatalf("Execute returned error: %v", err)
 		}
-		if apiCalls != 1 {
-			t.Fatalf("apiCalls = %d, want 1", apiCalls)
-		}
-		wantCalls := checkoutGitCalls("syrus/issue-45")
-		if !reflect.DeepEqual(calls, wantCalls) {
-			t.Fatalf("git calls = %#v", calls)
-		}
+		repo.assertTracking()
 	})
 }
 
@@ -888,7 +649,8 @@ func TestCheckoutCommandDoesNotFallBackOnNon404Error(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if err.Error() != "boom" {
+	var failure *api.Error
+	if !errors.As(err, &failure) || failure.StatusCode != http.StatusInternalServerError || failure.Message != "boom" {
 		t.Fatalf("error = %q", err.Error())
 	}
 }
@@ -911,7 +673,8 @@ func TestCheckoutCommandDoesNotFallBackOnNetworkError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "network error") {
+	var failure *url.Error
+	if !errors.As(err, &failure) {
 		t.Fatalf("error = %q", err.Error())
 	}
 }
@@ -923,20 +686,14 @@ func TestCheckoutCommandPlainBranchRejectsDirtyWorktree(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return " M app/models/job.rb\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	original := repo.git("rev-parse", "HEAD")
+	repo.advanceOrigin()
+	if err := os.WriteFile("work.txt", []byte("unsaved"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo.git("add", "work.txt")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -952,12 +709,9 @@ func TestCheckoutCommandPlainBranchRejectsDirtyWorktree(t *testing.T) {
 		t.Fatalf("error = %q", err.Error())
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"status", "--porcelain"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
+	repo.assertHead(repo.branch, original)
+	if got := repo.git("show", ":work.txt"); got != "unsaved" {
+		t.Fatalf("lost staged changes: %q", got)
 	}
 }
 
@@ -968,22 +722,7 @@ func TestCheckoutCommandPlainBranchReportsMissingBranch(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/nonexistent-branch:refs/remotes/origin/nonexistent-branch":
-			return "", fmt.Errorf("fatal: couldn't find remote ref nonexistent-branch")
-		case "show-ref --verify --quiet refs/heads/nonexistent-branch":
-			return "", fmt.Errorf("exit status 1")
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -998,6 +737,7 @@ func TestCheckoutCommandPlainBranchReportsMissingBranch(t *testing.T) {
 	if err.Error() != want {
 		t.Fatalf("error = %q", err.Error())
 	}
+	repo.assertHead("base", fixtureGit(t, repo.origin, "rev-parse", "HEAD"))
 }
 
 func TestCheckoutCommandPlainBranchFastForwardsAlreadyCheckedOutBranch(t *testing.T) {
@@ -1007,31 +747,9 @@ func TestCheckoutCommandPlainBranchFastForwardsAlreadyCheckedOutBranch(t *testin
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "merge --ff-only refs/remotes/origin/main":
-			return "Updating abc123..def456\nFast-forward\n", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	repo.advanceOrigin()
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1046,19 +764,7 @@ func TestCheckoutCommandPlainBranchFastForwardsAlreadyCheckedOutBranch(t *testin
 		t.Fatalf("output = %q", output.String())
 	}
 
-	// No "checkout main" (already on it) and, crucially, no separate
-	// merge-base ancestor pre-check — merge --ff-only is the sole arbiter.
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"status", "--porcelain"},
-		{"fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/main"},
-		{"branch", "--show-current"},
-		{"merge", "--ff-only", "refs/remotes/origin/main"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertHead(repo.branch, fixtureGit(t, repo.origin, "rev-parse", "HEAD"))
 }
 
 func TestCheckoutCommandPlainBranchSwitchesToExistingLocalBranch(t *testing.T) {
@@ -1068,33 +774,10 @@ func TestCheckoutCommandPlainBranchSwitchesToExistingLocalBranch(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", nil
-		case "branch --show-current":
-			return "develop\n", nil
-		case "checkout main":
-			return "", nil
-		case "merge --ff-only refs/remotes/origin/main":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	repo.advanceOrigin()
+	repo.git("checkout", "base")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1109,28 +792,11 @@ func TestCheckoutCommandPlainBranchSwitchesToExistingLocalBranch(t *testing.T) {
 		t.Fatalf("output = %q", output.String())
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"status", "--porcelain"},
-		{"fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/main"},
-		{"branch", "--show-current"},
-		{"checkout", "main"},
-		{"merge", "--ff-only", "refs/remotes/origin/main"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertHead(repo.branch, fixtureGit(t, repo.origin, "rev-parse", "HEAD"))
 }
 
-// TestCheckoutCommandPlainBranchSucceedsWhenLocalIsAheadOfOrigin is a
-// regression test for a bug where a `merge-base --is-ancestor localRef
-// remoteRef` pre-check was run before `merge --ff-only`: that pre-check
-// fails whenever the local branch has unpushed commits ahead of origin
-// (a safe, common state), even though nothing would be lost. `merge
-// --ff-only` alone is the correct arbiter — it no-ops ("Already up to
-// date") when local is ahead, fast-forwards when behind, and only fails
-// on genuine divergence. This test pins that merge-base is never called.
+// A local branch with unpushed commits is safe to check out even though
+// its tip is not an ancestor of the remote tip.
 func TestCheckoutCommandPlainBranchSucceedsWhenLocalIsAheadOfOrigin(t *testing.T) {
 	server := checkoutServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1138,33 +804,10 @@ func TestCheckoutCommandPlainBranchSucceedsWhenLocalIsAheadOfOrigin(t *testing.T
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "merge --ff-only refs/remotes/origin/main":
-			// A real git ff-only merge is a no-op when local is already
-			// ahead of (or equal to) the remote — "Already up to date."
-			return "Already up to date.\n", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	repo.git("commit", "--allow-empty", "-m", "local work")
+	original := repo.git("rev-parse", "HEAD")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1178,6 +821,7 @@ func TestCheckoutCommandPlainBranchSucceedsWhenLocalIsAheadOfOrigin(t *testing.T
 	if output.String() != "Checked out main.\n" {
 		t.Fatalf("output = %q", output.String())
 	}
+	repo.assertHead(repo.branch, original)
 }
 
 func TestCheckoutCommandPlainBranchRejectsDivergedBranch(t *testing.T) {
@@ -1187,28 +831,11 @@ func TestCheckoutCommandPlainBranchRejectsDivergedBranch(t *testing.T) {
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", nil
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "merge --ff-only refs/remotes/origin/main":
-			return "", fmt.Errorf("fatal: Not possible to fast-forward, aborting.")
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	repo.git("commit", "--allow-empty", "-m", "local work")
+	original := repo.git("rev-parse", "HEAD")
+	repo.advanceOrigin()
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1224,17 +851,7 @@ func TestCheckoutCommandPlainBranchRejectsDivergedBranch(t *testing.T) {
 		t.Fatalf("error = %q", err.Error())
 	}
 
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"status", "--porcelain"},
-		{"fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/main"},
-		{"branch", "--show-current"},
-		{"merge", "--ff-only", "refs/remotes/origin/main"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertHead(repo.branch, original)
 }
 
 func TestCheckoutCommandPlainBranchWarnsWhenFetchFailsButLocalBranchExists(t *testing.T) {
@@ -1244,29 +861,12 @@ func TestCheckoutCommandPlainBranchWarnsWhenFetchFailsButLocalBranchExists(t *te
 		fmt.Fprint(w, `{"error":{"message":"Job not found"}}`)
 	})
 	writeTestCredentials(t, server.URL)
-	repoRoot := t.TempDir()
-
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "status --porcelain":
-			return "", nil
-		case "fetch origin +refs/heads/main:refs/remotes/origin/main":
-			return "", fmt.Errorf("network error")
-		case "show-ref --verify --quiet refs/heads/main":
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "main")
+	repo.git("checkout", "-b", repo.branch)
+	original := repo.git("rev-parse", "HEAD")
+	repo.advanceOrigin()
+	repo.git("fetch", "origin")
+	repo.git("remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing"))
 
 	output := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
@@ -1285,18 +885,7 @@ func TestCheckoutCommandPlainBranchWarnsWhenFetchFailsButLocalBranchExists(t *te
 		t.Fatalf("stderr = %q", stderr.String())
 	}
 
-	// No checkout (already on main) and no merge attempt — origin is
-	// unreachable, so the local branch is used as-is.
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"status", "--porcelain"},
-		{"fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/main"},
-		{"branch", "--show-current"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertHead(repo.branch, original)
 }
 
 func TestCheckoutCommandChecksOutSingleSinkEpicJob(t *testing.T) {
@@ -1317,9 +906,7 @@ func TestCheckoutCommandChecksOutSingleSinkEpicJob(t *testing.T) {
 	}
 	t.Cleanup(func() { epicPickerFunc = originalPicker })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-45")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1337,10 +924,7 @@ func TestCheckoutCommandChecksOutSingleSinkEpicJob(t *testing.T) {
 	if output.String() != wantOutput {
 		t.Fatalf("output = %q", output.String())
 	}
-	wantCalls := checkoutGitCalls("syrus/issue-45")
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPREpicJob(t *testing.T) {
@@ -1350,9 +934,8 @@ func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPREpicJob(t *testing.T)
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "contributor/change", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "contributor/change")
+	repo.forbidHookDiscovery()
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("external PR hook command should not run")
 		return nil
@@ -1367,9 +950,7 @@ func TestCheckoutCommandSkipsPostCheckoutHooksForExternalPREpicJob(t *testing.T)
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !reflect.DeepEqual(calls, checkoutGitBranchCalls("contributor/change")) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandChecksOutSelectedEpicJob(t *testing.T) {
@@ -1394,9 +975,7 @@ func TestCheckoutCommandChecksOutSelectedEpicJob(t *testing.T) {
 	}
 	t.Cleanup(func() { epicPickerFunc = originalPicker })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-45")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1411,10 +990,7 @@ func TestCheckoutCommandChecksOutSelectedEpicJob(t *testing.T) {
 	if output.String() != wantOutput {
 		t.Fatalf("output = %q", output.String())
 	}
-	wantCalls := checkoutGitCalls("syrus/issue-45")
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandCancelsEpicPicker(t *testing.T) {
@@ -1514,9 +1090,7 @@ func TestCheckoutCommandRoutesJobRefsToJobCheckout(t *testing.T) {
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-42", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1526,6 +1100,7 @@ func TestCheckoutCommandRoutesJobRefsToJobCheckout(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCompleteChecksOutMergeTrainBranch(t *testing.T) {
@@ -1538,9 +1113,7 @@ func TestCheckoutCompleteChecksOutMergeTrainBranch(t *testing.T) {
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/merge-train-epic-42-7", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/merge-train-epic-42-7")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1555,10 +1128,7 @@ func TestCheckoutCompleteChecksOutMergeTrainBranch(t *testing.T) {
 	if output.String() != wantOutput {
 		t.Fatalf("output = %q", output.String())
 	}
-	wantCalls := checkoutGitCalls("syrus/merge-train-epic-42-7")
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCompleteSkipsHooksWhenMergeTrainContainsExternalPR(t *testing.T) {
@@ -1568,9 +1138,8 @@ func TestCheckoutCompleteSkipsHooksWhenMergeTrainContainsExternalPR(t *testing.T
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/merge-train-epic-42-7", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/merge-train-epic-42-7")
+	repo.forbidHookDiscovery()
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("merge train containing an external PR must not run hooks")
 		return nil
@@ -1585,9 +1154,7 @@ func TestCheckoutCompleteSkipsHooksWhenMergeTrainContainsExternalPR(t *testing.T
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if !reflect.DeepEqual(calls, checkoutGitBranchCalls("syrus/merge-train-epic-42-7")) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCompleteChecksOutLinearStackTip(t *testing.T) {
@@ -1596,36 +1163,9 @@ func TestCheckoutCompleteChecksOutLinearStackTip(t *testing.T) {
 		fmt.Fprint(w, `{"epic":{"id":42,"number":42,"title":"Add auth system","repository_slug":"acme/widgets"},"jobs":[{"kind":"issue","id":45,"state":"closed","title":"Add user model","branch_name":"syrus/issue-45","depends_on_job_ids":[]},{"kind":"issue","id":47,"state":"implemented","title":"Add OAuth login","branch_name":"syrus/issue-47","depends_on_job_ids":[45]}],"merge_train_branch":""}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	var calls [][]string
-	repoRoot := t.TempDir()
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "fetch origin +refs/heads/syrus/issue-45:refs/remotes/origin/syrus/issue-45",
-			"fetch origin +refs/heads/syrus/issue-47:refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "merge-base --is-ancestor refs/remotes/origin/syrus/issue-47 refs/remotes/origin/syrus/issue-45":
-			return "", fmt.Errorf("exit status 1")
-		case "merge-base --is-ancestor refs/remotes/origin/syrus/issue-45 refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "git@github.com:acme/widgets.git\n", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-47":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b syrus/issue-47 refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-47")
+	fixtureGit(t, repo.origin, "branch", "syrus/issue-45")
+	repo.advanceOrigin()
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -1640,22 +1180,7 @@ func TestCheckoutCompleteChecksOutLinearStackTip(t *testing.T) {
 	if output.String() != wantOutput {
 		t.Fatalf("output = %q", output.String())
 	}
-	wantCalls := [][]string{
-		{"fetch", "origin", "+refs/heads/syrus/issue-45:refs/remotes/origin/syrus/issue-45"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-47:refs/remotes/origin/syrus/issue-47"},
-		{"merge-base", "--is-ancestor", "refs/remotes/origin/syrus/issue-47", "refs/remotes/origin/syrus/issue-45"},
-		{"merge-base", "--is-ancestor", "refs/remotes/origin/syrus/issue-45", "refs/remotes/origin/syrus/issue-47"},
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/syrus/issue-47:refs/remotes/origin/syrus/issue-47"},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/syrus/issue-47"},
-		{"checkout", "--track", "-b", "syrus/issue-47", "refs/remotes/origin/syrus/issue-47"},
-		{"rev-parse", "--show-toplevel"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCompleteSkipsHooksWhenLinearStackContainsExternalPR(t *testing.T) {
@@ -1664,33 +1189,11 @@ func TestCheckoutCompleteSkipsHooksWhenLinearStackContainsExternalPR(t *testing.
 		fmt.Fprint(w, `{"epic":{"id":42,"number":42,"repository_slug":"acme/widgets"},"jobs":[{"id":45,"kind":"external_pr","branch_name":"contributor/change","depends_on_job_ids":[]},{"id":47,"kind":"issue","branch_name":"syrus/issue-47","depends_on_job_ids":[45]}],"merge_train_branch":""}`)
 	})
 	writeTestCredentials(t, server.URL)
+	repo := checkoutFixture(t, "syrus/issue-47")
+	fixtureGit(t, repo.origin, "branch", "contributor/change")
+	repo.advanceOrigin()
+	repo.forbidHookDiscovery()
 
-	var calls [][]string
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		calls = append(calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "fetch origin +refs/heads/contributor/change:refs/remotes/origin/contributor/change",
-			"fetch origin +refs/heads/syrus/issue-47:refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "merge-base --is-ancestor refs/remotes/origin/syrus/issue-47 refs/remotes/origin/contributor/change":
-			return "", fmt.Errorf("exit status 1")
-		case "merge-base --is-ancestor refs/remotes/origin/contributor/change refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
-			return "git@github.com:acme/widgets.git\n", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/syrus/issue-47":
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b syrus/issue-47 refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
 	checkoutRunHookCommand = func(ctx context.Context, dir string, command string, stdout io.Writer, stderr io.Writer) error {
 		t.Fatalf("stack containing an external PR must not run hooks")
 		return nil
@@ -1705,11 +1208,7 @@ func TestCheckoutCompleteSkipsHooksWhenLinearStackContainsExternalPR(t *testing.
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	for _, call := range calls {
-		if reflect.DeepEqual(call, []string{"rev-parse", "--show-toplevel"}) {
-			t.Fatalf("hook discovery should not run: %#v", calls)
-		}
-	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCompleteRejectsUnstackedBranches(t *testing.T) {
@@ -1718,21 +1217,11 @@ func TestCheckoutCompleteRejectsUnstackedBranches(t *testing.T) {
 		fmt.Fprint(w, `{"epic":{"id":42,"number":42,"title":"Add auth system","repository_slug":"acme/widgets"},"jobs":[{"kind":"issue","id":45,"state":"implemented","title":"Branch A","branch_name":"syrus/issue-45","depends_on_job_ids":[]},{"kind":"issue","id":47,"state":"implemented","title":"Branch B","branch_name":"syrus/issue-47","depends_on_job_ids":[]}],"merge_train_branch":""}`)
 	})
 	writeTestCredentials(t, server.URL)
-
-	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		switch strings.Join(args, " ") {
-		case "fetch origin +refs/heads/syrus/issue-45:refs/remotes/origin/syrus/issue-45",
-			"fetch origin +refs/heads/syrus/issue-47:refs/remotes/origin/syrus/issue-47":
-			return "", nil
-		case "merge-base --is-ancestor refs/remotes/origin/syrus/issue-47 refs/remotes/origin/syrus/issue-45",
-			"merge-base --is-ancestor refs/remotes/origin/syrus/issue-45 refs/remotes/origin/syrus/issue-47":
-			return "", fmt.Errorf("exit status 1")
-		default:
-			t.Fatalf("unexpected git command: %v", args)
-			return "", nil
-		}
-	}
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-47")
+	fixtureGit(t, repo.origin, "branch", "syrus/issue-45")
+	repo.advanceOrigin()
+	fixtureGit(t, repo.origin, "checkout", "syrus/issue-45")
+	fixtureGit(t, repo.origin, "commit", "--allow-empty", "-m", "independent")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1747,6 +1236,7 @@ func TestCheckoutCompleteRejectsUnstackedBranches(t *testing.T) {
 	if err.Error() != want {
 		t.Fatalf("error = %q", err.Error())
 	}
+	repo.assertHead("base", fixtureGit(t, repo.origin, "rev-parse", "HEAD^"))
 }
 
 func TestCheckoutCompleteRejectsEpicWithNoImplementedBranches(t *testing.T) {
@@ -1791,9 +1281,7 @@ func TestCheckoutWithoutCompleteIgnoresCompleteFlag(t *testing.T) {
 	}
 	t.Cleanup(func() { epicPickerFunc = originalPicker })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-45")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1806,6 +1294,7 @@ func TestCheckoutWithoutCompleteIgnoresCompleteFlag(t *testing.T) {
 	if !pickerCalled {
 		t.Fatal("picker should have been called for multiple sink candidates without --complete")
 	}
+	repo.assertTracking()
 }
 
 func TestParseJobRefAcceptsSlugs(t *testing.T) {
@@ -1882,9 +1371,7 @@ func TestCheckoutCommandAcceptsJobSlug(t *testing.T) {
 	})
 	writeTestCredentials(t, server.URL)
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-42-456", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-42-456")
 
 	var stdout bytes.Buffer
 	command := NewRootCommand()
@@ -1902,6 +1389,7 @@ func TestCheckoutCommandAcceptsJobSlug(t *testing.T) {
 	if stdout.String() != wantMessage {
 		t.Fatalf("output = %q, want %q", stdout.String(), wantMessage)
 	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandAcceptsEpicSlugWithPrefix(t *testing.T) {
@@ -1920,9 +1408,7 @@ func TestCheckoutCommandAcceptsEpicSlugWithPrefix(t *testing.T) {
 	}
 	t.Cleanup(func() { epicPickerFunc = originalPicker })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-45")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1935,6 +1421,7 @@ func TestCheckoutCommandAcceptsEpicSlugWithPrefix(t *testing.T) {
 	if requestedPath != "/api/v1/app/epics/add-auth-system" {
 		t.Fatalf("unexpected request path: %s", requestedPath)
 	}
+	repo.assertTracking()
 }
 
 func TestCheckoutCommandForwardsEpicDisplayRef(t *testing.T) {
@@ -1953,9 +1440,7 @@ func TestCheckoutCommandForwardsEpicDisplayRef(t *testing.T) {
 	}
 	t.Cleanup(func() { epicPickerFunc = originalPicker })
 
-	var calls [][]string
-	checkoutRunGit = checkoutGitStub(t, "syrus/issue-45", &calls)
-	t.Cleanup(func() { checkoutRunGit = runGit })
+	repo := checkoutFixture(t, "syrus/issue-45")
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -1968,6 +1453,7 @@ func TestCheckoutCommandForwardsEpicDisplayRef(t *testing.T) {
 	if requestedPath != "/api/v1/app/epics/EPIC-42" {
 		t.Fatalf("unexpected request path: %s", requestedPath)
 	}
+	repo.assertTracking()
 }
 
 func checkoutServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
@@ -1991,45 +1477,106 @@ func writeTestCredentials(t *testing.T, url string) {
 	}
 }
 
-func checkoutGitStub(t *testing.T, branch string, calls *[][]string) gitRunner {
+// Keep both ends of fetch local. Only the GitHub identity used for
+// repository validation is supplied by the test.
+type branchFixture struct {
+	t                     *testing.T
+	local, origin, branch string
+}
+
+func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	repoRoot := t.TempDir()
-	return func(ctx context.Context, dir string, args ...string) (string, error) {
-		*calls = append(*calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "remote get-url origin":
+	out, err := runGit(t.Context(), dir, args...)
+	if err != nil {
+		t.Fatalf("git %v in %s: %v", args, dir, err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func newBranchFixture(t *testing.T, branch string) branchFixture {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, role := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+role+"_NAME", "Test")
+		t.Setenv("GIT_"+role+"_EMAIL", "test@example.org")
+	}
+	origin := t.TempDir()
+	fixtureGit(t, origin, "init", "-b", branch)
+	fixtureGit(t, origin, "commit", "--allow-empty", "-m", "base")
+	local := initGitRepo(t, origin)
+	fixtureGit(t, local, "fetch", "origin", "HEAD")
+	fixtureGit(t, local, "checkout", "-b", "base", "FETCH_HEAD")
+	t.Chdir(local)
+	return branchFixture{t, local, origin, branch}
+}
+
+func checkoutFixture(t *testing.T, branch string) branchFixture {
+	t.Helper()
+	repo := newBranchFixture(t, branch)
+	previous := checkoutRunGit
+	t.Cleanup(func() { checkoutRunGit = previous })
+	checkoutRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
+		if strings.Join(args, " ") == "remote get-url origin" {
 			return "git@github.com:acme/widgets.git\n", nil
-		case "fetch origin +refs/heads/" + branch + ":refs/remotes/origin/" + branch:
-			return "", nil
-		case "branch --show-current":
-			return "main\n", nil
-		case "show-ref --verify --quiet refs/heads/" + branch:
-			return "", fmt.Errorf("exit status 1")
-		case "checkout --track -b " + branch + " refs/remotes/origin/" + branch:
-			return "", nil
-		case "rev-parse --show-toplevel":
-			return repoRoot + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
 		}
+		return runGit(ctx, dir, args...)
+	}
+	return repo
+}
+
+func (r branchFixture) git(args ...string) string {
+	r.t.Helper()
+	return fixtureGit(r.t, r.local, args...)
+}
+
+// The release branch includes both projects. Only the API has changed
+// since then. Comparing with main would incorrectly run the web hook too.
+func (r branchFixture) prepareProjectHooks() {
+	r.t.Helper()
+	fixtureGit(r.t, r.origin, "branch", "main")
+	writeCheckoutConfig(r.t, r.origin, "", "hooks:\n  post_checkout:\n    - bin/root-hook\n")
+	writeCheckoutConfig(r.t, r.origin, "apps/api", "project:\n  id: api\n  label: API\nhooks:\n  post_checkout:\n    - bin/api-hook\n")
+	writeCheckoutConfig(r.t, r.origin, "apps/web", "hooks:\n  post_checkout:\n    - bin/web-hook\n")
+	fixtureGit(r.t, r.origin, "add", ".")
+	fixtureGit(r.t, r.origin, "commit", "-m", "configure project hooks")
+	fixtureGit(r.t, r.origin, "branch", "release/4.2")
+	if err := os.WriteFile(filepath.Join(r.origin, "apps/api/main.go"), []byte("package main\n"), 0600); err != nil {
+		r.t.Fatal(err)
+	}
+	fixtureGit(r.t, r.origin, "add", ".")
+	fixtureGit(r.t, r.origin, "commit", "-m", "change API only")
+}
+
+func (r branchFixture) advanceOrigin() {
+	r.t.Helper()
+	fixtureGit(r.t, r.origin, "commit", "--allow-empty", "-m", "remote update")
+}
+
+func (r branchFixture) assertHead(branch, commit string) {
+	r.t.Helper()
+	if got := r.git("branch", "--show-current"); got != branch {
+		r.t.Fatalf("checked out %q, want %q", got, branch)
+	}
+	if got := r.git("rev-parse", "HEAD"); got != commit {
+		r.t.Fatalf("%s points at %s, want %s", branch, got, commit)
 	}
 }
 
-func checkoutGitBranchCalls(branch string) [][]string {
-	return [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"remote", "get-url", "origin"},
-		{"fetch", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch},
-		{"branch", "--show-current"},
-		{"show-ref", "--verify", "--quiet", "refs/heads/" + branch},
-		{"checkout", "--track", "-b", branch, "refs/remotes/origin/" + branch},
+func (r branchFixture) assertTracking() {
+	r.t.Helper()
+	r.assertHead(r.branch, fixtureGit(r.t, r.origin, "rev-parse", r.branch))
+	if got := r.git("rev-parse", "--symbolic-full-name", "@{upstream}"); got != "refs/remotes/origin/"+r.branch {
+		r.t.Fatalf("upstream = %q, want origin/%s", got, r.branch)
 	}
 }
 
-func checkoutGitCalls(branch string) [][]string {
-	return append(checkoutGitBranchCalls(branch), []string{"rev-parse", "--show-toplevel"})
+// An invalid config makes even attempted hook discovery observable.
+func (r branchFixture) forbidHookDiscovery() {
+	r.t.Helper()
+	writeCheckoutConfig(r.t, r.origin, "", "hooks: [")
+	fixtureGit(r.t, r.origin, "add", ".syrus.yml")
+	fixtureGit(r.t, r.origin, "commit", "-m", "invalid hook configuration")
 }
 
 func writeCheckoutConfig(t *testing.T, repoRoot string, relDir string, contents string) {

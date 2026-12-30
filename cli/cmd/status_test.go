@@ -2,22 +2,12 @@ package cmd
 
 import (
 	"bytes"
-	"context"
-	"fmt"
-	"os"
-	"reflect"
-	"strings"
+	"encoding/json"
 	"testing"
 )
 
 func TestStatusCommandReportsNotInGitRepository(t *testing.T) {
-	statusRunGit = func(ctx context.Context, dir string, args ...string) (string, error) {
-		if strings.Join(args, " ") != "rev-parse --is-inside-work-tree" {
-			t.Fatalf("unexpected git command: %v", args)
-		}
-		return "", fmt.Errorf("exit status 128")
-	}
-	t.Cleanup(func() { statusRunGit = runGit })
+	t.Chdir(t.TempDir())
 
 	command := NewRootCommand()
 	command.SetOut(&bytes.Buffer{})
@@ -34,9 +24,7 @@ func TestStatusCommandReportsNotInGitRepository(t *testing.T) {
 }
 
 func TestStatusCommandReportsNotOnSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "main", "0", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "main", 0)
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -50,19 +38,10 @@ func TestStatusCommandReportsNotOnSyrusBranch(t *testing.T) {
 	if got := output.String(); got != "Not on a Syrus job branch.\n" {
 		t.Fatalf("output = %q", got)
 	}
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"branch", "--show-current"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
 }
 
 func TestStatusCommandReportsUpToDateSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "syrus/direct-91", "0", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "syrus/direct-91", 0)
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -76,21 +55,10 @@ func TestStatusCommandReportsUpToDateSyrusBranch(t *testing.T) {
 	if got := output.String(); got != "JOB-91 (syrus/direct-91) — up to date\n" {
 		t.Fatalf("output = %q", got)
 	}
-	wantCalls := [][]string{
-		{"rev-parse", "--is-inside-work-tree"},
-		{"branch", "--show-current"},
-		{"fetch", "origin", "+refs/heads/syrus/direct-91:refs/remotes/origin/syrus/direct-91"},
-		{"rev-list", "--count", "HEAD..refs/remotes/origin/syrus/direct-91"},
-	}
-	if !reflect.DeepEqual(calls, wantCalls) {
-		t.Fatalf("git calls = %#v", calls)
-	}
 }
 
 func TestStatusCommandReportsBehindSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "syrus/issue-20-91", "2", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "syrus/issue-20-91", 2)
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -107,9 +75,7 @@ func TestStatusCommandReportsBehindSyrusBranch(t *testing.T) {
 }
 
 func TestStatusCommandPrintsJSONForSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "syrus/scheduled-4-99", "3", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "syrus/scheduled-4-99", 3)
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -120,15 +86,11 @@ func TestStatusCommandPrintsJSONForSyrusBranch(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if got := output.String(); got != "{\"job_id\":99,\"branch\":\"syrus/scheduled-4-99\",\"behind\":3}\n" {
-		t.Fatalf("output = %q", got)
-	}
+	assertStatusJSON(t, output, 99, "syrus/scheduled-4-99", 3)
 }
 
 func TestStatusCommandPrintsJSONForUpToDateSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "syrus/direct-91", "0", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "syrus/direct-91", 0)
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -139,15 +101,12 @@ func TestStatusCommandPrintsJSONForUpToDateSyrusBranch(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if got := output.String(); got != "{\"job_id\":91,\"branch\":\"syrus/direct-91\",\"behind\":0}\n" {
-		t.Fatalf("output = %q", got)
-	}
+	assertStatusJSON(t, output, 91, "syrus/direct-91", 0)
 }
 
 func TestStatusCommandPrintsJSONWhenNotOnSyrusBranch(t *testing.T) {
-	var calls [][]string
-	statusRunGit = statusGitStub(t, "", "0", &calls)
-	t.Cleanup(func() { statusRunGit = runGit })
+	statusRepository(t, "main", 0)
+	fixtureGit(t, "", "checkout", "--detach")
 
 	output := &bytes.Buffer{}
 	command := NewRootCommand()
@@ -158,9 +117,7 @@ func TestStatusCommandPrintsJSONWhenNotOnSyrusBranch(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute returned error: %v", err)
 	}
-	if got := output.String(); got != "{\"job_id\":0,\"branch\":\"\",\"behind\":0}\n" {
-		t.Fatalf("output = %q", got)
-	}
+	assertStatusJSON(t, output, 0, "", 0)
 }
 
 func TestStatusJobIDFromBranchRecognizesGeneratedBranchNames(t *testing.T) {
@@ -174,41 +131,48 @@ func TestStatusJobIDFromBranchRecognizesGeneratedBranchNames(t *testing.T) {
 		"syrus/cron-77":        77,
 	}
 
+	repo := newBranchFixture(t, "main")
 	for branch, want := range cases {
-		got, ok := statusJobIDFromBranch(branch)
-		if !ok {
-			t.Fatalf("statusJobIDFromBranch(%q) did not match", branch)
-		}
-		if got != want {
-			t.Fatalf("statusJobIDFromBranch(%q) = %d, want %d", branch, got, want)
-		}
+		t.Run(branch, func(t *testing.T) {
+			fixtureGit(t, repo.origin, "branch", branch)
+			repo.git("checkout", "-b", branch)
+			output := &bytes.Buffer{}
+			command := NewStatusCommand()
+			command.SetOut(output)
+			command.SetArgs([]string{"--json"})
+			if err := command.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			assertStatusJSON(t, output, want, branch, 0)
+		})
 	}
-	if _, ok := statusJobIDFromBranch("main"); ok {
-		t.Fatal("main branch should not match")
+	repo.git("checkout", "-b", "main")
+	output := &bytes.Buffer{}
+	command := NewStatusCommand()
+	command.SetOut(output)
+	command.SetArgs([]string{"--json"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	assertStatusJSON(t, output, 0, "", 0)
+}
+
+func statusRepository(t *testing.T, branch string, behind int) {
+	t.Helper()
+	repo := newBranchFixture(t, branch)
+	repo.git("checkout", "-b", branch)
+	for range behind {
+		repo.advanceOrigin()
 	}
 }
 
-func statusGitStub(t *testing.T, branch string, behind string, calls *[][]string) gitRunner {
+func assertStatusJSON(t *testing.T, output *bytes.Buffer, id int, branch string, behind int) {
 	t.Helper()
-	return func(ctx context.Context, dir string, args ...string) (string, error) {
-		if dir == "" {
-			t.Fatalf("git command should run from explicit working directory: %v", args)
-		}
-		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("git command dir = %q: %v", dir, err)
-		}
-		*calls = append(*calls, append([]string{}, args...))
-		switch strings.Join(args, " ") {
-		case "rev-parse --is-inside-work-tree":
-			return "true\n", nil
-		case "branch --show-current":
-			return branch + "\n", nil
-		case "fetch origin +refs/heads/" + branch + ":refs/remotes/origin/" + branch:
-			return "", nil
-		case "rev-list --count HEAD..refs/remotes/origin/" + branch:
-			return behind + "\n", nil
-		default:
-			return "", fmt.Errorf("unexpected git command: %v", args)
-		}
+	var got map[string]any
+	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["job_id"] != float64(id) || got["branch"] != branch || got["behind"] != float64(behind) {
+		t.Fatalf("status = %v, want job %d on %q behind by %d", got, id, branch, behind)
 	}
 }

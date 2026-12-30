@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/tkadauke/syrus/cli/internal/config"
 )
 
 func TestPluginListShowsInstalledReleaseTrustAndHealth(t *testing.T) {
@@ -120,9 +119,9 @@ func TestPluginInstallStagesStoredVersionAndConfirms(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/app/admin/plugin_installer/stage_release":
-			body, _ := io.ReadAll(r.Body)
-			if !strings.Contains(string(body), `"name":"weather"`) || !strings.Contains(string(body), `"version":"1.0.0"`) || !strings.Contains(string(body), `"registry":"partners"`) {
-				t.Fatalf("body = %s", body)
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["name"] != "weather" || body["version"] != "1.0.0" || body["registry"] != "partners" {
+				t.Errorf("unexpected release: %v, %v", body, err)
 			}
 			_, _ = io.WriteString(w, `{"id":10,"name":"weather","action":"update","version":"1.0.0","source":"registry","trust_label":"verified","capability_manifest":{"routes":["/weather"]}}`)
 		case "/api/v1/app/admin/plugin_installer/changes/10/confirm":
@@ -146,19 +145,19 @@ func TestPluginInstallStagesStoredVersionAndConfirms(t *testing.T) {
 }
 
 func TestPluginInstallAmbiguityListsRegistryChoices(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == catalogEndpoint {
+			json.NewEncoder(w).Encode(pluginRegistryCatalog{Entries: []pluginCatalogEntry{
+				{Name: "weather", Version: "1.0.0", RegistryName: "partners"},
+				{Name: "weather", Version: "1.0.0", RegistryName: "community"},
+			}})
+			return
+		}
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, `{"error":{"code":"plugin_release_ambiguous","message":"x"}}`)
 	}))
 	defer server.Close()
 	writePluginTestCredentials(t, server.URL)
-	api := &fakePluginRegistryAPI{catalog: pluginRegistryCatalog{Entries: []pluginCatalogEntry{
-		{Name: "weather", Version: "1.0.0", RegistryName: "partners"},
-		{Name: "weather", Version: "1.0.0", RegistryName: "community"},
-	}}}
-	previous := newPluginRegistryAPI
-	newPluginRegistryAPI = func(config.Credentials) pluginRegistryAPI { return api }
-	t.Cleanup(func() { newPluginRegistryAPI = previous })
 	command := NewRootCommand()
 	command.SetArgs([]string{"plugin", "install", "weather@1.0.0", "--yes"})
 	err := command.Execute()
@@ -168,18 +167,18 @@ func TestPluginInstallAmbiguityListsRegistryChoices(t *testing.T) {
 }
 
 func TestPluginInstallAmbiguousWordingWithoutCodeIsNotTreatedAsAmbiguity(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == catalogEndpoint {
+			json.NewEncoder(w).Encode(pluginRegistryCatalog{Entries: []pluginCatalogEntry{
+				{Name: "weather", Version: "1.0.0", RegistryName: "partners"},
+			}})
+			return
+		}
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, `{"error":{"code":"invalid_plugin_package","message":"manifest is ambiguous"}}`)
 	}))
 	defer server.Close()
 	writePluginTestCredentials(t, server.URL)
-	api := &fakePluginRegistryAPI{catalog: pluginRegistryCatalog{Entries: []pluginCatalogEntry{
-		{Name: "weather", Version: "1.0.0", RegistryName: "partners"},
-	}}}
-	previous := newPluginRegistryAPI
-	newPluginRegistryAPI = func(config.Credentials) pluginRegistryAPI { return api }
-	t.Cleanup(func() { newPluginRegistryAPI = previous })
 	command := NewRootCommand()
 	command.SetArgs([]string{"plugin", "install", "weather@1.0.0", "--yes"})
 	err := command.Execute()

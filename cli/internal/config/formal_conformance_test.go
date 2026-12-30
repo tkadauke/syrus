@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tkadauke/syrus/cli/pkg/api"
@@ -36,7 +37,9 @@ func TestCLISafetyMatchesLeanFixture(t *testing.T) {
 		t.Fatalf("fixture model = %q; want cli_safety", fixture.Model)
 	}
 
+	var attached atomic.Bool
 	instance := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attached.Store(r.Header.Get("Authorization") == "Bearer fixture-token")
 		if got := r.Header.Get("Authorization"); got != "Bearer fixture-token" {
 			t.Errorf("Authorization = %q; want fixture token", got)
 		}
@@ -71,14 +74,12 @@ func TestCLISafetyMatchesLeanFixture(t *testing.T) {
 			default:
 				t.Fatalf("unknown path kind %q", fixtureCase.Input.PathKind)
 			}
+			attached.Store(false)
 			err := client.Do(context.Background(), http.MethodGet, path, nil, nil)
-			if got := err == nil; got != fixtureCase.Output.TokenAttached {
+			if got := attached.Load(); got != fixtureCase.Output.TokenAttached || (err == nil) != fixtureCase.Output.TokenAttached {
 				t.Errorf("token attached = %t; want %t (error: %v)", got, fixtureCase.Output.TokenAttached, err)
 			}
 
-			if got := validProfileName(fixtureCase.Input.Profile); got != fixtureCase.Output.ProfileAccepted {
-				t.Errorf("validProfileName(%q) = %t; want %t", fixtureCase.Input.Profile, got, fixtureCase.Output.ProfileAccepted)
-			}
 			ProfileFlag = fixtureCase.Input.Profile
 			credentialsPath, pathErr := DefaultCredentialsPath()
 			if got := pathErr == nil; got != fixtureCase.Output.ProfileAccepted {

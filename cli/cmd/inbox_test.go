@@ -1,12 +1,13 @@
 package cmd
 
 import (
-	"context"
+	"encoding/json"
 	"errors"
-	"net/url"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
-	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -14,76 +15,68 @@ import (
 	"github.com/tkadauke/syrus/cli/pkg/api"
 )
 
-type fakeInboxClient struct {
-	lists             map[string][]api.JobItem
-	details           map[string]api.JobDetail
-	listFilters       []url.Values
-	detailRequests    []string
-	approved          []string
-	approvedRevisions []int64
-	retried           []string
-}
-
-func (f *fakeInboxClient) ListJobs(_ context.Context, filters url.Values) (api.JobList, error) {
-	f.listFilters = append(f.listFilters, filters)
-	state := filters.Get("state")
-	return api.JobList{Count: len(f.lists[state]), Jobs: f.lists[state]}, nil
-}
-
-func (f *fakeInboxClient) GetJobDetail(_ context.Context, id string) (api.JobDetail, error) {
-	f.detailRequests = append(f.detailRequests, id)
-	return f.details[id], nil
-}
-
-func (f *fakeInboxClient) GetJobTranscript(context.Context, string) (api.JobTranscript, error) {
-	return api.JobTranscript{}, nil
-}
-
-func (f *fakeInboxClient) GetJobDiff(context.Context, string) (api.JobDiff, error) {
-	return api.JobDiff{}, nil
-}
-
-func (f *fakeInboxClient) ApproveJob(_ context.Context, id string, expectedRevision int64) error {
-	f.approved = append(f.approved, id)
-	f.approvedRevisions = append(f.approvedRevisions, expectedRevision)
-	return nil
-}
-
-func (f *fakeInboxClient) RunJobAction(_ context.Context, id string, action string) error {
-	if action == "run_again" {
-		f.retried = append(f.retried, id)
+func inboxClient(t *testing.T, handler http.HandlerFunc) *api.Client {
+	t.Helper()
+	if handler == nil {
+		handler = func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("unexpected inbox mutation: %s %s", r.Method, r.URL)
+			}
+			w.Write([]byte("{}"))
+		}
 	}
-	return nil
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return newTestAPIClient(t, server.URL)
+}
+
+func inboxActionClient(t *testing.T, path string, revision int64) (*api.Client, *atomic.Int32) {
+	t.Helper()
+	var actions atomic.Int32
+	client := inboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Write([]byte("{}"))
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != path {
+			t.Errorf("unexpected inbox action: %s %s", r.Method, r.URL)
+		}
+		if revision != 0 {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["expected_revision"] != float64(revision) {
+				t.Errorf("approval body = %v, want revision %d (error %v)", body, revision, err)
+			}
+		}
+		actions.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return client, &actions
 }
 
 func TestFetchInboxJobsScopesToRepoAndAttentionStates(t *testing.T) {
-	client := &fakeInboxClient{lists: map[string][]api.JobItem{
+	lists := map[string][]api.JobItem{
 		"implemented": {{ID: 1, State: "implemented", UpdatedAt: "2026-06-12T10:00:00Z"}},
 		"failed":      {{ID: 2, State: "failed", UpdatedAt: "2026-06-12T11:00:00Z"}},
-	}}
-
-	jobs, err := fetchInboxJobs(context.Background(), client, "tkadauke/myapp")
+	}
+	client := inboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+		filters := r.URL.Query()
+		jobs, ok := lists[filters.Get("state")]
+		if r.URL.Path != "/api/v1/app/jobs" || !ok || filters.Get("repo") != "tkadauke/myapp" {
+			t.Errorf("unexpected inbox scope: %s", r.URL)
+		}
+		json.NewEncoder(w).Encode(api.JobList{Count: len(jobs), Jobs: jobs})
+	})
+	jobs, err := fetchInboxJobs(t.Context(), client, "tkadauke/myapp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := []int64{jobs[0].ID, jobs[1].ID}; got[0] != 2 || got[1] != 1 {
-		t.Fatalf("jobs sorted by updated_at desc = %v", got)
-	}
-	if len(client.listFilters) != 2 {
-		t.Fatalf("ListJobs called %d times, want 2", len(client.listFilters))
-	}
-	for _, filters := range client.listFilters {
-		if filters.Get("repo") != "tkadauke/myapp" {
-			t.Fatalf("repo filter = %q", filters.Get("repo"))
-		}
-		if filters.Get("state") != "implemented" && filters.Get("state") != "failed" {
-			t.Fatalf("unexpected state filter %q", filters.Get("state"))
-		}
+	if len(jobs) != len(lists) || jobs[0].ID != 2 || jobs[1].ID != 1 {
+		t.Fatalf("expected both attention states newest first, got %v", jobs)
 	}
 }
 
 func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
-	client := &fakeInboxClient{lists: map[string][]api.JobItem{}}
+	client, approvals := inboxActionClient(t, "/api/v1/app/jobs/456/approve", 19)
 	model := newInboxModel(client, inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 456, EntityRevision: 19, State: "implemented", Title: "Add dark mode"}}
 
@@ -99,11 +92,8 @@ func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
-	if got := client.approved; len(got) != 1 || got[0] != "456" {
-		t.Fatalf("approved = %v", got)
-	}
-	if got := client.approvedRevisions; len(got) != 1 || got[0] != 19 {
-		t.Fatalf("approved revisions = %v", got)
+	if approvals.Load() != 1 {
+		t.Fatalf("expected one confirmed approval, got %d", approvals.Load())
 	}
 
 	updated, refreshCmd := model.Update(msg)
@@ -126,24 +116,33 @@ func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
 }
 
 func TestInboxApproveRefusesMissingCachedJob(t *testing.T) {
-	client := &fakeInboxClient{}
+	client, approvals := inboxActionClient(t, "/api/v1/app/jobs/456/approve", 19)
 	model := newInboxModel(client, inboxOptions{})
-	model.pendingID = 456
-	model.confirm = "approve"
+	model.jobs = []api.JobItem{{ID: 456, State: "implemented", EntityRevision: 19}}
+	model = pressKey(model, "a")
+	// Simulate eviction while the confirmation prompt is open.
+	model.jobs = []api.JobItem{{ID: 457, State: "implemented"}}
 
-	_, cmd := model.confirmAction()
+	pending, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if cmd == nil {
+		t.Fatal("confirmation did not check the stale job")
+	}
 	msg := cmd().(inboxActionMsg)
 
-	if msg.err == nil || !strings.Contains(msg.err.Error(), "no longer in the inbox") {
+	if msg.err == nil || msg.jobID != 456 || msg.kind != "approve" {
 		t.Fatalf("error = %v", msg.err)
 	}
-	if len(client.approved) != 0 {
-		t.Fatalf("approved = %v", client.approved)
+	updated, _ := pending.Update(msg)
+	if !strings.Contains(updated.View(), "no longer in the inbox") {
+		t.Fatalf("missing stale approval warning: %s", updated.View())
+	}
+	if approvals.Load() != 0 {
+		t.Fatalf("approved = %v", approvals.Load())
 	}
 }
 
 func TestInboxRefreshPreservesExistingOrderAndHandledRows(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{
 		{ID: 1, State: "implemented", Title: "First"},
 		{ID: 2, State: "failed", Title: "Second"},
@@ -180,7 +179,7 @@ func TestInboxRefreshPreservesExistingOrderAndHandledRows(t *testing.T) {
 }
 
 func TestInboxOpenPRMarksRowRead(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 5, State: "implemented", PRURL: "https://example.com/pr"}}
 
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
@@ -195,7 +194,7 @@ func TestInboxOpenPRMarksRowRead(t *testing.T) {
 }
 
 func TestInboxOpenSyrusMarksRowRead(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{appURL: "https://syrus.example.com"})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{appURL: "https://syrus.example.com"})
 	model.jobs = []api.JobItem{{ID: 5, State: "implemented"}}
 
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
@@ -213,7 +212,7 @@ func TestInboxOpenSyrusMarksRowRead(t *testing.T) {
 }
 
 func TestInboxSuccessfulReadActionsMarkRowsRead(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 9, State: "implemented"}, {ID: 10, State: "implemented"}}
 
 	updated, _ := model.Update(inboxActionMsg{jobID: 9, kind: "checkout", read: true})
@@ -230,7 +229,7 @@ func TestInboxSuccessfulReadActionsMarkRowsRead(t *testing.T) {
 }
 
 func TestInboxUsesAvailableTerminalWidth(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{{
 		ID:    12,
 		State: "implemented",
@@ -250,7 +249,7 @@ func TestInboxUsesAvailableTerminalWidth(t *testing.T) {
 }
 
 func TestInboxOpenDetailShowsLoadingBeforeFetchCompletes(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 12, State: "implemented", Title: "Summarize me"}}
 
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -268,9 +267,13 @@ func TestInboxOpenDetailShowsLoadingBeforeFetchCompletes(t *testing.T) {
 }
 
 func TestInboxFetchesDetailWhenSelectionChangesWithPanelOpen(t *testing.T) {
-	client := &fakeInboxClient{details: map[string]api.JobDetail{
-		"2": {Summary: &api.JobSummary{Text: "Second job summary"}},
-	}}
+	client := inboxClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/app/jobs/2" {
+			json.NewEncoder(w).Encode(api.JobDetail{Summary: &api.JobSummary{Text: "Second job summary"}})
+			return
+		}
+		w.Write([]byte("{}"))
+	})
 	model := newInboxModel(client, inboxOptions{})
 	model.jobs = []api.JobItem{
 		{ID: 1, State: "implemented", Title: "First"},
@@ -296,16 +299,13 @@ func TestInboxFetchesDetailWhenSelectionChangesWithPanelOpen(t *testing.T) {
 	updated, _ = model.Update(msg)
 	model = updated.(inboxModel)
 
-	if !reflect.DeepEqual(client.detailRequests, []string{"2"}) {
-		t.Fatalf("detail requests = %v", client.detailRequests)
-	}
 	if !strings.Contains(model.View(), "Second job summary") {
 		t.Fatalf("view does not show fetched detail:\n%s", model.View())
 	}
 }
 
 func TestInboxRetryOnlyAppliesToFailedJobs(t *testing.T) {
-	client := &fakeInboxClient{}
+	client, retries := inboxActionClient(t, "/api/v1/app/jobs/8/run_again", 0)
 	model := newInboxModel(client, inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 7, State: "implemented"}, {ID: 8, State: "failed"}}
 
@@ -327,7 +327,7 @@ func TestInboxRetryOnlyAppliesToFailedJobs(t *testing.T) {
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
-	if got := client.retried; len(got) != 1 || got[0] != strconv.Itoa(8) {
+	if got := retries.Load(); got != 1 {
 		t.Fatalf("retried = %v", got)
 	}
 	updated, _ = model.Update(msg)
@@ -338,7 +338,7 @@ func TestInboxRetryOnlyAppliesToFailedJobs(t *testing.T) {
 }
 
 func TestInboxActionErrorKeepsRow(t *testing.T) {
-	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
+	model := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	model.jobs = []api.JobItem{{ID: 9, State: "implemented"}}
 
 	updated, _ := model.Update(inboxActionMsg{jobID: 9, kind: "approve", handled: true, err: errors.New("nope")})
@@ -405,8 +405,9 @@ func TestPagerCommandLine(t *testing.T) {
 	}
 }
 
-func filterTestModel() inboxModel {
-	m := newInboxModel(&fakeInboxClient{details: map[string]api.JobDetail{}}, inboxOptions{})
+func filterTestModel(t *testing.T) inboxModel {
+	t.Helper()
+	m := newInboxModel(inboxClient(t, nil), inboxOptions{})
 	m.jobs = []api.JobItem{
 		{ID: 1, Title: "one", State: "implemented"},
 		{ID: 2, Title: "two", State: "failed"},
@@ -421,7 +422,7 @@ func pressKey(m inboxModel, key string) inboxModel {
 }
 
 func TestInboxFilterCyclesAndLabelsHeader(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	if !strings.Contains(m.View(), "filter: all") || !strings.Contains(m.View(), "3 jobs") {
 		t.Fatalf("unfiltered view missing label:\n%s", m.View())
 	}
@@ -442,7 +443,7 @@ func TestInboxFilterCyclesAndLabelsHeader(t *testing.T) {
 }
 
 func TestInboxFilterKeepsSelectionWhenStillVisible(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	m.cursor = 2 // JOB-3
 	m = pressKey(m, "f")
 	if job, _ := m.selectedJob(); job.ID != 3 || m.cursor != 1 {
@@ -455,7 +456,7 @@ func TestInboxFilterKeepsSelectionWhenStillVisible(t *testing.T) {
 }
 
 func TestInboxFilterEmptyStateAndNavigation(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	m.jobs = []api.JobItem{{ID: 1, Title: "one", State: "implemented"}}
 	m = pressKey(m, "f")
 	m = pressKey(m, "f")
@@ -479,7 +480,7 @@ func TestInboxFilterEmptyStateAndNavigation(t *testing.T) {
 }
 
 func TestInboxFilterSurvivesRefreshAndKeepsSelection(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	m = pressKey(m, "f")
 	m = pressKey(m, "j") // JOB-3
 	next, _ := m.Update(inboxRefreshMsg{jobs: []api.JobItem{
@@ -501,7 +502,7 @@ func TestInboxFilterSurvivesRefreshAndKeepsSelection(t *testing.T) {
 }
 
 func TestInboxFilterDetailAndHandledState(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	m = pressKey(m, "f")
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(inboxModel)
@@ -518,7 +519,7 @@ func TestInboxFilterDetailAndHandledState(t *testing.T) {
 }
 
 func TestInboxFilterHelpAndNarrowWidth(t *testing.T) {
-	m := filterTestModel()
+	m := filterTestModel(t)
 	m = pressKey(m, "?")
 	if !strings.Contains(m.View(), "f cycle filter") {
 		t.Fatalf("help missing filter docs")
