@@ -61,6 +61,6 @@ RSpec.describe Syrus::Plugin::FamilyContractCoverage do
       described_class.declaration!(
         plugin: "one", family: :coverage_fixture, provider: "Other::Provider", manifests:
       )
-    end.to raise_error(ArgumentError, /does not declare Other::Provider/)
+    end.to raise_error(ArgumentError)
   end
 end

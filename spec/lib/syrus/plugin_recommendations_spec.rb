@@ -1,16 +1,23 @@
 require "rails_helper"
 
 RSpec.describe Syrus::PluginRecommendations do
-  let(:signals) { instance_double(Syrus::PluginSignals) }
+  let(:signals) { Syrus::PluginSignals.new }
 
   # Deliberately not the real plugin names. `register` replaces by name, so
   # registering "python" here would overwrite the block the Python manifest
   # installed at boot, and only a full app reload would put it back.
   after { %w[spec_alpha spec_beta].each { |name| described_class.deregister(name) } }
 
+  def manifest(name, enabled:)
+    Syrus::Plugin::Manifest.new(
+      name:, version: "1", provides: {}, metadata: {}, enabled:,
+      default_enabled: false, disableable: true, experimental: false, requires_syrus: nil
+    )
+  end
+
   def disabled_plugin(name)
     allow(Syrus::PluginRegistry).to receive(:all_plugins)
-      .and_return([ instance_double(Syrus::Plugin::Manifest, name: name, enabled?: false) ])
+      .and_return([ manifest(name, enabled: false) ])
   end
 
   it "recommends a disabled plugin whose signal fires, citing the evidence" do
@@ -26,7 +33,7 @@ RSpec.describe Syrus::PluginRecommendations do
 
   it "never recommends a plugin that is already enabled" do
     allow(Syrus::PluginRegistry).to receive(:all_plugins)
-      .and_return([ instance_double(Syrus::Plugin::Manifest, name: "spec_alpha", enabled?: true) ])
+      .and_return([ manifest("spec_alpha", enabled: true) ])
     described_class.register(plugin: "spec_alpha", reason: "r", block: ->(_s) { %w[a/b] })
 
     expect(described_class.call(signals: signals)).to be_empty
@@ -48,8 +55,8 @@ RSpec.describe Syrus::PluginRecommendations do
 
   it "keeps a raising signal from costing the other plugins their recommendation" do
     allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([
-      instance_double(Syrus::Plugin::Manifest, name: "spec_alpha", enabled?: false),
-      instance_double(Syrus::Plugin::Manifest, name: "spec_beta", enabled?: false)
+      manifest("spec_alpha", enabled: false),
+      manifest("spec_beta", enabled: false)
     ])
     described_class.register(plugin: "spec_alpha", reason: "r", block: ->(_s) { raise "boom" })
     described_class.register(plugin: "spec_beta", reason: "r", block: ->(_s) { 3 })
@@ -72,7 +79,7 @@ RSpec.describe Syrus::PluginRecommendations do
 
     it "recommends Syrus Dev when this instance has an active Syrus repository" do
       allow(Syrus::PluginRegistry).to receive(:all_plugins)
-        .and_return([ instance_double(Syrus::Plugin::Manifest, name: "syrus_dev", enabled?: false) ])
+        .and_return([ manifest("syrus_dev", enabled: false) ])
       allow(signals).to receive(:syrus_repositories).and_return([ "tkadauke/syrus" ])
 
       recommendation = described_class.call(signals: signals).sole

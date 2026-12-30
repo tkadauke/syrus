@@ -63,6 +63,7 @@ RSpec.describe Syrus::Plugin::ReviewContributions, :reset_plugin_registry do
       include Syrus::Plugin::ReviewGate
       def self.review_gates = raise("broken gate operation")
     end
+    allow(described_class).to receive(:contributions).and_call_original
     allow(described_class).to receive(:contributions).with(:review_gates).and_return([ failing ])
 
     expect(Workflows::ReviewGateRegistry.ordered(:after_agent).map(&:key)).not_to include("broken")

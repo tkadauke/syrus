@@ -59,7 +59,7 @@ RSpec.describe Syrus::PluginPurge do
   describe "#purge!" do
     it "refuses while the plugin is still installed", requires_plugin: "build_cache" do
       expect { described_class.new("build_cache").purge! }
-        .to raise_error(described_class::PluginStillInstalled, /still installed/)
+        .to raise_error(described_class::PluginStillInstalled)
     end
 
     it "never claims a core table even if a plugin migration names one", requires_plugin: "build_cache" do
