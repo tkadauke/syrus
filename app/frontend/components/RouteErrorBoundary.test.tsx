@@ -3,28 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Link, MemoryRouter, Route, Routes, useParams } from "react-router-dom"
 import { LocationKeyedRouteErrorBoundary, RouteErrorBoundary } from "./RouteErrorBoundary"
 
-vi.mock("../api/bugReports", () => ({
-  createBugReport: vi.fn()
-}))
-vi.mock("../api/eventActions", () => ({
-  fileEventJob: vi.fn()
-}))
-vi.mock("../api/browserErrors", () => ({
-  buildBrowserErrorPayload: vi.fn((error: Error, options: Record<string, unknown>) => ({
-    message: error.message,
-    fingerprint: options.fingerprint,
-    metadata: { boundary: options.boundary }
-  })),
-  recordBrowserError: vi.fn()
-}))
-
-import { createBugReport } from "../api/bugReports"
-import { recordBrowserError } from "../api/browserErrors"
-import { fileEventJob } from "../api/eventActions"
-
-const mockCreateBugReport = createBugReport as ReturnType<typeof vi.fn> & typeof createBugReport
-const mockRecordBrowserError = recordBrowserError as ReturnType<typeof vi.fn> & typeof recordBrowserError
-const mockFileEventJob = fileEventJob as ReturnType<typeof vi.fn> & typeof fileEventJob
+import { jsonResponse } from "../testSupport"
 
 function Bomb({ shouldThrow }: { shouldThrow: boolean }) {
   if (shouldThrow) throw new Error("Test explosion")
@@ -38,12 +17,29 @@ function ParamRoute() {
 }
 
 describe("RouteErrorBoundary", () => {
+  let browserErrors: unknown[]
+  let filedJobs: unknown[]
+  let jobId: number | null
+
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(console, "error").mockImplementation(() => {})
     sessionStorage.clear()
-    mockRecordBrowserError.mockResolvedValue({ id: 123, fingerprint: "fp" })
-    mockFileEventJob.mockResolvedValue({ message: "Job filed.", job_id: 42 })
+    jobId = 42
+    browserErrors = []
+    filedJobs = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/browser_errors" && init?.method === "POST") {
+        browserErrors.push(JSON.parse(String(init.body)).browser_error)
+        return jsonResponse({ id: 123, fingerprint: "fp" })
+      }
+      if (url === "/api/v1/app/event_actions/file_job" && init?.method === "POST") {
+        filedJobs.push(JSON.parse(String(init.body)))
+        if (!jobId) throw new TypeError("Network error")
+        return jsonResponse({ message: "Job filed.", job_id: jobId })
+      }
+      return jsonResponse({})
+    })
   })
 
   afterEach(() => {
@@ -81,10 +77,10 @@ describe("RouteErrorBoundary", () => {
       </RouteErrorBoundary>
     )
 
-    await waitFor(() => expect(mockRecordBrowserError).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(browserErrors[0]).toMatchObject({
       message: "Test explosion",
       metadata: { boundary: "route" }
-    })))
+    }))
     expect(await screen.findByRole("link", { name: "Browser error #123 captured" })).toHaveAttribute("href", "/admin/browser_errors?id=123&revision_scope=all")
   })
 
@@ -125,9 +121,9 @@ describe("RouteErrorBoundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send error report" }))
 
     await waitFor(() =>
-      expect(mockFileEventJob).toHaveBeenCalledWith({ event_type: "browser_error", event_id: 123 })
+      expect(filedJobs).toContainEqual({ event_type: "browser_error", event_id: 123 })
     )
-    expect(mockCreateBugReport).not.toHaveBeenCalled()
+    expect(window.fetch).not.toHaveBeenCalledWith("/api/v1/app/bug_reports", expect.anything())
   })
 
   it("shows 'Reported as JOB-42' and stores fingerprint in sessionStorage on success", async () => {
@@ -145,11 +141,12 @@ describe("RouteErrorBoundary", () => {
 
     const stored = JSON.parse(sessionStorage.getItem("syrus_reported_errors") ?? "[]") as string[]
     expect(stored).toHaveLength(1)
-    expect(stored[0]).toBeTypeOf("string")
+    expect(browserErrors[0]).toMatchObject({ fingerprint: stored[0] })
+    expect(stored[0]).toEqual(expect.any(String))
   })
 
   it("shows 'Could not send report' on API error", async () => {
-    mockFileEventJob.mockRejectedValue(new Error("Network error"))
+    jobId = null
 
     render(
       <RouteErrorBoundary>
@@ -167,7 +164,7 @@ describe("RouteErrorBoundary", () => {
   })
 
   it("does not show the report button when fingerprint is already in sessionStorage", async () => {
-    mockFileEventJob.mockResolvedValue({ message: "Job filed.", job_id: 99 })
+    jobId = 99
 
     // First render: report successfully so fingerprint is stored
     const { unmount } = render(

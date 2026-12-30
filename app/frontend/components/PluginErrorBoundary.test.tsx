@@ -1,14 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { lazy, Suspense, useState } from "react"
 import { vi } from "vitest"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-vi.mock("../api/browserErrors", () => ({
-  buildBrowserErrorPayload: vi.fn((_error, options) => options),
-  recordBrowserError: vi.fn().mockResolvedValue({ id: 1 })
-}))
-
-import { recordBrowserError } from "../api/browserErrors"
+import { jsonResponse } from "../testSupport"
 import { PluginErrorBoundary, PluginRenderBoundary } from "./PluginErrorBoundary"
 
 const Throw = () => {
@@ -16,6 +11,14 @@ const Throw = () => {
 }
 
 describe("PluginErrorBoundary", () => {
+  beforeEach(() => {
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ id: 1 }))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
   it("isolates render errors and reports the plugin name", async () => {
     render(
       <PluginErrorBoundary pluginName="weather">
@@ -23,7 +26,10 @@ describe("PluginErrorBoundary", () => {
       </PluginErrorBoundary>
     )
     expect(screen.getByRole("alert")).toHaveTextContent("weather")
-    await waitFor(() => expect(recordBrowserError).toHaveBeenCalledWith(expect.objectContaining({ boundary: "plugin:weather" })))
+    await waitFor(() => {
+      const request = vi.mocked(window.fetch).mock.calls.find(([url, init]) => url === "/api/v1/app/browser_errors" && init?.method === "POST")
+      expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ browser_error: { metadata: { boundary: "plugin:weather" } } })
+    })
   })
 
   // Regression: a suspending plugin component had no Suspense boundary of its
@@ -67,7 +73,6 @@ describe("PluginErrorBoundary", () => {
     )
     fireEvent.click(screen.getByRole("button"))
     expect(reload).toHaveBeenCalled()
-    vi.unstubAllGlobals()
   })
 
   it("preserves rendered plugin state across parent rerenders", () => {

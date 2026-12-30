@@ -2,15 +2,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useState } from "react"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DashboardPayload, DashboardSmartFolder } from "../api/dashboard"
-import * as smartFoldersApi from "../api/smartFolders"
+import { jsonResponse } from "../testSupport"
 import { DashboardSmartFolderNav } from "./DashboardSmartFolderNav"
 
-vi.mock("../api/smartFolders", () => ({
-  deleteSmartFolder: vi.fn(),
-  updateSmartFolder: vi.fn()
-}))
+function trackFolderWrites() {
+  const updates = new Map<number, { name: string; position: number }>()
+  const deletions: number[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const match = String(input).match(/^\/api\/v1\/app\/smart_folders\/(\d+)$/)
+    if (match && init?.method === "PATCH") updates.set(Number(match[1]), JSON.parse(String(init.body)).smart_folder)
+    if (match && init?.method === "DELETE") deletions.push(Number(match[1]))
+    return jsonResponse({})
+  })
+  return { updates, deletions }
+}
 
 function renderNav(folders: DashboardSmartFolder[], options: { payload?: Partial<DashboardPayload>; search?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -112,13 +119,13 @@ const changedFilter = {
 }
 
 function showFolderActions(name = "Saved work", count = 3) {
-  fireEvent.mouseEnter(screen.getByRole("link", { name: `${name} ${count}` }).parentElement!)
+  fireEvent.mouseEnter(screen.getByRole("link", { name: `${name} ${count}` }))
 }
 
 function dragSavedFolder(sourceName: string, targetName: string) {
   const savedNav = screen.getByRole("navigation", { name: "Saved smart folders" })
-  const source = within(savedNav).getByRole("link", { name: `${sourceName} 0` }).parentElement!
-  const target = within(savedNav).getByRole("link", { name: `${targetName} 0` }).parentElement!
+  const source = within(savedNav).getByRole("link", { name: `${sourceName} 0` })
+  const target = within(savedNav).getByRole("link", { name: `${targetName} 0` })
   const dataTransfer = { dropEffect: "", effectAllowed: "", setData: vi.fn(), getData: vi.fn() }
 
   fireEvent.dragStart(source, { dataTransfer })
@@ -135,10 +142,11 @@ function savedFolderLabels() {
 }
 
 describe("DashboardSmartFolderNav", () => {
+  let writes: ReturnType<typeof trackFolderWrites>
   beforeEach(() => {
-    vi.mocked(smartFoldersApi.updateSmartFolder).mockResolvedValue({} as never)
-    vi.mocked(smartFoldersApi.deleteSmartFolder).mockResolvedValue({} as never)
+    writes = trackFolderWrites()
   })
+  afterEach(() => vi.restoreAllMocks())
 
   it("renames a user-defined folder on Enter", async () => {
     renderNav([folder({})])
@@ -150,7 +158,7 @@ describe("DashboardSmartFolderNav", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Rename Saved work" }), { key: "Enter" })
 
     await waitFor(() => {
-      expect(smartFoldersApi.updateSmartFolder).toHaveBeenCalledWith(101, { name: "Renamed work", position: 4 })
+      expect(writes.updates.get(101)).toMatchObject({ name: "Renamed work", position: 4 })
     })
   })
 
@@ -163,7 +171,7 @@ describe("DashboardSmartFolderNav", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Rename Saved work" }), { target: { value: "Renamed work" } })
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Rename Saved work" }), { key: "Escape" })
 
-    expect(smartFoldersApi.updateSmartFolder).not.toHaveBeenCalled()
+    expect(writes.updates.has(101)).toBe(false)
     expect(screen.queryByRole("textbox", { name: "Rename Saved work" })).not.toBeInTheDocument()
     expect(screen.getByText("Saved work")).toBeInTheDocument()
   })
@@ -175,12 +183,12 @@ describe("DashboardSmartFolderNav", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Saved work" }))
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
 
-    expect(smartFoldersApi.deleteSmartFolder).not.toHaveBeenCalled()
+    expect(writes.deletions).not.toContain(101)
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Confirm delete" }))
 
     await waitFor(() => {
-      expect(smartFoldersApi.deleteSmartFolder).toHaveBeenCalledWith(101)
+      expect(writes.deletions).toContain(101)
     })
   })
 
@@ -257,10 +265,9 @@ describe("DashboardSmartFolderNav", () => {
     fireEvent.drop(target)
 
     await waitFor(() => {
-      expect(smartFoldersApi.updateSmartFolder).toHaveBeenCalledTimes(3)
-      expect(smartFoldersApi.updateSmartFolder).toHaveBeenNthCalledWith(1, 2, { name: "Blocked", position: 0 })
-      expect(smartFoldersApi.updateSmartFolder).toHaveBeenNthCalledWith(2, 3, { name: "Landing", position: 1 })
-      expect(smartFoldersApi.updateSmartFolder).toHaveBeenNthCalledWith(3, 1, { name: "Review", position: 2 })
+      expect(writes.updates.get(2)).toMatchObject({ name: "Blocked", position: 0 })
+      expect(writes.updates.get(3)).toMatchObject({ name: "Landing", position: 1 })
+      expect(writes.updates.get(1)).toMatchObject({ name: "Review", position: 2 })
     })
   })
 

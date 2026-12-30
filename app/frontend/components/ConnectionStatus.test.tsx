@@ -31,11 +31,11 @@ describe("ConnectionStatusButton", () => {
     const button = screen.getByRole("button", { name: "Reconnecting" })
     fireEvent.click(button)
 
-    const dialog = screen.getByText("Live updates are paused while Syrus reconnects. Chat views may use fallback polling.").closest("div")
-    expect(dialog).not.toBeNull()
+    expect(screen.getByText("Live updates are paused while Syrus reconnects. Chat views may use fallback polling.")).toBeVisible()
     expect(screen.getByRole("heading", { name: "Reconnecting" })).toBeInTheDocument()
-    expect(screen.getByText("Recent events")).toBeInTheDocument()
-    expect(screen.getAllByText("Reconnecting")).toHaveLength(2)
+    const eventsHeading = screen.getByRole("heading", { name: "Recent events" })
+    const recent = screen.getAllByText("Reconnecting").find((item) => eventsHeading.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(recent).toBeVisible()
     expect(screen.getByText("Disconnected")).toBeInTheDocument()
   })
 

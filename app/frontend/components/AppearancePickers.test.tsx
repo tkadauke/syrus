@@ -7,6 +7,9 @@ import {
   ACCENT_COLORS,
   ACCENT_FAMILIES,
   DEFAULT_AGENT_ORDER,
+  HUE_COLUMNS,
+  PICKER_TONES,
+  RAMP_STEPS,
   THEME_COLORS,
   accentDark,
   accentRamp,
@@ -22,11 +25,24 @@ import {
 } from "../lib/appearance"
 
 describe("appearance helpers", () => {
-  it("loads the six-family, 72-color accent library", () => {
-    expect(ACCENT_FAMILIES).toHaveLength(6)
-    expect(ACCENT_COLORS).toHaveLength(72)
-    expect(new Set(ACCENT_COLORS.map((color) => color.name))).toHaveLength(72)
-    expect(DEFAULT_AGENT_ORDER).toEqual(["#0090FF", "#F5A524", "#9B1C31", "#2B3A9E", "#6E56CF", "#C07C5A", "#8E7BA8", "#A16207"])
+  it("provides a complete palette for every picker tone and unique names for all accents", () => {
+    const families = ACCENT_FAMILIES.map(({ id }) => id)
+    expect(families).toEqual(expect.arrayContaining([...PICKER_TONES, "earth"]))
+    for (const family of ACCENT_FAMILIES) {
+      expect(family.colors, family.name).toHaveLength(HUE_COLUMNS.length)
+      for (const color of family.colors) {
+        expect(color.hex, color.name).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(ACCENT_COLORS).toContainEqual(color)
+      }
+    }
+    expect(new Set(ACCENT_COLORS.map((color) => color.name)).size).toBe(ACCENT_COLORS.length)
+    expect(new Set(DEFAULT_AGENT_ORDER).size).toBe(DEFAULT_AGENT_ORDER.length)
+    const used: string[] = []
+    for (const hex of DEFAULT_AGENT_ORDER) {
+      expect(defaultAccentSelection(used).accentHex).toBe(hex)
+      used.push(hex)
+    }
+    expect(defaultAccentSelection(used).accentHex).toBe(DEFAULT_AGENT_ORDER[0])
   })
 
   it("keeps shared accent and theme names on one hex", () => {
@@ -42,8 +58,9 @@ describe("appearance helpers", () => {
     expect(onColor("#2B3A9E")).toBe("#FFFFFF")
     expect(onColor("#DCD1FA")).toBe("#141414")
     expect(luminance("#000000")).toBe(0)
-    expect(Object.keys(accentRamp("#0090FF"))).toHaveLength(9)
-    expect(accentRamp("#0090FF").solid).toBe("#0090FF")
+    const ramp = accentRamp("#0090FF")
+    for (const [step] of RAMP_STEPS) expect(ramp[step], step).toMatch(/^#[0-9A-F]{6}$/)
+    expect(ramp.solid).toBe("#0090FF")
     expect(accentDark("#0090FF")).toEqual(
       expect.objectContaining({ tint: expect.stringMatching(/^#[0-9A-F]{6}$/), ink: expect.stringMatching(/^#[0-9A-F]{6}$/) })
     )
@@ -165,10 +182,10 @@ describe("appearance helpers", () => {
   })
 
   it("renders in explicit light and dark preview modes", () => {
-    const { container, rerender } = render(<ColorPicker mode="light" onChange={vi.fn()} value="#0090FF" />)
-    expect(container.querySelector("section")).not.toHaveClass("dark")
+    const { rerender } = render(<ColorPicker mode="light" onChange={vi.fn()} value="#0090FF" />)
+    expect(screen.getByRole("region")).not.toHaveClass("dark")
     rerender(<ColorPicker mode="dark" onChange={vi.fn()} value="#0090FF" />)
-    expect(container.querySelector("section")).toHaveClass("dark")
+    expect(screen.getByRole("region")).toHaveClass("dark")
   })
 
   it("selects bundled avatars", () => {
@@ -180,11 +197,12 @@ describe("appearance helpers", () => {
   })
 
   it("prefers an uploaded image, then a bundled avatar, then accent initials", () => {
-    const { container, rerender } = render(<Avatar accentHex="#0090FF" avatarKey="orbit" avatarUrl="/uploaded.png" name="Ada Lovelace" />)
-    expect(container.querySelector("img")).toHaveAttribute("src", "/uploaded.png")
+    const { rerender } = render(<Avatar accentHex="#0090FF" avatarKey="orbit" avatarUrl="/uploaded.png" name="Ada Lovelace" />)
+    expect(screen.getByAltText("")).toHaveAttribute("src", "/uploaded.png")
     rerender(<Avatar accentHex="#0090FF" avatarKey="orbit" avatarUrl={null} name="Ada Lovelace" />)
-    expect(container.querySelector("img")).toHaveAttribute("src", "/bundled-avatars/orbit.svg")
+    expect(screen.getByAltText("")).toHaveAttribute("src", "/bundled-avatars/orbit.svg")
     rerender(<Avatar accentHex="#0090FF" avatarKey={null} avatarUrl={null} name="Ada Lovelace" />)
+    expect(screen.queryByAltText("")).not.toBeInTheDocument()
     expect(screen.getByText("AL")).toHaveStyle({ backgroundColor: "#0090FF", color: "#141414" })
     expect(screen.getByText("AL").getAttribute("style")).toContain("--agent-tint")
   })
