@@ -16,7 +16,7 @@ RSpec.describe Steps::UnlandRevert do
       agent_provider: workflow.agent_provider, state: "running")
   end
   let(:path) { Pathname.new(Dir.mktmpdir("unland-revert")) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: true, path: path, base_ref: "origin/main") }
+  let(:workspace) { prepared_step_workspace(workflow, setup: true, path: path, base_ref: "origin/main") }
   let(:git) { instance_double(GitRunner) }
   subject(:handler) { described_class.new(run) }
 
@@ -73,7 +73,8 @@ RSpec.describe Steps::UnlandRevert do
   it "fails when the default branch moved before construction" do
     allow(git).to receive(:run).with("rev-parse", "origin/main^{commit}", chdir: path.to_s).and_return("new-base\n")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /default branch moved/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(git).not_to have_received(:run).with("revert", any_args)
   end
 
   it "does not route a non-conflict git failure to the agent" do
@@ -81,7 +82,9 @@ RSpec.describe Steps::UnlandRevert do
       "revert", "--no-commit", "third", "second", "first", chdir: path.to_s
     ).and_raise(GitRunner::GitError.new([ "revert" ], 1, "empty"))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /without a resolvable conflict/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.cause).to have_attributes(command: [ "revert" ], exit_status: 1)
+    end
     expect(workflow.reload.artifact("unland_conflict")).to be_nil
   end
 end

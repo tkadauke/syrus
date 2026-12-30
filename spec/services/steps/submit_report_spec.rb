@@ -26,7 +26,7 @@ RSpec.describe Steps::SubmitReport do
   let(:handler) { described_class.new(run) }
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"))
+    fake_ws = prepared_step_workspace(workflow, setup: true, path: Pathname.new("/tmp/workspace"))
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
 
@@ -41,11 +41,12 @@ RSpec.describe Steps::SubmitReport do
     investigate_run.destroy!
 
     expect(handler).not_to receive(:run_agent)
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no completed investigate run/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(run.reload.prompt).to be_blank
   end
 
   it "sets the submit-report prompt, invokes the agent with a short turn budget, and verifies the artifact" do
-    expect(handler).to receive(:run_agent) do |prompt:, max_turns:, required_mcp_tools:|
+    expect(handler).to receive(:run_agent) do |prompt:, max_turns:, required_mcp_tools:, **|
       expect(prompt).to include("submit_report")
       expect(max_turns).to eq(described_class::SUBMIT_REPORT_TURN_BUDGET)
       expect(required_mcp_tools).to eq(%w[submit_report])
@@ -60,12 +61,19 @@ RSpec.describe Steps::SubmitReport do
   it "raises StepFailed when the agent does not call submit_report" do
     allow(handler).to receive(:run_agent)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /didn't call submit_report/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("missing_required_tool_call")
+      expect(error.evidence).to include(tool: "submit_report")
+    end
   end
 
   it "resumes from the investigate step's session" do
     ProviderSession.create!(resumable: investigate_run, session_id: "sess-123", transcript_jsonl: "x")
 
-    expect(handler.send(:parent_session_id)).to eq("sess-123")
+    allow_any_instance_of(AgentProviders.for(run.agent_provider.presence || workflow.agent_provider)).to receive(:invoke) do |_, resume_session_id:, **|
+      throw :session, resume_session_id
+    end
+
+    expect { handler.call }.to throw_symbol(:session, "sess-123")
   end
 end

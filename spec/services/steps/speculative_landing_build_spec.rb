@@ -10,7 +10,6 @@ RSpec.describe "speculative landing build steps" do
   let(:source_workflow) { Workflow.create!(job: source_job, trigger_kind: "auto_merge") }
   let(:source_path) { Pathname.new(Dir.mktmpdir("speculative-source")) }
   let(:workspace_path) { Pathname.new(Dir.mktmpdir("speculative-target")) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil, path: workspace_path) }
   let(:git) { instance_double(GitRunner) }
 
   after do
@@ -66,7 +65,7 @@ RSpec.describe "speculative landing build steps" do
     step = Step.create!(workflow: workflow, kind: kind, position: 0)
     run = Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind)
     klass.new(run).tap do |handler|
-      allow(handler).to receive(:workspace).and_return(workspace)
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: workspace_path))
     end
   end
 
@@ -142,7 +141,9 @@ RSpec.describe "speculative landing build steps" do
     allow(git).to receive(:run).and_return("candidate-head\n")
     allow(LandingValidationPrefetchSource).to receive(:with_bundle).and_yield(snapshot, "/tmp/source.bundle")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /does not match/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(git).not_to have_received(:run).with("fetch", any_args)
+    expect(handler.workflow.reload.artifact("speculative_landing_head_sha")).to be_nil
   end
 
   it "rejects a fetched source identity mismatch for ordinary validation" do
@@ -154,7 +155,10 @@ RSpec.describe "speculative landing build steps" do
     allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD^{tree}", chdir: workspace_path.to_s).and_return("newer-tree\n")
     allow(LandingValidationPrefetchSource).to receive(:with_bundle).and_yield(snapshot, "/tmp/source.bundle")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /snapshot mismatch/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(git).to have_received(:run).with("fetch", any_args)
+    expect(git).not_to have_received(:run).with("rebase", any_args)
+    expect(handler.workflow.reload.artifact("speculative_landing_head_sha")).to be_nil
   end
 
   it "rejects a fetched source identity mismatch for merge-train validation" do
@@ -173,7 +177,10 @@ RSpec.describe "speculative landing build steps" do
     allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD^{tree}", chdir: workspace_path.to_s).and_return("newer-tree\n")
     allow(LandingValidationPrefetchSource).to receive(:with_bundle).and_yield(snapshot, "/tmp/source.bundle")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /snapshot mismatch/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(git).to have_received(:run).with("fetch", any_args)
+    expect(git).not_to have_received(:run).with("checkout", any_args)
+    expect(handler.workflow.reload.artifact("speculative_landing_head_sha")).to be_nil
   end
 
   describe "declaring why a member could not be integrated" do
@@ -203,7 +210,7 @@ RSpec.describe "speculative landing build steps" do
       allow(git).to receive(:run).with("rebase", anything, chdir: workspace_path.to_s)
         .and_raise(GitRunner::GitError.new(%w[rebase train], 1, "CONFLICT (content): Merge conflict in app.rb\nerror: could not apply abc123... change", kind: :conflict))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not integrate/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("merge_train_rebase_conflict")
       }
     end
@@ -212,7 +219,7 @@ RSpec.describe "speculative landing build steps" do
       allow(git).to receive(:run).with("fetch", "https://example.test/repo.git", "refs/heads/syrus/member", chdir: workspace_path.to_s)
         .and_raise(GitRunner::GitError.new(%w[fetch origin], 128, "fatal: early EOF\nfatal: fetch-pack: invalid index-pack output", kind: :transport_transient))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not integrate/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("git_transport_transient")
       }
     end

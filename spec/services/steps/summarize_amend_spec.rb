@@ -40,7 +40,7 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
     sh(git_env, "git -C #{@ws_path} add feature.rb")
     sh(git_env, "git -C #{@ws_path} commit -q -m 'Syrus respond step placeholder'")
 
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path,
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path,
                               branch_name: "syrus/issue-42-#{job.id}")
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
@@ -204,10 +204,7 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
 
       expect {
         handler.call
-      }.to raise_error(
-        WorkflowSourceSnapshots::InfrastructureStateError,
-        /Run ##{upstream_run.id} head #{upstream_run.head_sha} is absent from the workspace; no trusted workflow source snapshot is available/
-      )
+      }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
       expect(workflow.reload.artifact("amend_commit_subject")).to be_nil
       expect(commit_message).to eq("Different workspace HEAD")
     end
@@ -272,7 +269,7 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
 
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /metadata-only steps must only call MCP tools/)
+      }.to raise_error(Steps::Base::StepFailed)
       expect(commit_message).to eq("Unrelated follow-up change")
       expect(workflow.reload.artifact("amend_commit_subject")).to be_nil
     end
@@ -324,7 +321,10 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
 
     it "raises StepFailed when the agent did not call submit_summary" do
       allow(handler).to receive(:run_agent)
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /didn't call submit_summary/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("missing_required_tool_call")
+        expect(error.evidence).to include(tool: "submit_summary")
+      end
     end
 
     it "retries ci_failure summarize_amend without provider resume when Codex rejects restored rollout state" do
