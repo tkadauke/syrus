@@ -26,7 +26,10 @@ RSpec.describe VideoWalkthroughs::Prompts::Analysis do
         :timestamp, :title, :description, :severity, :surface,
         :transcript_evidence, :visual_evidence, :user_flagged, :needs_closer_look
       )
-      expect(issue.dig(:properties, :severity, :enum)).to include("low", "medium", "high")
+      severities = issue.dig(:properties, :severity, :enum)
+      expect(severities).to include("low", "medium", "high")
+      unranked = severities - VideoWalkthroughs::Prompts::Report::SEVERITY_ORDER
+      expect(unranked).to be_empty, "Report has no sort order for schema severities #{unranked.inspect}"
       expect(issue.dig(:properties, :user_flagged, :type)).to eq("boolean")
       expect(issue.dig(:properties, :needs_closer_look, :type)).to eq("boolean")
       expect(issue[:required]).to include("title", "description", "severity")
