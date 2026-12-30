@@ -75,20 +75,16 @@ RSpec.describe Diagnostics::SignalTrigger do
     it "runs at most one diagnostic at a time" do
       started = Queue.new
       release = Queue.new
-      diagnostic_thread = nil
-      allow(Thread).to receive(:new).and_wrap_original do |original, *args, &block|
-        diagnostic_thread = original.call(*args, &block)
-      end
       allow(described_class).to receive(:run) do
-        started << true
+        started << Thread.current
         release.pop
       end
 
       expect(described_class.request).to be(true)
-      started.pop
+      diagnostic_thread = started.pop
       expect(described_class.request).to be(false)
     ensure
-      release << true if release
+      release&.close
       diagnostic_thread&.join
     end
 
@@ -97,8 +93,11 @@ RSpec.describe Diagnostics::SignalTrigger do
 
       expect { described_class.request }.not_to raise_error
       allow(Thread).to receive(:new).and_call_original
-      allow(described_class).to receive(:run)
+      # Finish the retry before the next example replaces the run stub and guard.
+      started = Queue.new
+      allow(described_class).to receive(:run) { started << Thread.current }
       expect(described_class.request).to be(true)
+      started.pop.join
     end
   end
 end
