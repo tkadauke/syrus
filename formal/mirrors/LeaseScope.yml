@@ -4,7 +4,11 @@ models:
   - path: app/models/permission_lease.rb
     owner: PermissionLease
     method: available?
-    sha: 48d4a570cbe656e2
+    sha: 58df86dbc5fee683
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: covers?
+    sha: 2128820023acbec8
   - path: app/models/permission_lease.rb
     owner: PermissionLease
     method: consume!

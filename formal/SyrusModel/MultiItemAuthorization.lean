@@ -63,19 +63,27 @@ inductive Authority where
   | permanent
   | scoped (live sameOrigin : Bool)
 
-def reconciliation (authority : Authority) (fullyCovered : Bool) (items : List Nat) : Event :=
+def reconciliation (authority : Authority) (individualReview fullyCovered : Bool) (items : List Nat) : Event :=
   let available := match authority with
     | .permanent => true
     | .scoped live sameOrigin => live && sameOrigin
-  .reconcile (if available && fullyCovered then items else [])
+  .reconcile (if !individualReview && available && fullyCovered then items else [])
 
-theorem expired_or_foreign_lease_preserves_state (s : State) (live sameOrigin covered : Bool)
+/-- The individual-review flag includes legacy autonomy refusals. The request
+lock serializes this check with changes to that flag. Policy, prerequisites,
+item validity, and capacity are inputs to fullyCovered. Reservation and claim
+are outside this approval gate. -/
+theorem individual_review_preserves_state (s : State) (a : Authority) (covered : Bool) (items : List Nat) :
+    step s (reconciliation a true covered items) = s := by
+  simp [reconciliation, step, approveCovered]
+
+theorem expired_or_foreign_lease_preserves_state (s : State) (live sameOrigin individual covered : Bool)
     (items : List Nat) (h : (live && sameOrigin) = false) :
-    step s (reconciliation (.scoped live sameOrigin) covered items) = s := by
+    step s (reconciliation (.scoped live sameOrigin) individual covered items) = s := by
   simp [reconciliation, h, step, approveCovered]
 
-theorem partial_coverage_preserves_state (s : State) (a : Authority) (items : List Nat) :
-    step s (reconciliation a false items) = s := by
+theorem partial_coverage_preserves_state (s : State) (a : Authority) (individual : Bool) (items : List Nat) :
+    step s (reconciliation a individual false items) = s := by
   simp [reconciliation, step, approveCovered]
 
 def run : State → List Event → State

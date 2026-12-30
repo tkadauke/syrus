@@ -73,6 +73,61 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     end
   end
 
+  def reserve_last_use(source, candidate)
+    tool = ->(**) { Mcp::Tools.success(result: "delivered") }
+    allow(Mcp::ActorToolResolver).to receive(:resolve).and_return(Struct.new(:descriptor, :tool).new(send_descriptor, tool))
+    candidate.authorization_items.sole.update!(invocation_fingerprint: Permissions::InvocationFingerprint.call(descriptor: send_descriptor, arguments: {}))
+    draft = Permissions::RuleDraft.from_request_item(user:, request: source, item: source.authorization_items.sole, duration: "chat_session")
+    lease = draft.apply!(digest: draft.preview.digest, actor: user)
+    lease.update!(max_uses: 1)
+
+    expect(described_class.call(rule: lease, source_request: source)).to contain_exactly(candidate)
+    lease
+  end
+
+  it "executes a reserved last use exactly once and leaves later calls pending" do
+    source, candidate, later = request("source"), request("candidate"), request("later")
+    lease = reserve_last_use(source, candidate)
+    expect(candidate.reload.execute_confirmation!(raise_on_error: true)).to be_truthy
+    expect(candidate.reload).to be_confirmed
+    expect(candidate.authorization_items.sole.authorized_invocation).to be_succeeded
+    expect(candidate.execute_confirmation!).to be_falsey
+    expect(lease.reload.used_count).to eq(1)
+    expect(later.reload).to be_pending
+  end
+
+  it "rejects a reservation that expires before claim even with another matching lease" do
+    source, candidate = request("source"), request("candidate")
+    lease = reserve_last_use(source, candidate)
+    other = lease.dup
+    other.update!(used_count: 0)
+    lease.update!(expires_at: 1.minute.ago)
+
+    expect(candidate.reload.execute_confirmation!).to be_falsey
+    expect(candidate.authorization_items.sole.authorized_invocation).to be_invalidated
+    expect(other.reload.used_count).to eq(0)
+  end
+
+  it "loads standing rules and open parent Jobs in batches for a preview" do
+    source = request("source")
+    draft = Permissions::RuleDraft.from_request_item(user:, request: source, item: source.authorization_items.sole, duration: "permanent")
+    expect(draft.preview).to be_valid
+    reads = lambda do |expected|
+      queries = []
+      listener = lambda do |*, payload|
+        queries << payload[:sql] if payload[:sql].match?(/FROM\s+["`]?(?:permission_rules|jobs)\b/i)
+      end
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        expect(draft.additional_matches(source)).to eq(expected)
+      end
+      queries.size
+    end
+    request("first").update!(origin: Factories.run(user:, repository:))
+    baseline = reads.call(1)
+    3.times { |i| request("more-#{i}").update!(origin: Factories.run(user:, repository:, issue_number: i + 100)) }
+    expect(reads.call(4)).to be <= baseline
+  end
+
   it "leaves a partly covered request and its lease untouched until every operation is covered" do
     source = request("source")
     candidate = request("candidate")
