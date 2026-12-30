@@ -121,7 +121,8 @@ class Step < ApplicationRecord
   after_save :persist_assigned_external_details
 
   # `details` is the historical single bag, but the large values named in
-  # StepDetailValue::EXTERNALIZED_KEYS (grader `output`) live in
+  # StepDetailValue::EXTERNALIZED_KEYS (grader `output` and the other
+  # values that can grow large) live in
   # step_detail_values so `SELECT steps.*` never drags them through a sort.
   #
   # Laziness: loading a Step never touches the side table. The side table is

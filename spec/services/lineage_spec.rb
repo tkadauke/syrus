@@ -66,7 +66,7 @@ RSpec.describe Lineage do
     run
     step.update!(details: { "name" => "rspec" })
     # What the grader did: an update! that raised and was rescued.
-    expect { run.step.update!(details: run.step.details.merge("base_retry_result" => { "output" => "\xE2\x9C\x93 passed".b })) }
+    expect { run.step.update!(details: run.step.details.merge("accepted_failure" => { "reason" => "\xE2\x9C\x93 passed".b })) }
       .to raise_error(JSON::GeneratorError)
     run.prompt = "unsaved"
     expect { run.step.changed }.to raise_error(JSON::GeneratorError)

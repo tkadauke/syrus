@@ -1,5 +1,6 @@
 require "rails_helper"
 require Rails.root.join("db/migrate/20261110162838_create_step_detail_values")
+require Rails.root.join("db/migrate/20261230194753_externalize_large_grader_step_details")
 
 RSpec.describe "Step externalized details" do
   let(:job) { Factories.job }
@@ -17,8 +18,20 @@ RSpec.describe "Step externalized details" do
     ActiveSupport::Notifications.unsubscribe(sub)
   end
 
-  it "lists output as the only externalized key" do
-    expect(StepDetailValue::EXTERNALIZED_KEYS).to eq(%w[ output ])
+  it "lists the large grader values as the externalized keys" do
+    expect(StepDetailValue::EXTERNALIZED_KEYS).to eq(%w[ output base_retry_result repeated_previous_grader_result ])
+  end
+
+  # Regression: a grader's base-retry identities (373 KB) stayed inline, and
+  # MySQL's filesort, which carries the whole row, failed every sorted read of
+  # its Workflow's Steps that matched it.
+  it "keeps a large base-retry result out of the inline row, so sorted reads still work" do
+    huge = { "ran" => true, "introduced_failed_identities" => Array.new(3_000) { |i| "spec/x_#{i}_spec.rb\u0000example #{i}" } }
+    step.update!(details: step.details.to_h.merge("base_retry_result" => huge))
+
+    expect(step.reload.inline_details).not_to have_key("base_retry_result")
+    expect(Step.where(id: step.id).pick(Arel.sql("LENGTH(details)")).to_i).to be < 1_000
+    expect(step.details["base_retry_result"]).to eq(huge)
   end
 
   it "stores output in the side table, not the inline column" do
@@ -117,6 +130,22 @@ RSpec.describe "Step externalized details" do
 
   describe "backfill migration" do
     let(:migration) { CreateStepDetailValues.new }
+
+    it "moves existing base-retry and repeated-result values out of inline details, losslessly and idempotently" do
+      large = { "base_retry_result" => { "ran" => true, "introduced_failed_identities" => %w[a b] },
+                "repeated_previous_grader_result" => { "iteration" => 2, "signature" => [ { "output" => "x" } ] } }
+      step.update_columns(details: { "name" => "rspec", "exit_code" => 1 }.merge(large))
+      later = ExternalizeLargeGraderStepDetails.new
+
+      2.times { later.up }
+
+      expect(step.reload.inline_details).to eq("name" => "rspec", "exit_code" => 1)
+      expect(step.details).to include(large)
+
+      later.down
+      expect(step.reload.inline_details).to include(large)
+      expect(StepDetailValue.where(step_id: step.id, key: large.keys)).to be_empty
+    end
 
     it "moves output out of inline details, keeps structural keys, and is idempotent" do
       step.update_columns(details: { "name" => "rspec", "output" => "legacy", "exit_code" => 2 })
