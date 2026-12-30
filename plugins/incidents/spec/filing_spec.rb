@@ -37,8 +37,10 @@ RSpec.describe "Incident intake", type: :request do
 
   it "publishes scoped incident operations on chat and workflow surfaces" do
     definitions = Incidents::ChatToolSet.tool_definitions(tier: :deferred)
-    # A workflow has no source group in which to preview private messages.
-    expect(Incidents::WorkflowToolSet.tool_definitions).to eq(definitions.reject { |tool| tool[:name] == "preview_incident_chat" })
+    # Both private message previews and pending Job proposals require the originating chat.
+    chat_only = %w[preview_incident_chat propose_incident_follow_up]
+    expect(definitions.pluck(:name)).to include(*chat_only)
+    expect(Incidents::WorkflowToolSet.tool_definitions).to eq(definitions.reject { |tool| chat_only.include?(tool[:name]) })
     expect(definitions.pluck(:name)).to match_array(Incidents::PermissionProvider::TOOLS)
     definitions.each do |definition|
       expect(definition.fetch(:capability_descriptor)).to be_present
