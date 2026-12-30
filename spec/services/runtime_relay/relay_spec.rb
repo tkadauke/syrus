@@ -102,11 +102,24 @@ RSpec.describe RuntimeRelay do
     end
 
     it "times out when the owner never answers" do
-      connect_daemon(key)
-      Timeout.timeout(60, nil, "unanswered RPC did not expire") do
-        expect { RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0.3) }.to raise_error(RuntimeRelay::DeadlineExceeded)
+      freeze_time do
+        connect_daemon(key)
+        caller = Thread.new do
+          Thread.current.report_on_exception = false
+          RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0.3)
+        end
+        call = wait_until(timeout: 60) { RuntimeRelayCall.for_worker(key).first }
+        expect(call.state).to eq("pending")
+        expect(call.deadline_at).to be_within(0.000001).of(Time.current + 0.3)
+
+        travel 1.second
+        Timeout.timeout(60, nil, "unanswered RPC did not expire") do
+          expect { caller.value }.to raise_error(RuntimeRelay::DeadlineExceeded)
+        end
+        expect(call.reload.state).to eq("expired")
+      ensure
+        caller&.kill if caller&.alive?
       end
-      expect(RuntimeRelayCall.last.state).to eq("expired")
     end
   end
 
