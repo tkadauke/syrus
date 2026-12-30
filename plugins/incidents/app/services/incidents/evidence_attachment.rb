@@ -14,7 +14,7 @@ module Incidents
       raise Decisions::Conflict if @original && @original.revision != replaces_revision
 
       @draft = DecisionRequest.new(action: "attach_evidence", incident: @incident, replaces_id: @original&.id,
-        proposal: {}, evidence: evidence, rationale: @incident.display_id)
+        proposal: {}, evidence: SharedText.redact(evidence), rationale: @incident.display_id)
       @policy = @draft.policy
       @policy.authorize!(@user)
     end
@@ -24,7 +24,7 @@ module Incidents
 
       snapshot = @policy.snapshot
       { revision: Decisions.revision(@draft, [ @original&.id, @original&.revision, snapshot ]),
-        readers: snapshot.last.last.size, title: @incident.title, display_id: @incident.display_id }
+        readers: snapshot.last.last.size, title: SharedText.redact(@incident.title), display_id: @incident.display_id }
     end
 
     def attach!(revision:, key:)

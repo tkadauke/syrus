@@ -157,6 +157,10 @@ impact or planned objective, and latest evidence. Use **Original report** for
 intake details. **Decisions** retains each response change with its author,
 time, rationale and source evidence.
 
+Readers of any affected repository can see response updates and evidence.
+Syrus masks recognized credentials in response text, including token assignments
+and passwords in URLs. Remove sensitive details before sharing logs or links.
+
 Choose **Update response** to record verified findings and work in progress.
 Keep suspected causes in **Hypotheses**. Set the next action and the local
 time of the next update. Check who can read the change. A concurrent edit

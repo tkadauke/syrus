@@ -45,6 +45,27 @@ RSpec.describe "Incident intake", type: :request do
     end
   end
 
+  it "binds filing and attachment previews to the redacted text saved in history" do
+    sign_in_as(user)
+    diagnostic = "Timeout at https://probe:example456@example.org/log access_token=synthetic123"
+    attrs = draft.deep_merge(evidence: diagnostic, proposal: { symptoms: diagnostic })
+    revision = preview(attrs).fetch("revision")
+    post "#{path}/file", params: attrs.merge(revision: revision), as: :json
+    expect(response).to be_successful, response.body
+    record = Incidents::Incident.sole
+    safe = record.intake.fetch("symptoms")
+    expect(safe).to include("Timeout", "example.org/log")
+    expect(safe).not_to match(/synthetic123|example456/)
+    expect(Incidents::DecisionRequest.sole.evidence).to eq(safe)
+
+    selection = { incident_id: record.display_id, evidence: diagnostic }
+    post "#{path}/preview_attachment", params: selection, as: :json
+    revision = response.parsed_body.fetch("revision")
+    post "#{path}/attach", params: selection.merge(revision: revision, idempotency_key: "excerpt"), as: :json
+    expect(response).to be_successful, response.body
+    expect(Incidents::DecisionRequest.find_by!(action: "attach_evidence").evidence).to eq(safe)
+  end
+
   it "previews without allocating anything, files historical impact once and defaults the lead to the operator" do
     sign_in_as(user)
     get "#{path}/options"
