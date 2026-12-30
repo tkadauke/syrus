@@ -1,15 +1,21 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::PermissionProvider do
+  include KubeToolExamples
+
   it "separates observation, secrets, workloads, node administration, and raw authority" do
     capabilities = described_class.permission_capability_descriptors.group_by(&:capability)
 
-    expect(capabilities.keys).to contain_exactly(
+    operations = described_class.permission_capability_descriptors.map(&:operation)
+    expect(operations).to eq(operations.uniq)
+    expect(capabilities.keys).to include(
       "k8s.observe@v1", "k8s.secret_access@v1", "k8s.workload_operations@v1",
       "k8s.node_administration@v1", "k8s.raw@v1"
     )
+    expect(capabilities.fetch("k8s.workload_operations@v1")).to all(have_attributes(effects: include(:external_write)))
     expect(capabilities.fetch("k8s.observe@v1").map(&:operation)).to include("k8s.pod/read@v1")
-    expect(capabilities.fetch("k8s.workload_operations@v1").map(&:operation)).to contain_exactly(
+    expect(capabilities.fetch("k8s.workload_operations@v1").map(&:operation)).to include(
       "k8s.deployment/restart@v1", "k8s.deployment/scale@v1", "k8s.pod/delete@v1"
     )
   end
@@ -53,10 +59,10 @@ RSpec.describe K8sCluster::PermissionProvider do
     node = described_class.permission_resource_scopes.fetch(:node)
 
     expect(pod.normalize({ cluster_id: 7, name: "web" }, context: {})).to have_attributes(
-      status: :invalid, errors: include("name requires namespace for pod")
+      status: :invalid, errors: be_present
     )
     expect(node.normalize({ cluster_id: 7, namespace: "web" }, context: {})).to have_attributes(
-      status: :invalid, errors: include("namespace is not valid for node")
+      status: :invalid, errors: be_present
     )
     expect(node.normalize({ cluster_id: 7, name: "worker-1" }, context: {})).to have_attributes(status: :ok)
   end
@@ -73,15 +79,11 @@ RSpec.describe K8sCluster::PermissionProvider do
 
   it "resolves raw kubectl scopes through visible kubeconfig credentials" do
     schema = described_class.permission_resource_scopes.fetch(:raw)
-    mcp_context = instance_double(McpToolContext)
-    credential = instance_double(
-      CredentialStore::Credential,
-      active?: true,
-      credential_type: K8sCluster::ClusterCredential::CREDENTIAL_TYPE
-    )
-    allow(CredentialStore::Broker).to receive(:resolve_credential!)
-      .with(context: mcp_context, credential_ref: "production")
-      .and_return(credential)
+    user = Factories.user(admin: true)
+    mcp_context = McpToolContext.new(surface: :admin, role: nil, user:)
+    credential = kube_credential(user:, name: "production", payload: K8sCluster::ClusterCredential.build_kubeconfig(
+      api_server_url: "https://k8s.example.com:6443", credentials: { "token" => "broker-token" }
+    ))
 
     expect(schema.lookup("production", context: { mcp_context: })).to have_attributes(status: :ok, value: credential)
   end

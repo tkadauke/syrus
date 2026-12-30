@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::StatefulSetsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,32 +14,31 @@ RSpec.describe K8sCluster::StatefulSetsTool do
   end
 
   it "lists stateful sets" do
-    payload = { available: true, stateful_sets: [] }
-    service = instance_double(K8sCluster::StatefulSets, list: payload)
-    allow(K8sCluster::StatefulSets).to receive(:new).with(cluster).and_return(service)
+    stub_apps_discovery(cluster.api_server_url)
+    stub_resource_list("apis/apps/v1/namespaces/default/statefulsets", "example")
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("stateful_sets")).to include(hash_including("name" => "example"))
   end
 
   it "describes a single stateful set when name and namespace are given" do
-    payload = { available: true, stateful_set: { "metadata" => { "name" => "db" } } }
-    service = instance_double(K8sCluster::StatefulSets, describe: payload)
-    allow(K8sCluster::StatefulSets).to receive(:new).with(cluster).and_return(service)
+    stub_apps_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/apis/apps/v1/namespaces/default/statefulsets/db", { metadata: { name: "db" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "db")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("db", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("stateful_set", "metadata", "name")).to eq("db")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "db")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -43,7 +46,6 @@ RSpec.describe K8sCluster::StatefulSetsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

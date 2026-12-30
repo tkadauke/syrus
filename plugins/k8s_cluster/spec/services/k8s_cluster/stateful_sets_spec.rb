@@ -44,7 +44,7 @@ RSpec.describe K8sCluster::StatefulSets do
 
       payload = described_class.new(cluster).list
 
-      expect(payload[:stateful_sets].length).to eq(1)
+      expect(payload[:stateful_sets]).to contain_exactly(hash_including(name: "db", namespace: "default"))
     end
   end
 

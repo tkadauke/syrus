@@ -1,19 +1,14 @@
 require "rails_helper"
+require_relative "../../../../../support/kube_tool_examples"
 
 RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type: :request do
+  include KubeToolExamples
+
   let!(:admin) { Factories.user(admin: true) }
   let(:member) { Factories.user(admin: false) }
   let(:cluster) { Factories.kubernetes_cluster }
 
   def parse_body = JSON.parse(response.body)
-
-  def stub_admin_resource_service(service_class, service)
-    allow(service_class).to receive(:new).with(
-      cluster,
-      context: instance_of(McpToolContext),
-      tool_name: K8sCluster::ClusterCredential::ADMIN_TOOL_NAME
-    ).and_return(service)
-  end
 
   def enable_plugin!
     PluginRecord.find_by!(name: "k8s_cluster").update!(enabled: true)
@@ -72,10 +67,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists namespaces" do
-      stub_admin_resource_service(
-        K8sCluster::Namespaces,
-        instance_double(K8sCluster::Namespaces, list: { available: true, generated_at: "2026-09-05T00:00:00Z", namespaces: [ { name: "default" } ] })
-      )
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/namespaces", "default")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/namespaces"
 
@@ -84,53 +77,28 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists namespaces for a credential-store-backed cluster through the admin tool policy" do
-      credential = CredentialStore::Credential.create!(
-        name: "admin-browser-kubeconfig",
-        credential_type: K8sCluster::ClusterCredential::CREDENTIAL_TYPE,
-        scope_type: "instance",
-        created_by: admin,
-        owner_user: admin,
-        payload: token_kubeconfig(token: "broker-token"),
-        safe_metadata: { "cluster" => "prod", "context" => "default", "host" => "k8s.example.com" },
-        target_constraints: {},
-        allowed_surfaces: %w[admin workflow chat],
-        allowed_tools: K8sCluster::ClusterCredential::ALLOWED_TOOLS,
-        last_rotated_at: 1.hour.ago
-      )
-      cluster.update!(credential_store_credential_id: credential.id, api_server_url: "https://k8s.example.com:6443")
-      original_factory = K8sCluster::ApiClient.client_factory
-      fake_client = double(
-        "Kubeclient::Client",
-        get_namespaces: {
-          "items" => [
-            {
-              "metadata" => { "name" => "default", "creationTimestamp" => "2026-09-05T00:00:00Z" },
-              "status" => { "phase" => "Active" }
-            }
-          ]
-        }
-      )
-      K8sCluster::ApiClient.client_factory = ->(*) { fake_client }
+      K8sCluster::ClusterCredential.upsert!(cluster:, kubeconfig: token_kubeconfig(token: "broker-token"), user: admin)
+      cluster.save!
+      credential = K8sCluster::ClusterCredential.credential_for(cluster)
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/namespaces", "default")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/namespaces"
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.dig("namespaces", 0, "name")).to eq("default")
-      expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
+      expect(credential.access_events.find_by!(tool_name: K8sCluster::ClusterCredential::ADMIN_TOOL_NAME)).to have_attributes(
         credential: credential,
         user: admin,
         surface: "admin",
         tool_name: K8sCluster::ClusterCredential::ADMIN_TOOL_NAME,
         result: "allowed"
       )
-    ensure
-      K8sCluster::ApiClient.client_factory = original_factory if original_factory
     end
 
     it "describes a namespace when name is given" do
-      inspector = instance_double(K8sCluster::Namespaces)
-      stub_admin_resource_service(K8sCluster::Namespaces, inspector)
-      allow(inspector).to receive(:describe).with("default").and_return(available: true, namespace: { "metadata" => { "name" => "default" } })
+      stub_core_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default", { metadata: { name: "default" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/namespaces", params: { name: "default" }
 
@@ -139,12 +107,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "reports a bad gateway when the cluster is unavailable" do
-      stub_admin_resource_service(
-        K8sCluster::Namespaces,
-        instance_double(K8sCluster::Namespaces).tap do |inspector|
-          allow(inspector).to receive(:list).and_raise(K8sCluster::ResourceService::Unavailable, "connection refused")
-        end
-      )
+      stub_core_discovery(cluster.api_server_url)
+      stub_kube_error("#{cluster.api_server_url}/api/v1/namespaces", 503)
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/namespaces"
 
@@ -153,9 +117,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists pods scoped to a namespace" do
-      pods = instance_double(K8sCluster::Pods)
-      stub_admin_resource_service(K8sCluster::Pods, pods)
-      allow(pods).to receive(:list).with(namespace: "default").and_return(available: true, pods: [ { name: "web-1" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/namespaces/default/pods", "web-1")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/pods", params: { namespace: "default" }
 
@@ -171,9 +134,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "describes a pod when both name and namespace are given" do
-      pods = instance_double(K8sCluster::Pods)
-      stub_admin_resource_service(K8sCluster::Pods, pods)
-      allow(pods).to receive(:describe).with("web-1", namespace: "default").and_return(available: true, pod: { "metadata" => { "name" => "web-1" } })
+      stub_core_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1", { metadata: { name: "web-1" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/pods", params: { name: "web-1", namespace: "default" }
 
@@ -182,9 +144,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "strips Kubernetes bookkeeping from described resources" do
-      pods = instance_double(K8sCluster::Pods)
-      stub_admin_resource_service(K8sCluster::Pods, pods)
-      allow(pods).to receive(:describe).and_return(available: true, pod: { "metadata" => {
+      stub_core_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1", { "metadata" => {
         "name" => "web-1",
         "managedFields" => [ { "manager" => "kubectl" } ],
         "annotations" => { "kubectl.kubernetes.io/last-applied-configuration" => "secret-ish", "app.example/note" => "keep" }
@@ -197,9 +158,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
       expect(metadata["annotations"]).to eq("app.example/note" => "keep")
     end
 
-    it "rejects invalid resource identifiers before dispatching to a service" do
-      expect(K8sCluster::Pods).not_to receive(:new)
-
+    it "rejects invalid resource identifiers before contacting Kubernetes" do
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/pods",
         params: { name: "x", namespace: "default/secrets/mysecret?" }
 
@@ -208,10 +167,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "returns pod logs" do
-      pods = instance_double(K8sCluster::Pods)
-      stub_admin_resource_service(K8sCluster::Pods, pods)
-      allow(pods).to receive(:logs).with("web-1", namespace: "default", container: nil, tail_lines: 200, previous: false, timestamps: false)
-        .and_return(available: true, log: "log output\n")
+      stub_core_discovery(cluster.api_server_url)
+      stub_kube_text("#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1/log?limitBytes=65536&tailLines=200", "log output\n")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/pods/web-1/logs", params: { namespace: "default" }
 
@@ -227,9 +184,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists deployments" do
-      deployments = instance_double(K8sCluster::Deployments)
-      stub_admin_resource_service(K8sCluster::Deployments, deployments)
-      allow(deployments).to receive(:list).with(namespace: nil).and_return(available: true, deployments: [ { name: "web" } ])
+      stub_apps_discovery(cluster.api_server_url)
+      stub_resource_list("apis/apps/v1/deployments", "web")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/deployments"
 
@@ -238,9 +194,9 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists services" do
-      services = instance_double(K8sCluster::Services)
-      stub_admin_resource_service(K8sCluster::Services, services)
-      allow(services).to receive(:list).with(namespace: nil).and_return(available: true, services: [ { name: "web" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/services", "web")
+      stub_kube_get("#{cluster.api_server_url}/api/v1/endpoints", { items: [] })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/services"
 
@@ -249,9 +205,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists configmaps" do
-      config_maps = instance_double(K8sCluster::ConfigMaps)
-      stub_admin_resource_service(K8sCluster::ConfigMaps, config_maps)
-      allow(config_maps).to receive(:list).with(namespace: nil).and_return(available: true, config_maps: [ { name: "app-settings" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/configmaps", "app-settings")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/configmaps"
 
@@ -267,9 +222,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists secrets" do
-      secrets = instance_double(K8sCluster::Secrets)
-      stub_admin_resource_service(K8sCluster::Secrets, secrets)
-      allow(secrets).to receive(:list).with(namespace: nil).and_return(available: true, secrets: [ { name: "db-credentials" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/secrets", "db-credentials")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/secrets"
 
@@ -285,9 +239,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists ingresses" do
-      ingresses = instance_double(K8sCluster::Ingresses)
-      stub_admin_resource_service(K8sCluster::Ingresses, ingresses)
-      allow(ingresses).to receive(:list).with(namespace: nil).and_return(available: true, ingresses: [ { name: "web" } ])
+      stub_networking_discovery(cluster.api_server_url)
+      stub_resource_list("apis/networking.k8s.io/v1/ingresses", "web")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/ingresses"
 
@@ -303,9 +256,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "describes an ingress when both name and namespace are given" do
-      ingresses = instance_double(K8sCluster::Ingresses)
-      stub_admin_resource_service(K8sCluster::Ingresses, ingresses)
-      allow(ingresses).to receive(:describe).with("web", namespace: "default").and_return(available: true, ingress: { "metadata" => { "name" => "web" } })
+      stub_networking_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/apis/networking.k8s.io/v1/namespaces/default/ingresses/web", { metadata: { name: "web" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/ingresses", params: { name: "web", namespace: "default" }
 
@@ -314,9 +266,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists endpoints" do
-      endpoints = instance_double(K8sCluster::Endpoints)
-      stub_admin_resource_service(K8sCluster::Endpoints, endpoints)
-      allow(endpoints).to receive(:list).with(namespace: nil).and_return(available: true, endpoints: [ { name: "web", ready_addresses: 2 } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/endpoints", "web")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/endpoints"
 
@@ -325,9 +276,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists events" do
-      events = instance_double(K8sCluster::Events)
-      stub_admin_resource_service(K8sCluster::Events, events)
-      allow(events).to receive(:list).with(namespace: nil).and_return(available: true, events: [ { reason: "Scheduled" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/events", "event-1", reason: "Scheduled")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/events"
 
@@ -336,9 +286,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists PVCs" do
-      pvcs = instance_double(K8sCluster::PersistentVolumeClaims)
-      stub_admin_resource_service(K8sCluster::PersistentVolumeClaims, pvcs)
-      allow(pvcs).to receive(:list).with(namespace: nil).and_return(available: true, persistent_volume_claims: [ { name: "data" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/persistentvolumeclaims", "data")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/pvcs"
 
@@ -347,9 +296,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists nodes" do
-      nodes = instance_double(K8sCluster::Nodes)
-      stub_admin_resource_service(K8sCluster::Nodes, nodes)
-      allow(nodes).to receive(:list).and_return(available: true, nodes: [ { name: "node-1" } ])
+      stub_core_discovery(cluster.api_server_url)
+      stub_resource_list("api/v1/nodes", "node-1")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/nodes"
 
@@ -358,9 +306,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists cronjobs" do
-      cron_jobs = instance_double(K8sCluster::CronJobs)
-      stub_admin_resource_service(K8sCluster::CronJobs, cron_jobs)
-      allow(cron_jobs).to receive(:list).with(namespace: nil).and_return(available: true, cron_jobs: [ { name: "nightly" } ])
+      stub_batch_discovery(cluster.api_server_url)
+      stub_resource_list("apis/batch/v1/cronjobs", "nightly")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/cronjobs"
 
@@ -369,9 +316,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists statefulsets" do
-      stateful_sets = instance_double(K8sCluster::StatefulSets)
-      stub_admin_resource_service(K8sCluster::StatefulSets, stateful_sets)
-      allow(stateful_sets).to receive(:list).with(namespace: nil).and_return(available: true, stateful_sets: [ { name: "db" } ])
+      stub_apps_discovery(cluster.api_server_url)
+      stub_resource_list("apis/apps/v1/statefulsets", "db")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/statefulsets"
 
@@ -388,9 +334,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
 
 
     it "describes a statefulset when both name and namespace are given" do
-      stateful_sets = instance_double(K8sCluster::StatefulSets)
-      stub_admin_resource_service(K8sCluster::StatefulSets, stateful_sets)
-      allow(stateful_sets).to receive(:describe).with("db", namespace: "default").and_return(available: true, stateful_set: { "metadata" => { "name" => "db" } })
+      stub_apps_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/apis/apps/v1/namespaces/default/statefulsets/db", { metadata: { name: "db" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/statefulsets", params: { name: "db", namespace: "default" }
 
@@ -399,9 +344,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists daemonsets" do
-      daemon_sets = instance_double(K8sCluster::DaemonSets)
-      stub_admin_resource_service(K8sCluster::DaemonSets, daemon_sets)
-      allow(daemon_sets).to receive(:list).with(namespace: nil).and_return(available: true, daemon_sets: [ { name: "monitoring" } ])
+      stub_apps_discovery(cluster.api_server_url)
+      stub_resource_list("apis/apps/v1/daemonsets", "monitoring")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/daemonsets"
 
@@ -418,9 +362,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
 
 
     it "describes a daemonset when both name and namespace are given" do
-      daemon_sets = instance_double(K8sCluster::DaemonSets)
-      stub_admin_resource_service(K8sCluster::DaemonSets, daemon_sets)
-      allow(daemon_sets).to receive(:describe).with("monitoring", namespace: "default").and_return(available: true, daemon_set: { "metadata" => { "name" => "monitoring" } })
+      stub_apps_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/apis/apps/v1/namespaces/default/daemonsets/monitoring", { metadata: { name: "monitoring" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/daemonsets", params: { name: "monitoring", namespace: "default" }
 
@@ -429,9 +372,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "lists jobs" do
-      jobs = instance_double(K8sCluster::Jobs)
-      stub_admin_resource_service(K8sCluster::Jobs, jobs)
-      allow(jobs).to receive(:list).with(namespace: nil).and_return(available: true, jobs: [ { name: "migrate" } ])
+      stub_batch_discovery(cluster.api_server_url)
+      stub_resource_list("apis/batch/v1/jobs", "migrate")
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/jobs"
 
@@ -447,9 +389,8 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "describes a job when both name and namespace are given" do
-      jobs = instance_double(K8sCluster::Jobs)
-      stub_admin_resource_service(K8sCluster::Jobs, jobs)
-      allow(jobs).to receive(:describe).with("migrate", namespace: "default").and_return(available: true, job: { "metadata" => { "name" => "migrate" } })
+      stub_batch_discovery(cluster.api_server_url)
+      stub_kube_get("#{cluster.api_server_url}/apis/batch/v1/namespaces/default/jobs/migrate", { metadata: { name: "migrate" } })
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/jobs", params: { name: "migrate", namespace: "default" }
 
@@ -458,9 +399,9 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters/:id/<resource>", type
     end
 
     it "returns the cluster overview" do
-      overview = instance_double(K8sCluster::Overview)
-      stub_admin_resource_service(K8sCluster::Overview, overview)
-      allow(overview).to receive(:call).and_return(nodes: { available: false, reason: "metrics_unavailable" }, pods: { available: false, reason: "metrics_unavailable" })
+      base = "#{cluster.api_server_url}/apis/metrics.k8s.io/v1beta1"
+      stub_kube_error("#{base}/nodes", 404)
+      stub_kube_error("#{base}/pods", 404)
 
       get "/api/v1/app/admin/kubernetes_clusters/#{cluster.id}/overview"
 

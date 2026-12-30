@@ -1,7 +1,10 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::ListClustersTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let(:chat_session) { cluster_chat }
 
   it "returns only safe cluster metadata, including agentic and write flags" do
     enabled = Factories.kubernetes_cluster(
@@ -43,23 +46,25 @@ RSpec.describe K8sCluster::ListClustersTool do
   it "audits the coworker identity and grant scope when listing fails" do
     owner = Factories.user(admin: true)
     cluster = Factories.kubernetes_cluster(agentic_access_enabled: true)
-    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Gilfoyle", handle: "gilfoyle-list-errors",
-      workspace_repo: "https://github.com/example/workspace.git")
+    coworker = cluster_coworker(owner, "gilfoyle-list-errors")
     PluginRecord.find_by!(name: "k8s_cluster").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     coworker.permission_rules.update!(capability: "k8s.read", approval_policy: "confirm", scope: cluster.id, actor: coworker.owner_user)
-    coworker_chat = ChatSession.create!(user: owner)
-    coworker_chat.define_singleton_method(:coworker) { coworker }
-    allow(K8sCluster::AgenticAccess).to receive(:safe_cluster_metadata).and_raise(StandardError, "listing failed")
-    allow(K8sCluster::AgenticAudit).to receive(:log!)
+    coworker_chat = Coworkers::CreateSideChat.call(coworker:, user: owner, repository: nil)
+    fail_cluster_read = lambda do |event|
+      raise ActiveRecord::StatementInvalid if event.payload[:sql].match?(/FROM ["`]?kubernetes_clusters["`]?/i)
+    end
+    audits = capture_cluster_audits
 
-    response = described_class.call(server_context: { chat_session: coworker_chat })
+    response = ActiveSupport::Notifications.subscribed(fail_cluster_read, "sql.active_record") do
+      described_class.call(server_context: { chat_session: coworker_chat, agent_actor: coworker })
+    end
 
     expect(response.error?).to be(true)
-    expect(K8sCluster::AgenticAudit).to have_received(:log!).with(hash_including(
+    expect(audits).to include(hash_including(
       cluster_id: cluster.id,
-      context: have_attributes(agent_actor: coworker),
-      error: an_instance_of(StandardError)
+      agent_actor_id: coworker.id, agent_actor_type: coworker.class.name,
+      error: a_string_starting_with("ActiveRecord::StatementInvalid:")
     ))
   end
 end

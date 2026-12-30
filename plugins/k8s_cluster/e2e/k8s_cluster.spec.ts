@@ -180,13 +180,12 @@ test("K8s Cluster Viewer registers a cluster and browses it read-only, with no w
   // plugins that depend on it ("Required by: tailscale, git_mirror"), so a
   // loose text match now resolves to two cards.
   const pluginCard = page.getByRole("region", { name: "Registered plugins" })
-    .locator("article")
+    .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Kubernetes Cluster Viewer", exact: true }) })
   await expect(pluginCard).toBeVisible()
   const enableButton = pluginCard.getByRole("button", { name: "Enable" })
   if (await enableButton.isVisible()) {
     await enableButton.click()
-    await page.waitForLoadState("load")
     // Enabling navigates to the plugin's own page (/admin/plugins/<name>); it
     // does not reload the list. So the card locator above cannot resolve any
     // more -- assert on the page we actually land on. `pluginCard` is not used
@@ -214,6 +213,12 @@ test("K8s Cluster Viewer registers a cluster and browses it read-only, with no w
   await expect(clusterRow.getByText("Read-only")).toBeVisible()
   await expect(clusterRow.getByText("Bearer token")).toBeVisible()
 
+  await test.step("the cluster list can grow and scroll vertically", async () => {
+    const main = page.getByRole("main", { name: "Kubernetes Cluster Viewer" })
+    await expect(main).toHaveCSS("overflow-y", "visible")
+    await expect.poll(() => main.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true)
+  })
+
   // Read-only-by-default posture: no scale/restart/cordon controls exist in
   // the admin cluster list, before a cluster is even browsed.
   await expect(page.getByRole("button", { name: WRITE_ACTION_BUTTON })).toHaveCount(0)
@@ -224,6 +229,26 @@ test("K8s Cluster Viewer registers a cluster and browses it read-only, with no w
   // Overview tab (the default view) shows node count and metrics read-only.
   await expect(page.getByText("1/1 ready")).toBeVisible()
   await expect(page.getByRole("button", { name: WRITE_ACTION_BUTTON })).toHaveCount(0)
+
+  await test.step("mobile headings and controls have one inset around a flush overview", async () => {
+    const desktop = page.viewportSize()!
+    await page.setViewportSize({ width: 375, height: 812 })
+    const main = page.getByRole("main", { name: "Kubernetes Cluster Viewer" })
+    const title = main.getByRole("heading", { name: `Browsing ${clusterLabel}` })
+    const usage = main.getByRole("heading", { name: "Resource usage" })
+    const picker = main.getByRole("button", { name: "Cluster view" })
+    const back = main.getByRole("button", { name: "Back to clusters" })
+    await expect(usage).toBeVisible()
+    const bounds = (await main.boundingBox())!
+    const inset = await main.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+    expect((await title.boundingBox())!.x - bounds.x).toBeCloseTo(inset, 0)
+    expect((await picker.boundingBox())!.x - bounds.x).toBeCloseTo(inset, 0)
+    const right = (await back.boundingBox())!
+    expect(bounds.x + bounds.width - right.x - right.width).toBeCloseTo(inset, 0)
+    expect((await usage.boundingBox())!.x).toBeCloseTo(bounds.x, 0)
+    await expect(usage).toHaveCSS("padding-left", `${inset}px`)
+    await page.setViewportSize(desktop)
+  })
 
   // Namespaces listed on the overview tab open the read-only detail drawer.
   // The namespace name is a button inside the cell, so clicking the cell itself
@@ -265,14 +290,29 @@ test("K8s Cluster Viewer registers a cluster and browses it read-only, with no w
   await page.getByRole("button", { name: "Close details" }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
 
-  // The Workloads table has a "Namespace" column whose header is also a button
-  // with that exact name, so name alone is ambiguous here. Match the toolbar
-  // dropdown specifically: those carry aria-haspopup="listbox" (the
-  // button+listbox pattern the UI conventions require for these pickers).
-  const namespacePicker = page
-    .getByRole("button", { name: "Namespace", exact: true })
-    .and(page.locator("[aria-haspopup='listbox']"))
+  const namespacePicker = page.getByRole("button", { name: "Namespace", exact: true, expanded: false })
   await expect(namespacePicker).toBeVisible()
+  await test.step("the namespace toolbar fits a narrow phone in one row", async () => {
+    const desktop = page.viewportSize()!
+    const view = page.getByRole("button", { name: "Cluster view" })
+    const back = page.getByRole("button", { name: "Back to clusters" })
+    const backWidth = (await back.boundingBox())!.width
+    await page.setViewportSize({ width: 320, height: 700 })
+    const left = (await view.boundingBox())!
+    const middle = (await namespacePicker.boundingBox())!
+    const right = (await back.boundingBox())!
+    expect(left.x).toBeGreaterThan(0)
+    expect(left.width).toBeGreaterThan(0)
+    expect(left.x + left.width).toBeLessThanOrEqual(middle.x)
+    expect(middle.width).toBeGreaterThan(0)
+    expect(middle.x + middle.width).toBeLessThanOrEqual(right.x)
+    expect(right.width).toBeCloseTo(backWidth, 0)
+    expect(right.x + right.width).toBeLessThan(320)
+    for (const control of [left, middle]) {
+      expect(control.y + control.height / 2).toBeCloseTo(right.y + right.height / 2, 0)
+    }
+    await page.setViewportSize(desktop)
+  })
   await namespacePicker.click()
   await expect(page.getByRole("option", { name: "default" })).toBeVisible()
   await expect(page.getByRole("option", { name: "kube-system" })).toBeVisible()
