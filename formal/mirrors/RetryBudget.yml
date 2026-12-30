@@ -12,7 +12,7 @@ models:
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: scheduled_in_place_step_retry?
-    sha: 237d3e65cb6adef9
+    sha: 1c55ad788455cbf4
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: prior_in_place_step_attempts
