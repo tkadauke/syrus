@@ -161,7 +161,7 @@
   "suggested": "Insigne propositum",
   "redact": "Dele",
   "redacted": "Verba deleta",
-  "erase": "Verba omnesque versiones in perpetuum dele",
+  "erase": "Verba omnesque versiones inscriptionis #{{id}} ({{time}}) in perpetuum dele",
   "chooseReason": "Causam elige",
   "secret": "Arcanum patefactum",
   "personal": "Data personalia",
