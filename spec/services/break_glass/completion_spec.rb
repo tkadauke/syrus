@@ -36,6 +36,21 @@ RSpec.describe BreakGlass::Completion do
       "validator_error" => "ActiveRecord::RecordNotFound")
   end
 
+  it "loads repeated subjects once and advances the revision for each reverse write" do
+    change_pr(nil, 21)
+    change_pr(21, 22)
+    change_pr(22, 23)
+    revision = job.reload.entity_revision
+    replay = BreakGlass::Revert.new(repair)
+    reads = []
+    callback = ->(*, payload) { reads << payload[:sql] if payload[:name] == "Job Load" }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      expect(replay.call).to be_empty
+    end
+    expect(reads.length).to eq(1)
+    expect(job.reload).to have_attributes(pr_number: nil, entity_revision: revision + 3)
+  end
+
   it "restores the journaled lock projection after a later failure" do
     lock = stale_unit(job).work_unit_locks.active.sole
     expect(invoke("release_lock", lock_id: lock.id)).to have_key("effect_id")
@@ -405,6 +420,23 @@ RSpec.describe BreakGlass::Completion do
     expect(github).to receive(:call).with(inverse)
     repair.fail!
     expect(repair.reload.problem_evidence).to include("reverted" => true)
+  end
+
+  it "holds the Job and reports incomplete replay when a maintainer edited a PR" do
+    change_pr(nil, 54)
+    path = "/repos/#{job.repository.slug}/pulls/54"
+    effect = BreakGlassEffect.create!(run: caller_run, operator:, subject: job.repository, tool: "github",
+      before_value: { title: "original" }, after_value: { fields: { title: "repair" } },
+      inverse: { method: "PATCH", path:, body: { title: "original" }, expected: { title: "repair" } })
+    client = instance_double(Octokit::Client)
+    allow_any_instance_of(BreakGlass::GithubInverse).to receive(:client).and_return(client)
+    expect(client).to receive(:get).with(path).and_return({ title: "maintainer" })
+    expect(client).not_to receive(:patch)
+
+    repair.fail!
+    expect(job.reload).to have_attributes(pr_number: nil, manual_paused: true)
+    expect(repair.reload.problem_evidence).to include("reverted" => false,
+      "inverse_errors" => [ { "effect_id" => effect.id, "error" => "BreakGlass::GithubInverse::ResourceChanged" } ])
   end
 
   it "holds a failed repair even if a GitHub inverse fails and still restores database effects" do
