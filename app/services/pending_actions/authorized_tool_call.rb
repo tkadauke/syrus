@@ -64,6 +64,7 @@ module PendingActions
 
       authorized_context = server_context.merge(
         pending_action_id: action.id,
+        authorized_resource_scope: operation_item.resource_scope,
         authorized_invocation_id: invocation.id,
         authorized_invocation_claim_key: claim_key
       )
@@ -159,7 +160,12 @@ module PendingActions
     end
 
     def origin_resumable?
-      action.confirming? && action.origin.present? && action.subject.present?
+      return false unless action.confirming? && action.origin && action.subject
+      return true unless action.origin.is_a?(Run)
+
+      run = action.origin.reload
+      run.id == payload["run_id"] && AuthorizationContinuations::RunOrigin.new(run).resumable? &&
+        !run.job.state.in?(Job::TERMINAL_STATES)
     end
 
     # Must name the same subject selector the grant was issued under
@@ -175,6 +181,9 @@ module PendingActions
     end
 
     def revalidate_authority(context, invocation)
+      descriptor = permission_descriptor
+      return "resource_changed" unless Permissions::RequestResource.current?(action, operation_item, descriptor)
+
       if invocation.audit_payload["permission_lease_id"]
         reserved_lease = invocation.authority
         return "reservation_unavailable" unless reserved_lease.is_a?(PermissionLease) &&
@@ -182,7 +191,7 @@ module PendingActions
       end
       selector_type, selector_id = subject_selector(context)
       authorization = Permissions::Management.new(context.user).authorize(
-        descriptor: permission_descriptor, reserved_lease:,
+        descriptor:, reserved_lease:,
         role: context.role,
         resource_scope: operation_item.resource_scope,
         arguments: payload.fetch("arguments"),

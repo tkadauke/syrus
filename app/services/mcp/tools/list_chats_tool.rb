@@ -28,6 +28,11 @@ module Mcp::Tools
         chat_scope = resolve_listing_scope(scope)
         return chat_scope if chat_scope.is_a?(MCP::Tool::Response)
 
+        # Use the identity from the lookup that actually selected the chats.
+        # The name may have changed hands since the invocation was claimed.
+        reviewed = server_context.dig(:authorized_resource_scope, "scope")
+        raise AuthorizationSupport::NotAccessible if reviewed && reviewed != chat_scope[:permission_scope]
+
         relation = accessible_chat_sessions_scope(include_authorized_coworker_chats: true)
           .where(chat_participants: { hidden_at: nil })
           .active
@@ -72,7 +77,7 @@ module Mcp::Tools
         if requested.casecmp?("global")
           coworker_ids = ChatIdentityContributions.group_ownership(user: current_user)
             .flat_map { |group| Array(group["chat_session_ids"]) }
-          return { name: "global", chat_session_ids: current_user.accessible_chat_sessions.active.where.not(id: coworker_ids).select(:id) }
+          return { name: "global", permission_scope: "global", chat_session_ids: current_user.accessible_chat_sessions.active.where.not(id: coworker_ids).select(:id) }
         end
 
         resolved = actor&.resolve_chat_listing_scope(requested) || contributed_listing_scope(requested)
