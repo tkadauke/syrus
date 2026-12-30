@@ -674,16 +674,16 @@ RSpec.describe DataInvariants::Database do
       expect(client).to have_received(:close)
     end
 
-    def prepare(sql, *params, rows:)
+    def prepare(sql, *params, rows:, stream: true)
       allow(client).to receive(:close)
       expect(client).to receive(:query).with("ROLLBACK")
       allow(statement).to receive(:close)
       expect(client).to receive(:prepare).with(sql).ordered.and_return(statement)
-      expect(statement).to receive(:execute).with(*params, hash_including(stream: true, cache_rows: false)).and_return(rows)
+      expect(statement).to receive(:execute).with(*params, hash_including(stream: stream, cache_rows: !stream)).and_return(rows)
     end
 
     it "uses a read-only transaction even on a write-enabled connection and closes on early exit" do
-      prepare("EXPLAIN SELECT ?", 42, rows: [ { "plan" => "private" }, {} ])
+      prepare("EXPLAIN SELECT ?", 42, stream: false, rows: [ { "plan" => "private" }, {} ])
       database.explain("SELECT ?", binds: [ bind ]) { break }
       expect(audits.sole).to include("rows" => 1, "outcome" => "interrupted")
     end

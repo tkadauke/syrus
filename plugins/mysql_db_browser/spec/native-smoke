@@ -6,6 +6,7 @@ root=$(mktemp -d)
 pg_bin=${PG_BIN:-$(pg_config --bindir)}
 mysql_base=${MYSQL_BASE:-/usr}
 export BROWSER_MYSQL_PORT=33316 BROWSER_PG_PORT=55439
+export BROWSER_FIXTURE_ROOT="$root"
 export PGSSLROOTCERT="$root/pg/server.crt"
 cleanup() {
   if [[ -f "$root/mysql.pid" ]]; then
@@ -38,4 +39,4 @@ for attempt in {1..60}; do
   sleep 1
 done
 [[ -f "$root/mysql.pid" ]]
-bundle exec rspec plugins/mysql_db_browser/spec/services/mysql_db_browser/{mysql_server,postgresql,profile_upgrade}_spec.rb
+bundle exec rspec plugins/mysql_db_browser/spec/services/mysql_db_browser/{mysql_server,postgresql,profile_upgrade}_spec.rb "$@"

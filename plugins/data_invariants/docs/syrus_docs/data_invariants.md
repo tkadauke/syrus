@@ -689,6 +689,18 @@ of server extensions or stored code.
   Allow the `data_invariants` tool for the surfaces you use, `admin`, `api` or `chat`. Configure a trusted libpq root certificate for full TLS hostname
   verification. Schema inspection uses the public schema.
 
+Use MySQL 8 with server-side statement timeouts or PostgreSQL with verified
+TLS. MariaDB and SQLite are outside the external target test matrix. For
+PostgreSQL, allow CONNECT to the selected database and USAGE on `public`.
+Grant SELECT only on the required objects. Keep CREATE and TEMPORARY out
+of the reader's effective grants. The local Syrus registration stays separate
+and takes no external connection ID.
+
+Test each rule on representative rows before activation. Some MySQL client
+libraries cannot stream variable-length results from prepared statements.
+If a rule with text evidence reports an unavailable result, try a bounded
+preview with integer IDs alone. An unavailable result cannot prove resolution.
+
 The adapters accept one SELECT,
 including SELECT-based CTEs, with positional `?` parameters. Use binds for
 text, integers, decimals, dates, timestamps and booleans. Omit comments,
