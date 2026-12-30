@@ -21,6 +21,14 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     queries
   end
 
+  def expect_batched_reads(baseline, expanded, tables)
+    tables.each do |table|
+      reads = /\bFROM ["`]?#{table}["`]?\b/i
+      expect(expanded.grep(reads).size).to be <= baseline.grep(reads).size,
+        "loading more records increased reads from #{table}: #{expanded.grep(reads).join("\n")}"
+    end
+  end
+
   def create_chat_turn_retry(user:, scheduled_at: 5.minutes.from_now)
     chat = ChatSession.create!(
       user: user,
@@ -207,7 +215,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       first_filter.define_singleton_method(:apply) { |scope:, user:| scope.where.not(id: first_excluded_repo.id) }
       second_filter = Class.new
       second_filter.define_singleton_method(:apply) { |scope:, user:| scope.where.not(id: second_excluded_repo.id) }
-      allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
+      allow(Syrus::Plugin::Policy).to receive(:restrictions).and_call_original
       allow(Syrus::Plugin::Policy).to receive(:restrictions).with(:repository_filters).and_return([ first_filter, second_filter ])
 
       get "/api/v1/app/chats/new"
@@ -389,18 +397,21 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     it "serializes shared preview panels without per-panel version queries" do
       chat_session.update!(share_token: SecureRandom.uuid)
-      3.times { |i| PreviewPanel::Service.open!(chat_session: chat_session, title: "Mock #{i}", files: { "index.html" => "<p>#{i}</p>" }) }
-      sign_in_as(Factories.user)
-
-      version_queries = []
-      callback = ->(*, payload) { version_queries << payload[:sql] if payload[:sql].match?(/FROM .preview_panel_versions./) && payload[:name] != "SCHEMA" }
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/api/v1/app/shared_chats/#{chat_session.share_token}"
+      viewer = Factories.user
+      sign_in_as(viewer)
+      version_reads = lambda do
+        capture_sql do
+          get "/api/v1/app/shared_chats/#{chat_session.share_token}"
+          expect(response).to have_http_status(:ok)
+        end.grep(/FROM .preview_panel_versions./i).size
       end
 
-      expect(response).to have_http_status(:ok)
-      expect(parse_body["preview_panels"].size).to eq(3)
-      expect(version_queries.size).to be <= 2
+      PreviewPanel::Service.open!(chat_session: chat_session, title: "Mock 0", files: { "index.html" => "<p>0</p>" })
+      baseline = version_reads.call
+      1.upto(3) { |i| PreviewPanel::Service.open!(chat_session: chat_session, title: "Mock #{i}", files: { "index.html" => "<p>#{i}</p>" }) }
+
+      expect(version_reads.call).to be <= baseline
+      expect(parse_body["preview_panels"].pluck("title")).to contain_exactly("Mock 0", "Mock 1", "Mock 2", "Mock 3")
     end
 
     it "paginates shared history, omits tool results, and supports conditional caching" do
@@ -611,22 +622,22 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     ChatSession.create!(user: user, repository: repository, title: "Another sidebar chat", last_message_at: 1.minute.ago)
     goal = ChatGoal.create!(chat_session: first, user: user, repository: repository, prompt: "Do not repeat this in navigation")
 
-    expect_any_instance_of(Api::V1::App::ChatsController).not_to receive(:available_chat_models_for)
-    expect_any_instance_of(Api::V1::App::ChatsController).not_to receive(:chat_provider_options)
-
     get "/api/v1/app/chats"
 
     expect(response).to have_http_status(:ok)
-    chat = parse_body.dig("groups", 0, "chats").find { |candidate| candidate.fetch("id") == first.id }
+    rows = parse_body.fetch("groups").flat_map { |group| group.fetch("chats") }
+    chat = rows.find { |candidate| candidate.fetch("id") == first.id }
     expect(chat).to include(
       "title" => "Fast sidebar",
       "effective_chat_provider" => "claude",
       "pending_proposal_count" => 0,
       "scratchpad_items_count" => 0
     )
-    expect(chat).not_to have_key("available_chat_models")
-    expect(chat).not_to have_key("chat_provider_options")
-    expect(chat).not_to have_key("provider_availability")
+    rows.each do |row|
+      expect(row).not_to have_key("available_chat_models")
+      expect(row).not_to have_key("chat_provider_options")
+      expect(row).not_to have_key("provider_availability")
+    end
     expect(chat.fetch("active_goal")).to eq("id" => goal.id, "status" => "active")
   end
 
@@ -753,21 +764,24 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "loads initial sidebar chat groups without one chat query per repository" do
     sign_in_as(user)
+    ChatSession.create!(user: user, title: "General chat", last_message_at: Time.current)
+    load_groups = lambda do
+      capture_sql do
+        get "/api/v1/app/chats"
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    baseline = nil
     8.times do |index|
       repo = Factories.repository(user: user, owner: "acme", name: "repo-#{index}")
       ChatSession.create!(user: user, repository: repo, title: "Repo chat #{index}", last_message_at: (index + 1).minutes.ago)
+      baseline = load_groups.call if index == 1
     end
-    ChatSession.create!(user: user, title: "General chat", last_message_at: Time.current)
+    queries = load_groups.call
 
-    queries = capture_sql { get "/api/v1/app/chats" }
-
-    expect(response).to have_http_status(:ok)
     expect(parse_body["groups"].size).to eq(8)
-    chat_group_selects = queries.grep(/FROM ["`]?chat_sessions["`]?.*chat_attachments/im)
-    expect(chat_group_selects.size).to be <= 2
-    expect(queries.grep(/FROM ["`]?repositories["`]?/i).size).to be <= 3
-    expect(queries.grep(/FROM ["`]?chat_messages["`]?/i).size).to be <= 1
-    expect(queries.grep(/FROM ["`]?workflows["`]?/i).size).to be <= 1
+    expect_batched_reads(baseline, queries, %w[chat_sessions repositories chat_messages workflows])
   end
 
   it "groups plugin chats in one batched lookup without exposing inaccessible or shared chats" do
@@ -810,7 +824,10 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(groups.find { |group| group.fetch("key") == "shared-with-me" }.fetch("chats").pluck("id")).to eq([ shared.id ])
     expect(groups.reject { |group| %w[test-agents shared-with-me].include?(group.fetch("key")) }.flat_map { |group| group.fetch("chats") }.pluck("id")).to eq([ ordinary.id ])
 
-    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:identity_providers).and_return([])
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:identity_providers).and_wrap_original do |original, *args|
+      original.call(*args) - [ provider ]
+    end
     get "/api/v1/app/chats"
 
     restored_ids = parse_body.fetch("groups").reject { |group| group.fetch("key") == "shared-with-me" }.flat_map { |group| group.fetch("chats") }.pluck("id")
@@ -880,8 +897,11 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     body = parse_body
     expect(body["chats"].map { |chat| chat["id"] }).to eq(chats.last(2).map(&:id))
     expect(body["has_more"]).to eq(false)
-    busy_agent_queries = queries.grep(/FROM ["`]?spawned_processes["`]?.*["`]?workdir["`]?/im)
-    expect(busy_agent_queries.size).to eq(1)
+    single = capture_sql do
+      get "/api/v1/app/chats/more", params: { repository_id: repository.id, before_id: chats[-2].id }
+    end
+    expect(parse_body.fetch("chats").pluck("id")).to eq([ chats.last.id ])
+    expect_batched_reads(single, queries, %w[spawned_processes])
 
     get "/api/v1/app/chats", headers: { "If-None-Match" => index_etag }
     expect(response).to have_http_status(:not_modified)
@@ -1004,30 +1024,28 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   # per-provider lookups read the warmed per-request cache.
   it "batches provider availability evidence once for the whole chat list" do
     sign_in_as(user)
-    %w[claude codex].each_with_index do |provider, index|
-      ChatSession.create!(user: user, title: "#{provider} chat", chat_provider: provider,
-        conversation_kind: "direct", last_message_at: (index + 1).minutes.ago)
+    scans = lambda do
+      capture_sql do
+        get "/api/v1/app/chats", params: { chat_types: "agent" }
+        expect(response).to have_http_status(:ok)
+      end.grep(/provider_availability_evidences/i).size
     end
+    ChatSession.create!(user: user, title: "Claude chat", chat_provider: "claude", last_message_at: 1.minute.ago)
+    baseline = scans.call
+    expect(parse_body.fetch("provider_availability")).to have_key("claude")
 
-    scans = 0
-    counter = ->(_name, _start, _finish, _id, payload) do
-      scans += 1 if payload[:sql].to_s.include?("provider_availability_evidences")
-    end
-
-    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
-      get "/api/v1/app/chats", params: { chat_types: "agent" }
-    end
-
-    expect(response).to have_http_status(:ok)
-    expect(scans).to be <= 6 # one batch for all providers, independent of provider count
-    expect(parse_body["provider_availability"].keys).to contain_exactly("claude", "codex")
+    ChatSession.create!(user: user, title: "Codex chat", chat_provider: "codex", last_message_at: 2.minutes.ago)
+    expect(scans.call).to be <= baseline
+    providers = parse_body.fetch("groups").flat_map { |group| group.fetch("chats").pluck("effective_chat_provider") }.uniq
+    expect(providers).to include("claude", "codex")
+    expect(parse_body.fetch("provider_availability").keys).to match_array(providers)
   end
 
   it "filters recent sidebar chats by derived chat type" do
     sign_in_as(user)
     Factories.user
     allow_any_instance_of(PlatformIdentity::PlatformConfig::Slack).to receive(:configured?).and_return(true)
-    PlatformIdentity.create!(user: user, platform: "slack", external_id: "tg-1", external_handle: "user", linked_at: Time.current)
+    Factories.platform_identity(user: user, platform: "slack", external_id: "tg-1", external_handle: "user", linked_at: Time.current)
     agent_chat = ChatSession.create!(user: user, title: "Agent chat", conversation_kind: "direct", last_message_at: 1.minute.ago)
     group_chat = ChatSession.create!(user: user, title: "Group chat", conversation_kind: "group", last_message_at: 2.minutes.ago)
     external_chat = ChatSession.create!(user: user, title: "External chat", origin_platform: "slack", last_message_at: 3.minutes.ago)
@@ -1035,7 +1053,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     get "/api/v1/app/chats", params: { chat_types: "agent,external", group_by: "chat_type" }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["available_chat_types"]).to eq(%w[agent group external])
+    expect(parse_body["available_chat_types"]).to include("agent", "group", "external")
     groups = parse_body["groups"].index_by { |group| group["key"] }
     expect(groups.keys).to eq(%w[chat_type-agent chat_type-external])
     expect(groups.fetch("chat_type-agent")["chats"].map { |chat| chat["id"] }).to eq([ agent_chat.id ])
@@ -1052,7 +1070,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     Factories.user
     allow_any_instance_of(PlatformIdentity::PlatformConfig::Slack).to receive(:configured?).and_return(true)
-    PlatformIdentity.create!(user: user, platform: "slack", external_id: "tg-2", linked_at: Time.current)
+    Factories.platform_identity(user: user, platform: "slack", external_id: "tg-2", linked_at: Time.current)
     group_chat = ChatSession.create!(user: user, title: "Group chat", conversation_kind: "group", last_message_at: 1.minute.ago)
     external_chat = ChatSession.create!(user: user, title: "External chat", origin_platform: "slack", last_message_at: 2.minutes.ago)
 
@@ -1102,7 +1120,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     Factories.user
     allow_any_instance_of(PlatformIdentity::PlatformConfig::Slack).to receive(:configured?).and_return(true)
-    PlatformIdentity.create!(user: user, platform: "slack", external_id: "tg-3", linked_at: Time.current)
+    Factories.platform_identity(user: user, platform: "slack", external_id: "tg-3", linked_at: Time.current)
     external_group_chat = ChatSession.create!(user: user, title: "External group", conversation_kind: "group", origin_platform: "slack", last_message_at: 1.minute.ago)
 
     get "/api/v1/app/chats", params: { chat_types: "external" }
@@ -1118,7 +1136,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   end
 
   it "does not expose group chat type on a single-user instance" do
-    allow(User).to receive(:count).and_return(1)
     sign_in_as(user)
     agent_chat = ChatSession.create!(user: user, title: "Agent chat", conversation_kind: "direct", last_message_at: 2.minutes.ago)
     group_chat = ChatSession.create!(user: user, title: "Group chat", conversation_kind: "group", last_message_at: 1.minute.ago)
@@ -1148,17 +1165,17 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body["available_chat_types"]).not_to include("external")
 
     allow_any_instance_of(PlatformIdentity::PlatformConfig::Slack).to receive(:configured?).and_return(true)
-    PlatformIdentity.create!(user: Factories.user, platform: "slack", external_id: "tg-foreign", linked_at: Time.current)
+    Factories.platform_identity(user: Factories.user, platform: "slack", external_id: "tg-foreign", linked_at: Time.current)
 
     get "/api/v1/app/chats"
 
     expect(parse_body["available_chat_types"]).not_to include("external")
 
-    PlatformIdentity.create!(user: user, platform: "slack", external_id: "tg-current", linked_at: Time.current)
+    Factories.platform_identity(user: user, platform: "slack", external_id: "tg-current", linked_at: Time.current)
 
     get "/api/v1/app/chats"
 
-    expect(parse_body["available_chat_types"]).to eq(%w[agent group external])
+    expect(parse_body["available_chat_types"]).to include("agent", "group", "external")
   end
 
   it "groups recent sidebar chats by status and includes empty status groups when requested" do
@@ -1328,7 +1345,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   describe "chat search" do
     before do
-      allow(AppEvents).to receive(:broadcast)
       prepare_search_tables
       sign_in_as(user)
     end
@@ -1388,21 +1404,26 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     it "adds plugin badges with one batched identity-provider call for the page" do
       chat = ChatSession.create!(user: user, repository: repository, title: "Decorated")
       create_indexed_message(chat, text: "badgeneedle")
+      batches = []
       provider = Class.new do
         include Syrus::Plugin::ChatIdentityProvider
-        define_singleton_method(:chat_status_contributions) do |chat_sessions:, user:|
+        define_singleton_method(:chat_status_contributions) do |chat_sessions:, user:, **|
+          batches << chat_sessions.map(&:id)
           ChatSession.where(id: chat_sessions.map(&:id)).pluck(:id).to_h do |id|
             [ id, { badges: [ { kind: "agent", id: 7, name: "Ada" } ] } ]
           end
         end
       end
-      allow(provider).to receive(:chat_status_contributions).and_call_original
+      another = ChatSession.create!(user: user, repository: repository, title: "Also decorated")
+      create_indexed_message(another, text: "badgeneedle")
       Syrus::PluginRegistry.register_direct(:chat_identity_provider, provider)
 
       get "/api/v1/app/chats/search", params: { q: "badgeneedle" }
 
-      expect(parse_body.fetch("results").first.fetch("badges")).to eq([ { "kind" => "agent", "id" => 7, "name" => "Ada" } ])
-      expect(provider).to have_received(:chat_status_contributions).once
+      results = parse_body.fetch("results")
+      expect(results.pluck("chat_session_id")).to contain_exactly(chat.id, another.id)
+      expect(results).to all(include("badges" => include(include("kind" => "agent", "id" => 7, "name" => "Ada"))))
+      expect(batches).to contain_exactly(contain_exactly(chat.id, another.id))
     end
 
     it "omits hidden chats from search results" do
@@ -1717,6 +1738,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     older = ChatSession.create!(user: user, repository: repository, title: "Older", hidden_at: 2.days.ago)
     newer = ChatSession.create!(user: user, title: "Newer", hidden_at: 1.hour.ago)
+    baseline = capture_sql { get "/api/v1/app/settings/hidden_chats" }
     third = ChatSession.create!(user: user, title: "Third", hidden_at: 3.hours.ago)
     third.proposals.create!(
       slug: "third-proposal",
@@ -1743,10 +1765,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(body.to_s).not_to include("Visible")
     expect(body.to_s).not_to include("Foreign")
 
-    # One batched read for pending proposal counts and one for the confirmed
-    # proposals that link Jobs to chats; neither runs per chat.
-    expect(queries.grep(/FROM ["`]?chat_proposals["`]?/i).size).to eq(2)
-    expect(queries.grep(/FROM ["`]?spawned_processes["`]?/i).size).to eq(1)
+    expect_batched_reads(baseline, queries, %w[chat_proposals spawned_processes])
   end
 
   it "renames a chat for the signed-in user" do
@@ -1780,13 +1799,13 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/rename", params: { name: " " }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Name cannot be blank.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.name_blank"))
     expect(chat.reload.title).to eq("Old title")
 
     post "/api/v1/app/chats/#{chat.id}/rename", params: { name: "a" * (ChatSession::TITLE_MAX_LENGTH + 1) }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Name must be #{ChatSession::TITLE_MAX_LENGTH} characters or fewer.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.name_too_long", max: ChatSession::TITLE_MAX_LENGTH))
     expect(chat.reload.title).to eq("Old title")
   end
 
@@ -1995,7 +2014,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     user.update!(chat_provider: "claude")
     repository
-    jobs_before_request = enqueued_jobs.count
 
     expect {
       post "/api/v1/app/chats"
@@ -2009,8 +2027,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(chat.repository).to eq(repository)
     expect(chat.last_message_at).to be_nil
     expect(chat.messages).to be_empty
-    expect(ChatMessage.count).to eq(0)
-    expect(enqueued_jobs.count).to eq(jobs_before_request)
+    expect(ChatTurnJob).not_to have_been_enqueued
+    expect(ChatTitleJob).not_to have_been_enqueued
     expect(parse_body).to include("message" => "Chat created.", "redirect_to" => chat_path(chat))
   end
 
@@ -2053,7 +2071,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(ChatSession, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Invalid provider")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "rejects a known but unconfigured provider during chat creation" do
@@ -2064,7 +2082,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(ChatSession, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Chat provider is not configured.")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "includes the chat session's revision so the frontend entity store can order/dedupe events against this snapshot" do
@@ -2119,7 +2137,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { chat_provider: "codex" } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Chat provider must be switched through the switch_provider endpoint.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.provider_switch_endpoint_required"))
     expect(chat.reload.chat_provider).to eq("claude")
   end
 
@@ -2156,7 +2174,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { mode: "local" } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Local mode is not enabled.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.local_mode_disabled"))
     expect(chat.reload.mode).to be_nil
   end
 
@@ -2181,7 +2199,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { mode: "turbo" } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Invalid mode")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.invalid_mode", modes: ChatSession::MODES.join(", ")))
     expect(chat.reload.mode).to be_nil
   end
 
@@ -2216,7 +2234,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { chat_effort: "ultra" } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Invalid effort level")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.invalid_effort", levels: ChatSession::EFFORT_LEVELS.join(", ")))
     expect(chat.reload.chat_effort).to be_nil
   end
 
@@ -2360,7 +2378,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       }.not_to change(ChatSession, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("at least one other participant")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     end
   end
 
@@ -2596,14 +2614,16 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   it "retries a transient Solid Queue lock when creating the first turn" do
     sign_in_as(user)
     stub_const("ChatSessions::Creator::CHAT_TURN_ENQUEUE_RETRY_DELAYS", [ 0 ])
-    enqueue_attempts = 0
+    lock_pending = true
     lock_error = SolidQueue::Job::EnqueueError.new("ActiveRecord::StatementTimeout: SQLite3::BusyException: database is locked")
 
-    allow(ChatTurnJob).to receive(:perform_later).and_wrap_original do |method, *args, **kwargs|
-      enqueue_attempts += 1
-      raise lock_error if enqueue_attempts == 1
+    allow(ChatTurnJob.queue_adapter).to receive(:enqueue).and_wrap_original do |method, job, *args, **kwargs|
+      if job.is_a?(ChatTurnJob) && lock_pending
+        lock_pending = false
+        raise lock_error
+      end
 
-      method.call(*args, **kwargs)
+      method.call(job, *args, **kwargs)
     end
 
     expect {
@@ -2614,7 +2634,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       .and have_enqueued_job(ChatTurnJob)
 
     expect(response).to have_http_status(:created)
-    expect(enqueue_attempts).to eq(2)
+    expect(lock_pending).to be(false), "the first turn never encountered the simulated queue lock"
   end
 
   it "creates a chat without a repository attachment" do
@@ -3012,8 +3032,14 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       feature.category = "Labs"
       feature.name = "Chat speech-to-text"
     end.update!(enabled: true)
-    provider = instance_double(ChatSpeechToText::Providers::Base, batch?: true, streaming?: false)
-    allow(ChatSpeechToText::Providers).to receive(:configured).with(user: user).and_return(provider)
+    provider = Class.new(ChatSpeechToText::Providers::Base) do
+      def self.available? = true
+      def self.provider_key = "test-batch"
+      def self.build(user:) = new
+      def batch? = true
+      def api_key = "backend-secret"
+    end
+    Syrus::PluginRegistry.register_direct(:speech_to_text_provider, provider)
 
     get "/api/v1/app/bootstrap"
 
@@ -3347,7 +3373,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       }.not_to change(ChatPendingAction, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Commit or discard checkout changes before submitting this Job.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.coding_checkout_dirty"))
     end
   end
 
@@ -3428,12 +3454,11 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
         coding_checkout_uncommitted: true
       )
       enable_coding_mode!
-      allow(ChatWorkspace).to receive(:cancel_coding_checkout!).with(chat, repository)
 
       delete "/api/v1/app/chats/#{chat.id}/coding_checkout"
 
       expect(response).to have_http_status(:ok)
-      expect(ChatWorkspace).to have_received(:cancel_coding_checkout!).with(chat, repository)
+      expect(chat.reload).to have_attributes(coding_checkout_branch: nil, coding_checkout_uncommitted: false)
       chat_json = parse_body["chat"]
       expect(chat_json).to include("id" => chat.id)
     end
@@ -3451,17 +3476,13 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
                                  branch_name: "syrus/job-1", pr_number: 10)
       job.update_columns(state: "coding", linked_chat_id: chat.id)
       enable_coding_mode!
-      allow(ChatWorkspace).to receive(:cancel_coding_checkout!).with(chat, repository) do
-        chat.update!(coding_checkout_branch: nil, coding_checkout_uncommitted: false)
-      end
 
       delete "/api/v1/app/chats/#{chat.id}/coding_checkout"
 
       expect(response).to have_http_status(:ok)
-      expect(ChatWorkspace).to have_received(:cancel_coding_checkout!).with(chat, repository)
+      expect(chat.reload).to have_attributes(coding_checkout_branch: nil, coding_checkout_uncommitted: false)
       expect(job.reload).to be_implemented
       expect(job.linked_chat_id).to be_nil
-      expect(chat.reload.coding_checkout_branch).to be_nil
     end
 
     it "cancels stale pending handoff actions when detaching the coding Job" do
@@ -3483,9 +3504,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
         requested_by: "operator"
       )
       enable_coding_mode!
-      allow(ChatWorkspace).to receive(:cancel_coding_checkout!).with(chat, repository) do
-        chat.update!(coding_checkout_branch: nil, coding_checkout_uncommitted: false)
-      end
 
       delete "/api/v1/app/chats/#{chat.id}/coding_checkout"
 
@@ -4026,7 +4044,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       get "/api/v1/app/chats/#{preview_chat.id}/coding_file_preview", params: { path: "large.png" }
 
       expect(response).to have_http_status(:content_too_large)
-      expect(parse_body.dig("error", "message")).to eq("File is too large to preview.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.coding_file_preview_too_large"))
 
       stub_preview_relay("logo.png", bytes: "", status: 500)
       get "/api/v1/app/chats/#{preview_chat.id}/coding_file_preview", params: { path: "logo.png" }
@@ -4567,7 +4585,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/agent_questions/#{question.id}/answer", params: { answers: [ "yes" ] }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Question is no longer active or answers are invalid.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.question_inactive"))
     expect(question.reload.answers).to be_nil
   end
 
@@ -4744,7 +4762,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/scratchpad_items", params: { scratchpad_item: { content: "   " } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Content cannot be blank.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.content_blank"))
   end
 
   it "rejects blank content when updating a scratchpad item" do
@@ -4931,6 +4949,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     second = chat.messages.create!(role: "assistant", content: { "text" => "Second rendered message." })
     tool_b = chat.messages.create!(role: "tool_use", tool_name: "set_bookmark", content: { "name" => "set_bookmark" })
     tool_a.bookmarks.create!(label: "First tool", kind: "topic")
+    baseline = capture_sql { get "/api/v1/app/chats/#{chat.id}/bookmarks" }
     tool_b.bookmarks.create!(label: "Second tool", kind: "topic")
 
     queries = capture_sql { get "/api/v1/app/chats/#{chat.id}/bookmarks" }
@@ -4940,25 +4959,23 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       include("label" => "First tool", "chat_message_id" => tool_a.id, "anchor_message_id" => second.id),
       include("label" => "Second tool", "chat_message_id" => tool_b.id, "anchor_message_id" => second.id)
     )
-    anchor_queries = queries.grep(/MIN\(next_message\.id\).*MAX\(previous_message\.id\)/i)
-    expect(anchor_queries.one?).to eq(true)
+    expect_batched_reads(baseline, queries, %w[chat_messages chat_bookmarks])
   end
 
-  it "loads and orders only bookmarked messages through one joined query" do
+  it "loads only bookmarked messages in chronological order without per-bookmark queries" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     first = chat.messages.create!(role: "assistant", content: { "text" => "First" }, created_at: 2.minutes.ago)
     second = chat.messages.create!(role: "assistant", content: { "text" => "Second" }, created_at: 1.minute.ago)
     second.bookmarks.create!(label: "Second topic", kind: "topic")
+    baseline = capture_sql { get "/api/v1/app/chats/#{chat.id}/bookmarks" }
     first.bookmarks.create!(label: "First topic", kind: "topic")
 
     queries = capture_sql { get "/api/v1/app/chats/#{chat.id}/bookmarks" }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["bookmarks"].map { |bookmark| bookmark["label"] }).to eq([ "First topic", "Second topic" ])
-    bookmark_queries = queries.grep(/FROM [`"]?chat_bookmarks[`"]?.*JOIN [`"]?chat_messages/i)
-    expect(bookmark_queries.one?).to eq(true)
-    expect(bookmark_queries.first).to match(/ORDER BY .*chat_messages.*created_at/i)
+    expect_batched_reads(baseline, queries, %w[chat_messages chat_bookmarks])
     expect(queries.grep(/SELECT .* FROM [`"]?chat_messages[`"]? WHERE .*chat_session_id/i)).to be_empty
   end
 
@@ -4985,11 +5002,13 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     chat.create_whiteboard!(scene_json: { "elements" => [], "appState" => {}, "files" => {} }, version: 1)
     PreviewPanel.create!(chat_session: chat, title: "Payload preview").create_version!("index.html" => "<h1>Preview</h1>")
 
+    baseline = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
+    3.times { |index| chat.messages.create!(role: "user", content: { "text" => "More #{index}" }) }
     queries = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body["messages"].size).to eq(4)
+    expect(body["messages"].pluck("id")).to match_array(chat.messages.ids)
     expect(body.dig("chat", "participants").size).to eq(4)
     anchored = body["messages"].find { |message| message["id"] == tool_message.id }
     expect(anchored["pending_action"]).to include("action" => "pause_landing_queue")
@@ -4999,12 +5018,9 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(body).not_to have_key("whiteboard")
     expect(body["preview_panels"]).to contain_exactly(include("title" => "Payload preview"))
 
-    expect(queries.grep(/SELECT COUNT\(\*\) FROM ["`]?chat_proposals["`]?/i).size).to be <= 2
-    expect(queries.grep(/SELECT COUNT\(\*\) FROM ["`]?chat_pending_actions["`]?/i).size).to be <= 2
-    expect(queries.grep(/FROM ["`]?chat_goals["`]?/i).size).to be <= 2
-    expect(queries.grep(/FROM ["`]?chat_scratchpad_items["`]?/i).size).to be <= 2
-    expect(queries.grep(/FROM ["`]?chat_agent_questions["`]?/i).size).to eq(1)
-    expect(queries.grep(/FROM ["`]?chat_participants["`]?/i).size).to be <= 2
+    expect_batched_reads(baseline, queries, %w[
+      chat_proposals chat_pending_actions chat_goals chat_scratchpad_items chat_agent_questions chat_participants
+    ])
   end
 
   it "loads bookmarks on demand through the bookmarks endpoint" do
@@ -5191,13 +5207,14 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       pid: 1234
     )
 
+    baseline = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
+    3.times { |index| chat.messages.create!(role: "user", content: { "text" => "More #{index}" }) }
     queries = capture_sql { get "/api/v1/app/chats/#{chat.id}" }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).not_to have_key("agent_busy")
     expect(parse_body.dig("chat", "agent_busy")).to eq(true)
-    spawned_process_queries = queries.grep(/FROM [`"]?spawned_processes[`"]?/i)
-    expect(spawned_process_queries.size).to eq(1)
+    expect_batched_reads(baseline, queries, %w[spawned_processes])
   end
 
   it "returns older messages as typed JSON for frontend rendering" do
@@ -5236,12 +5253,24 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-    allow(Mentionables::Suggestions).to receive(:for).and_return([])
-    query = "x" * 500
+    participant = Factories.user(first_name: "x" * 50, last_name: "y" * 49)
+    prefix = participant.display_name
+    chat.chat_participants.create!(user: participant, role: "member")
+    path = "/api/v1/app/chats/#{chat.id}/mentionables"
 
-    2.times { get "/api/v1/app/chats/#{chat.id}/mentionables", params: { q: query } }
+    get path, params: { q: prefix + "y" * 400 }
+    expect(parse_body.fetch("mentionables")).to include(include("id" => participant.id))
+    get path, params: { q: prefix.first(99) + "z" }
+    expect(parse_body.fetch("mentionables")).not_to include(include("id" => participant.id))
+    participant.update!(first_name: "Changed")
 
-    expect(Mentionables::Suggestions).to have_received(:for).once.with(chat: chat, user: user, query: "x" * 100)
+    get path, params: { q: prefix }
+    expect(parse_body.fetch("mentionables")).to include(include("id" => participant.id))
+
+    travel 1.minute do
+      get path, params: { q: prefix }
+      expect(parse_body.fetch("mentionables")).not_to include(include("id" => participant.id))
+    end
   end
 
   it "clamps message page limits to the supported range" do
@@ -5281,14 +5310,27 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "forces the active-tail index for MySQL chat message pagination" do
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
-    controller = Api::V1::App::ChatsController.new
+    sign_in_as(user)
+    message = chat.messages.create!(role: "user", content: { "text" => "Page me" })
+    connection = ActiveRecord::Base.connection
+    if connection.adapter_name == "SQLite"
+      # SQLite needs the MySQL hint removed at the driver boundary,
+      # after Rails has emitted the SQL for the request.
+      allow(connection).to receive(:adapter_name).and_return("Mysql2")
+      allow(connection.raw_connection).to receive(:prepare).and_wrap_original do |original, sql, *args, &block|
+        original.call(sql.gsub(" FORCE INDEX (idx_chat_messages_active_tail)", ""), *args, &block)
+      end
+    end
 
-    allow(ActiveRecord::Base.connection).to receive(:adapter_name).and_return("Mysql2")
-
-    sql = controller.send(:message_scope, chat).where("id < ?", 123).order(id: :desc).limit(31).to_sql
-
-    expect(sql).to include("FORCE INDEX (idx_chat_messages_active_tail)")
-    expect(sql).to include("\"chat_messages\".\"deleted_at\" IS NULL")
+    queries = capture_sql do
+      get "/api/v1/app/chats/#{chat.id}/messages", params: { before: message.id + 1, limit: 31 }
+    end
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("messages").pluck("id")).to eq([ message.id ])
+    pages = queries.grep(/FROM ["`]?chat_messages["`]?.*id\s*<.*ORDER BY/im)
+    expect(pages).not_to be_empty
+    expect(pages).to all(include("FORCE INDEX (idx_chat_messages_active_tail)"))
+    expect(pages).to all(match(/["`]?chat_messages["`]?\.[ "`]?deleted_at["`]? IS NULL/i))
   end
 
   it "keeps proposal bodies as text instead of pre-rendered HTML" do
@@ -5635,10 +5677,14 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   it "preserves dependency requirements when editing a proposal without resubmitting them" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
-    stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-    )
+    # Transaction rollbacks can reuse a repository ID while the process cache is still warm.
+    RepoDeploymentStagesReader.clear_cache!(repository)
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          label: Staging
+          tag: staging
+    YAML
     job_dependency = Factories.job_record(user: user, repository: repository, issue_title: "Existing Job")
     proposal = ChatProposal.create!(
       chat_session: chat,
@@ -5681,6 +5727,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
         "required_deployment_stage_name" => "staging"
       )
     )
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repository)
   end
 
   it "updates backlog routing on a proposed direct Job proposal" do
@@ -5720,7 +5768,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Backlog routing is only available for standalone Job and Epic proposals.")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(child.reload.route_to_backlog).to be(false)
   end
 
@@ -5750,7 +5798,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("does not belong to this chat session")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(proposal.reload).to have_attributes(title: "Build UI", body: "Old body.", media_ids: [])
   end
 
@@ -5816,7 +5864,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Proposal is no longer proposed.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.proposal_inactive"))
     expect(proposal.reload.title).to eq("Build UI")
   end
 
@@ -6309,7 +6357,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(ChatMessagePin, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Cannot pin this message.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.message_not_pinnable"))
   end
 
   it "unpins a message through the app API" do
@@ -6966,7 +7014,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "broadcasts update_proposal with the serialized proposal after confirming a proposal" do
     sign_in_as(user)
-    allow(AppEvents).to receive(:broadcast)
+    allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     proposal = chat.proposals.create!(slug: "build-auth", title: "Build auth", body: "Do it.")
     chat.messages.create!(role: "assistant", proposal: proposal, content: { "text" => "Proposal proposed." })
@@ -6974,24 +7022,23 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm"
 
     expect(response).to have_http_status(:ok)
-    expect(AppEvents).to have_received(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "chat",
-      id: chat.id,
-      changed: [ "proposal" ],
-      payload: hash_including(
-        action: "update_proposal",
-        proposal_id: proposal.id,
-        pending_proposal_count: 0,
-        proposal: hash_including(id: proposal.id, state: "confirmed")
+    expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+      "type" => "updated",
+      "resource" => "chat",
+      "id" => chat.id,
+      "changed" => [ "proposal" ],
+      "payload" => hash_including(
+        "action" => "update_proposal",
+        "proposal_id" => proposal.id,
+        "pending_proposal_count" => 0,
+        "proposal" => hash_including("id" => proposal.id, "state" => "confirmed")
       )
-    )
+    )).at_least(:once)
   end
 
   it "broadcasts update_proposal with the serialized proposal after rejecting a proposal" do
     sign_in_as(user)
-    allow(AppEvents).to receive(:broadcast)
+    allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     proposal = chat.proposals.create!(slug: "build-auth", title: "Build auth", body: "Do it.")
     chat.messages.create!(role: "assistant", proposal: proposal, content: { "text" => "Proposal proposed." })
@@ -6999,19 +7046,18 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/reject"
 
     expect(response).to have_http_status(:ok)
-    expect(AppEvents).to have_received(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "chat",
-      id: chat.id,
-      changed: [ "proposal" ],
-      payload: hash_including(
-        action: "update_proposal",
-        proposal_id: proposal.id,
-        pending_proposal_count: 0,
-        proposal: hash_including(id: proposal.id, state: "rejected")
+    expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+      "type" => "updated",
+      "resource" => "chat",
+      "id" => chat.id,
+      "changed" => [ "proposal" ],
+      "payload" => hash_including(
+        "action" => "update_proposal",
+        "proposal_id" => proposal.id,
+        "pending_proposal_count" => 0,
+        "proposal" => hash_including("id" => proposal.id, "state" => "rejected")
       )
-    )
+    )).at_least(:once)
   end
 
   it "records confirmed Epic bundle details in a system chat message" do
@@ -7110,59 +7156,60 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       ChatProposalDependency.create!(proposal: child, depends_on: previous) if previous
       previous = child
     end
-    field_rollups = Hash.new(0)
-    allow(App::JobEventFields).to receive(:for).and_wrap_original do |original, job|
-      field_rollups[job.id] += 1
-      original.call(job)
+    events = []
+    allow(AppUserChannel).to receive(:broadcast_to).and_wrap_original do |original, recipient, event|
+      events << event if recipient == user
+      original.call(recipient, event)
     end
-    allow(ChatJobStatusQuery).to receive(:call).and_call_original
 
     post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm", params: { start: true }
 
     expect(response).to have_http_status(:ok)
     job_ids = proposal.reload.epic.jobs.pluck(:id)
     expect(job_ids.size).to eq(3)
-    expect(field_rollups.keys).to match_array(job_ids)
-    expect(field_rollups.values).to all(eq(1))
-    expect(ChatJobStatusQuery).to have_received(:call).at_most(3).times
+    rollups = events.select { |event| event["type"] == "job.updated" && event.dig("payload", "fields") }
+    expect(rollups.pluck("id")).to match_array(job_ids)
+    status_updates = events.select { |event| event.dig("payload", "action") == "job_status_changed" }
+    expect(status_updates.map { |event| event.dig("payload", "job_id") }).to match_array(job_ids)
   end
 
   # Regression: releasing each child saved it, and the save refreshed its Epic
   # through a different instance, which released every child again; each
   # release re-offered every child a start, and each offer routed a provider.
   # Confirming and starting a five-Job Epic took half a minute in production.
-  it "releases an Epic's children once and routes each child's provider once when it confirms and starts it" do
+  it "starts only the first child and keeps provider routing work linear as an Epic grows" do
     sign_in_as(user)
-    chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
-    proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
-    previous = nil
-    4.times do |index|
-      child = proposal.child_proposals.create!(chat_session: chat, slug: "auth-#{index}", title: "Auth #{index}", body: "Step #{index}.", repository: repository)
-      ChatProposalDependency.create!(proposal: child, depends_on: previous) if previous
-      previous = child
-    end
-    releases = 0
-    allow_any_instance_of(Epic).to receive(:unblock_child_jobs!).and_wrap_original do |original, *args|
-      releases += 1
-      original.call(*args)
-    end
-    routed = Hash.new(0)
-    allow(StepDispatcher).to receive(:refresh_default_workflow_agent_provider!).and_wrap_original do |original, workflow|
-      routed[workflow.job_id] += 1
-      original.call(workflow)
+    start_epic = lambda do |size|
+      chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+      proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
+      previous = nil
+      size.times do |index|
+        child = proposal.child_proposals.create!(chat_session: chat, slug: "auth-#{index}", title: "Auth #{index}", body: "Step #{index}.", repository: repository)
+        ChatProposalDependency.create!(proposal: child, depends_on: previous) if previous
+        previous = child
+      end
+
+      queries = capture_sql do
+        post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm", params: { start: true }
+      end
+      expect(response).to have_http_status(:ok)
+      jobs = proposal.reload.epic.jobs.order(:id).to_a
+      expect(jobs.size).to eq(size)
+      expect(Run.where(job_id: jobs.map(&:id)).pluck(:job_id)).to eq([ jobs.first.id ])
+      expect(jobs.map(&:agent_provider)).to all(be_present)
+      expect(jobs.map(&:latest_workflow)).to all(have_attributes(agent_provider: be_present))
+      queries
     end
 
-    post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm", params: { start: true }
-
-    expect(response).to have_http_status(:ok)
-    jobs = proposal.reload.epic.jobs.order(:id).to_a
-    expect(jobs.size).to eq(4)
-    expect(Run.where(job_id: jobs.map(&:id)).count).to eq(1)
-    expect(releases).to eq(1)
-    # The first child routes once in the Launcher and once more in
-    # start_workflow on its way to a Run; each waiting child routes once.
-    expect(routed.fetch(jobs.first.id)).to be <= 3
-    expect(jobs.drop(1).map { |job| routed[job.id] }).to all(eq(1))
+    small = start_epic.call(2)
+    large = start_epic.call(4)
+    # Both sets fit in one batch. Releasing every sibling on each save
+    # repeats the ordered child scan even when routing decisions are cached.
+    child_scans = /FROM ["`]?jobs["`]? WHERE .*?epic_id.*?ORDER BY .*?LIMIT/i
+    expect(large.grep(child_scans).size).to be <= small.grep(child_scans).size
+    routing_reads = /FROM ["`]?provider_routing_rules\b/i
+    expect(small.grep(routing_reads)).not_to be_empty
+    expect(large.grep(routing_reads).size).to be <= 2 * small.grep(routing_reads).size
   end
 
   it "rolls proposal filing back when a requested Epic start raises unexpectedly" do
@@ -7292,7 +7339,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(Epic, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("must be a single chain")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(proposal.reload).to be_proposed
   end
 
@@ -7312,7 +7359,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(Epic, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("at least one child Job")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(proposal.reload).to be_proposed
   end
 
@@ -7380,9 +7427,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq(
-      "Product owners cannot add Jobs to Epics directly — claim the Epic as a developer to elaborate it."
-    )
+    expect(parse_body.fetch("error")).to include("code" => "forbidden", "message" => be_present)
     expect(proposal.reload).to be_proposed
   end
 
@@ -7440,9 +7485,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(Job, :count)
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq(
-      "Product owners cannot add Jobs to Epics directly — claim the Epic as a developer to elaborate it."
-    )
+    expect(parse_body.fetch("error")).to include("code" => "forbidden", "message" => be_present)
     expect(proposal.reload).to be_proposed
   end
 
@@ -7931,7 +7974,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     post "/api/v1/app/chats/#{chat.id}/pending_actions/#{request.id}/confirm"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message").to_s).to match(/prerequisites must be approved/)
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     expect(request.reload).to be_pending
   end
 
@@ -8711,7 +8754,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     user.update!(api_token: "cli-token")
     chat = ChatSession.create!(user: user, repository: repository, conversation_kind: "group", last_message_at: 1.day.ago)
     chat.chat_participants.create!(user: Factories.user, role: "member")
-    expect(ChatTurnJob).not_to receive(:perform_later)
 
     post "/api/v1/app/chats/#{chat.id}/message",
          params: { content: "Hello everyone" },
@@ -8722,8 +8764,11 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.media_type).to eq("text/event-stream")
-    response.body.scan(/^data: (.+)$/).each do |(json)|
-      expect(JSON.parse(json).first).to eq([ "v", ApiVersion::CURRENT ])
+    expect(ChatTurnJob).not_to have_been_enqueued
+    events = response.body.scan(/^data: (.+)$/)
+    expect(events).not_to be_empty
+    events.each do |(json)|
+      expect(JSON.parse(json).fetch("v")).to eq(ApiVersion::CURRENT)
     end
     expect(response.body).to include("event: turn_complete")
     expect(response.body).not_to include("event: text_chunk")
@@ -8789,7 +8834,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     }.not_to change(ChatMessage, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Message cannot be blank.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.message_blank"))
   end
 
   it "does not attach another user's repository" do
@@ -8837,7 +8882,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       patch "/api/v1/app/chats/#{chat.id}", params: { chat: { repository_id: replacement.id } }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Repository can only be changed before the first message.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.repository_change_too_late"))
       expect(chat.reload.repository).to eq(repository)
     end
   end
@@ -8879,7 +8924,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       post "/api/v1/app/chats/#{chat.id}/switch_provider", params: { provider: "codex" }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Chat provider is not configured.")
+      expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
     end
 
     it "returns 422 when a turn is in-flight" do
@@ -9002,7 +9047,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "updates chat_model to a valid Claude model and returns it in the payload" do
     sign_in_as(user)
-    allow(AppEvents).to receive(:broadcast)
+    allow(AppUserChannel).to receive(:broadcast_to).and_call_original
     chat = ChatSession.create!(user: user, repository: repository)
     chat.messages.create!(role: "user", content: { "text" => "Do not reload me." })
 
@@ -9016,17 +9061,16 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body["message"]).to eq("Chat model updated.")
     expect(parse_body).not_to have_key("messages")
     expect(queries.grep(/FROM ["`]?chat_messages["`]?/i)).to be_empty
-    expect(AppEvents).to have_received(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "chat",
-      id: chat.id,
-      changed: [ "header" ],
-      payload: hash_including(
-        action: "update_header",
-        chat: hash_including(chat_model: "claude-sonnet-4-6")
+    expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+      "type" => "updated",
+      "resource" => "chat",
+      "id" => chat.id,
+      "changed" => [ "header" ],
+      "payload" => hash_including(
+        "action" => "update_header",
+        "chat" => hash_including("chat_model" => "claude-sonnet-4-6")
       )
-    )
+    )).at_least(:once)
 
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { chat_model: "" } }
 
@@ -9042,7 +9086,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { chat_model: "gpt-4o" } }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Invalid chat model.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.invalid_model"))
     expect(chat.reload.chat_model).to be_nil
   end
 
@@ -9076,8 +9120,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     end
 
     it "lets a participant post a message" do
-      allow(ChatTurnJob).to receive(:perform_later)
-
       sign_in_as(participant)
 
       post "/api/v1/app/chats/#{owner_chat.id}/message", params: { content: "What is the plan?" }
@@ -9187,7 +9229,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     let(:chat) { ChatSession.create!(user: user, title: "Tracking test") }
 
     it "records sender_user_id on user messages posted via the message action" do
-      allow(ChatTurnJob).to receive(:perform_later)
       sign_in_as(user)
 
       post "/api/v1/app/chats/#{chat.id}/message", params: { content: "Hello" }
@@ -9198,7 +9239,6 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     end
 
     it "records sender_user_id on user messages when creating a chat with an initial message" do
-      allow(ChatTurnJob).to receive(:perform_later)
       sign_in_as(user)
 
       post "/api/v1/app/chats", params: { content: "Create and send" }

@@ -38,7 +38,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
 
   it "returns a placeholder instead of Job details a chat participant cannot read" do
     participant = Factories.user
-    chat_session.update_column(:conversation_kind, "group")
+    chat_session = ChatSession.create!(user: user, conversation_kind: "group")
     chat_session.chat_participants.create!(user: participant, role: "member")
     job = Factories.job_record(
       user: user, repository: repository, state: "running", issue_title: "Confidential migration",
@@ -141,12 +141,12 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
       end
 
       it "sets workflow_step to the current step kind when a workflow is running" do
-        job = Factories.job_record(
-          user: user, repository: repository, state: "running", issue_title: "Impl"
+        job = Factories.job_with_run(
+          user: user, repository: repository, state: "running", issue_title: "Impl",
+          workflow_attrs: { state: "running" }, step_attrs: { kind: "implement", state: "running" }, run_attrs: { state: "running" }
         )
-        workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
+        workflow = job.latest_workflow
         attach_work_unit(workflow)
-        Step.create!(workflow: workflow, kind: "implement", position: 0, state: "running")
 
         ChatProposal.create!(
           chat_session: chat_session, slug: "impl-job", kind: "job",
@@ -269,10 +269,11 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
       end
 
       it "returns landing_failed when approved and the latest auto_merge workflow failed" do
-        job = Factories.job_record(
-          user: user, repository: repository, state: "approved", issue_title: "Landing failed"
+        job = Factories.job_with_run(
+          user: user, repository: repository, state: "approved", issue_title: "Landing failed",
+          workflow_attrs: { trigger_kind: "auto_merge", state: "failed" },
+          step_attrs: { kind: "auto_merge", state: "failed" }, run_attrs: { state: "failed" }
         )
-        Workflow.create!(job: job, trigger_kind: "auto_merge", state: "failed")
 
         ChatProposal.create!(
           chat_session: chat_session, slug: "landing-failed", kind: "job",
@@ -287,10 +288,11 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
       end
 
       it "returns landing_failed when landing state and the latest auto_merge workflow failed" do
-        job = Factories.job_record(
-          user: user, repository: repository, state: "landing", issue_title: "Still landing"
+        job = Factories.job_with_run(
+          user: user, repository: repository, state: "landing", issue_title: "Still landing",
+          workflow_attrs: { trigger_kind: "auto_merge", state: "failed" },
+          step_attrs: { kind: "auto_merge", state: "failed" }, run_attrs: { state: "failed" }
         )
-        Workflow.create!(job: job, trigger_kind: "auto_merge", state: "failed")
 
         ChatProposal.create!(
           chat_session: chat_session, slug: "still-landing", kind: "job",
@@ -305,10 +307,11 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
       end
 
       it "returns no blocker when the latest auto_merge workflow succeeded" do
-        job = Factories.job_record(
-          user: user, repository: repository, state: "approved", issue_title: "Merged soon"
+        job = Factories.job_with_run(
+          user: user, repository: repository, state: "approved", issue_title: "Merged soon",
+          workflow_attrs: { trigger_kind: "auto_merge", state: "succeeded" },
+          step_attrs: { kind: "auto_merge", state: "succeeded" }, run_attrs: { state: "succeeded" }
         )
-        Workflow.create!(job: job, trigger_kind: "auto_merge", state: "succeeded")
 
         ChatProposal.create!(
           chat_session: chat_session, slug: "merged-soon", kind: "job",
