@@ -5,7 +5,7 @@ import SyrusModel.Oracle.Protocol
 /-!
 # Conformance: the repair ladder's rung cursor
 
-Two fixture models for spec/formal/repair_ladder_conformance_spec.rb.
+Fixture models for spec/formal/repair_ladder_conformance_spec.rb.
 The repair_selection fixture compares historyUsed, choose and surface.
 
 * `repair_ladder`: a ladder with `n` automatic rungs and a wait bound of `w`,
@@ -119,8 +119,34 @@ def repairScope : Model :=
      events.flatMap fun a => events.flatMap fun b =>
        events.map fun c => (⟨[a, b, c]⟩ : ScopeInput))
 
+structure DeployInput where
+  failed : Option String
+  current : Option String
+  spent : Bool
+  deriving ToJson, FromJson
+
+structure DeployOutput where
+  changed : Bool
+  eligible : Bool
+  after : Nat
+  deriving ToJson, FromJson
+
+/-- Cross missing, blank, development and two build identifiers with
+    empty history or one previously charged deploy attempt. -/
+def deployFix : Model :=
+  Model.ofFn "deploy_fix" .fixture (fun (i : DeployInput) =>
+    let failed := RepairLadder.deployRevision i.failed
+    let current := RepairLadder.deployRevision i.current
+    let used := RepairLadder.historyUsed (if i.spent then [1] else [])
+    ({ changed := RepairLadder.deployEligible 0 failed current,
+       eligible := RepairLadder.deployEligible used failed current,
+       after := RepairLadder.deployCharge used failed current } : DeployOutput))
+    (let revisions := [none, some " ", some "dev", some "abc1234", some "def5678"]
+     revisions.flatMap fun f => revisions.flatMap fun c =>
+       [false, true].map fun spent => (⟨f, c, spent⟩ : DeployInput))
+
 /-- This module's models, in fixture order. -/
-def repairLadderModels : List Model := [repairLadder, selection, repairScope]
+def repairLadderModels : List Model := [repairLadder, selection, repairScope, deployFix]
 
 #guard repairLadderModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
