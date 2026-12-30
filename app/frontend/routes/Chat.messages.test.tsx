@@ -6,7 +6,7 @@ import { App } from "./App"
 // Load the route during collection so Vite transforms don't consume the first render timeout.
 import "./Chat"
 import { bootstrapPayload } from "../test/app/bootstrap"
-import { chatPayload } from "../test/app/chatPayloads"
+import { chatPayload, sidebarChat, sidebarGroups } from "../test/app/chatPayloads"
 import { setScrollMetrics, stubChatStreamSize } from "../test/app/viewport"
 import { stubClipboardWriteText, stubScrollIntoView } from "../test/app/domGlobals"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
@@ -56,7 +56,10 @@ describe("App chat messages", () => {
   })
 
   it("renders a chat and sends a message from the app API", async () => {
-    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const recentKey = ["chats", "recent"]
+    const unread = sidebarChat({ id: 8, title: "Aqueduct planning", repository: null, last_message_at: null, unread: true })
+    queryClient.setQueryData(recentKey, { groups: sidebarGroups([unread]), repositories: [] })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
@@ -90,7 +93,7 @@ describe("App chat messages", () => {
     })
 
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/app-shell/chats/8"]}>
           <App />
         </MemoryRouter>
@@ -160,8 +163,10 @@ describe("App chat messages", () => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats/8/mark_read", expect.objectContaining({ method: "PATCH" }))
     })
     // Marking read patches the recent-chat caches locally; it must not refetch the whole sidebar.
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
+    await waitFor(() => {
+      expect(queryClient.getQueryData(recentKey)).toMatchObject({ groups: [{ chats: [{ id: 8, unread: false }] }] })
+    })
+    expect(queryClient.getQueryState(recentKey)?.isInvalidated).toBe(false)
   }, 30_000)
 
   it("keeps the chat scrolled to the bottom when new messages arrive at the bottom", async () => {

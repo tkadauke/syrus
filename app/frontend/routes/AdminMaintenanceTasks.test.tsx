@@ -77,7 +77,7 @@ describe("AdminMaintenanceTaskDetail", () => {
     expect(within(mobileDetails).getByText("JOB-123")).toBeInTheDocument()
     expect(within(mobileDetails).getByText("ArgumentError")).toBeInTheDocument()
     expect(within(mobileDetails).getByText("expected 2 commits ending at abc123, found 1")).toBeInTheDocument()
-    expect(screen.getAllByText("JOB-123")).toHaveLength(2)
+    expect(screen.getByRole("row", { name: /JOB-123.*ArgumentError.*expected 2 commits/ })).toBeInTheDocument()
   })
 
   it("shows the server error when a stale task action conflicts", async () => {

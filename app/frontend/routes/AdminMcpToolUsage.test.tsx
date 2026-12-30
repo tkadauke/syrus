@@ -5,6 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
 import { AdminMcpToolUsage } from "./AdminMcpToolUsage"
 
+function usageFilters(calls: Parameters<typeof fetch>[]) {
+  return calls
+    .map(([input]) => new URL(String(input), window.location.origin))
+    .filter((url) => url.pathname === "/api/v1/app/admin/mcp_tool_usage")
+    .map((url) => Object.fromEntries(url.searchParams))
+}
+
 function renderRoute(initialEntry = "/admin/mcp_tool_usage") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -113,12 +120,12 @@ describe("AdminMcpToolUsage", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("renders usage totals, breakdowns, unused tools, and linked recent calls", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
     renderRoute()
 
     expect(await screen.findByRole("heading", { name: "MCP tool usage" })).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/v1/app/admin/mcp_tool_usage")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/mcp_tool_usage", expect.anything())
 
     expect((await screen.findAllByText("read_live_state")).length).toBeGreaterThan(0)
     expect(screen.getAllByText("repo_info").length).toBeGreaterThan(0)
@@ -138,7 +145,7 @@ describe("AdminMcpToolUsage", () => {
   })
 
   it("re-fetches with a since parameter when the window preset changes", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
     renderRoute()
     await screen.findByRole("heading", { name: "MCP tool usage" })
@@ -147,39 +154,44 @@ describe("AdminMcpToolUsage", () => {
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "30d" } })
 
     await waitFor(() => {
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("window_preset=30d") && String(call[0]).includes("since="))).toBe(true)
+      expect(usageFilters(fetchSpy.mock.calls)).toContainEqual(expect.objectContaining({ window_preset: "30d", since: expect.any(String) }))
     })
   })
 
   it("reads the surface filter from shared FilterBar URL params", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
     renderRoute("/admin/mcp_tool_usage?surface=chat")
     await screen.findByRole("heading", { name: "MCP tool usage" })
 
     expect(screen.getByRole("button", { name: "Surface is Chat" })).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[0][0])).toContain("surface=chat")
+    await waitFor(() => {
+      expect(usageFilters(fetchSpy.mock.calls)).toContainEqual(expect.objectContaining({ surface: "chat" }))
+    })
   })
 
   it("reads exact tool and server filters from shared FilterBar URL params", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
     renderRoute("/admin/mcp_tool_usage?tool_name=browser_navigate&server_name=syrus-mcp-sidecar")
     await screen.findByRole("heading", { name: "MCP tool usage" })
 
     expect(screen.getByRole("button", { name: "Tool is browser_navigate" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Server is syrus-mcp-sidecar" })).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[0][0])).toContain("tool_name=browser_navigate")
-    expect(String(fetchSpy.mock.calls[0][0])).toContain("server_name=syrus-mcp-sidecar")
+    await waitFor(() => {
+      expect(usageFilters(fetchSpy.mock.calls)).toContainEqual(expect.objectContaining({ tool_name: "browser_navigate", server_name: "syrus-mcp-sidecar" }))
+    })
   })
 
   it("reads the daemon worker filter from shared FilterBar URL params", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
     renderRoute("/admin/mcp_tool_usage?daemon_worker_id=worker-a")
     await screen.findByRole("heading", { name: "MCP tool usage" })
 
     expect(screen.getByRole("button", { name: "Daemon worker is worker-a" })).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[0][0])).toContain("daemon_worker_id=worker-a")
+    await waitFor(() => {
+      expect(usageFilters(fetchSpy.mock.calls)).toContainEqual(expect.objectContaining({ daemon_worker_id: "worker-a" }))
+    })
   })
 })
