@@ -17,7 +17,11 @@ describe("RunTimeline", () => {
     renderTimeline()
 
     const marks = within(screen.getByRole("list", { name: "Run timeline, oldest first" })).getAllByRole("link")
-    expect(marks.map((mark) => mark.getAttribute("href"))).toEqual(historyPayload().runs.reverse().map((run) => `/monitors/runs/${run.id}`))
+    expect(marks.map((mark) => mark.getAttribute("href"))).toEqual(
+      historyPayload()
+        .runs.reverse()
+        .map((run) => `/monitors/runs/${run.id}`)
+    )
     expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual(["Run #50: Passed", "Run #51: Passed", "Run #52: Flaked", "Run #53: Failed"])
   })
 

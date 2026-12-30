@@ -58,7 +58,9 @@ describe("MonitorTargetsPage", () => {
     renderPage()
 
     const list = await screen.findByRole("list", { name: "Targets" })
-    const staging = within(list).getAllByRole("listitem").find((item) => within(item).queryByText("staging"))!
+    const staging = within(list)
+      .getAllByRole("listitem")
+      .find((item) => within(item).queryByText("staging"))!
     expect(within(staging).getByText("https://staging.example.com")).toBeInTheDocument()
     expect(within(staging).getByText("Allowed hosts: staging.example.com, api.example.com")).toBeInTheDocument()
     expect(within(staging).getByText("Credentials: api → staging-api-token")).toBeInTheDocument()
@@ -102,7 +104,9 @@ describe("MonitorTargetsPage", () => {
     renderPage()
 
     const list = await screen.findByRole("list", { name: "Targets" })
-    const prod = within(list).getAllByRole("listitem").find((item) => within(item).queryByText("prod"))!
+    const prod = within(list)
+      .getAllByRole("listitem")
+      .find((item) => within(item).queryByText("prod"))!
     expect(within(prod).getByText("Repository: acme/widgets")).toBeInTheDocument()
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit target staging" }))
