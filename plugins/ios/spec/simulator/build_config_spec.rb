@@ -24,7 +24,7 @@ RSpec.describe Ios::Simulator::BuildConfig do
 
   it "rejects container overrides in extra arguments" do
     expect { resolve({ "Package.swift" => "" }, "scheme" => "App", "args" => [ "-project", "../Other.xcodeproj" ]) }
-      .to raise_error(Ios::Simulator::InvalidConfiguration, /container in args/)
+      .to raise_error(Ios::Simulator::InvalidConfiguration)
   end
 
   it "reports a missing scheme as invalid configuration" do

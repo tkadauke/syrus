@@ -1,27 +1,27 @@
 require "rails_helper"
+require_relative "../support/runtime_records"
 
 # Conformance (formal/ORACLE.md): the fixture enumerates every combination of
 # idb/idb_companion availability for two connected, otherwise matching iOS
 # workers and all preferred-worker choices. The requirement comes from the
 # real provider and selection runs through the real core worker selector.
 RSpec.describe "iOS runtime worker routing model conformance" do
+  include IosRuntimeRecords
+
   cases = FormalConformance.cases("ios_runtime_worker_routing")
 
   def connect_worker(key, idb:, companion:)
     tools = []
     tools << "idb" if idb
     tools << "idb_companion" if companion
-    RuntimeRelayDaemon.create!(
-      worker_key: key,
-      connection_id: "connection-#{key}",
-      last_seen_at: Time.current,
-      capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ], "toolchain" => tools }
-    )
+    connect_ios_worker(key, tools: tools)
   end
 
   it "covers every tool-presence and preferred-worker combination" do
-    expect(cases.size).to eq(48)
-    expect(cases.map { |example| example.except("selected") }.uniq.size).to eq(48)
+    flags = [ true, false ]
+    combinations = flags.product(flags, flags, flags, [ 0, 1, 2 ])
+    inputs = cases.map { |example| example.values_at("first_idb", "first_companion", "second_idb", "second_companion", "preferred") }
+    expect(inputs).to match_array(combinations)
   end
 
   cases.each do |example|
