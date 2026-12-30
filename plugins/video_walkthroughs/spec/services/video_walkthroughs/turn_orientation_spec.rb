@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::TurnOrientation do
+  include WalkthroughHelpers
+
   let(:user) { Factories.user }
   let(:chat_session) { ChatSession.create!(user: user) }
 
@@ -8,14 +11,8 @@ RSpec.describe VideoWalkthroughs::TurnOrientation do
     ChatMessage.new(chat_session: chat_session, role: "user", content: content)
   end
 
-  def walkthrough(**attrs)
-    row = VideoWalkthroughs::Walkthrough.new(
-      { chat_session: chat_session, user: user, content_type: "video/mp4", byte_size: 10,
-        title: "Checkout run", state: "analyzed", analysis: { "summary" => "s" } }.merge(attrs)
-    )
-    row.file.attach(io: StringIO.new("mp4-bytes"), filename: "walkthrough.mp4", content_type: "video/mp4")
-    row.save!
-    row
+  def walkthrough
+    stored_walkthrough(chat_session: chat_session, format: "mp4", state: "analyzed", analysis: { "summary" => "s" })
   end
 
   it "claims a walkthrough message and orients the agent toward its own tools" do
@@ -48,8 +45,10 @@ RSpec.describe VideoWalkthroughs::TurnOrientation do
   # The row can be gone (pruned, chat deleted mid-flight). Falling through to a
   # normal turn on whatever the user typed is what they meant either way.
   it "falls through when the walkthrough row has vanished" do
+    row = walkthrough
+    row.destroy!
     text = described_class.chat_turn_orientation(
-      chat_session: chat_session, message: message({ "video_walkthrough_id" => 999_999 }), user_note: "note"
+      chat_session: chat_session, message: message({ "video_walkthrough_id" => row.id }), user_note: "note"
     )
 
     expect(text).to be_nil

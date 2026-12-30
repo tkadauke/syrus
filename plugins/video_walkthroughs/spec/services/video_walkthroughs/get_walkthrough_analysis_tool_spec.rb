@@ -1,6 +1,10 @@
 require "rails_helper"
+require_relative "../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
+  include WalkthroughHelpers
+  include WalkthroughFrameHelpers
+
   let(:user) { Factories.user(gemini_api_key: "gk-test") }
   let(:chat_session) { ChatSession.create!(user: user) }
 
@@ -22,13 +26,7 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
   end
 
   def create_walkthrough(**attrs)
-    VideoWalkthroughs::Walkthrough.new({
-      chat_session: chat_session, user: user, content_type: "video/mp4",
-      byte_size: 10, duration_seconds: 95, title: "Checkout run", state: "analyzed", analysis: analysis
-    }.merge(attrs)).tap do |w|
-      w.file.attach(io: StringIO.new("mp4-bytes"), filename: "walkthrough.mp4", content_type: "video/mp4")
-      w.save!
-    end
+    stored_walkthrough(chat_session: chat_session, format: "mp4", state: "analyzed", analysis: analysis, **attrs)
   end
 
   def server
@@ -41,15 +39,9 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
     JSON.parse(raw, symbolize_names: true)
   end
 
-  def frame(seconds:, label:, jpeg:)
-    VideoWalkthroughs::Gemini::FrameExtractor::Frame.new(seconds: seconds, label: label, jpeg: jpeg)
-  end
-
   describe "happy path" do
     it "returns the report text plus a labeled image block per extracted frame" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract).and_return([
-        frame(seconds: 72, label: "Save button does nothing", jpeg: "jpeg-A")
-      ])
+      capture_frames { |seconds| "jpeg-A" if seconds == 72 }
       walkthrough = create_walkthrough
 
       content = call_tool(walkthrough_id: walkthrough.id).dig(:result, :content)
@@ -64,29 +56,29 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
       expect(text).to include("read the exact text off the screenshot attached below: the code in the red toast")
       expect(text).to include("Screenshot — Save button does nothing (at 1:12):")
 
-      expect(images.size).to eq(1)
-      expect(images.first[:mimeType]).to eq("image/jpeg")
-      expect(images.first[:data]).to eq(Base64.strict_encode64("jpeg-A"))
+      expect(images.sole).to include(mimeType: "image/jpeg", data: Base64.strict_encode64("jpeg-A"))
     end
 
     it "prioritizes flagged frames at top JPEG quality" do
-      captured = nil
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract) do |video_path:, timestamps:, **|
-        captured = timestamps
-        []
-      end
+      captured = capture_frames { "jpeg" }
+      flagged, plain = analysis.fetch("issues")
+      # Put the flagged issue beyond the cap so it has to displace a plain frame.
+      cap = VideoWalkthroughs::Gemini::FrameExtractor::MAX_FRAMES
+      analysis["issues"] = Array.new(cap) { |i| plain.merge("timestamp" => (20 + i).to_s, "title" => "Contrast #{i}") }
+      analysis["issues"] << flagged
       call_tool(walkthrough_id: create_walkthrough.id)
 
-      flagged = captured.find { |e| e[:label] == "Save button does nothing" }
-      plain = captured.find { |e| e[:label] == "Low contrast" }
-      expect(flagged).to include(flagged: true, jpeg_quality: VideoWalkthroughs::Gemini::FrameExtractor::HIGH_JPEG_QUALITY)
-      expect(plain).to include(flagged: false, jpeg_quality: VideoWalkthroughs::Gemini::FrameExtractor::JPEG_QUALITY)
+      expect(captured).to include(
+        a_hash_including(seconds: 72, quality: VideoWalkthroughs::Gemini::FrameExtractor::HIGH_JPEG_QUALITY),
+        a_hash_including(seconds: 20, quality: VideoWalkthroughs::Gemini::FrameExtractor::JPEG_QUALITY)
+      )
+      expect(captured.size).to be <= cap
     end
   end
 
   describe "degradation" do
     it "returns text only (no images) when frame extraction yields nothing" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract).and_return([])
+      capture_frames { nil }
       content = call_tool(walkthrough_id: create_walkthrough.id).dig(:result, :content)
 
       expect(content.select { |b| b[:type] == "image" }).to be_empty
@@ -97,7 +89,6 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
     end
 
     it "returns text only when the stored video was pruned" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract).and_call_original
       walkthrough = create_walkthrough
       walkthrough.file.purge
 
@@ -107,7 +98,7 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
     end
 
     it "degrades to text when extraction raises" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract).and_raise(RuntimeError.new("ffmpeg exploded"))
+      VideoWalkthroughs::Gemini::FrameExtractor.runner = ->(_cmd) { raise "ffmpeg exploded" }
       content = call_tool(walkthrough_id: create_walkthrough.id).dig(:result, :content)
       expect(content.select { |b| b[:type] == "image" }).to be_empty
       expect(content.first[:text]).to include("Save button does nothing")
@@ -116,7 +107,8 @@ RSpec.describe VideoWalkthroughs::GetWalkthroughAnalysisTool do
 
   describe "errors" do
     it "errors when the walkthrough is not in this chat" do
-      result = call_tool(walkthrough_id: 999_999)
+      other = create_walkthrough(chat_session: ChatSession.create!(user: user))
+      result = call_tool(walkthrough_id: other.id)
       expect(result.dig(:result, :isError)).to be(true)
       expect(result.dig(:result, :content).first[:text]).to match(/not found/)
     end

@@ -1,6 +1,10 @@
 require "rails_helper"
+require_relative "../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
+  include WalkthroughHelpers
+  include WalkthroughFrameHelpers
+
   let(:user) { Factories.user(gemini_api_key: "gk-test") }
   let(:chat_session) { ChatSession.create!(user: user) }
 
@@ -9,14 +13,7 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
   end
 
   def create_walkthrough(**attrs)
-    VideoWalkthroughs::Walkthrough.new({
-      chat_session: chat_session, user: user, content_type: "video/mp4",
-      byte_size: 10, duration_seconds: 95, title: "Checkout run", state: "analyzed",
-      analysis: analysis
-    }.merge(attrs)).tap do |w|
-      w.file.attach(io: StringIO.new("mp4-bytes"), filename: "walkthrough.mp4", content_type: "video/mp4")
-      w.save!
-    end
+    stored_walkthrough(chat_session: chat_session, format: "mp4", state: "analyzed", analysis: analysis, **attrs)
   end
 
   def server
@@ -28,27 +25,10 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
     JSON.parse(raw, symbolize_names: true)
   end
 
-  def frame(seconds:, jpeg:)
-    VideoWalkthroughs::Gemini::FrameExtractor::Frame.new(seconds: seconds, label: "x", jpeg: jpeg)
-  end
-
-  # Stub extraction to record the timestamps it was handed and return a canned
-  # frame — no ffmpeg needed. The tool still downloads the blob to a tempfile
-  # before this runs, exercising the real ActiveStorage read path.
-  def stub_extract(return_frames)
-    captured = { timestamps: nil, video_bytes: nil }
-    allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract) do |video_path:, timestamps:, **|
-      captured[:timestamps] = timestamps
-      captured[:video_bytes] = File.binread(video_path)
-      Array(return_frames)
-    end
-    captured
-  end
-
   describe "happy path" do
     it "returns the frame as a native MCP image content block the agent sees directly, plus an OCR instruction" do
       jpeg = "JPEGDATA" * 500 # ~4KB, a reasonably-sized still
-      captured = stub_extract([ frame(seconds: 42, jpeg: jpeg) ])
+      captured = capture_frames { jpeg }
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, timestamp: "00:42")
@@ -69,40 +49,40 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
       expect(text[:text]).to match(/don't guess/i)
 
       # Extracted the requested second from the stored blob.
-      expect(captured[:timestamps].first).to include(seconds: 42)
-      expect(captured[:video_bytes]).to eq("mp4-bytes")
+      expect(captured.first).to include(seconds: 42)
+      expect(captured.first[:video_bytes]).to eq("mp4-bytes")
     end
   end
 
   describe "clamping" do
     it "clamps a timestamp past the end to the video's last whole second" do
-      captured = stub_extract([ frame(seconds: 94, jpeg: "j") ])
+      captured = capture_frames { "j" }
       walkthrough = create_walkthrough(duration_seconds: 95)
 
       call_tool(walkthrough_id: walkthrough.id, timestamp: "05:00")
 
       # duration - 1 (a frame exactly at the duration may not exist).
-      expect(captured[:timestamps].first[:seconds]).to eq(94)
+      expect(captured.first[:seconds]).to eq(94)
     end
 
     it "leaves an in-range timestamp untouched" do
-      captured = stub_extract([ frame(seconds: 30, jpeg: "j") ])
+      captured = capture_frames { "j" }
       walkthrough = create_walkthrough(duration_seconds: 95)
 
       call_tool(walkthrough_id: walkthrough.id, timestamp: "00:30")
 
-      expect(captured[:timestamps].first[:seconds]).to eq(30)
+      expect(captured.first[:seconds]).to eq(30)
     end
 
     it "rejects an unparseable timestamp before touching the video" do
-      stub_extract([])
+      captured = capture_frames { nil }
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, timestamp: "banana")
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("mm:ss or whole seconds")
-      expect(VideoWalkthroughs::Gemini::FrameExtractor).not_to have_received(:extract)
+      expect(captured).to be_empty
     end
   end
 
@@ -112,23 +92,24 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
   # blame ffmpeg for what is really a past-the-end seek.
   describe "unknown (nil) duration" do
     it "does not clamp — passes the raw requested second straight to extraction" do
-      captured = stub_extract([ frame(seconds: 300, jpeg: "j") ])
+      captured = capture_frames { "j" }
       walkthrough = create_walkthrough(duration_seconds: nil)
 
       call_tool(walkthrough_id: walkthrough.id, timestamp: "05:00")
 
       # No upper bound is known, so 300s reaches ffmpeg unchanged (not clamped).
-      expect(captured[:timestamps].first[:seconds]).to eq(300)
+      expect(captured.first[:seconds]).to eq(300)
     end
 
     it "returns an honest 'may be past the end' error (not the ffmpeg/corrupt guess) on a frameless grab" do
-      stub_extract([]) # ffmpeg produced nothing
+      captured = capture_frames { nil }
       walkthrough = create_walkthrough(duration_seconds: nil)
 
       response = call_tool(walkthrough_id: walkthrough.id, timestamp: "05:00")
 
       expect(response[:result][:isError]).to be(true)
       text = response[:result][:content].first[:text]
+      expect(captured).to include(a_hash_including(seconds: 300))
       expect(text).to include("past its end")
       expect(text).to include("5:00") # names the requested time
       expect(text).to include("duration is unknown")
@@ -137,7 +118,7 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
 
   describe "expired / unreadable video" do
     it "reports the video expired when the stored blob is gone (unattached)" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract)
+      captured = capture_frames { nil }
       walkthrough = create_walkthrough
       walkthrough.file.purge
 
@@ -145,11 +126,11 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("expired")
-      expect(VideoWalkthroughs::Gemini::FrameExtractor).not_to have_received(:extract)
+      expect(captured).to be_empty
     end
 
     it "returns a clean tool error when the stored blob can't be read (pruned/unreadable)" do
-      allow(VideoWalkthroughs::Gemini::FrameExtractor).to receive(:extract)
+      captured = capture_frames { nil }
       walkthrough = create_walkthrough
       # Attachment + blob rows remain (still 'attached'), but the physical file is
       # gone, so download raises — exactly the ActiveStorage failure the tool maps.
@@ -159,23 +140,24 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("Couldn't read the stored video")
-      expect(VideoWalkthroughs::Gemini::FrameExtractor).not_to have_received(:extract)
+      expect(captured).to be_empty
     end
 
     it "returns a capture error when ffmpeg produces no frame (extract returns [])" do
-      stub_extract([])
+      captured = capture_frames { nil }
       walkthrough = create_walkthrough
 
       response = call_tool(walkthrough_id: walkthrough.id, timestamp: "00:10")
 
       expect(response[:result][:isError]).to be(true)
+      expect(captured).to include(a_hash_including(seconds: 10))
       expect(response[:result][:content].first[:text]).to include("Couldn't capture a screenshot")
     end
   end
 
   describe "scoping" do
     it "does not find a walkthrough from another chat" do
-      stub_extract([ frame(seconds: 10, jpeg: "j") ])
+      captured = capture_frames { nil }
       other = ChatSession.create!(user: user)
       walkthrough = create_walkthrough(chat_session: other)
 
@@ -183,7 +165,7 @@ RSpec.describe VideoWalkthroughs::ReadWalkthroughFrameTool do
 
       expect(response[:result][:isError]).to be(true)
       expect(response[:result][:content].first[:text]).to include("not found in this chat")
-      expect(VideoWalkthroughs::Gemini::FrameExtractor).not_to have_received(:extract)
+      expect(captured).to be_empty
     end
   end
 

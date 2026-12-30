@@ -1,62 +1,9 @@
 require "rails_helper"
-
-# Fake Gemini client mirroring exactly the three calls the job makes
-# (upload_file → wait_until_active → generate_content). Swapped in through
-# the VideoWalkthroughs::AnalysisJob.client_factory test seam so no Net::HTTP
-# stubbing is needed.
-class FakeGeminiWalkthroughClient
-  attr_reader :upload_calls, :generate_calls, :resolve_calls
-
-  # `raise_on_generate` raises the given error(s) on generate_content. Pass a
-  # single error to raise on every call, or an array to raise per-call in order
-  # (nil entries succeed) — this models the analysis job's full-res → low-res
-  # retry ladder, where the first call is RateLimited and the second succeeds.
-  def initialize(analysis: {}, raise_on_upload: nil, raise_on_generate: nil)
-    @analysis = analysis
-    @raise_on_upload = raise_on_upload
-    @raise_on_generate = raise_on_generate
-    @upload_calls = []
-    @generate_calls = []
-    @resolve_calls = 0
-  end
-
-  # The job resolves the model against the key's project before analyzing
-  # (VideoWalkthroughs::Gemini::Client#resolve_video_model!); the fake records the call and
-  # is a no-op otherwise.
-  def resolve_video_model!
-    @resolve_calls += 1
-    "gemini-3.5-flash"
-  end
-
-  def upload_file(io:, byte_size:, content_type:, display_name:)
-    raise @raise_on_upload if @raise_on_upload
-
-    @upload_calls << { byte_size: byte_size, content_type: content_type, display_name: display_name, read: io.read }
-    { "name" => "files/fake-123", "uri" => "https://generativelanguage.googleapis.com/v1beta/files/fake-123", "state" => "PROCESSING" }
-  end
-
-  def wait_until_active(name)
-    { "name" => name, "uri" => "https://generativelanguage.googleapis.com/v1beta/files/fake-123", "state" => "ACTIVE" }
-  end
-
-  def generate_content(file_uri:, mime_type:, prompt:, response_schema:, media_resolution: :default)
-    @generate_calls << {
-      file_uri: file_uri, mime_type: mime_type, prompt: prompt,
-      response_schema: response_schema, media_resolution: media_resolution
-    }
-
-    if @raise_on_generate.is_a?(Array)
-      error = @raise_on_generate[@generate_calls.size - 1]
-      raise error if error
-    elsif @raise_on_generate
-      raise @raise_on_generate
-    end
-
-    @analysis
-  end
-end
+require_relative "../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::AnalysisJob do
+  include WalkthroughHelpers
+
   before do
     PluginRecord.find_or_create_by!(name: "video_walkthroughs").update!(enabled: true, disableable: true)
   end
@@ -94,39 +41,23 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     }
   end
 
-  let(:fake_client) { FakeGeminiWalkthroughClient.new(analysis: analysis) }
-  let(:factory_api_keys) { [] }
-
   around do |example|
-    original = described_class.client_factory
-    begin
-      example.run
-    ensure
-      described_class.client_factory = original
-    end
+    original = VideoWalkthroughs::Gemini::VideoTranscoder.runner
+    VideoWalkthroughs::Gemini::VideoTranscoder.runner = ->(_cmd) { [ "", 1 ] }
+    example.run
+  ensure
+    VideoWalkthroughs::Gemini::VideoTranscoder.runner = original
   end
 
   before do
-    allow(AppEvents).to receive(:broadcast)
+    allow(AppEvents).to receive(:broadcast).and_call_original
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-    described_class.client_factory = lambda do |api_key:|
-      factory_api_keys << api_key
-      fake_client
-    end
+    stub_video_upload("fake-123")
+    stub_analysis(analysis)
   end
 
   def create_walkthrough(**attrs)
-    VideoWalkthroughs::Walkthrough.new({
-      chat_session: chat,
-      user: user,
-      content_type: "video/webm",
-      byte_size: 10,
-      duration_seconds: 95,
-      title: "Checkout run"
-    }.merge(attrs)).tap do |walkthrough|
-      walkthrough.file.attach(io: StringIO.new("webm-bytes"), filename: "walkthrough.webm", content_type: "video/webm")
-      walkthrough.save!
-    end
+    stored_walkthrough(chat_session: chat, **attrs)
   end
 
   describe "happy path" do
@@ -146,16 +77,14 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       expect(walkthrough.analyzed_at).to be_present
       expect(walkthrough.error_message).to be_nil
 
-      expect(factory_api_keys).to eq([ "gk-test" ])
-      expect(fake_client.upload_calls.size).to eq(1)
-      expect(fake_client.upload_calls.first).to include(
-        byte_size: 10, content_type: "video/webm", display_name: "Checkout run", read: "webm-bytes"
+      expect(WebMock).to have_requested(:post, upload_url).with(
+        headers: { "X-Goog-Upload-Header-Content-Length" => "10", "X-Goog-Upload-Header-Content-Type" => "video/webm" },
+        body: hash_including("file" => hash_including("display_name" => "Checkout run"))
       )
-      expect(fake_client.generate_calls.size).to eq(1)
-      expect(fake_client.generate_calls.first).to include(
-        file_uri: "https://generativelanguage.googleapis.com/v1beta/files/fake-123",
-        mime_type: "video/webm",
-        media_resolution: :default
+      expect(WebMock).to have_requested(:post, "#{upload_url}?upload_id=test").with(body: "webm-bytes")
+      expect(resolutions).to eq([ "default" ])
+      expect(video_part(generations.first).fetch("file_data")).to include(
+        "file_uri" => walkthrough.gemini_file_uri, "mime_type" => "video/webm"
       )
 
       queued = chat.chat_queued_messages.order(:id).last
@@ -181,13 +110,9 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       queued = chat.chat_queued_messages.order(:id).last
       expect(queued.delivered_at).to be_present
 
-      user_messages = chat.messages.where(role: "user")
-      expect(user_messages.count).to eq(1)
-      expect(user_messages.last.content["text"]).to eq(queued.text)
-
-      turn_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == ChatTurnJob }
-      expect(turn_jobs.size).to eq(1)
-      expect(turn_jobs.first[:args]).to eq([ chat.id, user_messages.last.id ])
+      message = chat.messages.where(role: "user").sole
+      expect(message.content).to include("text" => queued.text, "video_walkthrough_id" => walkthrough.id)
+      expect(ChatTurnJob).to have_been_enqueued.with(chat.id, message.id).once
     end
 
     it "broadcasts analyzing and analyzed state changes" do
@@ -205,7 +130,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   end
 
   describe "user without a Gemini key" do
-    it "fails with a not-configured message and never builds a client" do
+    it "fails with a not-configured message without contacting Gemini" do
       keyless = Factories.user
       keyless_chat = ChatSession.create!(user: keyless)
       walkthrough = create_walkthrough(chat_session: keyless_chat, user: keyless)
@@ -215,20 +140,17 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       walkthrough.reload
       expect(walkthrough).to be_failed
       expect(walkthrough.error_message).to include("not configured")
-      expect(factory_api_keys).to be_empty
-      expect(fake_client.upload_calls).to be_empty
+      expect(WebMock).not_to have_requested(:any, %r{https://generativelanguage\.googleapis\.com/})
       expect(AppEvents).to have_received(:broadcast).with(
         hash_including(type: "video_walkthrough.failed", id: walkthrough.id)
       )
-      expect(keyless_chat.chat_queued_messages.count).to eq(0)
+      expect(keyless_chat.chat_queued_messages).to be_empty
     end
   end
 
   describe "Gemini errors" do
-    let(:fake_client) { FakeGeminiWalkthroughClient.new(raise_on_upload: error) }
-
     context "auth error" do
-      let(:error) { VideoWalkthroughs::Gemini::Client::AuthError.new("API key not valid.") }
+      before { stub_request(:post, upload_url).to_return_json(status: 403, body: { error: { message: "API key not valid." } }) }
 
       it "fails and points at the key" do
         walkthrough = create_walkthrough
@@ -247,7 +169,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     end
 
     context "rate limited" do
-      let(:error) { VideoWalkthroughs::Gemini::Client::RateLimited.new("429") }
+      before { stub_request(:post, upload_url).to_return_json(status: 429, body: { error: { message: "quota" } }) }
 
       it "fails with the quota message" do
         walkthrough = create_walkthrough
@@ -261,7 +183,8 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     end
 
     context "generic client error" do
-      let(:error) { VideoWalkthroughs::Gemini::Client::Error.new("Gemini returned an empty analysis") }
+      let(:provider_message) { "fixture upload unavailable" }
+      before { stub_request(:post, upload_url).to_return_json(status: 500, body: { error: { message: provider_message } }) }
 
       it "fails with the error text" do
         walkthrough = create_walkthrough
@@ -270,7 +193,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
 
         walkthrough.reload
         expect(walkthrough).to be_failed
-        expect(walkthrough.error_message).to eq("Gemini returned an empty analysis")
+        expect(walkthrough.error_message).to eq(provider_message)
       end
     end
   end
@@ -282,9 +205,9 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       described_class.perform_now(walkthrough.id)
 
       expect(walkthrough.reload.state).to eq("analyzed")
-      expect(factory_api_keys).to be_empty
-      expect(AppEvents).not_to have_received(:broadcast)
-      expect(chat.chat_queued_messages.count).to eq(0)
+      expect(WebMock).not_to have_requested(:any, %r{https://generativelanguage\.googleapis\.com/})
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(resource: "video_walkthrough", id: walkthrough.id))
+      expect(chat.chat_queued_messages).to be_empty
     end
 
     it "fails the walkthrough terminally when the labs flag is off" do
@@ -297,15 +220,15 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       # resolution and must not spin forever.
       expect(walkthrough.reload.state).to eq("failed")
       expect(walkthrough.error_message).to include("not enabled")
-      expect(factory_api_keys).to be_empty
+      expect(WebMock).not_to have_requested(:any, %r{https://generativelanguage\.googleapis\.com/})
     end
 
     it "returns without raising for a missing walkthrough id" do
       missing_id = VideoWalkthroughs::Walkthrough.maximum(:id).to_i + 1
 
       expect { described_class.perform_now(missing_id) }.not_to raise_error
-      expect(factory_api_keys).to be_empty
-      expect(AppEvents).not_to have_received(:broadcast)
+      expect(WebMock).not_to have_requested(:any, %r{https://generativelanguage\.googleapis\.com/})
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(resource: "video_walkthrough", id: missing_id))
     end
   end
 
@@ -315,9 +238,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   # client now wraps transport failures as VideoWalkthroughs::Gemini::Client::ConnectionError and
   # the job rescues it into a terminal "failed" state.
   describe "transient network failure" do
-    let(:fake_client) do
-      FakeGeminiWalkthroughClient.new(raise_on_upload: VideoWalkthroughs::Gemini::Client::ConnectionError.new("could not reach Gemini"))
-    end
+    before { stub_request(:post, upload_url).to_raise(SocketError) }
 
     it "marks the walkthrough failed (never stuck analyzing) and broadcasts the failure" do
       walkthrough = create_walkthrough
@@ -338,7 +259,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   # must be caught by the StandardError catch-all so nothing can strand the
   # walkthrough in "analyzing". A bare RuntimeError used to propagate.
   describe "unexpected error via the StandardError catch-all" do
-    let(:fake_client) { FakeGeminiWalkthroughClient.new(raise_on_upload: RuntimeError.new("boom")) }
+    before { stub_request(:post, upload_url).to_raise(RuntimeError.new("boom")) }
 
     it "marks the walkthrough failed instead of propagating" do
       walkthrough = create_walkthrough
@@ -362,7 +283,8 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   describe "chat delivery failure" do
     it "ends failed with the posting message and never broadcasts analyzed, though the analysis persisted" do
       walkthrough = create_walkthrough
-      allow(ChatQueuedMessagePromoter).to receive(:deliver_one_if_idle!).and_raise(RuntimeError.new("promotion blew up"))
+      allow(ActiveJob::Base.queue_adapter).to receive(:enqueue).and_call_original
+      allow(ActiveJob::Base.queue_adapter).to receive(:enqueue).with(a_kind_of(ChatTurnJob)).and_raise("queue offline")
 
       described_class.perform_now(walkthrough.id)
 
@@ -379,7 +301,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
         hash_including(type: "video_walkthrough.failed", id: walkthrough.id)
       )
       expect(AppEvents).not_to have_received(:broadcast).with(
-        hash_including(type: "video_walkthrough.analyzed")
+        hash_including(type: "video_walkthrough.analyzed", id: walkthrough.id)
       )
     end
   end
@@ -396,9 +318,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
 
       walkthrough.reload
       expect(walkthrough).to be_analyzed
-      expect(fake_client.upload_calls).to be_empty
-      expect(fake_client.generate_calls).to be_empty
-      expect(fake_client.resolve_calls).to eq(0)
+      expect(WebMock).not_to have_requested(:any, %r{https://generativelanguage\.googleapis\.com/})
 
       queued = chat.chat_queued_messages.order(:id).last
       expect(queued).to be_present
@@ -410,12 +330,16 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
 
     it "does not stack a duplicate queued message when one already exists (retry idempotency)" do
       walkthrough = create_walkthrough(analysis: analysis)
-      # A prior attempt that queued the message then failed in the promoter.
-      chat.chat_queued_messages.create!(content: { "text" => "", "video_walkthrough_id" => walkthrough.id, "source" => "walkthrough" })
+      chat.update!(turn_in_flight: true)
+      described_class.perform_now(walkthrough.id)
+      pending = chat.chat_queued_messages.pending.sole
+      walkthrough.reload.update!(state: "uploaded")
+      chat.update!(turn_in_flight: false)
 
       expect {
         described_class.perform_now(walkthrough.id)
       }.not_to change { chat.chat_queued_messages.count }
+      expect(pending.reload.delivered_at).to be_present
     end
   end
 
@@ -425,12 +349,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   # gets rate-limited is a genuine transient blip and re-fails outright.
   describe "rate-limit graceful degradation" do
     context "short video (duration < threshold)" do
-      let(:fake_client) do
-        FakeGeminiWalkthroughClient.new(
-          analysis: analysis,
-          raise_on_generate: VideoWalkthroughs::Gemini::Client::RateLimited.new("429")
-        )
-      end
+      before { stub_analysis(analysis, quota: :always) }
 
       it "fails with the quota message and never retries at low resolution" do
         short = (VideoWalkthroughs::Gemini::Client::LOW_RESOLUTION_FALLBACK_SECONDS - 1)
@@ -441,20 +360,12 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
         walkthrough.reload
         expect(walkthrough).to be_failed
         expect(walkthrough.error_message).to include("quota")
-        # Exactly one generate attempt — no low-res retry for short videos.
-        expect(fake_client.generate_calls.size).to eq(1)
-        expect(fake_client.generate_calls.first[:media_resolution]).to eq(:default)
+        expect(resolutions).to eq([ "default" ])
       end
     end
 
     context "long video (duration >= threshold)" do
-      let(:fake_client) do
-        FakeGeminiWalkthroughClient.new(
-          analysis: analysis,
-          # First (full-res) call is rate-limited; second (low-res) succeeds.
-          raise_on_generate: [ VideoWalkthroughs::Gemini::Client::RateLimited.new("429"), nil ]
-        )
-      end
+      before { stub_analysis(analysis, quota: :full) }
 
       it "retries at low resolution and succeeds" do
         long = VideoWalkthroughs::Gemini::Client::LOW_RESOLUTION_FALLBACK_SECONDS
@@ -465,10 +376,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
         walkthrough.reload
         expect(walkthrough).to be_analyzed
         expect(walkthrough.analysis).to eq(analysis)
-        # Two attempts: the first at full res, the retry at low res.
-        expect(fake_client.generate_calls.size).to eq(2)
-        expect(fake_client.generate_calls[0][:media_resolution]).to eq(:default)
-        expect(fake_client.generate_calls[1][:media_resolution]).to eq(:low)
+        expect(resolutions).to eq(%w[default MEDIA_RESOLUTION_LOW])
       end
     end
   end
@@ -478,20 +386,19 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
   # blob so the durable artifact is small. Best-effort — no ffmpeg keeps the
   # original webm; a working transcode swaps in the mp4.
   describe "storage transcode (compact_for_storage)" do
-    around do |example|
-      original = VideoWalkthroughs::Gemini::VideoTranscoder.runner
-      begin
-        example.run
-      ensure
-        VideoWalkthroughs::Gemini::VideoTranscoder.runner = original
+    def transcode_with(&encode)
+      VideoWalkthroughs::Gemini::VideoTranscoder.runner = lambda do |cmd|
+        next [ "", 0 ] if cmd.include?("-version")
+
+        encode.call(cmd)
       end
     end
 
     it "keeps the original webm blob when ffmpeg is unavailable" do
-      # available? is false in-container (no ffmpeg) — the default. Assert the
-      # stored file is untouched (still webm) and no transcode is attempted.
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:available?).and_return(false)
-      expect(VideoWalkthroughs::Gemini::VideoTranscoder).not_to receive(:to_compact_mp4)
+      VideoWalkthroughs::Gemini::VideoTranscoder.runner = lambda do |cmd|
+        expect(cmd).to include("-version")
+        [ "", 1 ]
+      end
       walkthrough = create_walkthrough
 
       described_class.perform_now(walkthrough.id)
@@ -504,14 +411,11 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     end
 
     it "replaces the stored blob with the compact mp4 and updates content_type + byte_size" do
-      # Stub the transcoder available and have to_compact_mp4 actually produce a
-      # (fake) mp4 at output_path so the job's attach + update! path runs.
       mp4_bytes = "fake-mp4-bytes-that-are-a-bit-longer-than-the-webm"
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:available?).and_return(true)
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:to_compact_mp4) do |input_path:, output_path:|
-        expect(File.exist?(input_path)).to be true
-        File.binwrite(output_path, mp4_bytes)
-        true
+      transcode_with do |cmd|
+        expect(File.binread(cmd.fetch(cmd.index("-i") + 1))).to eq("webm-bytes")
+        File.binwrite(cmd.last, mp4_bytes)
+        [ "", 0 ]
       end
       walkthrough = create_walkthrough
 
@@ -531,8 +435,7 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     end
 
     it "keeps the original blob when the transcode fails (returns false)" do
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:available?).and_return(true)
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:to_compact_mp4).and_return(false)
+      transcode_with { [ "encode failed", 1 ] }
       walkthrough = create_walkthrough
 
       described_class.perform_now(walkthrough.id)
@@ -544,8 +447,8 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
     end
 
     it "still ends analyzed (keeping the original) when the transcode raises" do
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:available?).and_return(true)
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:to_compact_mp4).and_raise(RuntimeError.new("ffmpeg blew up"))
+      # An exception from the availability probe escapes the transcoder's own rescue.
+      VideoWalkthroughs::Gemini::VideoTranscoder.runner = ->(_cmd) { raise "ffmpeg blew up" }
       walkthrough = create_walkthrough
 
       expect { described_class.perform_now(walkthrough.id) }.not_to raise_error
@@ -560,10 +463,9 @@ RSpec.describe VideoWalkthroughs::AnalysisJob do
       # has_one_attached :file is dependent: :purge, which does NOT purge on
       # replace — the job must purge the old blob explicitly, or every
       # transcode leaks the crisp original (uncounted by the size budget).
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:available?).and_return(true)
-      allow(VideoWalkthroughs::Gemini::VideoTranscoder).to receive(:to_compact_mp4) do |input_path:, output_path:|
-        File.binwrite(output_path, "compact-mp4-bytes")
-        true
+      transcode_with do |cmd|
+        File.binwrite(cmd.last, "compact-mp4-bytes")
+        [ "", 0 ]
       end
       walkthrough = create_walkthrough
       original_blob = walkthrough.file.blob

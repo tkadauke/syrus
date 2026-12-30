@@ -35,7 +35,7 @@ RSpec.describe VideoWalkthroughs::Walkthrough do
     walkthrough = build_walkthrough(content_type: "application/pdf")
 
     expect(walkthrough).not_to be_valid
-    expect(walkthrough.errors[:content_type]).to include("must be a webm, mp4, or QuickTime video")
+    expect(walkthrough.errors.of_kind?(:content_type, :inclusion)).to be true
   end
 
   it "rejects files over 500 MB" do
@@ -56,7 +56,7 @@ RSpec.describe VideoWalkthroughs::Walkthrough do
     walkthrough = build_walkthrough(attach: false)
 
     expect(walkthrough).not_to be_valid
-    expect(walkthrough.errors[:file]).to include("must be attached")
+    expect(walkthrough.errors[:file]).to be_present
   end
 
   # The file_attached validation is `on: :create` only: the prune job purges
@@ -146,9 +146,8 @@ RSpec.describe VideoWalkthroughs::Walkthrough do
   # to decide whether to evict.
   describe ".total_stored_bytes" do
     def settled(byte_size:, state: "analyzed")
-      walkthrough = build_walkthrough(byte_size: byte_size, analysis: { "summary" => "s" })
+      walkthrough = build_walkthrough(byte_size: byte_size, state: state, analysis: { "summary" => "s" })
       walkthrough.save!
-      walkthrough.update_columns(state: state, byte_size: byte_size)
       walkthrough.reload
     end
 

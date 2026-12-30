@@ -1,31 +1,17 @@
 require "rails_helper"
+require_relative "../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::PruneJob do
+  include WalkthroughHelpers
   include ActiveJob::TestHelper
 
   let(:user) { Factories.user }
   let(:chat) { ChatSession.create!(user: user) }
 
-  # Build a walkthrough in the given state with an attached blob, then force
-  # updated_at to `age.ago` without bumping it (update_columns skips
-  # timestamps/validations so the prune window + LRU order are under test
-  # control). `byte_size` drives the size-sweep sum independently of the tiny
-  # stubbed blob bytes.
   def walkthrough_with_blob(state:, age:, byte_size: 10, analysis: { "summary" => "s" })
-    walkthrough = VideoWalkthroughs::Walkthrough.new(
-      chat_session: chat,
-      user: user,
-      content_type: "video/webm",
-      byte_size: byte_size,
-      duration_seconds: 60,
-      analysis: analysis
-    )
-    walkthrough.file.attach(io: StringIO.new("webm-bytes"), filename: "walkthrough.webm", content_type: "video/webm")
-    walkthrough.save!
-    # State + updated_at + byte_size set directly so a settled row can pre-date
-    # the cutoff and carry a size independent of the stubbed blob.
-    walkthrough.update_columns(state: state, updated_at: age.ago, byte_size: byte_size)
-    walkthrough.reload
+    walkthrough = stored_walkthrough(chat_session: chat, state: state, byte_size: byte_size, analysis: analysis)
+    walkthrough.touch(time: age.ago)
+    walkthrough
   end
 
   def purge_jobs_enqueued
@@ -44,22 +30,18 @@ RSpec.describe VideoWalkthroughs::PruneJob do
       walkthrough = walkthrough_with_blob(state: "analyzed", age: 8.days)
       expect(walkthrough.file).to be_attached
 
-      described_class.perform_now
+      expect { described_class.perform_now }.to have_enqueued_job(ActiveStorage::PurgeJob).with(walkthrough.file.blob)
 
       walkthrough.reload
       # Row survives with its analysis; only the attachment is purged.
       expect(VideoWalkthroughs::Walkthrough.exists?(walkthrough.id)).to be true
       expect(walkthrough.analysis).to eq({ "summary" => "s" })
-      # purge_later enqueues an Active Storage purge job for the blob.
-      expect(purge_jobs_enqueued).not_to be_empty
     end
 
     it "purges failed walkthroughs past the window too" do
       walkthrough = walkthrough_with_blob(state: "failed", age: 8.days)
 
-      expect { described_class.perform_now }.to change {
-        purge_jobs_enqueued.count
-      }.by(1)
+      expect { described_class.perform_now }.to have_enqueued_job(ActiveStorage::PurgeJob).with(walkthrough.file.blob)
 
       expect(VideoWalkthroughs::Walkthrough.exists?(walkthrough.id)).to be true
     end
@@ -79,9 +61,7 @@ RSpec.describe VideoWalkthroughs::PruneJob do
       AppSetting.current.update!(video_retention_days: 2)
       walkthrough = walkthrough_with_blob(state: "analyzed", age: 3.days)
 
-      described_class.perform_now
-
-      expect(purge_jobs_enqueued).not_to be_empty
+      expect { described_class.perform_now }.to have_enqueued_job(ActiveStorage::PurgeJob).with(walkthrough.file.blob)
       expect(walkthrough.reload.analysis).to eq({ "summary" => "s" })
     end
 
