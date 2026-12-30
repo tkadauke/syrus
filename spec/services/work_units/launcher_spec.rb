@@ -199,6 +199,32 @@ RSpec.describe WorkUnits::Launcher do
     expect(workflow.reload.agent_provider).to eq("codex")
   end
 
+  it "does not route the provider or evaluate gates for a workflow that already started" do
+    workflow = described_class.instantiate(kind: "initial", job: job)
+    workflow.first_step.runs.create!(job: job, user: job.user, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+    allow(StepDispatcher).to receive(:refresh_default_workflow_agent_provider!)
+    allow(WorkUnits::Scheduler).to receive(:evaluate!)
+    allow(StepDispatcher).to receive(:start_workflow)
+
+    result = described_class.start!(workflow)
+
+    expect(result.status).to eq("not_started")
+    expect(StepDispatcher).not_to have_received(:refresh_default_workflow_agent_provider!)
+    expect(WorkUnits::Scheduler).not_to have_received(:evaluate!)
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
+  it "does not route the provider again for a workflow still waiting its recorded Epic sibling turn" do
+    workflow = described_class.instantiate(kind: "initial", job: job)
+    allow(StepDispatcher).to receive(:sibling_turn_wait_recorded?).with(workflow).and_return(true)
+    allow(StepDispatcher).to receive(:refresh_default_workflow_agent_provider!)
+    allow(StepDispatcher).to receive(:start_workflow)
+
+    expect(described_class.start!(workflow).status).to eq("not_started")
+    expect(StepDispatcher).not_to have_received(:refresh_default_workflow_agent_provider!)
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   it "does not start workflow runs for backlogged jobs" do
     backlogged = Factories.job_record(user: user, repository: repository, state: "backlog")
     workflow = described_class.instantiate(kind: "initial", job: backlogged)

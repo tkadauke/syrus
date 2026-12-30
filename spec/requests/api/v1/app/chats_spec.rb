@@ -6906,6 +6906,44 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(ChatJobStatusQuery).to have_received(:call).at_most(3).times
   end
 
+  # Regression: releasing each child saved it, and the save refreshed its Epic
+  # through a different instance, which released every child again; each
+  # release re-offered every child a start, and each offer routed a provider.
+  # Confirming and starting a five-Job Epic took half a minute in production.
+  it "releases an Epic's children once and routes each child's provider once when it confirms and starts it" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+    proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
+    previous = nil
+    4.times do |index|
+      child = proposal.child_proposals.create!(chat_session: chat, slug: "auth-#{index}", title: "Auth #{index}", body: "Step #{index}.", repository: repository)
+      ChatProposalDependency.create!(proposal: child, depends_on: previous) if previous
+      previous = child
+    end
+    releases = 0
+    allow_any_instance_of(Epic).to receive(:unblock_child_jobs!).and_wrap_original do |original, *args|
+      releases += 1
+      original.call(*args)
+    end
+    routed = Hash.new(0)
+    allow(StepDispatcher).to receive(:refresh_default_workflow_agent_provider!).and_wrap_original do |original, workflow|
+      routed[workflow.job_id] += 1
+      original.call(workflow)
+    end
+
+    post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm", params: { start: true }
+
+    expect(response).to have_http_status(:ok)
+    jobs = proposal.reload.epic.jobs.order(:id).to_a
+    expect(jobs.size).to eq(4)
+    expect(Run.where(job_id: jobs.map(&:id)).count).to eq(1)
+    expect(releases).to eq(1)
+    # The first child routes once in the Launcher and once more in
+    # start_workflow on its way to a Run; each waiting child routes once.
+    expect(routed.fetch(jobs.first.id)).to be <= 3
+    expect(jobs.drop(1).map { |job| routed[job.id] }).to all(eq(1))
+  end
+
   it "rolls proposal filing back when a requested Epic start raises unexpectedly" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
