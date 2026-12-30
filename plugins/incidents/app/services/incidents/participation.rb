@@ -70,7 +70,7 @@ module Incidents
     end
 
     def response_status
-      ResponseHistory.new(@incident).payload.merge(impact: @incident.impact, level: @incident.level, responding: responding?)
+      ResponseHistory.new(@incident).payload.merge(impact: SharedText.redact(@incident.impact), level: @incident.level, responding: responding?)
     end
 
     attr_reader :actor, :user

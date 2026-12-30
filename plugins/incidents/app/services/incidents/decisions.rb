@@ -18,7 +18,8 @@ module Incidents
       run = Syrus::Host::RunRecord.find(run.id) if run
       user = agent&.user || run&.user || human!
       actor = agent&.actor || { user_id: user.id, actor_kind: run ? "agent" : "human", run_id: run&.id }
-      attrs = { action: action, proposal: proposal.stringify_keys, rationale: rationale, evidence: evidence,
+      attrs = { action: action, proposal: SharedText.fields(proposal.stringify_keys),
+                rationale: SharedText.redact(rationale), evidence: SharedText.redact(evidence),
                 idempotency_key: idempotency_key, incident_id: incident_id, replaces_id: replaces&.id }
       DecisionRequest.transaction do
         incident = Incident.lock.find(incident_id) if incident_id
@@ -98,6 +99,7 @@ module Incidents
     def self.decide!(id:, revision:, outcome:, reason: nil)
       raise Invalid unless %w[accepted denied withdrawn superseded].include?(outcome)
       raise Invalid unless reason.nil? || reason.is_a?(String)
+      reason = SharedText.redact(reason)
 
       result = DecisionRequest.uncached do
         target = DecisionRequest.where(id: id).pick(:incident_id)

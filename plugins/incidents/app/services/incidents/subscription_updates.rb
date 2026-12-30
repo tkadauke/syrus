@@ -26,7 +26,7 @@ module Incidents
         .order(created_at: :desc, id: :desc).limit(LIMIT)
         .pluck("incidents.id", "incidents.title", "#{table}.created_at", action, *outcome)
         .map do |id, title, time, operation, result|
-          { display_id: "INC-#{id}", title: title, created_at: time, action: operation, outcome: result }
+          { display_id: "INC-#{id}", title: SharedText.redact(title), created_at: time, action: operation, outcome: result }
         end
     end
   end
