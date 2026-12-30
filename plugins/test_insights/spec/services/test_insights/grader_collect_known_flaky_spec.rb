@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "../../support/test_insights_examples"
 
 # Core's Adjudicators::KnownFlakyFailure asks :test_evidence providers for
 # failing test cases and flakiness history; it never reaches into this
@@ -7,6 +8,8 @@ require "tmpdir"
 # plugin's real provider and real TestInsights data, so they live here rather
 # than in core's GraderCollect spec.
 RSpec.describe Steps::GraderCollect, "known-flaky test-case failures" do
+  include TestInsightsExamples
+
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:loop_id) { SecureRandom.uuid }
@@ -39,10 +42,7 @@ RSpec.describe Steps::GraderCollect, "known-flaky test-case failures" do
       state: "succeeded",
       details: { "name" => "tests", "required" => true }
     )
-    fake_ws = instance_double(WorkflowWorkspace, path: @ws_path, base_ref: "origin/main")
-    git = instance_double(GitRunner, run: "abc123\n")
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    allow(GitRunner).to receive(:new).and_return(git)
+    prepare_grader_checkout(workflow, @ws_path)
     job.repository.update!(known_flaky_failure_dismissal_enabled: true)
   end
 
@@ -126,7 +126,10 @@ RSpec.describe Steps::GraderCollect, "known-flaky test-case failures" do
     )
     grader_step.update!(state: "failed", details: { "name" => "rspec", "required" => true, "exit_code" => 1 })
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /required graders failed: rspec/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.evidence).to include(grader_names: [ "rspec" ])
+    }
     expect(workflow.reload.artifact("known_flaky_grader_failure")).to be_nil
   end
 
@@ -143,7 +146,10 @@ RSpec.describe Steps::GraderCollect, "known-flaky test-case failures" do
       details: { "name" => "rspec", "required" => true, "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.evidence).to include(grader_names: [ "rspec" ])
+    }
 
     expect(workflow.reload.artifact("known_flaky_grader_failure")).to be_nil
   end
@@ -166,6 +172,9 @@ RSpec.describe Steps::GraderCollect, "known-flaky test-case failures" do
       details: { "name" => "rspec", "required" => true, "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.evidence).to include(grader_names: [ "rspec" ])
+    }
   end
 end

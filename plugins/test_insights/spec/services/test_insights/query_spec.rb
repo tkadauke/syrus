@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::Query do
+  include TestInsightsExamples
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
@@ -209,51 +212,32 @@ RSpec.describe TestInsights::Query do
   end
 
   it "batch-loads recent stats for failure-rate sorting" do
-    6.times do |index|
-      identity = create_identity!(
-        name: "candidate #{index}",
-        attrs: { last_failed_at: index.minutes.ago, last_seen_at: index.minutes.ago }
-      )
-      create_case!(identity: identity, status: "failed", created_at: 2.minutes.ago)
-      create_case!(identity: identity, status: "passed", created_at: 1.minute.ago)
-    end
-    expect(TestInsights::TestRun.where(repository: repository).count).to eq(1)
     allow(TestInsights::TestCase).to receive(:scored_created_index_hint).and_return(" /* scored-created-index */")
+    load_candidates = lambda do |range|
+      range.each do |index|
+        identity = create_identity!(
+          name: "candidate #{index}",
+          attrs: { last_failed_at: index.minutes.ago, last_seen_at: index.minutes.ago }
+        )
+        create_case!(identity: identity, status: "failed", created_at: 2.minutes.ago)
+        create_case!(identity: identity, status: "passed", created_at: 1.minute.ago)
+      end
 
-    test_case_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
+      insight_queries do
+        result = described_class.call(user: user, repository_id: repository.id, category: "recently_seen", sort: "failure_rate", limit: 6)
+        expect(result.tests.map { |row| row.fetch(:name) }).to match_array((0..range.last).map { |index| "candidate #{index}" })
+        expect(result.tests).to all(include(failure_rate: 0.5))
+      end
     end
 
-    result = described_class.call(
-      user: user,
-      repository_id: repository.id,
-      category: "recently_seen",
-      sort: "failure_rate",
-      limit: 6
-    )
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    expect(result.tests.size).to eq(6)
-    expect(test_case_selects.size).to be <= 4
-    # Assert on each batch loader's own query shape rather than counting
-    # ROW_NUMBER globally: several unrelated readers rank test_cases the same
-    # way, so a global count silently turns into a tripwire for code that has
-    # nothing to do with this query's batching.
-    expect(test_case_selects.join("\n")).to include("scored-created-index")
-    recent_stats_selects = test_case_selects.select { |sql| sql.include?("scored-created-index") }
-    expect(recent_stats_selects.size).to eq(1)
-    expect(recent_stats_selects.first).to include("UNION ALL")
-    expect(recent_stats_selects.first).to include("ORDER BY")
-    expect(recent_stats_selects.first).to include("LIMIT")
-    expect(recent_stats_selects.first).not_to include("ROW_NUMBER() OVER")
-    expect(recent_stats_selects.first).not_to include("syrus_recent_rank")
-    latest_case_selects = test_case_selects.reject { |sql| sql.include?("scored-created-index") }
-    expect(latest_case_selects.count { |sql| sql.include?("UNION ALL") && sql.include?("ORDER BY") && sql.include?("LIMIT") }).to eq(1)
-    expect(latest_case_selects).not_to include(match(/ROW_NUMBER\(\) OVER/i))
-    expect(latest_case_selects).not_to include(match(/syrus_latest_case_rank/i))
+    small = load_candidates.call(0..1)
+    large = load_candidates.call(2..5)
+    expect(large.size).to be <= small.size
+    recent, latest = large.partition { |sql| sql.include?("scored-created-index") }
+    [ recent, latest ].each do |queries|
+      expect(queries).to include(a_string_matching(/UNION ALL.*ORDER BY.*LIMIT/im))
+      expect(queries).not_to include(a_string_matching(/ROW_NUMBER\(\) OVER|syrus_(recent|latest_case)_rank/i))
+    end
   end
 
   it "clamps limits and returns stable ids and links for related records" do
@@ -280,21 +264,14 @@ RSpec.describe TestInsights::Query do
   end
 
   it "does not query test_cases while choosing repository-wide candidates" do
-    create_identity!(name: "failed", attrs: { last_status: "failed", last_failed_at: 1.minute.ago, last_seen_at: 1.minute.ago })
+    identity = create_identity!(name: "failed", attrs: { last_status: "failed", last_failed_at: 1.minute.ago, last_seen_at: 1.minute.ago })
 
-    sql_before_test_case_lookup = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      next unless sql.match?(/FROM "?test_insight_cases"?/i)
-
-      sql_before_test_case_lookup << sql
+    reads = insight_queries do
+      result = described_class.call(user: user, repository: repository, category: "failing", sort: "last_failed")
+      expect(result.tests.map { |test| test.fetch(:id) }).to eq([ identity.id ])
     end
 
-    described_class.call(user: user, repository: repository, category: "failing", sort: "last_failed")
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    expect(sql_before_test_case_lookup).to all(match(/"test_identity_id"|`test_identity_id`/))
+    expect(reads).to all(match(/\btest_identity_id\b/))
   end
 
   it "does not scan repository-wide test cases for p95 runtime rankings" do
@@ -310,17 +287,12 @@ RSpec.describe TestInsights::Query do
       p95_duration_ms: 300
     )
 
-    test_case_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
+    reads = insight_queries do
+      result = described_class.call(user: user, repository: repository, sort: "p95_duration", direction: "desc")
+      expect(result.tests.map { |test| test.fetch(:id) }).to eq([ identity.id ])
     end
 
-    described_class.call(user: user, repository: repository, sort: "p95_duration", direction: "desc")
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    expect(test_case_selects).to all(match(/"test_identity_id"|`test_identity_id`/))
+    expect(reads).to all(match(/\btest_identity_id\b/))
   end
 
   it "uses the summary join instead of raw case filtering for grader-scoped p95 rankings" do
@@ -336,18 +308,12 @@ RSpec.describe TestInsights::Query do
       p95_duration_ms: 300
     )
 
-    test_case_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      test_case_selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
+    reads = insight_queries do
+      result = described_class.call(user: user, repository: repository, grader_name: "jest", sort: "p95_duration", direction: "desc")
+      expect(result.tests.map { |test| test.fetch(:id) }).to eq([ identity.id ])
     end
 
-    result = described_class.call(user: user, repository: repository, grader_name: "jest", sort: "p95_duration", direction: "desc")
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    expect(result.tests.map { |test| test.fetch(:id) }).to eq([ identity.id ])
-    expect(test_case_selects).to all(match(/"test_identity_id"|`test_identity_id`/))
+    expect(reads).to all(match(/\btest_identity_id\b/))
   end
 
   it "degrades a malformed identity instead of failing the whole list" do

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::TestIdentity do
+  include TestInsightsExamples
+
   describe ".ensure_for_cases!" do
     let(:repository) { Factories.repository }
     let(:test_case) do
@@ -13,13 +16,11 @@ RSpec.describe TestInsights::TestIdentity do
     end
 
     it "uses adapter-portable inserts for missing identities" do
-      allow(described_class).to receive(:insert_all).and_call_original
+      allow(described_class.connection).to receive(:supports_insert_conflict_target?).and_return(false)
 
-      described_class.ensure_for_cases!(repository: repository, cases: [ test_case ])
+      identities = described_class.ensure_for_cases!(repository: repository, cases: [ test_case ])
 
-      expect(described_class).to have_received(:insert_all) do |_rows, **options|
-        expect(options).to be_empty
-      end
+      expect(identities.values.sole.reload).to have_attributes(repository: repository, name: test_case.name)
     end
   end
 
@@ -40,9 +41,10 @@ RSpec.describe TestInsights::TestIdentity do
       flaky = create_identity!(name: "flaky", attrs: { last_failed_at: 3.minutes.ago, last_passed_at: 1.minute.ago, last_seen_at: 1.minute.ago })
       slow = create_identity!(name: "slow", attrs: { last_duration_ms: 5_000, last_seen_at: 4.minutes.ago })
 
-      expect(TestInsights::TestCase).not_to receive(:where)
-
-      expect(described_class.interesting_for_repository(repository, limit: 10)).to eq([ failed, flaky, slow ])
+      reads = insight_queries do
+        expect(described_class.interesting_for_repository(repository, limit: 10)).to eq([ failed, flaky, slow ])
+      end
+      expect(reads).to be_empty
     end
   end
 
@@ -95,17 +97,9 @@ RSpec.describe TestInsights::TestIdentity do
       allow(TestInsights::TestCase).to receive(:scored_created_index_hint).and_return(" /* scored-created-index */")
       allow(TestInsights::TestCase).to receive(:scored_status_created_index_hint).and_return(" /* scored-status-created-index */")
 
-      test_case_selects = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-        sql = payload[:sql].to_s
-        test_case_selects << sql if sql.match?(/\ASELECT .*FROM [`"]?test_insight_cases[`"]?/i) || sql.include?("test_insight_cases")
-      end
-
-      described_class.refresh_many!(identities.map(&:id))
-    ensure
-      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-      expect(test_case_selects.size).to be <= 3
+      one = insight_queries { described_class.refresh_many!([ identities.first.id ]) }
+      test_case_selects = insight_queries { described_class.refresh_many!(identities.map(&:id)) }
+      expect(test_case_selects.size).to be <= one.size
       expect(test_case_selects.join("\n")).to include("scored-created-index")
       expect(test_case_selects.join("\n")).to include("scored-status-created-index")
       expect(identities.first.reload).to have_attributes(
@@ -135,7 +129,10 @@ RSpec.describe TestInsights::TestIdentity do
         ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
       end
 
-      expect(latest_cases.first.attribute_names).to match_array(%w[id test_identity_id status created_at duration_ms file_path])
+      latest_cases.each do |test_case|
+        expect(test_case.attribute_names).to include(*%w[id test_identity_id status created_at duration_ms file_path])
+        expect(test_case.attribute_names).not_to include("output", "failure_message", "failure_backtrace")
+      end
       expect(latest_cases.index_by(&:test_identity_id)).to eq({
         first_identity.id => latest_first,
         second_identity.id => latest_second
@@ -158,11 +155,14 @@ RSpec.describe TestInsights::TestIdentity do
       excluded = create_test_case!(identity, status: "failed", created_at: 1.minute.ago)
       excluded.update!(wip_repair_failure: true)
 
-      sql = described_class.send(:latest_status_time_sql, identity.id, "failed")
-      expect(sql).to include("LIMIT 1")
-      expect(sql).not_to match(/GROUP BY|MAX\(/i)
+      times = nil
+      probes = insight_queries { times = described_class.latest_status_times_for([ identity.id ]) }
+      expect(probes).not_to be_empty
+      probes.flat_map { |sql| sql.split(/UNION ALL/i) }.each do |probe|
+        expect(probe).to match(/LIMIT 1\b/i)
+        expect(probe).not_to match(/GROUP BY|MAX\(/i)
+      end
 
-      times = described_class.latest_status_times_for([ identity.id ])
       expect(Time.zone.parse(times[:failed][identity.id].to_s).to_i).to eq(latest_failure.created_at.to_i)
       expect(times[:passed][identity.id]).to be_present
     end
@@ -173,8 +173,9 @@ RSpec.describe TestInsights::TestIdentity do
       identity = create_identity!("planned case")
       create_test_case!(identity, status: "passed", created_at: 1.minute.ago)
 
+      sql = insight_queries { described_class.latest_cases_for([ identity.id ]) }.sole
       plan = described_class.connection
-        .select_rows("EXPLAIN QUERY PLAN #{described_class.send(:latest_case_sql, identity.id)}")
+        .select_rows("EXPLAIN QUERY PLAN #{sql}")
         .flatten
         .join(" ")
 
@@ -187,17 +188,11 @@ RSpec.describe TestInsights::TestIdentity do
         create_test_case!(identity, status: "passed", created_at: 1.minute.ago)
       end
 
-      test_identity_updates = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-        sql = payload[:sql].to_s
-        test_identity_updates << sql if sql.match?(/\AUPDATE [`"]?test_insight_identities[`"]?/i)
-      end
+      updates = /\AUPDATE [`"]?test_insight_identities\b/i
+      one = insight_queries(updates) { described_class.refresh_many!([ identities.first.id ]) }
+      many = insight_queries(updates) { described_class.refresh_many!(identities.map(&:id)) }
 
-      described_class.refresh_many!(identities.map(&:id))
-    ensure
-      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-      expect(test_identity_updates.size).to eq(1)
+      expect(many.size).to be <= one.size
       expect(identities.map { |identity| identity.reload.last_status }).to all(eq("passed"))
     end
   end

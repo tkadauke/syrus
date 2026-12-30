@@ -1,11 +1,14 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "../../support/test_insights_examples"
 
 # Core decides whether a failed grader case is inherited from the base
 # revision or introduced by the branch; it asks :test_evidence providers for
 # the case history. These examples drive that decision through this plugin's
 # real provider, so they live here rather than in core's GraderCollect spec.
 RSpec.describe Steps::GraderCollect, "inherited test-case failures" do
+  include TestInsightsExamples
+
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
   let(:loop_id) { SecureRandom.uuid }
@@ -38,10 +41,7 @@ RSpec.describe Steps::GraderCollect, "inherited test-case failures" do
       state: "succeeded",
       details: { "name" => "tests", "required" => true }
     )
-    fake_ws = instance_double(WorkflowWorkspace, path: @ws_path, base_ref: "origin/main")
-    git = instance_double(GitRunner, run: "abc123\n")
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    allow(GitRunner).to receive(:new).and_return(git)
+    prepare_grader_checkout(workflow, @ws_path)
   end
 
   it "passes test-case grader failures only when failed cases match the base revision" do
@@ -125,6 +125,9 @@ RSpec.describe Steps::GraderCollect, "inherited test-case failures" do
       details: { "name" => "rspec", "required" => true, "failures" => "allow_inherited", "junit_output" => "tmp/rspec.xml", "exit_code" => 1 }
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec")
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("grader_failure")
+      expect(error.evidence).to include(grader_names: [ "rspec" ])
+    }
   end
 end

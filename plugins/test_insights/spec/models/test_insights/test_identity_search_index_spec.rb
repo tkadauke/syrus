@@ -1,14 +1,15 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::SearchIndex do
+  include TestInsightsExamples
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
   let(:other_repo) { Factories.repository(user: other_user) }
 
   before do
-    allow(AppEvents).to receive(:broadcast)
-    prepare_search_tables
+    prepare_identity_search
   end
 
   it "upserts a durable test identity and finds it by name, suite_name, or file_path" do
@@ -67,23 +68,5 @@ RSpec.describe TestInsights::SearchIndex do
     TestInsights::SearchSource.rebuild_search_table("test_identity_fts")
 
     expect(described_class.search("Legacy", user: user).map { |row| row[:test_identity_id] }).to eq([ identity.id ])
-  end
-
-  def prepare_search_tables
-    SearchRecord.connection.execute("DROP TABLE IF EXISTS test_identity_fts")
-    SearchRecord.connection.execute(<<~SQL)
-      CREATE VIRTUAL TABLE test_identity_fts
-      USING fts5(
-        name,
-        suite_name,
-        file_path,
-        test_identity_id UNINDEXED,
-        user_id UNINDEXED,
-        repository_id UNINDEXED,
-        last_status UNINDEXED,
-        last_seen_at UNINDEXED,
-        tokenize = 'porter unicode61'
-      )
-    SQL
   end
 end

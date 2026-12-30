@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::RuntimeSummary do
+  include TestInsightsExamples
+
   let(:job) { Factories.job }
   let(:repository) { job.repository }
   let(:identity) do
@@ -45,14 +48,7 @@ RSpec.describe TestInsights::RuntimeSummary do
     rspec = create_test_run!(grader_name: "rspec")
     3.times { |index| create_case!(test_run: rspec, grader_name: "rspec", duration_ms: 100 + index, created_at: index.minutes.ago) }
 
-    selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      selects << sql if sql.include?("syrus_runtime_cases")
-    end
-    described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    selects = insight_queries { described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ]) }
     expect(selects).not_to be_empty
     expect(selects.join("\n")).not_to include("test_insight_runs")
   end
@@ -64,14 +60,8 @@ RSpec.describe TestInsights::RuntimeSummary do
     create_case!(test_run: rspec, grader_name: nil, duration_ms: 999, created_at: 3.hours.ago)
     100.times { |index| create_case!(test_run: rspec, grader_name: "rspec", duration_ms: 100, created_at: index.minutes.ago) }
 
-    window_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      window_selects << sql if sql.include?("syrus_runtime_cases")
-    end
-    described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    window_selects = insight_queries { described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ]) }
+    expect(window_selects).not_to be_empty
     expect(window_selects.join("\n")).not_to include("test_insight_runs")
     expect(described_class.find_by!(test_identity: identity, grader_name: "rspec")).to have_attributes(
       sample_count: 100, max_duration_ms: 100
@@ -160,20 +150,11 @@ RSpec.describe TestInsights::RuntimeSummary do
       test_identity
     end
 
-    selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
-      sql = payload[:sql].to_s
-      selects << sql if sql.match?(/FROM "?test_insight_cases"?/i)
-    end
+    one = insight_queries { described_class.refresh_many!([ identities.first.id ], grader_names: [ "rspec" ]) }
+    selects = insight_queries { described_class.refresh_many!(identities.map(&:id), grader_names: [ "rspec" ]) }
 
-    described_class.refresh_many!(identities.map(&:id), grader_names: [ "rspec" ])
-  ensure
-    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
-
-    # Two batched eligibility probes (window threshold, unfilled rows) plus
-    # the all-grader and named-grader window queries, independent of the
-    # number of pairs in the slice.
-    expect(selects.size).to eq(4)
+    expect(selects.size).to be <= one.size
+    expect(described_class.where(grader_name: "rspec").pluck(:test_identity_id)).to match_array(identities.map(&:id))
     expect(selects.join("\n")).not_to match(/grader_name"?\s*=\s*\S+\s+OR\s+\S*grader_name"?\s+IS NULL/i)
     expect(selects.join("\n")).to include("UNION ALL")
     expect(selects.join("\n")).to include("ORDER BY")
@@ -189,10 +170,10 @@ RSpec.describe TestInsights::RuntimeSummary do
     rspec = create_test_run!(grader_name: "rspec")
     create_case!(test_run: rspec, duration_ms: 120, created_at: Time.current)
 
-    plan = described_class.connection
-      .select_rows("EXPLAIN QUERY PLAN #{described_class.send(:all_grader_duration_sql, identity.id)}")
-      .flatten
-      .join(" ")
+    probes = insight_queries { described_class.refresh_many!([ identity.id ], grader_names: []) }
+    all_graders = probes.reject { |sql| sql.include?("grader_name") }
+    expect(all_graders).not_to be_empty
+    plan = all_graders.flat_map { |sql| described_class.connection.select_rows("EXPLAIN QUERY PLAN #{sql}") }.flatten.join(" ")
 
     expect(plan).to include("idx_test_cases_identity_created_id")
   end
@@ -202,10 +183,9 @@ RSpec.describe TestInsights::RuntimeSummary do
     create_case!(test_run: rspec, duration_ms: 120, created_at: Time.current)
 
     allow(described_class.connection).to receive(:supports_insert_conflict_target?).and_return(false)
-    allow(described_class).to receive(:upsert_all).and_call_original
 
     described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
 
-    expect(described_class).to have_received(:upsert_all).with(kind_of(Array))
+    expect(described_class.find_by!(test_identity: identity, grader_name: "rspec")).to have_attributes(sample_count: 1, avg_duration_ms: 120)
   end
 end

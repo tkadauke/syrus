@@ -4,8 +4,8 @@ require "tmpdir"
 # End-to-end coverage for Ruby::RspecParser against real RSpec output
 # fixtures, running through the same path a live grader Step uses:
 # Steps::Grader#ingest_test_output! -> TestInsights::Ingester. Unlike
-# spec/services/steps/grader_test_result_parser_spec.rb (which stubs the
-# parser's return value with a double), this exercises the actual parser so a
+# spec/services/steps/grader_test_result_parser_spec.rb (which supplies a
+# prebuilt parsed run), this exercises the actual parser so a
 # future TestResultParser contract regression fails a spec instead of being
 # silently swallowed by Steps::Grader's rescue.
 # Uses the ruby plugin's parser as the concrete TestResultParser. This plugin
@@ -54,8 +54,10 @@ RSpec.describe "Steps::Grader real RSpec output ingestion", requires_plugin: "ru
   def handler_for(step)
     run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: step.iteration)
     handler = Steps::Grader.new(run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-    allow(handler).to receive(:workspace).and_return(fake_ws)
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive(:path).and_return(@ws_path)
+    allow(workspace).to receive(:setup) # The temporary checkout is already prepared.
+    allow(handler).to receive(:workspace).and_return(workspace)
     [ handler, run ]
   end
 

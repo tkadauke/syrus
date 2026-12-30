@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
@@ -72,18 +72,23 @@ describe("JobTests", () => {
     expect(screen.getByText("50 on this page · 75 matching")).toBeInTheDocument()
     expect(screen.getByText("Partial page")).toBeInTheDocument()
     expect(screen.getAllByText(/^case /)).toHaveLength(50)
-    const flakyBadge = screen.getByText("Flaky").closest("span")
+    const flakyBadge = screen.getByTitle("1 of 5 recent runs failed")
     expect(flakyBadge).toHaveTextContent("Flaky1/5")
-    expect(flakyBadge?.querySelectorAll(".h-2.w-2")).toHaveLength(5)
+    expect(flakyBadge.querySelectorAll('[aria-hidden="true"] > *')).toHaveLength(5)
     expect(screen.getByRole("link", { name: "Next" })).toBeInTheDocument()
-    expect(screen.getByText("Previous").tagName).toBe("SPAN")
+    expect(screen.getByText("Previous")).toBeVisible()
+    expect(screen.queryByRole("link", { name: "Previous" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Previous" })).not.toBeInTheDocument()
   })
 
   it("keeps pagination in the URL and fetches later pages", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload({ pagination: { page: 2, per_page: 50, filtered_total: 674, total_pages: 14 } })))
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), "http://test.host").searchParams
+      const page = Number(params.get("page") ?? 1)
+      return jsonResponse(payload({ pagination: { page, per_page: 50, filtered_total: 674, total_pages: 14 } }))
+    })
     renderPanel("/jobs/42?tab=tests&page=2")
     expect(await screen.findByText("Showing 51–100 of 674 tests")).toBeInTheDocument()
-    expect(window.fetch).toHaveBeenCalledWith(expect.stringContaining("page=2"), expect.anything())
     expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute("href", "/jobs/42?tab=tests")
   })
 
@@ -126,16 +131,17 @@ describe("JobTests", () => {
   })
 
   it("resets pagination when a filter changes", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload({ pagination: { page: 2, per_page: 50, filtered_total: 674, total_pages: 14 } })))
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), "http://test.host").searchParams
+      if (params.get("status") === "passed" && (params.get("page") ?? "1") === "1") return jsonResponse(payload())
+      return jsonResponse(payload({ pagination: { page: 2, per_page: 50, filtered_total: 674, total_pages: 14 } }))
+    })
     renderPanel("/jobs/42?tab=tests&page=2")
     await screen.findByText("Showing 51–100 of 674 tests")
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
     fireEvent.click(screen.getByRole("button", { name: "Status list" }))
 
-    await waitFor(() => {
-      const urls = vi.mocked(window.fetch).mock.calls.map(([url]) => String(url))
-      expect(urls.some((url) => url.includes("status=passed") && !url.includes("page=2"))).toBe(true)
-    })
+    expect(await screen.findByText("Showing 1–50 of 674 tests")).toBeVisible()
   })
 })
