@@ -10,8 +10,10 @@ module Incidents
     def self.for(action)
       { "update" => Update, "mitigate" => Mitigation, "reactivate" => Reactivation,
         "activate" => Activation, "complete" => Completion, "file" => Filing, "attach_evidence" => Attachment, "resolve" => Resolution, "reopen" => Reopening,
-        "sign_off" => Review, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
+        "sign_off" => Review, "merge" => Merge, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
     end
+
+    def self.response_proposal(proposal, _scope) = proposal
 
     def repository_ids
       incident.incident_repositories.order(:repository_id).pluck(:repository_id)
@@ -77,7 +79,7 @@ module Incidents
     def proposable? = true
 
     def snapshot
-      [ incident.attributes.except("created_at", "updated_at").sort,
+      [ incident.attributes.except("created_at", "updated_at", "merged_into_id").sort,
         incident.updated_at.utc.iso8601(6), incident.decision_state, ResponseHistory.latest_id(incident), audience ]
     end
 

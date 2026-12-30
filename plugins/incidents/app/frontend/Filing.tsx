@@ -148,7 +148,7 @@ export function Filing({ row, repositoryId, close, origin }: { origin?: Source; 
             </label>
             <label>
               {t("fields.lead_user_id")}
-              <Select name="lead_user_id" defaultValue={row?.proposal.lead_user_id ?? operator} required>
+              <Select name="lead_user_id" defaultValue={String(row?.proposal.lead_user_id ?? operator)} required>
                 <option value={operator}>{t("human", { user: operator })}</option>
                 {options.data.leads
                   ?.filter((lead) => lead.id !== operator && lead.repository_ids.some((id) => selected.includes(id)))

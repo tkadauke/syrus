@@ -11,7 +11,10 @@ module Incidents
 
     scope :with_readable_target, ->(repositories) {
       target = "json_extract(incident_decision_requests.proposal, '$.repository_id')"
+      canonical = "json_extract(incident_decision_requests.proposal, '$.canonical_id')"
+      visible = IncidentRepository.where(repository_id: repositories.select(:id)).select(:incident_id)
       where("#{target} IS NULL OR #{target} IN (?)", repositories.select(:id))
+        .where("#{canonical} IS NULL OR #{canonical} IN (?)", visible)
     }
 
     scope :pending, -> { where.missing(:decision) }
