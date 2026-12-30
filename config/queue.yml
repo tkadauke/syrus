@@ -16,6 +16,14 @@
 <% run_threads = ENV.fetch("JOB_CONCURRENCY") { RunProcessParallelism.host_capacity } %>
 <% run_queues = WorkerCapabilities.queue_names_for("runs") %>
 <% merge_queues = WorkerCapabilities.queue_names_for("merges") %>
+<%# The merge pool claims every merge-train and landing grader, not only the
+    quick landing steps it was first sized for, so a fixed 5 threads capped a
+    16-core host at the same five concurrent graders as an 8-core one: graders
+    sat ready on `merges` beside a half-idle host and never reached
+    RunHostAdmission's CPU and memory checks. Size it like the run pool, from
+    the CPU budget admission rations against, but never below the old five so
+    a small host keeps its landing throughput. %>
+<% merge_threads = ENV.fetch("MERGE_CONCURRENCY") { [ 5, RunProcessParallelism.host_capacity ].max } %>
 default: &default
   dispatchers:
     - polling_interval: 1
@@ -59,7 +67,7 @@ default: &default
 <% merge_queues.each do |queue_name| %>
         - "<%= queue_name %>"
 <% end %>
-      threads: <%= ENV.fetch("MERGE_CONCURRENCY", 5) %>
+      threads: <%= merge_threads %>
       processes: 1
       polling_interval: 0.1
     # User-facing chat turns and chat workspace maintenance get a

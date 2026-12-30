@@ -169,6 +169,46 @@ RSpec.describe "queue partitioning" do
     end
   end
 
+  describe "merge pool sizing" do
+    def rendered_merge_threads(path)
+      raw = File.read(ROOT.join(path))
+      workers = YAML.safe_load(ERB.new(raw).result, aliases: true, permitted_classes: [ Symbol ])
+        .fetch("default").fetch("workers")
+      workers.find { |worker| Array(worker["queues"]).include?("merges") }.fetch("threads")
+    end
+
+    it "covers every config that declares a merge pool" do
+      declaring = Dir[ROOT.join("config/queue*.yml").to_s].select { |path| File.read(path).include?("MERGE_CONCURRENCY") }
+      expect(declaring.map { |path| Pathname.new(path).relative_path_from(ROOT).to_s })
+        .to match_array(RUN_POOL_CONFIGS)
+    end
+
+    # Regression: a fixed five threads let a 16-core host claim only five
+    # graders while more sat ready on `merges`.
+    RUN_POOL_CONFIGS.each do |path|
+      it "sizes #{path}'s merge pool from the CPU budget on a large host" do
+        allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
+        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY"))
+
+        expect(rendered_merge_threads(path)).to eq(16)
+      end
+
+      it "keeps at least five merge threads on a small host in #{path}" do
+        allow(RunProcessParallelism).to receive(:host_capacity).and_return(3)
+        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY"))
+
+        expect(rendered_merge_threads(path)).to eq(5)
+      end
+
+      it "still honors an explicit MERGE_CONCURRENCY override in #{path}" do
+        allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
+        stub_const("ENV", ENV.to_h.merge("MERGE_CONCURRENCY" => "2"))
+
+        expect(rendered_merge_threads(path)).to eq(2)
+      end
+    end
+  end
+
   it "keeps queue.yml a complete single-worker config (Compose / single-host)" do
     expect(queues_for("config/queue.yml", capabilities: "os:linux")[:regular].uniq)
       .to match_array(HOME_QUEUES + LINUX_COMPUTE_QUEUES)
