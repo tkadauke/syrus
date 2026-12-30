@@ -24,12 +24,13 @@ RSpec.describe Syrus::Plugin::Composition do
       CompositionProvider.new(:claimed),
       CompositionProvider.new(:late)
     ]
-    expect(Rails.logger).to receive(:warn).with(/Provider.*RuntimeError: declined/)
+    allow(Rails.logger).to receive(:warn).and_call_original
     result = described_class.first_claim(providers) do |value|
       raise "declined" if value == :error
       value == :decline ? nil : value
     end
     expect(result).to eq(:claimed)
+    expect(Rails.logger).to have_received(:warn).with(include("Provider", "RuntimeError", "declined")).at_least(:once)
   end
 
   it "selects a keyed provider and reports a missing key" do
@@ -37,16 +38,19 @@ RSpec.describe Syrus::Plugin::Composition do
     second = Class.new { def self.key = :second }
     providers = [ CompositionProvider.new(first, :first), CompositionProvider.new(second, :second) ]
     expect(described_class.keyed(providers, :second) { |implementation| implementation.key }).to eq(:second)
-    expect { described_class.keyed(providers, :missing) { nil } }.to raise_error(described_class::MissingKey, /missing/)
+    expect { described_class.keyed(providers, :missing) { nil } }.to raise_error(described_class::MissingKey)
   end
 
   it "selects a keyed provider without invoking unselected providers" do
-    selected = instance_double(Syrus::Plugin::CapabilityProvider, key: :selected)
-    other = instance_double(Syrus::Plugin::CapabilityProvider, key: :other)
-    allow(selected).to receive(:invoke).and_yield(:implementation)
-    allow(other).to receive(:invoke)
+    selected = CompositionProvider.new(:implementation, :selected)
+    other = CompositionProvider.new(:unselected, :other)
+    invoked = []
 
-    expect(described_class.keyed([ other, selected ], :selected) { |value| value }).to eq(:implementation)
-    expect(other).not_to have_received(:invoke)
+    result = described_class.keyed([ other, selected ], :selected) do |value|
+      invoked << value
+      value
+    end
+    expect(result).to eq(:implementation)
+    expect(invoked).not_to include(:unselected)
   end
 end

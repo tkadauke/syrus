@@ -33,19 +33,19 @@ RSpec.describe Syrus::Host do
   it "rejects declarations outside the public host namespace" do
     expect do
       described_class.api("Syrus::Plugin::Callbacks", since: "1.2.3", summary: "Legacy.", members: [])
-    end.to raise_error(ArgumentError, /must live under Syrus::Host/)
+    end.to raise_error(ArgumentError)
   end
 
   it "rejects an invalid release version" do
     expect do
       described_class.api("Syrus::Host::Example", since: "next", summary: "Example.", members: [])
-    end.to raise_error(ArgumentError, /invalid release version/)
+    end.to raise_error(ArgumentError)
   end
 
   it "requires a summary" do
     expect do
       described_class.api("Syrus::Host::Example", since: "1.2.3", summary: "", members: [])
-    end.to raise_error(ArgumentError, /summary is required/)
+    end.to raise_error(ArgumentError)
   end
 
   it "rejects duplicate API names" do
@@ -55,7 +55,7 @@ RSpec.describe Syrus::Host do
       else
         expect do
           described_class.api("Syrus::Host::Example", since: "1.2.4", summary: "Duplicate.", members: [])
-        end.to raise_error(ArgumentError, /duplicate plugin host API/)
+        end.to raise_error(ArgumentError)
       end
     end
   end

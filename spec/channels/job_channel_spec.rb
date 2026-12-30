@@ -72,13 +72,26 @@ RSpec.describe JobChannel, type: :channel do
     let!(:membership) { RepositoryMembership.create!(user: member, repository: job.repository, role: "read") }
     let(:message) { { "type" => "step.updated", "resource" => "step", "id" => 1, "job_id" => job.id } }
 
+    let(:streams) { {} }
+
     before do
+      # Action Cable’s test adapter records stream names but discards callbacks.
+      callbacks = streams
+      adapter = Module.new do
+        include ActionCable::Channel::ChannelStub
+
+        define_method(:stream_from) do |name, *args, &delivery|
+          callbacks[name] = delivery
+          super(name, *args, &delivery)
+        end
+      end
+      stub_const("ActionCable::Channel::ChannelStub", adapter)
       stub_connection current_user: member
       subscribe(job_id: job.id)
     end
 
     it "transmits while the subscriber can still see the Job" do
-      subscription.send(:deliver, message)
+      streams.fetch(JobChannel.stream_name(job.id)).call(message)
 
       expect(transmissions.last).to eq(message)
     end
@@ -87,18 +100,18 @@ RSpec.describe JobChannel, type: :channel do
       membership.destroy!
       travel(JobChannel::VISIBILITY_RECHECK_INTERVAL + 1.second)
 
-      subscription.send(:deliver, message)
+      streams.fetch(JobChannel.stream_name(job.id)).call(message)
 
       expect(transmissions).to be_empty
       expect(subscription).not_to have_streams
     end
 
     it "rechecks at most once per interval" do
-      allow(Job).to receive(:visible_to).and_call_original
-      subscription.send(:deliver, message)
-      subscription.send(:deliver, message)
-
-      expect(Job).not_to have_received(:visible_to)
+      membership.destroy!
+      freeze_time do
+        2.times { streams.fetch(JobChannel.stream_name(job.id)).call(message) }
+        expect(transmissions).to eq([ message, message ])
+      end
     end
   end
 end

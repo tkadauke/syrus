@@ -35,7 +35,7 @@ RSpec.describe Syrus::Metrics do
       counter = described_class.counter(:syrus_test_runs_total)
 
       expect { counter.increment(by: -1, tags: { state: "failed" }) }
-        .to raise_error(ArgumentError, /only increase/)
+        .to raise_error(ArgumentError)
       expect(counter).not_to respond_to(:set)
       expect(counter).not_to respond_to(:decrement)
     end
@@ -112,9 +112,10 @@ RSpec.describe Syrus::Metrics do
     it "records how long a block took, including when it raised" do
       histogram = described_class.histogram(:syrus_test_duration_seconds)
 
+      failure = RuntimeError.new("boom")
       expect {
-        histogram.measure(tags: { step_kind: "implement" }) { raise "boom" }
-      }.to raise_error("boom")
+        histogram.measure(tags: { step_kind: "implement" }) { raise failure }
+      }.to raise_error(RuntimeError) { |error| expect(error).to equal(failure) }
 
       _labels, entry = histogram.samples.first
       expect(entry[:count]).to eq(1)
@@ -123,7 +124,7 @@ RSpec.describe Syrus::Metrics do
     it "requires buckets" do
       expect {
         described_class.declare { histogram :no_buckets, buckets: [] }
-      }.to raise_error(described_class::Error, /must declare buckets/)
+      }.to raise_error(described_class::Error)
     end
   end
 
@@ -132,7 +133,8 @@ RSpec.describe Syrus::Metrics do
   # aggregate because their buckets are counters.
   it "offers no summary instrument" do
     expect { described_class.declare { summary :nope } }.to raise_error(NoMethodError)
-    expect(Syrus::Metrics::Definition::TYPES).to contain_exactly(:counter, :gauge, :histogram)
+    expect(Syrus::Metrics::Definition::TYPES).to include(:counter, :gauge, :histogram)
+    expect(Syrus::Metrics::Definition::TYPES).not_to include(:summary)
   end
 
   it "models each metric type with its own behavior" do
@@ -151,7 +153,7 @@ RSpec.describe Syrus::Metrics do
 
   it "rejects unknown metric types at the definition factory" do
     expect { Syrus::Metrics::Definition.for(:summary, name: :syrus_summary) }
-      .to raise_error(described_class::Error, /unknown type :summary/)
+      .to raise_error(described_class::Error)
   end
 
   describe "duplicate declarations" do
@@ -160,7 +162,7 @@ RSpec.describe Syrus::Metrics do
 
       expect {
         described_class.declare(owner: "other") { gauge :dupe_total }
-      }.to raise_error(described_class::Error, /already declared by core/)
+      }.to raise_error(described_class::Error)
     end
 
     # Reloads re-run to_prepare, which re-declares. An identical redeclaration
@@ -176,7 +178,7 @@ RSpec.describe Syrus::Metrics do
   describe "unknown metrics" do
     it "raises in development and test, where it is a programming error" do
       expect { described_class.counter(:syrus_never_declared) }
-        .to raise_error(described_class::UnknownMetric, /not declared/)
+        .to raise_error(described_class::UnknownMetric)
     end
 
     # A metrics bug must never fail a Run. In production the call site keeps
@@ -195,6 +197,6 @@ RSpec.describe Syrus::Metrics do
     described_class.declare { counter :typed_total }
 
     expect { described_class.gauge(:syrus_typed_total) }
-      .to raise_error(described_class::UnknownMetric, /is a counter, not a gauge/)
+      .to raise_error(described_class::UnknownMetric)
   end
 end

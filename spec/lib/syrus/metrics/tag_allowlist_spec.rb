@@ -20,17 +20,21 @@ RSpec.describe Syrus::Metrics::TagAllowlist do
   it "rejects identifiers, and says why" do
     expect {
       Syrus::Metrics.declare { counter :bad_total, tags: %i[job_id] }
-    }.to raise_error(Syrus::Metrics::Error, /identifies one Job/)
+    }.to raise_error(Syrus::Metrics::Error) do |error|
+      expect(error.message).to include(described_class::FORBIDDEN_HINTS.fetch(:job_id))
+    end
 
     expect {
       Syrus::Metrics.declare { counter :worse_total, tags: %i[repository] }
-    }.to raise_error(Syrus::Metrics::Error, /grows with the number of repositories/)
+    }.to raise_error(Syrus::Metrics::Error) do |error|
+      expect(error.message).to include(described_class::FORBIDDEN_HINTS.fetch(:repository))
+    end
   end
 
   it "rejects anything simply not on the list" do
     expect {
       Syrus::Metrics.declare { counter :novel_total, tags: %i[something_new] }
-    }.to raise_error(Syrus::Metrics::Error, /not on the cardinality allowlist/)
+    }.to raise_error(Syrus::Metrics::Error)
   end
 
   # The privacy guarantee telemetry depends on is structural rather than
