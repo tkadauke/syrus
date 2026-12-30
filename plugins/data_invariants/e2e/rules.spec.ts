@@ -24,6 +24,8 @@ test("the sidebar follows authorized deep links and drops disabled pages", async
     await page.getByRole("link", { name: /External inventory/ }).click()
     await expect(page).toHaveURL(/\/data_invariants\/targets\/\d+$/)
     const external = new URL(page.url()).pathname
+    // The target list also has a saved connection picker until navigation finishes.
+    await expect(page.getByRole("heading", { name: "External inventory", exact: true })).toBeVisible()
     const picker = page.getByRole("combobox", { name: "Saved connection ID" })
     const inventory = picker.getByRole("option", { name: /Inventory reader/ })
     await expect(inventory).toHaveCount(1)
