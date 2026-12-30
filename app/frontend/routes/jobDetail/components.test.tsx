@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest"
 import { AttachmentCard, EpicSummaryLink, RunTranscriptLogs } from "./components"
 import type { JobAttachment, JobEpic } from "../../api/jobs"
-import { fetchJobAttachmentContent } from "../../api/jobs"
+import { jsonResponse } from "../../testSupport"
 
 class TestPointerEvent extends MouseEvent {
   pointerType: string
@@ -14,14 +14,6 @@ class TestPointerEvent extends MouseEvent {
     this.pointerType = init.pointerType || ""
   }
 }
-
-vi.mock("../../api/jobs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/jobs")>()
-  return {
-    ...actual,
-    fetchJobAttachmentContent: vi.fn()
-  }
-})
 
 function client() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -53,20 +45,25 @@ function renderCard(value: JobAttachment) {
   )
 }
 
-beforeEach(() => {
-  vi.mocked(fetchJobAttachmentContent).mockReset()
-})
-
 describe("AttachmentCard", () => {
+  const contentPath = "/api/v1/app/jobs/7/attachments/1/content"
+
+  beforeEach(() => {
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
+      jsonResponse({ path: "notes.md", content: "# Notes\n\nHello", binary: false, too_large: false })
+    )
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+
   it("opens the source preview modal for a markdown attachment instead of navigating", async () => {
-    vi.mocked(fetchJobAttachmentContent).mockResolvedValue({ path: "notes.md", content: "# Notes\n\nHello", binary: false, too_large: false })
     renderCard(attachment())
 
     expect(screen.queryByRole("link", { name: "notes.md" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "notes.md" }))
 
     expect(await screen.findByRole("dialog", { name: /file preview/i })).toBeInTheDocument()
-    expect(fetchJobAttachmentContent).toHaveBeenCalledWith("/api/v1/app/jobs/7/attachments/1/content")
+    expect(window.fetch).toHaveBeenCalledWith(contentPath, expect.anything())
     expect(await screen.findByRole("heading", { name: "Notes" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open raw" })).toHaveAttribute("href", "/api/v1/app/jobs/7/attachments/1/file")
   })
@@ -86,7 +83,7 @@ describe("AttachmentCard", () => {
 
     const image = await screen.findByRole("img", { name: "screenshot.png" })
     expect(image).toHaveAttribute("src", "/api/v1/app/jobs/7/attachments/1/file")
-    expect(fetchJobAttachmentContent).not.toHaveBeenCalled()
+    expect(window.fetch).not.toHaveBeenCalledWith(contentPath, expect.anything())
     expect(screen.getByRole("link", { name: "Open raw" })).toHaveAttribute("href", "/api/v1/app/jobs/7/attachments/1/file")
   })
 
@@ -102,11 +99,10 @@ describe("AttachmentCard", () => {
 
     expect(screen.queryByRole("button", { name: "report.pdf" })).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "report.pdf" })).toHaveAttribute("href", "/api/v1/app/jobs/7/attachments/1/file")
-    expect(fetchJobAttachmentContent).not.toHaveBeenCalled()
+    expect(window.fetch).not.toHaveBeenCalledWith(contentPath, expect.anything())
   })
 
   it("renders source with syntax highlighting when switching out of markdown preview", async () => {
-    vi.mocked(fetchJobAttachmentContent).mockResolvedValue({ path: "notes.md", content: "# Notes\n\nHello", binary: false, too_large: false })
     renderCard(attachment())
 
     fireEvent.click(screen.getByRole("button", { name: "notes.md" }))
@@ -116,12 +112,17 @@ describe("AttachmentCard", () => {
   })
 })
 
+function stubClipboard() {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } })
+  return () => {
+    if (original) Object.defineProperty(navigator, "clipboard", original)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  }
+}
+
 describe("EpicSummaryLink", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
+  beforeEach(stubClipboard)
 
   function epic(overrides: Partial<JobEpic> = {}): JobEpic {
     return {
@@ -170,10 +171,21 @@ describe("RunTranscriptLogs", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal("PointerEvent", TestPointerEvent)
-    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    return stubClipboard()
   })
 
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  function longPressAndCopy(row: HTMLElement) {
+    fireEvent.pointerDown(row, { pointerType: "touch", clientX: 5, clientY: 5 })
+    act(() => vi.runOnlyPendingTimers())
+    const copy = within(row).getByRole("button", { name: "Copy" })
+    expect(copy).toHaveFocus()
+    fireEvent.click(copy)
+  }
 
   it("copies complete agentic and compact transcript text from their long-press actions", () => {
     const { rerender } = render(
@@ -182,10 +194,7 @@ describe("RunTranscriptLogs", () => {
       </MemoryRouter>
     )
 
-    const agenticRow = screen.getByTestId("run-transcript-log-assistant")
-    fireEvent.pointerDown(agenticRow, { pointerType: "touch", clientX: 5, clientY: 5 })
-    act(() => vi.advanceTimersByTime(500))
-    fireEvent.click(within(agenticRow).getByRole("button", { name: "Copy" }))
+    longPressAndCopy(screen.getByRole("listitem"))
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("Agent line one\nagent line two")
 
     rerender(
@@ -193,10 +202,7 @@ describe("RunTranscriptLogs", () => {
         <RunTranscriptLogs agentic={false} logs={[{ id: 2, sequence: 1, kind: "stdout", chunk: "compact full log", created_at: null }]} />
       </MemoryRouter>
     )
-    const compactRow = screen.getByTestId("run-transcript-log-compact")
-    fireEvent.pointerDown(compactRow, { pointerType: "touch", clientX: 5, clientY: 5 })
-    act(() => vi.advanceTimersByTime(500))
-    fireEvent.click(within(compactRow).getByRole("button", { name: "Copy" }))
+    longPressAndCopy(screen.getByRole("listitem"))
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("compact full log")
   })
 
@@ -232,10 +238,7 @@ describe("RunTranscriptLogs", () => {
       </MemoryRouter>
     )
 
-    const toolRow = screen.getByTestId("run-transcript-tool-group")
-    fireEvent.pointerDown(toolRow, { pointerType: "touch", clientX: 5, clientY: 5 })
-    act(() => vi.advanceTimersByTime(500))
-    fireEvent.click(within(toolRow).getByRole("button", { name: "Copy" }))
+    longPressAndCopy(screen.getByRole("listitem"))
 
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining("bundle exec rspec spec/models/job_spec.rb"))
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining("12 examples, 0 failures"))
@@ -324,8 +327,8 @@ describe("RunTranscriptLogs", () => {
     expect(screen.getByTestId("run-transcript-log-assistant")).toHaveAttribute("data-message-mode", "read-only")
     expect(screen.getByTestId("run-transcript-log-assistant")).not.toHaveTextContent("Agent")
     const systemRows = screen.getAllByTestId("run-transcript-log-system")
-    expect(systemRows[0]).toHaveTextContent("System notice")
-    expect(systemRows[0]).toHaveAttribute("data-message-mode", "read-only")
+    expect(systemRows.some((row) => within(row).queryByText("System notice"))).toBe(true)
+    for (const row of systemRows) expect(row).toHaveAttribute("data-message-mode", "read-only")
     expect(screen.getByTestId("run-transcript-tool-group")).toHaveAttribute("data-message-mode", "read-only")
     expect(screen.getByText("bash")).toBeInTheDocument()
     expect(screen.getByText("Done", { selector: "span" })).toBeInTheDocument()
@@ -352,7 +355,9 @@ describe("RunTranscriptLogs", () => {
     expect(stream).toHaveClass("space-y-1")
     expect(stream).not.toHaveClass("space-y-4")
     expect(screen.getAllByTestId("run-transcript-log-compact")).toHaveLength(2)
-    expect(screen.getAllByTestId("run-transcript-compact-output")[1]).toHaveTextContent("passed all examples")
+    const [system, output] = screen.getAllByTestId("run-transcript-compact-output")
+    expect(system).toHaveTextContent("starting grader")
+    expect(output).toHaveTextContent("passed all examples")
     expect(stream.textContent).not.toContain("\u001b[")
     expect(screen.queryByTestId("run-transcript-log-system")).not.toBeInTheDocument()
   })
