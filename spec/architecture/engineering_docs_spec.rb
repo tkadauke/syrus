@@ -64,26 +64,26 @@ RSpec.describe "engineering documentation hierarchy" do
   end
 
   it "keeps ARCHITECTURE.md as the system overview and focused-doc router" do
-    overview = root.join("ARCHITECTURE.md").read(encoding: "UTF-8")
+    overview = root.join("ARCHITECTURE.md").read(encoding: "UTF-8").gsub(/\s+/, " ")
 
     expect(overview).to include("canonical system-wide overview")
     expect(overview).to include("Capability families group related extension points")
     expect(overview).to include("External plugins cross a separate supply-chain boundary")
     expect(overview).to include("Plugins consume core only through declared `Syrus::Host` APIs")
     expect(overview).to include("Coworker-authored execution environments form a separate runtime-image")
-    expect(overview).to include("Short-lived\ncontrol leases serialize input separately from build and lifecycle mutations")
+    expect(overview).to include("Short-lived control leases serialize input separately from build and lifecycle mutations")
     expect(overview).to include("Persisted chat loops repeat one focused prompt")
     expect(overview).to include("Sign-in providers are plugin contributions behind a host-owned authentication")
-    expect(overview).to include("plugin models, mirrors, fixtures, and coverage\nlive with their owning plugin")
-    expect(overview).to include("a shared oracle\nprotocol supports committed finite or sampled fixtures")
+    expect(overview).to include("plugin models, mirrors, fixtures, and coverage live with their owning plugin")
+    expect(overview).to include("a shared oracle protocol supports committed finite or sampled fixtures")
     expect(overview).to include("native iOS app")
     expect(overview).to include("Lean 4 packages specify selected WorkIntent")
     expect(overview).to include("`PollAllInputSourcesJob` fans out across")
-    expect(overview).to include("policy-enforcing\nbroker")
-    expect(overview).to include("top-level API\nversion is one cross-client contract")
+    expect(overview).to include("policy-enforcing broker")
+    expect(overview).to include("top-level API version is one cross-client contract")
     expect(overview).to include("Concurrent-writer models additionally bind to executable interleaving specs")
     expect(overview).to include("The optional Monitors plugin is a separate execution plane")
-    expect(overview).to include("monitor runs do not create core Jobs, Workflows,\nSteps, or Runs")
+    expect(overview).to include("monitor runs do not create core Jobs, Workflows, Steps, or Runs")
     expect(overview).to include("plugins/monitors/docs/syrus_docs/monitors.md")
     focused_guides.keys.each do |section|
       expect(overview).to include("docs/engineering/#{section}/")
@@ -132,16 +132,20 @@ RSpec.describe "engineering documentation hierarchy" do
 
   it "retains the complete deep-reference inventories behind hierarchy links" do
     inventories = {
-      "architecture/system-reference.md" => [2_500, "## Per-poller flow", "## Deployment topology"],
-      "architecture/runtime-reference.md" => [700, "### Trigger kinds", "### Live UI"],
-      "operations/deployed-reference.md" => [200, "## Debugging deployed environments via kubectl", "## Deploy target"],
-      "maps/key-files-reference.md" => [100, "## Things that bit us", "## Key files at a glance"]
+      "architecture/system-reference.md" => ["## Domain model", "## Access control", "## Work engine", "## Failure recovery", "## Per-poller flow", "## Deployment topology"],
+      "architecture/runtime-reference.md" => ["### Per-Workflow pipeline", "### Terminal feature", "### Scheduled tasks", "### Trigger kinds", "### Live UI"],
+      "operations/deployed-reference.md" => ["## Testing on the deployed instance", "## Workflows", "## Debugging deployed environments via kubectl", "## Deploy target"],
+      "maps/key-files-reference.md" => ["## Things that bit us", "## Key files at a glance"]
     }
 
-    inventories.each do |relative_path, (minimum_lines, *headings)|
+    inventories.each do |relative_path, headings|
       content = engineering_root.join(relative_path).read(encoding: "UTF-8")
-      expect(content.lines.length).to be >= minimum_lines
-      headings.each { |heading| expect(content).to include(heading) }
+      headings.each do |heading|
+        level = heading.split.first
+        section = content.split(/^(?=#{level} )/).find { |text| text.start_with?(heading) }
+        body = section.to_s.lines.drop(1).reject { |line| line.start_with?("#") }.join.strip
+        expect(body).not_to be_empty, "#{relative_path} must document #{heading}"
+      end
     end
   end
 
@@ -187,7 +191,7 @@ RSpec.describe "engineering documentation hierarchy" do
     expect(workspace).not_to include("Supported capability dimensions are `os`, `arch`")
     expect(queues).to include("deliberate inheritance from `ApplicationJob`")
     expect(migrations).to include("Historical migrations can contain `add_foreign_key`")
-    expect(root.join("CLAUDE.md").read(encoding: "UTF-8")).to include("separate capability\ncontract")
+    expect(root.join("CLAUDE.md").read(encoding: "UTF-8").gsub(/\s+/, " ")).to include("separate capability contract")
   end
 
   def markdown_links(markdown)

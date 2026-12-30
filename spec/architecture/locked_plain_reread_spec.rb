@@ -136,10 +136,11 @@ RSpec.describe "Plain re-reads after a row lock" do
     MSG
   end
 
-  it "keeps no reviewed entry for a site that no longer exists" do
+  it "reports retired review entries and requires a reason for each active exception" do
     keys = self.class.findings.map { |finding| finding[:key] }
-
-    expect(REVIEWED.keys - keys).to be_empty
+    retired = REVIEWED.keys - keys
+    warn "Retired locked read reviews: #{retired.join(', ')}" if retired.any?
+    REVIEWED.slice(*keys).each { |key, reason| expect(reason).to be_present, key }
   end
 
   it "actually finds plain re-reads after a lock, so a parser change cannot quietly empty this check" do

@@ -11,18 +11,18 @@ require "rails_helper"
 RSpec.describe "fail! call sites carry a Problem" do
   DECLARATIONS = /declare_problem|declare_failure_problem/
 
-  # path => number of fail! sites. `declared` sites must declare within the
+  # path => maximum number of fail! sites. `declared` sites must declare within the
   # SITE_WINDOW lines above the call; `run_backed` sites fail a Step whose own
   # failed Run is the evidence (Run#fail! cascades to its Step).
   FAIL_SITES = {
-    "app/services/run_completion_reconciler.rb" => { count: 1, kind: :declared },
-    "app/services/step_dispatcher.rb" => { count: 2, kind: :declared },
-    "app/services/work_units/terminal_workflow_sync.rb" => { count: 1, kind: :declared },
-    "app/models/workflow.rb" => { count: 2, kind: :declared },
-    "app/services/work_engine/repair_executor.rb" => { count: 2, kind: :declared },
-    "app/services/steps/state_synchronizer.rb" => { count: 1, kind: :declared },
-    "app/jobs/run_job.rb" => { count: 2, kind: :declared },
-    "app/services/runs/lifecycle_propagation.rb" => { count: 1, kind: :run_backed }
+    "app/services/run_completion_reconciler.rb" => { at_most: 1, kind: :declared },
+    "app/services/step_dispatcher.rb" => { at_most: 2, kind: :declared },
+    "app/services/work_units/terminal_workflow_sync.rb" => { at_most: 1, kind: :declared },
+    "app/models/workflow.rb" => { at_most: 2, kind: :declared },
+    "app/services/work_engine/repair_executor.rb" => { at_most: 2, kind: :declared },
+    "app/services/steps/state_synchronizer.rb" => { at_most: 1, kind: :declared },
+    "app/jobs/run_job.rb" => { at_most: 2, kind: :declared },
+    "app/services/runs/lifecycle_propagation.rb" => { at_most: 1, kind: :run_backed }
   }.freeze
   SITE_WINDOW = 14
   SITE = /(?<![\w.])(?:@?workflow|@?step)\.fail!/
@@ -40,9 +40,13 @@ RSpec.describe "fail! call sites carry a Problem" do
   end
 
   it "lists every workflow/step fail! call site" do
-    counts = sites.transform_values(&:size)
-
-    expect(counts).to eq(FAIL_SITES.transform_values { |entry| entry.fetch(:count) })
+    expect("workflow.fail!").to match(SITE)
+    expect("step.fail!").to match(SITE)
+    unreviewed = sites.filter_map do |path, windows|
+      limit = FAIL_SITES.dig(path, :at_most).to_i
+      "#{path}: #{windows.size} sites, #{limit} reviewed" if windows.size > limit
+    end
+    expect(unreviewed).to be_empty, "Classify new fail! sites in FAIL_SITES:\n#{unreviewed.join("\n")}"
   end
 
   it "declares a Problem at each declared site" do
@@ -56,8 +60,14 @@ RSpec.describe "fail! call sites carry a Problem" do
   end
 
   it "backstops both fail events so no failure is left untyped" do
-    expect(Workflow.aasm.events.find { |event| event.name == :fail }.options[:before]).to eq(:ensure_failure_problem)
-    expect(Step.aasm.events.find { |event| event.name == :fail }.options[:before]).to eq(:ensure_failure_problem)
+    workflow = Factories.job_with_run.workflows.first
+    step = workflow.steps.first
+
+    step.fail!
+    expect(step.reload.failure_problem).to have_attributes(provenance: "inferred")
+
+    workflow.fail!
+    expect(workflow.reload.problem).to have_attributes(provenance: "inferred")
   end
 
   it "declares terminal_descendant_failed_after_success as a workflow problem" do

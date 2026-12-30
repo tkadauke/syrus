@@ -50,13 +50,13 @@ RSpec.describe Admin::PluginOwnershipAudit do
       expect(audit.findings).to eq([])
 
       source.write("forecast_widget = true\n")
-      expect(audit.findings.map(&:message)).to contain_exactly(
-        "app/services/dashboard.rb: weather vocabulary inventory actual 1, baseline 2, trend -1"
+      expect(audit.findings).to contain_exactly(
+        have_attributes(path: "app/services/dashboard.rb", plugin: "weather", actual: 1, allowed: 2)
       )
 
       source.write("forecast_widget = forecast_widget_provider(forecast_widget)\n")
-      expect(audit.findings.map(&:message)).to contain_exactly(
-        "app/services/dashboard.rb: weather vocabulary inventory actual 3, baseline 2, trend +1"
+      expect(audit.findings).to contain_exactly(
+        have_attributes(path: "app/services/dashboard.rb", plugin: "weather", actual: 3, allowed: 2)
       )
     end
   end

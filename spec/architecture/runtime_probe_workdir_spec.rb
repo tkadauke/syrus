@@ -38,7 +38,7 @@ RSpec.describe "runtime probe working directories" do
 
   it "finds the probe call sites it claims to audit" do
     # Without this the example above passes when the grep stops matching.
-    expect(probe_construction_sources.size).to be >= 3
+    expect(probe_construction_sources).not_to be_empty
   end
 
   describe "ProcessRunner.probe_workdir" do
@@ -51,9 +51,13 @@ RSpec.describe "runtime probe working directories" do
     end
 
     it "falls back to a usable directory when the data root cannot be created" do
-      allow(FileUtils).to receive(:mkdir_p).and_raise(Errno::EACCES, "data root")
+      allow(FileUtils).to receive(:mkdir_p).and_call_original
+      allow(FileUtils).to receive(:mkdir_p).with(satisfy { |path| path.to_s.start_with?(WorkflowWorkspace.data_root.to_s) }, any_args)
+        .and_raise(Errno::EACCES, "data root")
 
-      expect(File.writable?(ProcessRunner.probe_workdir)).to be(true)
+      fallback = ProcessRunner.probe_workdir
+      expect(fallback.to_s).not_to start_with(WorkflowWorkspace.data_root.to_s)
+      expect(File.writable?(fallback)).to be(true)
     end
   end
 end

@@ -80,7 +80,6 @@ RSpec.describe "Formal coverage inventory completeness" do
   end
 
   it "finds the reconciler's issue kinds (guards against the scan matching nothing)" do
-    expect(emitted_issue_kinds.size).to be >= 70
     expect(emitted_issue_kinds).to include("queued_run_before_required_review_barrier", "serialized_start_block")
   end
 

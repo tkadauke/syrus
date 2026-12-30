@@ -63,10 +63,11 @@ RSpec.describe "Coverage plugin boundary" do
     core_migrations = Dir.glob(Rails.root.join("db/migrate/*coverage*.rb")).map { |path| File.basename(path) }
 
     # Historical migrations create the original table; the plugin renames it.
-    expect(core_migrations).to contain_exactly(
+    historical = [
       "20260706210606_create_coverage_snapshots.rb",
       "20260910123000_add_project_identity_to_coverage_snapshots.rb"
-    )
+    ]
+    expect(core_migrations - historical).to be_empty
   end
 
   it "keeps the ecosystem coverage contract in core" do

@@ -72,11 +72,23 @@ RSpec.describe "Plugin source boundaries" do
 
   it "keeps syntax-specific matching for gem, require, and dynamically resolved constant references" do
     manifest = audit.bundled_manifests.find { |candidate| candidate.name == "coworkers" }
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      root.join("app/services").mkpath
+      root.join("app/services/probe.rb").write(<<~RUBY)
+        gem "#{manifest.gem_name}"
+        require "coworkers"
+        "Coworkers::Coworker".constantize
+      RUBY
+      File.symlink(Rails.root.join("plugins"), root.join("plugins"))
 
-    expect(audit.send(:reference_reason, "gem \"#{manifest.gem_name}\"", "", manifest)).to eq("plugin gem name")
-    expect(audit.send(:reference_reason, 'require "coworkers"', "", manifest)).to eq("plugin library require")
-    resolved_reason = audit.send(:reference_reason, '"Coworkers::Coworker".constantize', "", manifest)
-    expect(resolved_reason).to eq("plugin constant resolved by name")
+      findings = Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.select { |v| v.target == manifest.name }
+      expect(findings).to include(
+        have_attributes(line: 1, reason: "plugin gem name"),
+        have_attributes(line: 2, reason: "plugin library require"),
+        have_attributes(line: 3, reason: "plugin constant resolved by name")
+      )
+    end
   end
 
   # The two whole-tree scans below are the slowest examples in the suite --
@@ -131,7 +143,7 @@ RSpec.describe "Plugin source boundaries" do
       # found nothing to match. Tracking it surfaces the same reference.
       Open3.capture2("git", "-C", dir, "add", "app/services/untracked_core_file.rb")
       tracked_audit = Admin::PluginSourceBoundaryAudit.new(root: root)
-      expect(tracked_audit.core_violations.map(&:message)).to include(/untracked_core_file\.rb/)
+      expect(tracked_audit.core_violations.map(&:path)).to include("app/services/untracked_core_file.rb")
     end
   end
 
@@ -151,10 +163,10 @@ RSpec.describe "Plugin source boundaries" do
       services.join("core_file.rb").write("SyrusDev::SqlExplain.call(sql: 'select 1')\n")
       File.symlink(Rails.root.join("plugins").to_s, root.join("plugins").to_s)
 
-      messages = Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.map(&:message)
+      paths = Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.map(&:path)
 
-      expect(messages).to include(/app\/services\/core_file\.rb/)
-      expect(messages).not_to include(/app\/assets\/builds/)
+      expect(paths).to include("app/services/core_file.rb")
+      expect(paths).not_to include(start_with("app/assets/builds/"))
     end
   end
 
@@ -175,15 +187,14 @@ RSpec.describe "Plugin source boundaries" do
       root.join("app/services/soft_probe.rb").write("PROBE = \"Coworkers::Coworker\".safe_constantize\n")
       File.symlink(Rails.root.join("plugins").to_s, root.join("plugins").to_s)
 
-      messages = Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.select { |v| v.target == "coworkers" }.map(&:message)
+      findings = Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.select { |v| v.target == "coworkers" }
 
-      expect(messages).to include(/config\/initializers\/probe\.rb.*plugin library require/)
-      expect(messages).to include(/resolve_probe\.rb.*plugin constant resolved by name/)
-      expect(messages).to include(/const_get_probe\.rb.*plugin constant resolved by name/)
-      expect(messages).not_to include(/log_probe\.rb/)
-      # safe_constantize returns nil when the plugin is gone: an optional
-      # dependency on purpose, which the reduced boot survives too.
-      expect(messages).not_to include(/soft_probe\.rb/)
+      expect(findings).to include(
+        have_attributes(path: "config/initializers/probe.rb", reason: "plugin library require"),
+        have_attributes(path: "app/services/resolve_probe.rb", reason: "plugin constant resolved by name"),
+        have_attributes(path: "app/services/const_get_probe.rb", reason: "plugin constant resolved by name")
+      )
+      expect(findings.map(&:path)).not_to include("app/services/log_probe.rb", "app/services/soft_probe.rb")
     end
   end
 
@@ -204,7 +215,7 @@ RSpec.describe "Plugin source boundaries" do
       other.mkpath
       other.join("fixture.ts").write("const c = { component: \"whiteboard/WhiteboardTab\" }\n")
       Open3.capture2("git", "-C", dir, "add", "app/frontend/lib/fixture.ts")
-      expect(Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.map(&:message)).to include(/lib\/fixture\.ts/)
+      expect(Admin::PluginSourceBoundaryAudit.new(root: root).core_violations.map(&:path)).to include("app/frontend/lib/fixture.ts")
     end
   end
 

@@ -20,7 +20,7 @@ RSpec.describe "documentation audiences" do
       expect(normalized).to include("polling")
     end
 
-    expect(workflow_config).to include("Do not require searchable\n      harness docs for internal-only implementation changes")
+    expect(workflow_config.squish).to include("Do not require searchable harness docs for internal-only implementation changes")
   end
 
   it "routes internal documentation to existing engineering owners" do
@@ -200,7 +200,10 @@ RSpec.describe "documentation audiences" do
       memory_store domain_subscriber ui_slot slug_type grader_diagnostics
       repository_content_provider workspace_git_transport
     ].each { |term| expect(authoring).to include(term) }
-    expect(authoring.lines.length).to be >= 3_800
+    %w[Ecosystem Toolkit Surface].each do |family|
+      expect(authoring).to include("## #{family}")
+    end
+    expect(authoring).to include("## Review extension contracts", "## Workflow composition anchors", "## Plugin dependencies")
     expect(conventions).to include("(plugins/authoring.md)")
     expect(plugin_readme).to include("docs/engineering/conventions/plugins/authoring.md")
   end

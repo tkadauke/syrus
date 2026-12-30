@@ -67,33 +67,38 @@ RSpec.describe "stdio MCP sidecar boot environment" do
   end
 
   def stdio_configs
+    previous_runner = ChatTurnJob.agent_runner
+    Feature.find_by(slug: "persistent_mcp_sidecar")&.update!(enabled: false)
     user = Factories.user(claude_oauth_token: "oat-test", github_token: "ghp-test")
     repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    chat = ChatSession.create!(repository: repository, user: user)
+    chat = user.chat_sessions.create!(repository:, chat_provider: "claude")
     message = chat.messages.create!(role: "user", content: { text: "hello" })
 
-    job = ChatTurnJob.new
-    job.instance_variable_set(:@chat, chat)
-    job.instance_variable_set(:@user_message, message)
-
-    event = ChatScopedEvent.create!(
-      chat_session: chat,
+    event = chat.scoped_events.create!(
       repository: repository,
       source_kind: "job_failed",
       payload: { "summary" => "Job failed", "severity" => "warning" }
     )
 
-    {
-      "chat (essential tier)" => job.send(:stdio_chat_server_config, tier: "essential", always_load: true),
-      "chat (deferred tier)" => job.send(:stdio_chat_server_config, tier: "deferred", always_load: false),
-      # The evaluator builds its own config rather than going through
-      # ChatTurnJob, which is how it stayed outside this guard while spawning
-      # bin/syrus-chat-sidecar under a scrubbed environment -- a Rails process
-      # that could not boot, on every evaluator run.
-      "chat (evaluator tier)" => ChatEventEvaluator::ProviderRunner.new.send(
-        :evaluator_server_config, chat, event: event, session_id: "evaluator-session-1"
-      )
-    }
+    servers = {}
+    ChatTurnJob.agent_runner = lambda do |mcp_config:, **|
+      servers.merge!(JSON.parse(File.read(mcp_config)).fetch("mcpServers"))
+      AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: "Done", session_id: nil)
+    end
+
+    ChatTurnJob.perform_now(chat.id, message.id)
+    ChatEventEvaluator::ProviderRunner.new.call(
+      provider: "claude", chat_session: chat, event:, prompt: "Evaluate", session_id: SecureRandom.uuid,
+      transcript_jsonl: "", timeout: 60, max_turns: 1
+    )
+
+    %w[syrus-chat-sidecar syrus-chat-deferred-sidecar syrus-chat-evaluator-sidecar].to_h do |name|
+      config = servers.fetch(name)
+      expect(config.fetch("type")).to eq("stdio"), name
+      [ name, config ]
+    end
+  ensure
+    ChatTurnJob.agent_runner = previous_runner
   end
 
   it "classifies the sidecar entrypoints it is meant to guard as Rails processes" do
