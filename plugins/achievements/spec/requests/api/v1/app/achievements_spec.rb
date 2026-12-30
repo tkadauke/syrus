@@ -5,7 +5,8 @@ RSpec.describe "App API achievements", type: :request do
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
   let!(:instance_unlock) { Achievements::Unlock.record!("honor.sine_macula", subject: Factories.epic, evidence: { "secret" => "x" }).first }
-  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Factories.job).first }
+  let(:own_job) { Factories.job(repository: Factories.repository(user: user)) }
+  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: own_job).first }
   let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job).first }
 
   def body = JSON.parse(response.body)
@@ -29,7 +30,7 @@ RSpec.describe "App API achievements", type: :request do
       get "/api/v1/app/achievements"
 
       expect(response).to have_http_status(:not_found)
-      expect(Achievements::Unlock.count).to eq(3)
+      expect(Achievements::Unlock.all).to contain_exactly(instance_unlock, own_unlock, other_unlock)
     end
   end
 
@@ -79,7 +80,7 @@ RSpec.describe "App API achievements", type: :request do
 
     it "returns pending reveals and drops one once acknowledged" do
       get "/api/v1/app/achievements/pending"
-      expect(body["achievements"].size).to eq(2)
+      expect(body["achievements"].pluck("id")).to contain_exactly(instance_unlock.id, own_unlock.id)
 
       post "/api/v1/app/achievements/#{own_unlock.id}/acknowledge"
       expect(response).to have_http_status(:ok)
@@ -93,17 +94,22 @@ RSpec.describe "App API achievements", type: :request do
       get "/api/v1/app/achievements"
 
       locked = body["locked"]
-      expect(locked.size).to eq(14)
-      expect(locked).to all(include("hidden" => false))
+      unlocked = [ instance_unlock.definition_key, own_unlock.definition_key ]
+      expected = Achievements::Registry.default.definitions.reject { |definition| unlocked.include?(definition.key) }
+      expect(locked).to match_array(expected.map do |definition|
+        if definition.hidden?
+          { "hidden" => true, "scope" => definition.scope.to_s }
+        else
+          a_hash_including("hidden" => false, "key" => definition.key, "scope" => definition.scope.to_s)
+        end
+      end)
       expect(response.body).not_to include("example.")
     end
 
     it "does not leak an orphaned fixture unlock through collection, pending, replay, or acknowledgment" do
-      orphan = Achievements::Unlock.new(
-        definition_key: "example.retired", definition_version: 1, scope: "user",
-        owner_key: "user:#{user.id}", user_id: user.id, unlocked_at: Time.current
-      )
-      orphan.save!(validate: false)
+      retired = Achievements::Registry.default.fetch("honor.initium").with(key: "example.retired")
+      registry = Achievements::Registry.new([ retired ])
+      orphan, = Achievements::Unlock.record!(retired.key, user_id: user.id, registry:)
 
       get "/api/v1/app/achievements"
       expect(response.body).not_to include("example.retired")
@@ -117,8 +123,7 @@ RSpec.describe "App API achievements", type: :request do
     end
 
     it "links evidence only to subjects the viewer can access" do
-      accessible = Factories.job(repository: Factories.repository(user: user))
-      Achievements::Unlock.where(id: own_unlock.id).update_all(subject_id: accessible.id)
+      accessible = own_job
 
       get "/api/v1/app/achievements"
 
@@ -129,8 +134,7 @@ RSpec.describe "App API achievements", type: :request do
     end
 
     it "filters pending reveals to an accessible Job and yields nothing for an inaccessible one" do
-      accessible = Factories.job(repository: Factories.repository(user: user))
-      Achievements::Unlock.where(id: own_unlock.id).update_all(subject_id: accessible.id)
+      accessible = own_job
 
       get "/api/v1/app/achievements/pending", params: { subject_type: "job", subject_id: accessible.id }
       expect(body["achievements"].map { |row| row["id"] }).to eq([ own_unlock.id ])
