@@ -595,6 +595,17 @@ export function SubjectTabs({
   mobile?: boolean
 }) {
   const { t } = useT("dashboard")
+  const tab = mobile
+    ? {
+        base: "inline-flex min-h-10 items-center border-b-2 font-semibold",
+        active: "border-brand text-brand",
+        inactive: "border-transparent text-text-secondary"
+      }
+    : {
+        base: "inline-flex h-[var(--control-height-md)] items-center px-3 font-medium",
+        active: "bg-brand/10 text-brand ring-1 ring-inset ring-brand dark:text-brand-emphasis",
+        inactive: "text-text-primary hover:bg-surface-raised"
+      }
   const activeSubject = dashboardSubjectFromPath(pathname) ?? payload.subject
   const subjects: Array<{ key: DashboardSubject; label: string; path: string }> = [
     { key: "epic", label: t("tab_epics"), path: "/dashboard/epics" },
@@ -607,11 +618,7 @@ export function SubjectTabs({
       {subjects.map((subject) => (
         <Link
           aria-current={activeSubject === subject.key ? "page" : undefined}
-          className={
-            mobile
-              ? `inline-flex min-h-10 items-center border-b-2 font-semibold ${activeSubject === subject.key ? "border-brand text-brand" : "border-transparent text-text-secondary"}`
-              : `inline-flex h-[var(--control-height-md)] items-center px-3 font-medium ${activeSubject === subject.key ? "bg-brand/10 text-brand ring-1 ring-inset ring-brand dark:text-brand-emphasis" : "text-text-primary hover:bg-surface-raised"}`
-          }
+          className={`${tab.base} ${activeSubject === subject.key ? tab.active : tab.inactive}`}
           key={subject.key}
           to={withRoutePrefix(subject.path, prefix)}
         >
@@ -621,6 +628,9 @@ export function SubjectTabs({
     </nav>
   )
 }
+
+const LIST_ICON_PATH = "M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"
+const KANBAN_ICON_PATH = "M3 4h4v15H3zM10 4h4v9h-4zM17 4h4v12h-4z"
 
 export function DashboardToolbar({
   payload,
@@ -656,6 +666,17 @@ export function DashboardToolbar({
     })
   }
 
+  const viewTab = isDesktop
+    ? {
+        base: "inline-flex h-[var(--control-height-md)] items-center px-3 capitalize",
+        active: "bg-brand text-on-brand",
+        inactive: "text-text-primary hover:bg-surface-raised"
+      }
+    : {
+        base: "grid size-9 place-items-center rounded-[var(--radius-control)]",
+        active: "bg-brand/10 text-brand",
+        inactive: "text-text-secondary"
+      }
   const viewTabs = isDesktop ? payload.controls.views : payload.controls.views.filter((view) => view !== "dependencies")
 
   return (
@@ -721,11 +742,7 @@ export function DashboardToolbar({
             <Link
               aria-current={payload.view === view ? "page" : undefined}
               aria-label={isDesktop ? undefined : t(view === "list" ? "list_view" : "kanban_view")}
-              className={
-                !isDesktop
-                  ? `grid size-9 place-items-center rounded-[var(--radius-control)] ${payload.view === view ? "bg-brand/10 text-brand" : "text-text-secondary"}`
-                  : `inline-flex h-[var(--control-height-md)] items-center px-3 capitalize ${payload.view === view ? "bg-brand text-on-brand" : "text-text-primary hover:bg-surface-raised"}`
-              }
+              className={`${viewTab.base} ${payload.view === view ? viewTab.active : viewTab.inactive}`}
               key={view}
               onClick={() =>
                 updatePreferences.mutate({
@@ -749,7 +766,7 @@ export function DashboardToolbar({
                   strokeLinejoin="round"
                   strokeWidth="2"
                 >
-                  <path d={view === "list" ? "M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11" : "M3 4h4v15H3zM10 4h4v9h-4zM17 4h4v12h-4z"} />
+                  <path d={view === "list" ? LIST_ICON_PATH : KANBAN_ICON_PATH} />
                 </svg>
               )}
             </Link>
