@@ -44,8 +44,8 @@ describe("CodexConnect", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
 
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(apiKeyValid))
-    const patchCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/credentials"))
-    expect(JSON.parse(patchCall?.[1]?.body as string)).toEqual({ user: { codex_api_key: "sk-test-123", codex_auth_mode: "api_key" } })
+    const patchCall = fetchSpy.mock.calls.find(([url, init]) => init?.method === "PATCH" && String(url).endsWith("/credentials"))
+    expect(JSON.parse(patchCall?.[1]?.body as string)).toMatchObject({ user: { codex_api_key: "sk-test-123", codex_auth_mode: "api_key" } })
   })
 
   it("surfaces a failed validation without calling onConnected", async () => {
@@ -61,33 +61,38 @@ describe("CodexConnect", () => {
   })
 
   it("switches to ChatGPT login, authorizes, and auto-exchanges the callback code from the global app-event fanout", async () => {
-    vi.spyOn(window, "open").mockReturnValue({} as Window)
-    mockRoutes()
-    const onConnected = vi.fn()
-    const firstRender = renderConnect({ onConnected })
+    const open = vi.spyOn(window, "open").mockReturnValue({} as Window)
+    const fetchSpy = mockRoutes()
+    const firstConnected = vi.fn()
+    const secondConnected = vi.fn()
 
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "chatgpt_login" } })
-    fireEvent.click(screen.getByRole("button", { name: "Authorize with ChatGPT" }))
+    async function authorize(code: string, onConnected: (result: CredentialTestResult) => void) {
+      open.mockClear()
+      const view = renderConnect({ onConnected })
+      fireEvent.change(screen.getByRole("combobox", { name: "Codex authentication" }), { target: { value: "chatgpt_login" } })
+      fireEvent.click(screen.getByRole("button", { name: "Authorize with ChatGPT" }))
 
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith("https://auth.openai.com/oauth/authorize?state=abc", "_blank"))
-    window.dispatchEvent(new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
-      detail: { type: "codex_oauth.callback", payload: { code: "auto-code" } }
-    }))
+      await waitFor(() => expect(screen.getByLabelText("ChatGPT authorization code")).toBeEnabled())
+      expect(open).toHaveBeenCalledOnce()
+      expect(open).toHaveBeenCalledWith("https://auth.openai.com/oauth/authorize?state=abc", "_blank")
+      fireEvent(window, new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
+        detail: { type: "codex_oauth.callback", payload: { code } }
+      }))
 
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith(authJsonValid))
+      await waitFor(() => expect(onConnected).toHaveBeenCalledWith(authJsonValid))
+      return view
+    }
 
+    const firstRender = await authorize("auto-code", firstConnected)
     firstRender.unmount()
+    await authorize("second-code", secondConnected)
 
-    renderConnect({ onConnected })
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "chatgpt_login" } })
-    fireEvent.click(screen.getByRole("button", { name: "Authorize with ChatGPT" }))
-
-    await waitFor(() => expect(window.open).toHaveBeenCalledTimes(2))
-    window.dispatchEvent(new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
-      detail: { type: "codex_oauth.callback", payload: { code: "second-code" } }
-    }))
-
-    await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(2))
+    const exchangedCodes = fetchSpy.mock.calls
+      .filter(([url]) => String(url).endsWith("/codex_oauth_exchange"))
+      .map(([, init]) => JSON.parse(init?.body as string).code)
+    expect(exchangedCodes).toEqual(["auto-code", "second-code"])
+    expect(firstConnected).toHaveBeenCalledOnce()
+    expect(secondConnected).toHaveBeenCalledOnce()
   })
 
   it("renders the host-provided secondary action", () => {

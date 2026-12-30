@@ -1,24 +1,14 @@
 require "rails_helper"
+require_relative "../support/codex_process"
 
 RSpec.describe CodexCredentialProbe do
+  include CodexProcess
+
   let(:user) do
     Factories.user(
       github_token: "ghp_secret",
       codex_api_key: "sk-codex-secret",
       codex_auth_mode: "api_key"
-    )
-  end
-
-  def runner_result(exit_status: 0, timed_out: false, silent_timed_out: false)
-    ProcessRunner::Result.new(
-      exit_status: exit_status,
-      timed_out: timed_out,
-      stopped: false,
-      silent_timed_out: silent_timed_out,
-      operator_killed: false,
-      aliveness_failed: false,
-      duration_s: 0.1,
-      spawned_process_id: nil
     )
   end
 
@@ -30,12 +20,21 @@ RSpec.describe CodexCredentialProbe do
   # Regression: the probe pinned the same retired default as every Run, so a
   # credential test failed for a model reason, not a credential one.
   it "names no model in the probe config unless the operator configured one" do
-    probe = described_class.allocate
-    allow(CodexInvocation).to receive(:configured_model).and_return(nil)
-    expect(probe.send(:codex_config)).not_to match(/^model = /)
+    original = ENV.delete("SYRUS_CODEX_MODEL")
+    config = nil
+    stub_codex_process do |request|
+      config = File.read(File.join(request.env.fetch("CODEX_HOME"), "config.toml"))
+    end
 
-    allow(CodexInvocation).to receive(:configured_model).and_return("gpt-6.2-sol")
-    expect(probe.send(:codex_config)).to include(%(model = "gpt-6.2-sol"))
+    expect(CredentialProbe.call(user: user, credential: "codex_api_key").ok).to be true
+    expect(config).to include("cli_auth_credentials_store")
+    expect(config).not_to match(/^model = /)
+
+    ENV["SYRUS_CODEX_MODEL"] = "gpt-6.2-sol"
+    expect(CredentialProbe.call(user: user, credential: "codex_api_key").ok).to be true
+    expect(config).to include(%(model = "gpt-6.2-sol"))
+  ensure
+    ENV["SYRUS_CODEX_MODEL"] = original
   end
 
   it "rejects Codex API key tests when Codex is in ChatGPT auth mode" do
@@ -49,17 +48,14 @@ RSpec.describe CodexCredentialProbe do
 
   it "runs a Codex CLI probe with the stored API key" do
     captured = nil
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
-      captured = kwargs
-      instance_double(ProcessRunner, run: runner_result)
-    end
+    stub_codex_process { |request| captured = request }
 
     result = CredentialProbe.call(user: user, credential: "codex_api_key")
 
     expect(result.ok).to be true
     expect(result.message).to eq("Codex credentials are valid.")
-    expect(captured[:env]).to include("CODEX_API_KEY" => "sk-codex-secret")
-    expect(captured[:command]).to include("codex", "exec", "--json")
+    expect(captured.env).to include("CODEX_API_KEY" => "sk-codex-secret")
+    expect(captured.command).to include("codex", "exec", "--json")
   end
 
   describe "codex_auth_json credential" do
@@ -88,10 +84,7 @@ RSpec.describe CodexCredentialProbe do
 
     it "redacts Codex API keys and auth token values through the plugin secret extractor" do
       user.update!(codex_api_key: "sk-secret", codex_auth_json: Factories.codex_auth_json(access_token: "access-secret"))
-      allow(ProcessRunner).to receive(:new) do |**kwargs|
-        kwargs[:on_output_chunk].call("bad sk-secret access-secret")
-        instance_double(ProcessRunner, run: runner_result(exit_status: 1))
-      end
+      stub_codex_process(output: "bad sk-secret access-secret", exit_status: 1)
 
       result = CredentialProbe.call(user: user, credential: "codex_auth_json")
 

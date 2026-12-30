@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/codex_process"
 require "tmpdir"
 
 # Conformance (formal/ORACLE.md): plugins/codex_agent/formal/fixtures/
@@ -15,25 +16,11 @@ require "tmpdir"
 # exactly the ids the model accepts, and start a fresh session for every
 # other id. Whatever it writes stays inside the Codex home.
 RSpec.describe "Codex rollout path model conformance" do
+  include CodexProcess
+
   cases = FormalConformance.cases("codex_rollout_path")
 
   def rollout_prefix = /\Arollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-/
-
-  def stub_codex_process(captured)
-    allow(Open3).to receive(:popen2e) do |_env, *args, **_opts, &blk|
-      captured[:cmd] = args
-      in_rd, in_wr = IO.pipe
-      rd, wr = IO.pipe
-      [
-        { type: "thread.started", thread_id: "thread-conformance" },
-        { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1, reasoning_output_tokens: 0, cached_input_tokens: 0 } }
-      ].each { |line| wr.write("#{line.to_json}\n") }
-      wr.close
-      blk.call(in_wr, rd, Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(0), 0))
-      rd.close
-      in_rd.close
-    end
-  end
 
   def ruby_answer(session_id)
     Dir.mktmpdir("codex-rollout-path") do |root|
@@ -41,7 +28,10 @@ RSpec.describe "Codex rollout path model conformance" do
       home = File.join(root, "codex-home")
       FileUtils.mkdir_p(home)
       captured = {}
-      stub_codex_process(captured)
+      stub_codex_process(lines: [
+        { type: "thread.started", thread_id: "thread-conformance" },
+        { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }
+      ]) { |request| captured[:cmd] = request.command }
       rollout = { type: "session_meta", payload: { id: session_id } }.to_json + "\n"
 
       CodexInvocation.new(File.join(root, "workspace"), prompt: "P", api_key: "sk-test", codex_home: home,
@@ -59,8 +49,22 @@ RSpec.describe "Codex rollout path model conformance" do
   end
 
   it "covers every short id and the adversarial ids" do
-    expect(cases.size).to eq(1 + 11 + 121 + 42)
-    expect(cases.count { |c| c.fetch("accepted") }).to eq(32)
+    alphabet = [ "a", "Z", "0", "_", "-", ".", "/", "*", " ", "\\", "é" ]
+    short_ids = [ "" ] + alphabet + alphabet.product(alphabet).map(&:join)
+    adversarial = [
+      "...", "./a", "../a", "../../a", "a/..", "a/../b", "a/b", "/a", "a/", "a\\b",
+      "a?", "[a]", "{a,b}", "a b", " a", "a\n", "\na", "a\t", "a\r", "a\0b", "aé",
+      "ａ", "a\u200bb", "%2e%2e", "~", "~/a", "-a", "_a", ".a", "a.", "a-", "a_",
+      "a.jsonl", "a..b", "019e-test", "11111111-2222-4333-8444-555555555555",
+      "019e7a3c-5d2f-7b10-9c4e-2f1a6b8d0e93", "A_B-c.9",
+      "a" * 201, "a" * 202, "a" * 200 + ".", "a" * 240
+    ]
+    ids = cases.map { |example| example.fetch("session_id") }
+    expect((short_ids + adversarial) - ids).to be_empty
+    cases.each do |example|
+      id = example.fetch("session_id")
+      expect(example.fetch("accepted")).to eq(id.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,200}\z/)), id.inspect
+    end
   end
 
   it "restores and resumes exactly the ids the model accepts" do
