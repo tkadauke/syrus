@@ -188,7 +188,7 @@ it("identifies the incident behind each otherwise identical expansion before app
         action: "expand_audience",
         source: { display_id: `INC-${id}`, title: id === 7 ? "Checkout" : "Builds", web_path: `/incidents/INC-${id}` },
         proposal: { repository: "team/app", before: 2, after: 5, new_readers: 3 },
-        requester: { actor_kind: "agent", user_id: 4, created_at: "2026-01-01T12:00:00Z" },
+        requester: { actor_kind: "agent", user_id: 4, coworker_id: id + 10, created_at: "2026-01-01T12:00:00Z" },
         evidence: "Trace",
         rationale: "Shared dependency",
         can_decide: true,
@@ -209,6 +209,8 @@ it("identifies the incident behind each otherwise identical expansion before app
   )
   expect(await screen.findByRole("link", { name: "INC-7 · Checkout" })).toHaveAttribute("href", "/incidents/INC-7")
   expect(await screen.findByRole("link", { name: "INC-8 · Builds" })).toHaveAttribute("href", "/incidents/INC-8")
+  expect(screen.getByText(/Coworker #17 · Chat agent · User #4/)).toBeInTheDocument()
+  expect(screen.getByText(/Coworker #18 · Chat agent · User #4/)).toBeInTheDocument()
   expect(screen.getAllByRole("button", { name: "Accept" })).toHaveLength(2)
 })
 

@@ -101,7 +101,8 @@ pending requests. A changed incident or audience invalidates the old
 confirmation. Review the replacement evidence before deciding again.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
-The history retains prior decisions, reasons, actors and times. A decision
+The history retains prior decisions, reasons, actors and times. Coworker
+requests show both the coworker ID and the owner’s user ID. A decision
 authorizes only the change displayed on its card.
 
 ## Response team
