@@ -22,13 +22,17 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
     workflow.update!(state: "running")
     run.step.update!(state: "running")
     run.update!(state: "running", started_at: Time.current, prompt: "original", parent_session_id: "session")
+    [ checkpoint_request(run), run ]
+  end
+
+  def checkpoint_request(run)
     request = ChatPendingAction.create!(
       request_kind: "authorization_request", user:, repository:, origin: run,
       subject: user, runtime_role: "implementer", purpose: "Protected operation",
       deduplication_key: "authorization-checkpoint-#{SecureRandom.hex(6)}"
     )
     request.checkpoint_authorization!(payload: { provider: "codex", cursor: "checkpoint" })
-    [ request, run ]
+    request
   end
 
   it "allows exactly one duplicate RunJob delivery to claim the continuation" do
@@ -49,6 +53,21 @@ RSpec.describe "authorization checkpoint continuation model conformance", :ci_on
 
     expect(2.times.map { results.pop }).to contain_exactly(true, false)
     expect(request.reload).to have_attributes(checkpoint_state: "resumed", resume_attempts: 1)
+  end
+
+  it "claims only the identifiable response when another checkpoint lacks evidence" do
+    request, run = checkpointed_run
+    missing = checkpoint_request(run)
+    missing.begin_authorization_resume!
+    allow(RunJob).to receive(:set).and_return(double(perform_later: true))
+    AuthorizationContinuations::Coordinator.call(request:, outcome: :approved, tool_result: "ready result")
+
+    expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
+    expect(request.reload.checkpoint_state).to eq("resumed")
+    expect(missing.reload.checkpoint_state).to eq("resume_failed")
+    expect(run.reload.prompt).to include("ready result")
+    expect(run.prompt).not_to include("original")
+    expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(false)
   end
 
   it "keeps every unresolved checkpoint protected from orphan classification" do
