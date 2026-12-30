@@ -4,7 +4,9 @@ The six checks are observations of the graph. Inspection exceptions and
 previously recorded violations count as invalid. Journal ids are ordered
 by persistence. Inverse errors include refused conditional ref writes and
 database failures. The model assumes the hold commits and the graph stays
-fenced. It excludes queue delivery, process termination and other callbacks.
+fenced. Ownership inverses are admitted only without active children, as
+checked by BreakGlassEffects.ownerSafe before retirement or cancellation.
+It excludes queue delivery, process termination and other callbacks.
 -/
 namespace SyrusModel.BreakGlass
 

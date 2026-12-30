@@ -219,15 +219,17 @@ class Run < ApplicationRecord
 
   after_create_commit :enqueue_run_job
 
-  after_update_commit :propagate_cancelled_run!,
-                       if: :saved_change_to_state_to_cancelled?
-  after_update_commit :propagate_failed_run!,
-                       if: :saved_change_to_state_to_failed?
-  after_update_commit :propagate_succeeded_run!,
-                       if: :saved_change_to_state_to_succeeded?
-  after_update_commit :propagate_terminal_run!,
-                       if: :saved_change_to_state_to_terminal?
-  after_update_commit :propagate_run_state_change!, if: :saved_change_to_state?
+  with_options unless: :break_glass_transition? do
+    after_update_commit :propagate_cancelled_run!,
+                         if: :saved_change_to_state_to_cancelled?
+    after_update_commit :propagate_failed_run!,
+                         if: :saved_change_to_state_to_failed?
+    after_update_commit :propagate_succeeded_run!,
+                         if: :saved_change_to_state_to_succeeded?
+    after_update_commit :propagate_terminal_run!,
+                         if: :saved_change_to_state_to_terminal?
+    after_update_commit :propagate_run_state_change!, if: :saved_change_to_state?
+  end
 
   def saved_change_to_state_to_cancelled?
     saved_change_to_state? && state == "cancelled"

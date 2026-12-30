@@ -1,17 +1,21 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
 models:
 - model: BreakGlassEffects.lean
   conformance:
     mode: sampled
     oracle: break_glass_effects
     spec: spec/formal/break_glass_conformance_spec.rb
-    domain: >-
-      Compare the break_glass_effects fixture against the registered tools,
-      Job and Workflow event inventories, column inventory and sampled Step and Run events. Exercise
-      registered calls and count journal rows for scoped, foreign, shared,
-      unauthorized, unconfirmed and stale-value inputs. Replay each admitted
-      transition and compare persisted subject columns except updated_at and entity_revision.
-      The oracle abstracts ownership lookups, caller authority and persistence
-      into guard inputs. Queue delivery and cascading callbacks are excluded.
+    domain: Compare the break_glass_effects fixture against the registered tools,
+      Job and Workflow event inventories, column inventory and sampled Step and Run
+      events. Exercise registered calls and count journal rows for scoped, foreign,
+      shared, unauthorized, unconfirmed, active-child and stale-value inputs. Replay
+      each admitted transition and compare persisted subject columns except updated_at
+      and entity_revision. The oracle abstracts ownership lookups, caller authority
+      and persistence into guard inputs. Queue delivery and cascading callbacks are
+      excluded.
   mirrors:
   - path: app/services/break_glass/state_tools.rb
     owner: Refused
@@ -180,8 +184,24 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTool
     method: reversible_cancellation?
-    sha: 887d86b1e0675c82
+    sha: 2d8de608929ac825
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTransition
     constant: CANCELLATIONS
     sha: 8076d3614fe6114c
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: cancellation_template
+    sha: 38482700e9732c8c
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: break_glass_transition?
+    sha: 8905fca93ec71e5e
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: record_state_transition!
+    sha: 9f9f443ee5146fb9
+  - path: app/models/concerns/records_state_transitions.rb
+    owner: RecordsStateTransitions
+    method: clear_recorded_state_transitions!
+    sha: fba20e8522cc2740
