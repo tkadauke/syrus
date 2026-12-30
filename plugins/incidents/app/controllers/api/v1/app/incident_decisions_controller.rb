@@ -34,22 +34,23 @@ module Api
 
         def backlinks
           type = params.require(:target_type)
-          ref = params.require(:target_ref)
           scope = ::Incidents::Policy.new(@human)
-          target = ::Incidents::WorkTargets.new(@human, scope).resolve(type, ref)
-          raise ActiveRecord::RecordNotFound unless target
+          resolver = ::Incidents::WorkTargets.new(@human, scope)
+          if params.key?(:target_refs)
+            refs = params.require(:target_refs)
+            raise ::Incidents::Decisions::Invalid unless refs.is_a?(String) && refs.match?(/\A[1-9]\d{0,17}(?:,[1-9]\d{0,17}){0,99}\z/)
 
-          links = ::Incidents::Work.backlinks(scope, type, ref).map do |row|
-            label = [ row[:display_id], row[:title], I18n.t("incidents.relations.#{row[:relationship]}"),
-              (I18n.t("incidents.relations.#{row[:certainty]}") if row[:certainty]) ].compact.join(" · ")
-            { label: label, path: row[:path] }
+            targets = resolver.resolve_many(type, refs.split(","))
+          else
+            ref = params.require(:target_ref)
+            target = resolver.resolve(type, ref) || raise(ActiveRecord::RecordNotFound)
+            targets = { ref => target }
           end
-          if %w[job failure].include?(type)
-            query = { from: type, ref: ref, repo: target[:repository_id] }.compact.to_query
-            links << { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" }
-            links << { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+          incoming = ::Incidents::Work.backlinks_by_ref(scope, type, targets.keys)
+          results = targets.to_h do |id, resource|
+            [ id, backlink_payload(type, id, resource, incoming.fetch(id, [])) ]
           end
-          render json: { links: links }
+          render json: params.key?(:target_refs) ? { targets: results } : results.fetch(ref)
         end
 
         def linked_incidents
@@ -220,6 +221,20 @@ module Api
         end
 
         private
+
+        def backlink_payload(type, ref, target, incoming)
+          links = incoming.map do |row|
+            label = [ row[:display_id], row[:title], I18n.t("incidents.relations.#{row[:relationship]}"),
+              (I18n.t("incidents.relations.#{row[:certainty]}") if row[:certainty]) ].compact.join(" · ")
+            { label: label, path: row[:path] }
+          end
+          if %w[job failure].include?(type)
+            query = { from: type, ref: ref, repo: target[:repository_id] }.compact.to_query
+            links << { label: I18n.t("incidents.link"), path: "/incidents?#{query}&link=1" }
+            links << { label: I18n.t("incidents.propose"), path: "/incidents?#{query}" }
+          end
+          { links: links }
+        end
 
         def send_clip(blob)
           response.headers["Accept-Ranges"] = "bytes"

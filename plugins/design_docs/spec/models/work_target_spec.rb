@@ -9,12 +9,12 @@ RSpec.describe DesignDocs::WorkTarget do
   it "rechecks private visibility, delegation and plugin availability before returning the title" do
     plugin = PluginRecord.find_or_create_by!(name: "design_docs")
     plugin.update!(enabled: true)
-    args = { type: "doc", id: doc.id, user: reader, repositories: Repository.where(id: repo.id), delegated: true }
-    expect(described_class.resolve(**args)).to be_nil
+    args = { type: "doc", ids: [ doc.id.to_s ], user: reader, repositories: Repository.where(id: repo.id), delegated: true }
+    expect(described_class.resolve_many(**args)&.dig(doc.id.to_s)).to be_nil
     doc.update!(visibility: "public")
-    expect(described_class.resolve(**args)).to include(title: "Private design")
-    expect(described_class.resolve(**args, repositories: Repository.none)).to be_nil
+    expect(described_class.resolve_many(**args)&.dig(doc.id.to_s)).to include(title: "Private design")
+    expect(described_class.resolve_many(**args, repositories: Repository.none)&.dig(doc.id.to_s)).to be_nil
     plugin.update!(enabled: false)
-    expect(described_class.resolve(**args)).to be_nil
+    expect(described_class.resolve_many(**args)&.dig(doc.id.to_s)).to be_nil
   end
 end

@@ -28,13 +28,21 @@ module Incidents
     end
 
     def resolve(type, ref)
-      return unless ref.is_a?(String) && ref.present? && ref.bytesize <= 2048 && !ref.match?(/[[:cntrl:]]/)
-      return unless FREEFORM.include?(type) || numeric?(ref)
+      resolve_many(type, [ ref ])[ref]
+    end
 
+    def resolve_many(type, refs)
       method = RESOLVERS[type]
-      send(method, ref, type)&.then { |result| SharedText.fields(result) } if method
-    rescue ActiveRecord::RecordNotFound, URI::InvalidURIError
-      nil
+      return {} unless method
+
+      valid = refs.uniq.select do |ref|
+        ref.is_a?(String) && ref.present? && ref.bytesize <= 2048 && !ref.match?(/[[:cntrl:]]/) &&
+          (FREEFORM.include?(type) || numeric?(ref))
+      end
+      return {} if valid.empty?
+
+      results = FREEFORM.include?(type) ? freeform(method, valid) : send(method, valid, type)
+      results.transform_values { |result| SharedText.fields(result) }
     end
 
     private
@@ -45,48 +53,66 @@ module Incidents
       Syrus::Host::JobRecord.visible_to(@user).where(repository_id: @repositories.select(:id))
     end
 
-    def job(ref, *)
-      row = jobs.find(ref)
-      { title: row.title, path: "/jobs/#{row.id}", repository_id: row.repository_id, state: row.state, closure_reason: row.closure_reason }
+    def project(scope, refs)
+      scope.where(id: refs).to_h { |row| [ row.id.to_s, yield(row) ] }
     end
 
-    def deploy(ref, *)
-      job(ref) if jobs.exists?(id: ref, kind: "deploy")
+    def job(refs, *, scope: jobs)
+      project(scope, refs) do |row|
+        { title: row.title, path: "/jobs/#{row.id}", repository_id: row.repository_id, state: row.state, closure_reason: row.closure_reason }
+      end
     end
 
-    def epic(ref, *)
-      row = Syrus::Host::Epic.accessible_to(@user).where(repository_id: @repositories.select(:id)).find(ref)
-      { title: row.title, path: "/epics/#{row.id}", repository_id: row.repository_id, state: row.state }
+    def deploy(refs, *)
+      job(refs, scope: jobs.where(kind: "deploy"))
     end
 
-    def run(ref, *)
-      execution(Syrus::Host::RunRecord, ref, "RUN")
+    def epic(refs, *)
+      project(Syrus::Host::Epic.accessible_to(@user).where(repository_id: @repositories.select(:id)), refs) do |row|
+        { title: row.title, path: "/epics/#{row.id}", repository_id: row.repository_id, state: row.state }
+      end
     end
 
-    def workflow(ref, *)
-      execution(Syrus::Host::WorkflowRecord, ref, "WF", "#workflow-#{ref}")
+    def run(refs, *)
+      execution(Syrus::Host::RunRecord, refs, "RUN")
     end
 
-    def execution(model, ref, prefix, anchor = "")
-      row = model.where(job_id: jobs.select(:id)).find(ref)
-      { title: "#{prefix}-#{row.id}", path: "/jobs/#{row.job_id}?tab=workflows#{anchor}", state: row.state }
+    def workflow(refs, *)
+      execution(Syrus::Host::WorkflowRecord, refs, "WF") { |row| "#workflow-#{row.id}" }
     end
 
-    def incident(ref, *)
-      row = @scope.find!(ref)
-      { title: row.title, path: row.web_path + "?work=1", level: row.level }
+    def execution(model, refs, prefix)
+      project(model.where(job_id: jobs.select(:id)), refs) do |row|
+        anchor = yield(row) if block_given?
+        { title: "#{prefix}-#{row.id}", path: "/jobs/#{row.job_id}?tab=workflows#{anchor}", state: row.state }
+      end
+    end
+
+    def incident(refs, *)
+      project(@scope.scope, refs) { |row| { title: row.title, path: row.web_path + "?work=1", level: row.level } }
     end
 
     def providers = @providers ||= Syrus::Host::PluginRegistry.providers_for(PROVIDERS)
 
-    def plugin(ref, type)
+    def plugin(refs, type)
       providers.each do |provider|
-        result = Syrus::Host::PluginInvocation.call(extension_point: PROVIDERS, provider: provider, operation: :resolve) do
-          provider.resolve(type: type, id: ref, user: @user, repositories: @repositories, delegated: @delegated)
+        result = Syrus::Host::PluginInvocation.call(extension_point: PROVIDERS, provider: provider, operation: :resolve_many) do
+          provider.resolve_many(type: type, ids: refs, user: @user, repositories: @repositories, delegated: @delegated)
         end
         return result if result.is_a?(Hash)
       end
-      nil
+      {}
+    end
+
+    def freeform(method, refs)
+      ids = refs.map { |ref| ref.partition(":").first }.select { |id| numeric?(id) }
+      repos = @repositories.where(id: ids).index_by { |repo| repo.id.to_s }
+      refs.each_with_object({}) do |ref, results|
+        target = send(method, ref, repos)
+        results[ref] = target if target
+      rescue URI::InvalidURIError
+        next
+      end
     end
 
     def url(ref, *)
@@ -94,29 +120,29 @@ module Incidents
       { title: ref, path: ref } if uri.is_a?(URI::HTTP) && uri.host.present? && !uri.userinfo && !ref.include?("\\") && SharedText.redact(ref) == ref
     end
 
-    def repository(ref, *)
-      { title: @repositories.find(ref).slug, path: "/repositories/#{ref}" }
+    def repository(refs, *)
+      project(@repositories, refs) { |row| { title: row.slug, path: "/repositories/#{row.id}" } }
     end
 
-    def code(ref)
+    def code(ref, repos)
       id, value = ref.split(":", 2)
       return unless numeric?(id) && value.present? && SharedText.redact(value) == value
 
-      repo = @repositories.find(id)
+      repo = repos[id] || return
       suffix = yield(value)
       { title: "#{repo.slug} · #{value}", path: "https://github.com/#{repo.slug}/#{suffix}" } if suffix
     end
 
-    def pr(ref, *)
-      code(ref) { |value| "pull/#{value}" if numeric?(value) }
+    def pr(ref, repos)
+      code(ref, repos) { |value| "pull/#{value}" if numeric?(value) }
     end
 
-    def commit(ref, *)
-      code(ref) { |value| "commit/#{value}" if /\A[0-9a-f]{7,64}\z/i.match?(value) }
+    def commit(ref, repos)
+      code(ref, repos) { |value| "commit/#{value}" if /\A[0-9a-f]{7,64}\z/i.match?(value) }
     end
 
-    def path(ref, *)
-      code(ref) do |value|
+    def path(ref, repos)
+      code(ref, repos) do |value|
         parts = value.split("/", -1)
         next if parts.intersect?([ "", ".", ".." ])
 
@@ -124,8 +150,8 @@ module Incidents
       end
     end
 
-    def component(ref, *)
-      code(ref) { "" }
+    def component(ref, repos)
+      code(ref, repos) { "" }
     end
   end
 end
