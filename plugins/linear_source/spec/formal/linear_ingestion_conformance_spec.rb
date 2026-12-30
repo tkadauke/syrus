@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/linear_api"
 
 # Conformance (formal/ORACLE.md): plugins/linear_source/formal/fixtures/
 # linear_ingestion.json is IssueIngestion.run with the locked create (which
@@ -13,10 +14,12 @@ require "rails_helper"
 # the model's `check` event; resuming it to the end is the model's `create`
 # event (ingest, and create_issue_job_once on either creation path). Fibers
 # give every interleaving deterministically in one thread. Only the Linear
-# API (LinearClient#issues) is stubbed: it stands in for the issue the
+# GraphQL endpoint is stubbed: it stands in for the issue the
 # model assumes both polls see. The issue must end with the model's number
 # of Jobs.
 RSpec.describe "LinearIngestion model conformance" do
+  include LinearApi
+
   cases = FormalConformance.cases("linear_ingestion")
 
   let(:user) { Factories.user }
@@ -51,15 +54,15 @@ RSpec.describe "LinearIngestion model conformance" do
   end
 
   it "covers every interleaving of two polls, for both creation paths" do
-    expect(cases.size).to eq(12)
-    cases.each do |example|
-      events = example["events"]
-      [ 0, 1 ].each do |poll|
-        expect(events.select { |e| e["poll"] == poll }.map { |e| e["event"] }).to eq(%w[check create])
+    orders = [ 0, 0, 1, 1 ].permutation.to_a.uniq
+    coverage = cases.map do |c|
+      events = c.fetch("events")
+      [ 0, 1 ].each do |id|
+        expect(events.select { |e| e.fetch("poll") == id }.map { |e| e.fetch("event") }).to eq(%w[check create])
       end
+      [ events.map { |e| e.fetch("poll") }, c.fetch("epic_child") ]
     end
-    expect(cases.map { |c| c.values_at("events", "epic_child") }.uniq.size).to eq(12)
-    expect(cases.map { |c| c["epic_child"] }.tally).to eq(true => 6, false => 6)
+    expect(coverage).to match_array(orders.product([ true, false ]))
   end
 
   cases.each do |example|
@@ -67,7 +70,7 @@ RSpec.describe "LinearIngestion model conformance" do
     order = events.map { |e| "#{e['event']} #{e['poll']}" }.join(", ")
 
     it "leaves #{jobs} Job(s) for #{epic_child ? 'a child-of-Epic' : 'a plain'} issue after #{order}" do
-      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue(epic_child:) ])
+      stub_linear_issues([ linear_issue(epic_child:) ])
       polls = [ 0, 1 ].map { Fiber.new { InputSources::Linear.find(source.id).poll! } }
 
       events.each do |event|

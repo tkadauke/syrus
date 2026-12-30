@@ -27,8 +27,9 @@ RSpec.describe "Telegram account linking", type: :request do
 
   it "returns a signed token and instructions when configured" do
     sign_in_as(user)
-    connect_telegram_bot!
-    allow_any_instance_of(Telegram::Client).to receive(:get_me).and_return("username" => "MyBot")
+    stub_request(:get, "https://api.telegram.org/bottelegram-bot-token/getMe")
+      .to_return(body: { ok: true, result: { username: "MyBot" } }.to_json)
+    connect_telegram_bot!(stub_http: false)
 
     post "/api/v1/app/platform_identities/linking_token", params: { platform: "telegram" }
 

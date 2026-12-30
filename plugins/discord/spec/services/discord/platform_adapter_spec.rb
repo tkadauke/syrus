@@ -2,7 +2,17 @@ require "rails_helper"
 require_relative "../../support/discord_bot_account"
 
 RSpec.describe Discord::PlatformAdapter do
-  before { connect_discord_bot! }
+  let(:chunks_sent) { [] }
+
+  before do
+    connect_discord_bot!
+    stub_request(:post, "https://discord.com/api/v10/users/@me/channels").with(body: hash_including(recipient_id: "42"))
+      .to_return(body: { id: "dm-42" }.to_json)
+    stub_request(:post, "https://discord.com/api/v10/channels/dm-42/messages").to_return do |request|
+      chunks_sent << JSON.parse(request.body).fetch("content")
+      { body: "{}" }
+    end
+  end
 
   let(:identity) { Factories.platform_identity(platform: "discord", external_id: "42") }
   let(:session) { ChatSession.create!(user: identity.user) }
@@ -30,12 +40,9 @@ RSpec.describe Discord::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => "Hello from Syrus" }) }
 
       it "sends the message text to the identity's external_id" do
-        client = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_dm).with(user_id: "42", text: "Hello from Syrus")
+        expect(chunks_sent).to eq([ "Hello from Syrus" ])
       end
     end
 
@@ -43,12 +50,9 @@ RSpec.describe Discord::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: "plain text content") }
 
       it "delivers the string directly" do
-        client = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_dm).with(user_id: "42", text: "plain text content")
+        expect(chunks_sent).to eq([ "plain text content" ])
       end
     end
 
@@ -66,12 +70,9 @@ RSpec.describe Discord::PlatformAdapter do
       end
 
       it "delivers joined text blocks and skips thinking blocks" do
-        client = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_dm).with(user_id: "42", text: "Visible reply\nSecond paragraph")
+        expect(chunks_sent).to eq([ "Visible reply\nSecond paragraph" ])
       end
     end
 
@@ -79,11 +80,10 @@ RSpec.describe Discord::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => "" }) }
 
       it "does not call Discord::Client" do
-        allow(Discord::Client).to receive(:new)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(Discord::Client).not_to have_received(:new)
+        expect(chunks_sent).to be_empty
+        expect(a_request(:post, "https://discord.com/api/v10/users/@me/channels")).not_to have_been_made
       end
     end
 
@@ -92,23 +92,16 @@ RSpec.describe Discord::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => long_text }) }
 
       it "splits the message into chunks and sends each" do
-        client = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
-        expect(client).to have_received(:send_dm).at_least(:twice)
-        expect(client).to have_received(:send_dm).with(hash_including(user_id: "42")).at_least(:twice)
+        expect(chunks_sent.length).to be >= 2
+        expect(chunks_sent.join.delete("\n")).to eq(long_text.delete("\n"))
       end
 
       it "ensures no chunk exceeds 2000 characters" do
-        chunks_sent = []
-        client = instance_double(Discord::Client)
-        allow(client).to receive(:send_dm) { |args| chunks_sent << args[:text] }
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
+        expect(chunks_sent).not_to be_empty
         expect(chunks_sent).to all(satisfy { |c| c.length <= 2000 })
       end
     end
@@ -120,15 +113,6 @@ RSpec.describe Discord::PlatformAdapter do
       let(:message) { ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => "\n#{'A' * 2500}" }) }
 
       it "delivers every chunk, none of them empty" do
-        chunks_sent = []
-        client = instance_double(Discord::Client)
-        allow(client).to receive(:send_dm) do |args|
-          raise ArgumentError, "Cannot send an empty message" if args[:text].empty?
-
-          chunks_sent << args[:text]
-        end
-        allow(Discord::Client).to receive(:new).and_return(client)
-
         described_class.new.deliver(message: message, platform_identity: identity)
 
         expect(chunks_sent.join.delete("\n")).to eq("A" * 2500)
@@ -142,8 +126,9 @@ RSpec.describe Discord::PlatformAdapter do
       it "logs the error and does not re-raise" do
         allow(Discord::Client).to receive(:new).and_raise(RuntimeError, "network failure")
 
-        expect(Rails.logger).to receive(:error).with(include("Discord::PlatformAdapter"))
+        allow(Rails.logger).to receive(:error).and_call_original
         expect { described_class.new.deliver(message: message, platform_identity: identity) }.not_to raise_error
+        expect(Rails.logger).to have_received(:error).with(include("Discord::PlatformAdapter"))
       end
     end
   end

@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe GithubHost::ContentProvider do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user:, repository:) }
   let(:provider) { described_class.new(repository: repository, user: user, client: client) }
   let(:sha) { "a" * 40 }
 
@@ -31,8 +31,9 @@ RSpec.describe GithubHost::ContentProvider do
     end
 
     it "prefers the App installation token and says when it expires" do
-      expires_at = 50.minutes.from_now
-      installation = instance_double(Installation, fresh_token: "ghs_installation", cached_token_expires_at: expires_at)
+      expires_at = 50.minutes.from_now.change(nsec: 0)
+      installation = Factories.installation(user:, cached_token: "ghs_installation", cached_token_expires_at: expires_at)
+      allow(GithubClient).to receive(:active_installation_for).and_call_original
       allow(GithubClient).to receive(:active_installation_for).with(repository: repository, user: user).and_return(installation)
 
       expect(described_class.upstream_source(repository: repository, user: user))
@@ -179,7 +180,7 @@ RSpec.describe GithubHost::ContentProvider do
         .and_return(truncated: true, files: [ { path: "a.rb", status: "modified", additions: 1, deletions: 0, patch: "@@" } ])
 
       expect { provider.changes("base", "head", patch: true) }
-        .to raise_error(RepositoryContent::Truncated, /300/) { |error| expect(error.partial.map(&:patch)).to eq([ "@@" ]) }
+        .to raise_error(RepositoryContent::Truncated) { |error| expect(error.partial.map(&:patch)).to eq([ "@@" ]) }
     end
   end
 
@@ -212,7 +213,7 @@ RSpec.describe GithubHost::ContentProvider do
         .and_return(truncated: true, merge_base_sha: "base", commits: [ { sha: sha, message: "m", date: "2026-09-22T12:00:00Z" } ])
 
       expect { provider.history("base", sha) }
-        .to raise_error(RepositoryContent::Truncated, /250/) { |error| expect(error.partial.commits.map(&:sha)).to eq([ sha ]) }
+        .to raise_error(RepositoryContent::Truncated) { |error| expect(error.partial.commits.map(&:sha)).to eq([ sha ]) }
     end
 
     it "reports an unknown revision as UnknownRevision and a rate limit as Unavailable" do

@@ -65,7 +65,6 @@ RSpec.describe "Connected account settings", type: :request do
 
   it "lists an existing account when its provider is no longer registered" do
     allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([])
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_raise(KeyError)
 
     get "/api/v1/app/connected_accounts/accounts"
 
@@ -89,7 +88,6 @@ RSpec.describe "Connected account settings", type: :request do
 
     before do
       allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([ declaration ])
-      allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("personal_example").and_return(declaration)
       allow(ConnectedAccounts::FakeProvider).to receive(:identity).and_return(label: "personal@example.com")
     end
 

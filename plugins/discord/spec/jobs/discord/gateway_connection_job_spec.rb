@@ -6,7 +6,7 @@ RSpec.describe Discord::GatewayConnectionJob do
 
   let(:user) { Factories.user }
   let(:token) { "bot-token-xyz" }
-  let(:default_factory) { Discord::Provider.gateway_client_factory }
+  let!(:default_factory) { Discord::Provider.gateway_client_factory }
 
   around do |ex|
     original_cache = Rails.cache
@@ -19,6 +19,11 @@ RSpec.describe Discord::GatewayConnectionJob do
 
   before do
     connect_discord_bot!(token: token)
+    stub_request(:post, "https://discord.com/api/v10/users/@me/channels").to_return do |request|
+      recipient = JSON.parse(request.body).fetch("recipient_id")
+      { body: { id: "dm-#{recipient}" }.to_json }
+    end
+    stub_request(:post, %r{https://discord.com/api/v10/channels/dm-\d+/messages}).to_return(body: "{}")
     allow_any_instance_of(described_class).to receive(:duplicate_running?).and_return(false)
   end
 
@@ -28,15 +33,7 @@ RSpec.describe Discord::GatewayConnectionJob do
   end
 
   def stub_gateway_client(events: [], error: nil)
-    client = instance_double(
-      Discord::GatewayClient,
-      fatal_close?: false,
-      fatal_close_code: nil,
-      fatal_close_reason: nil,
-      reset_reconnect_backoff?: false,
-      session_established?: false,
-      run_outcome: nil
-    )
+    client = Discord::GatewayClient.new(token: token)
     allow(client).to receive(:run) do |&block|
       raise error if error
 
@@ -63,14 +60,14 @@ RSpec.describe Discord::GatewayConnectionJob do
     }
   end
 
-  describe "#configured?" do
+  describe "bot access" do
     it "returns true when the bot account is connected" do
-      expect(described_class.new.send(:configured?)).to be true
+      expect(Discord::BotAccess.configured?).to be true
     end
 
     it "returns false when the bot account is disconnected" do
       disconnect_bot!
-      expect(described_class.new.send(:configured?)).to be false
+      expect(Discord::BotAccess.configured?).to be false
     end
   end
 
@@ -161,36 +158,32 @@ RSpec.describe Discord::GatewayConnectionJob do
       it "routes the message via InboundMessageRouter" do
         stub_gateway_client(events: [ message_create(content: "Hello Syrus") ])
 
-        router = instance_double(InboundMessageRouter, call: InboundMessageRouter::Result.new(status: :ok, session: nil))
-        allow(InboundMessageRouter).to receive(:new).and_return(router)
+        allow(InboundMessageRouter).to receive(:new).and_call_original
 
         described_class.new.perform
 
-        expect(InboundMessageRouter).to have_received(:new).with(
+        expect(InboundMessageRouter).to have_received(:new).with(hash_including(
           platform: "discord",
           external_id: "99",
           external_handle: "alice",
           message_text: "Hello Syrus",
           native_message_id: "123",
           conversation_id: "456"
-        )
-        expect(router).to have_received(:call)
+        ))
+        receipt = ChatIngressReceipt.find_by!(sender_user: user)
+        expect(receipt.chat_message.content).to eq("text" => "Hello Syrus")
+        expect(receipt.chat_session.origin_platform).to eq("discord")
       end
     end
 
     context "with a MESSAGE_CREATE DM from an unlinked sender" do
       it "sends a 'not linked' reply" do
         stub_gateway_client(events: [ message_create(content: "hello", author_id: 777, username: "stranger") ])
-        allow(InboundMessageRouter).to receive(:new).and_return(
-          instance_double(InboundMessageRouter, call: InboundMessageRouter::Result.new(status: :not_linked, session: nil))
-        )
-
-        discord = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(discord)
 
         described_class.new.perform
 
-        expect(discord).to have_received(:send_dm).with(user_id: 777, text: include("don't recognize"))
+        expect(a_request(:post, "https://discord.com/api/v10/channels/dm-777/messages")
+          .with { |request| JSON.parse(request.body).fetch("content").include?("don't recognize") }).to have_been_made
       end
     end
 
@@ -200,9 +193,10 @@ RSpec.describe Discord::GatewayConnectionJob do
       it "creates a PlatformIdentity and broadcasts the linked event" do
         stub_gateway_client(events: [ message_create(content: "/link #{link_token}", author_id: 555, username: "linker") ])
 
-        expect(AppEvents).to receive(:broadcast).with(hash_including(user: user, type: "platform_identity_linked"))
-
+        allow(AppEvents).to receive(:broadcast).and_call_original
         described_class.new.perform
+
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(user: user, type: "platform_identity_linked"))
 
         identity = PlatformIdentity.find_by!(platform: "discord", external_id: "555")
         expect(identity.user).to eq(user)
@@ -211,25 +205,20 @@ RSpec.describe Discord::GatewayConnectionJob do
 
       it "sends a success reply after linking" do
         stub_gateway_client(events: [ message_create(content: "/link #{link_token}", author_id: 555, username: "linker") ])
-        allow(AppEvents).to receive(:broadcast)
-
-        discord = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(discord)
 
         described_class.new.perform
 
-        expect(discord).to have_received(:send_dm).with(user_id: 555, text: include("connected"))
+        expect(a_request(:post, "https://discord.com/api/v10/channels/dm-555/messages")
+          .with { |request| JSON.parse(request.body).fetch("content").include?("connected") }).to have_been_made
       end
 
       it "sends an error reply when the token is expired or invalid" do
         stub_gateway_client(events: [ message_create(content: "/link bad-token", author_id: 666, username: "hacker") ])
 
-        discord = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(discord)
-
         described_class.new.perform
 
-        expect(discord).to have_received(:send_dm).with(user_id: 666, text: include("expired, is invalid, or was already used"))
+        expect(a_request(:post, "https://discord.com/api/v10/channels/dm-666/messages")
+          .with { |request| JSON.parse(request.body).fetch("content").include?("expired, is invalid, or was already used") }).to have_been_made
       end
 
       it "refuses a token issued for Telegram" do
@@ -255,15 +244,14 @@ RSpec.describe Discord::GatewayConnectionJob do
 
       it "refuses to move an identity linked to another user" do
         owner = Factories.user
-        PlatformIdentity.create!(user: owner, platform: "discord", external_id: "555", linked_at: Time.current)
+        Factories.platform_identity(user: owner, platform: "discord", external_id: "555")
         stub_gateway_client(events: [ message_create(content: "/link #{link_token}", author_id: 555) ])
-        discord = instance_double(Discord::Client, send_dm: nil)
-        allow(Discord::Client).to receive(:new).and_return(discord)
 
         described_class.new.perform
 
         expect(PlatformIdentity.find_by!(platform: "discord", external_id: "555").user).to eq(owner)
-        expect(discord).to have_received(:send_dm).with(user_id: 555, text: include("Unlink it there"))
+        expect(a_request(:post, "https://discord.com/api/v10/channels/dm-555/messages")
+          .with { |request| JSON.parse(request.body).fetch("content").include?("Unlink it there") }).to have_been_made
       end
     end
 
@@ -297,8 +285,9 @@ RSpec.describe Discord::GatewayConnectionJob do
       it "logs the error and does not re-raise" do
         stub_gateway_client(error: RuntimeError.new("connection reset"))
 
-        expect(Rails.logger).to receive(:error).with(include("Discord::GatewayConnectionJob"))
+        allow(Rails.logger).to receive(:error).and_call_original
         expect { described_class.new.perform }.not_to raise_error
+        expect(Rails.logger).to have_received(:error).with(include("Discord::GatewayConnectionJob"))
       end
 
       it "re-enqueues itself so the next attempt reconnects" do
@@ -316,8 +305,7 @@ RSpec.describe Discord::GatewayConnectionJob do
     def capture_gateway_clients
       sessions = []
       Discord::Provider.gateway_client_factory = lambda do |token:, stale_check:|
-        client = instance_double(Discord::GatewayClient, fatal_close_code: nil, fatal_close_reason: nil,
-          reset_reconnect_backoff?: false, run_outcome: nil)
+        client = Discord::GatewayClient.new(token:, stale_check:)
         allow(client).to receive(:run) { sessions << { token: token, stale_check: stale_check } }
         client
       end

@@ -7,16 +7,11 @@ RSpec.describe ConnectedAccounts::OauthBroker do
       token_url: "https://fake.example/token", identity_url: "https://fake.example/me", client_id: "client", client_secret: "secret",
       scope_catalog: %w[fake.read fake.write], api_origins: [ "https://api.fake.example/" ])
   end
-  let(:declaration) do
-    manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "connected_accounts" }
-    ConnectedAccounts::ProviderDeclaration.build(plugin_name: manifest.name,
-      attributes: Array(manifest.provides.fetch("connected_accounts:provider")).find { |entry| entry[:key] == "fake" })
-  end
+  before { PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true) }
 
   it "stores one constrained credential, honors the read-only ceiling, and rejects replay" do
     token, = ConnectedAccounts::OauthState.issue!(user: user, session_binding: "browser", provider: "fake",
       requested_scopes: %w[fake.read], read_only: true)
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_return(declaration)
 
     account = described_class.complete!(provider: "fake", state: token, code: "one", user: user,
       session_binding: "browser", redirect_uri: "https://syrus.example/connected_accounts/callback/fake")
@@ -32,11 +27,11 @@ RSpec.describe ConnectedAccounts::OauthBroker do
   it "records a provider scope downgrade without restoring ungranted scopes" do
     token, = ConnectedAccounts::OauthState.issue!(user: user, session_binding: "browser", provider: "fake",
       requested_scopes: %w[fake.read fake.write], read_only: false)
-    downgraded_declaration = instance_double(ConnectedAccounts::ProviderDeclaration)
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_return(downgraded_declaration)
-    allow(downgraded_declaration).to receive(:call).with("exchange_code", anything)
+    declaration = ConnectedAccounts::ProviderRegistry.fetch("fake")
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_call_original
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_return(declaration)
+    allow(ConnectedAccounts::FakeProvider).to receive(:exchange_code)
       .and_return(access_token: "access", refresh_token: "refresh", expires_in: 3600, scope: "fake.read")
-    allow(downgraded_declaration).to receive(:call).with("identity", anything).and_return(label: "downgraded@example.com")
 
     account = described_class.complete!(provider: "fake", state: token, code: "one", user: user,
       session_binding: "browser", redirect_uri: "https://syrus.example/api/v1/app/connected_accounts/callback/fake")

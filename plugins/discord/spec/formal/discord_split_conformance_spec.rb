@@ -37,8 +37,11 @@ RSpec.describe "Discord Split model conformance" do
 
   it "samples texts on both sides of the limit, blank texts, and multi-chunk replies" do
     expect(fixture.mode).to eq("sampled")
-    expect(cases.size).to eq(131)
-    expect(cases.map { |c| c.fetch("max") }.uniq).to eq([ Discord::PlatformAdapter::DISCORD_MAX_CHARS ])
+    limit = Discord::PlatformAdapter::DISCORD_MAX_CHARS
+    expect(cases).to all(include("max" => limit))
+    texts = cases.map { |c| text_of.call(c.fetch("text")) }
+    expect(texts).to include("", "a" * limit, "a" * (limit + 1))
+    expect(texts).to include(satisfy { |text| text.start_with?("\n") && text.length > limit })
     sent_counts = cases.map { |c| c.fetch("sent").size }
     expect(sent_counts.count(0)).to be > 2
     expect(sent_counts.count(1)).to be > 20

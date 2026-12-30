@@ -15,7 +15,6 @@ RSpec.describe "Connected account instance tokens", type: :request do
   before do
     PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)
     allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([ declaration ])
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("token_example").and_return(declaration)
     ConnectedAccounts::ProviderConfig.create!(provider_key: "token_example", authorize_url: "https://example.test/auth",
       token_url: "https://example.test/token", identity_url: "https://example.test/me", client_id: "unused",
       client_secret: "unused", scope_catalog: [ "messages.send" ], read_only_scopes: [],
@@ -83,7 +82,6 @@ RSpec.describe "Connected account instance tokens", type: :request do
       scopes: [ { key: "messages.send", label: "Send messages", risk: "high", syrus_capabilities: [ "messages.send@v1" ] } ]
     })
     allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([ declared ])
-    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("declared_origin").and_return(declared)
     allow(ConnectedAccounts::FakeProvider).to receive(:identity).and_return(label: "the-bot")
 
     account = ConnectedAccounts::TokenBroker.connect!(provider: "declared_origin", token: "declared-secret-token", label: nil, admin: admin)

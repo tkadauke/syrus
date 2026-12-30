@@ -132,12 +132,12 @@ describe("CalendarRoute", () => {
     )
 
     expect(await screen.findByText("Showing 1–200 of 1001 events")).toBeInTheDocument()
-    expect(document.querySelectorAll("[data-calendar-event]")).toHaveLength(200)
+    expect(screen.getAllByRole("button", { name: /^Occurrence \d+$/ })).toHaveLength(200)
     expect(screen.queryByRole("button", { name: "Occurrence 200" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Next events" }))
     expect(screen.getByText("Showing 201–400 of 1001 events")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Occurrence 200" })).toBeInTheDocument()
-    expect(document.querySelectorAll("[data-calendar-event]")).toHaveLength(200)
+    expect(screen.getAllByRole("button", { name: /^Occurrence \d+$/ })).toHaveLength(200)
   })
 
   it("links a scheduled execution to both its Job and owning task", async () => {

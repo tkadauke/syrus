@@ -20,6 +20,6 @@ RSpec.describe "SPA: /admin/tailscale", type: :request do
     get "/admin/tailscale"
 
     expect(response).to redirect_to(root_path)
-    expect(flash[:alert]).to match(/admin/i)
+    expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
   end
 end

@@ -3,7 +3,10 @@ require "rails_helper"
 RSpec.describe AlertmanagerInvestigations::RunbookResolver do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "infra", default_branch: "main") }
-  let(:configuration) { instance_double(AlertmanagerInvestigations::Configuration, runbook_allowed?: true) }
+  let(:configuration) do
+    record = PluginRecord.new(config: { "settings" => { "allowed_runbooks" => "acme/infra:runbooks" } })
+    AlertmanagerInvestigations::Configuration.new(record: record)
+  end
   let(:runbook) { "---\nautonomous-investigation: true\n---\nmain runbook" }
 
   it "finds the registered repository from a runbook URL without reading its content" do
@@ -51,7 +54,7 @@ RSpec.describe AlertmanagerInvestigations::RunbookResolver do
 
   it "rejects repositories or paths outside the configured allowlist" do
     stub_repository_content(repository, files: { "runbooks/disk.md" => runbook })
-    configuration = instance_double(AlertmanagerInvestigations::Configuration, runbook_allowed?: false)
+    configuration = AlertmanagerInvestigations::Configuration.new(record: nil)
 
     result = described_class.call(
       "https://github.com/acme/infra/blob/main/runbooks/disk.md",

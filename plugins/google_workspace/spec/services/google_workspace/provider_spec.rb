@@ -13,7 +13,7 @@ RSpec.describe GoogleWorkspace::Provider do
   let(:manifest) { Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "google_workspace" } }
   let(:provider_declaration) do
     ConnectedAccounts::ProviderDeclaration.build(plugin_name: manifest.name,
-      attributes: manifest.provides.fetch("connected_accounts:provider").sole)
+      attributes: Array(manifest.provides.fetch("connected_accounts:provider")).find { |entry| entry[:key] == "google_workspace" })
   end
   let(:provider_class) { described_class }
 

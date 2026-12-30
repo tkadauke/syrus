@@ -14,7 +14,8 @@ RSpec.describe ConnectedAccounts::RetentionExecutor do
     account.update_columns(updated_at: 40.days.ago)
     audit = CredentialStore::CredentialAccessEvent.record!(credential: credential, user: user, surface: "api",
       action: "revoke", result: "allowed", tool_name: "connected_accounts.broker")
-    definition = instance_double(RetentionPolicyRegistry::Definition, retention_window: 30.days)
+    definition = ConnectedAccounts::RetentionPolicy.retention_definitions.find { |entry| entry.key == :connected_account }
+    definition.setting.update!(retention_seconds: 30.days.to_i)
 
     statements = []
     capture = ->(*, payload) { statements << payload[:sql] }

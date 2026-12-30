@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../support/linear_api"
 
 RSpec.describe "API: /api/v1/app/linear", type: :request do
+  include LinearApi
+
   let(:user) { Factories.user }
 
   before { PluginRecord.find_by!(name: "linear_source").update!(enabled: true) }
@@ -30,13 +33,13 @@ RSpec.describe "API: /api/v1/app/linear", type: :request do
     it "returns teams from LinearClient" do
       sign_in_as(user)
       teams = [ { "id" => "team-uuid-1", "name" => "Engineering" }, { "id" => "team-uuid-2", "name" => "Design" } ]
-      allow_any_instance_of(LinearClient).to receive(:teams).and_return(teams)
+      stub_linear_teams(teams)
 
       post "/api/v1/app/linear/teams", params: { api_key: "lin_api_valid" }, as: :json
 
       expect(response).to have_http_status(:ok)
       body = parse_body
-      expect(body.first).to eq([ "v", ApiVersion::CURRENT ])
+      expect(body.fetch("v")).to eq(ApiVersion::CURRENT)
       expect(body["teams"]).to eq([
         { "id" => "team-uuid-1", "name" => "Engineering" },
         { "id" => "team-uuid-2", "name" => "Design" }
@@ -45,7 +48,7 @@ RSpec.describe "API: /api/v1/app/linear", type: :request do
 
     it "returns an empty teams array when LinearClient returns []" do
       sign_in_as(user)
-      allow_any_instance_of(LinearClient).to receive(:teams).and_return([])
+      stub_linear_teams([])
 
       post "/api/v1/app/linear/teams", params: { api_key: "lin_api_valid" }, as: :json
 
@@ -55,12 +58,13 @@ RSpec.describe "API: /api/v1/app/linear", type: :request do
 
     it "returns a 422 when LinearClient raises (e.g. invalid key)" do
       sign_in_as(user)
-      allow_any_instance_of(LinearClient).to receive(:teams).and_raise("Linear API error: unauthorized")
+      linear_request.to_return(body: { errors: [ { message: "unauthorized" } ] }.to_json)
 
       post "/api/v1/app/linear/teams", params: { api_key: "lin_api_bad" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.first).to eq([ "v", ApiVersion::CURRENT ])
+      expect(parse_body.fetch("v")).to eq(ApiVersion::CURRENT)
+      expect(parse_body.dig("error", "code")).to eq("api_error")
       expect(parse_body.dig("error", "message")).to include("unauthorized")
     end
 

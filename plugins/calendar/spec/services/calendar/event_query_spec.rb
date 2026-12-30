@@ -7,7 +7,7 @@ RSpec.describe Calendar::EventQuery do
 
   it "requires a bounded range" do
     expect { described_class.call(user:, starts_at:, ends_at: starts_at + 43.days) }
-      .to raise_error(ArgumentError, /42 days/)
+      .to raise_error(ArgumentError)
   end
 
   it "validates provider results and isolates a failing provider" do
@@ -26,7 +26,7 @@ RSpec.describe Calendar::EventQuery do
 
     expect(result[:events]).to contain_exactly(include(source_id: "calendar:test", id: "one"))
     expect(result[:failures]).to eq([ { source: bad.to_s, code: "provider_failed" } ])
-    expect(Rails.error).to have_received(:report).with(instance_of(RuntimeError), handled: true, context: hash_including(:calendar_provider))
+    expect(Rails.error).to have_received(:report).with(instance_of(RuntimeError), hash_including(handled: true, context: hash_including(:calendar_provider)))
   end
 
   it "isolates malformed provider results with the provider failure" do

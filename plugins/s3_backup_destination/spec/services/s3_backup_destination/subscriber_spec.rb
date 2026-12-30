@@ -1,12 +1,13 @@
 require "rails_helper"
 
 RSpec.describe S3BackupDestination::Subscriber do
-  let(:source) { class_double(LocalBackups::ArtifactSource) }
+  let(:source) { LocalBackups::ArtifactSource }
   let(:event) { Syrus::DomainEvent.new(name: "local_backups.backup.completed", payload: { backup_uuid: "backup-1" }) }
   let(:lease_token) { "attempt-token" }
   let(:lease_context) { { lease_token: } }
 
   before do
+    allow(Syrus::Host::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::Host::PluginRegistry).to receive(:providers_for).with(:backup_artifact_source).and_return([source])
     allow(source).to receive(:pin).and_return(lease_token)
     allow(source).to receive(:describe).and_return(id: "backup-1", checksum: { value: "source" })

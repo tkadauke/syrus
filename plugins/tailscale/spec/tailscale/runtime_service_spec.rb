@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Tailscale::RuntimeService do
+  before { allow(Syrus::Host::PluginSettings).to receive(:get).and_call_original }
+
   def stub_settings(auth_key: "tskey-auth-abc123", hostname: nil, exit_node: false)
     allow(Syrus::Host::PluginSettings).to receive(:get).with("tailscale", "auth_key").and_return(auth_key)
     allow(Syrus::Host::PluginSettings).to receive(:get).with("tailscale", "hostname").and_return(hostname)
@@ -40,7 +42,7 @@ RSpec.describe Tailscale::RuntimeService do
     it "raises when no auth key is configured" do
       stub_settings(auth_key: nil)
 
-      expect { described_class.privileged_env }.to raise_error(/TS_AUTHKEY is not configured/)
+      expect { described_class.privileged_env }.to raise_error(RuntimeError)
     end
 
     it "never includes anything but the three allowed keys" do

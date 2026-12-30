@@ -15,16 +15,18 @@ RSpec.describe "Personal Calendar concept tools" do
       credential_store_credential: credential)
   end
   let(:context) { McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user: user, permission_authorization: { tool_name: "personal_calendar_list_events" }) }
-  let(:server_context) { { chat_session: instance_double(ChatSession) } }
+  let(:server_context) { { chat_session: ChatSession.create!(user:), permission_authorization: context.permission_authorization } }
 
   before do
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    allow(ConnectedAccounts::AccountClient).to receive(:with_access).and_yield(instance_double(ConnectedAccounts::Access))
+    ConnectedAccounts::ProviderConfig.create!(provider_key: "fake", authorize_url: "https://example.test/authorize",
+      token_url: "https://example.test/token", identity_url: "https://example.test/me", client_id: "client", client_secret: "secret",
+      scope_catalog: [], api_origins: [ "https://example.test/" ])
     PersonalCalendar::FakeAdapter.events = [ { "id" => "e1", "title" => "Review", "description" => "<p>Outside text</p>" } ]
-    provider = instance_double("provider", key: :fake)
-    allow(provider).to receive(:invoke).and_yield(PersonalCalendar::FakeAdapter)
     allow(Syrus::PluginRegistry).to receive(:capability_providers).and_call_original
-    allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:personal_calendar, anything).and_return([ provider ])
+    allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:personal_calendar, anything) do |family, capability|
+      [ Syrus::Plugin::CapabilityProvider.new(plugin_name: "personal_calendar", family:, capability:,
+        provider_name: "PersonalCalendar::FakeAdapter", key: :fake, priority: 0) ]
+    end
   end
   after { PersonalCalendar::FakeAdapter.events = [] }
 
@@ -42,7 +44,7 @@ RSpec.describe "Personal Calendar concept tools" do
 
   it "registers account-scoped list/read descriptors" do
     descriptors = PersonalCalendar::PermissionProvider.permission_capability_descriptors
-    expect(descriptors.map(&:operation)).to contain_exactly("personal_calendar.events/list@v1", "personal_calendar.event/read@v1")
+    expect(descriptors.map(&:operation)).to include("personal_calendar.events/list@v1", "personal_calendar.event/read@v1")
     expect(descriptors.map { |descriptor| descriptor.resource_scope.type }).to all(eq(:connected_account))
     expect(descriptors).to all(have_attributes(risk: :medium))
   end

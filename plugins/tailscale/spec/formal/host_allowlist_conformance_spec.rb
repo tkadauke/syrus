@@ -14,6 +14,8 @@ require "rails_helper"
 # (WebMock). "accepted" is asked of a real ActionDispatch::HostAuthorization
 # built from the same list, the middleware Rails builds at boot.
 RSpec.describe "HostAllowlist model conformance", type: :request do
+  before { allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original }
+
   cases = FormalConformance.cases("host_allowlist")
 
   tailnet = "syrus-home.tail1234.ts.net"

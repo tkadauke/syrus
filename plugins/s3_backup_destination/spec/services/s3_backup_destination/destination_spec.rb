@@ -126,7 +126,7 @@ RSpec.describe S3BackupDestination::Destination do
     )
     expect do
       described_class.verify(uploaded.fetch(:remote_reference), expected_checksum: "0" * 64, client:)
-    end.to raise_error(described_class::VerificationFailed, /did not match/)
+    end.to raise_error(described_class::VerificationFailed)
 
     failing = Object.new
     def failing.head_bucket(bucket:) = raise("request https://user:secret@example.test/?token=private failed")

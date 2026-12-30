@@ -16,11 +16,18 @@ RSpec.describe Telegram::PollUpdatesJob do
     Rails.cache = original_cache
   end
 
+  let(:api) { "https://api.telegram.org/bot#{token}" }
+
+  def deliver_updates(updates)
+    stub_request(:get, "#{api}/getUpdates").with(query: hash_including("offset" => "0"))
+      .to_return(body: { ok: true, result: updates }.to_json)
+  end
+
   before do
     connect_telegram_bot!(token: token)
     AppSetting.current.update!(telegram_update_offset: 0)
-    allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([])
-    allow_any_instance_of(Telegram::Client).to receive(:send_message)
+    deliver_updates([])
+    stub_request(:post, "#{api}/sendMessage").to_return(body: { ok: true }.to_json)
     allow_any_instance_of(described_class).to receive(:duplicate_running?).and_return(false)
   end
 
@@ -34,16 +41,14 @@ RSpec.describe Telegram::PollUpdatesJob do
     end
   end
 
-  describe "#configured?" do
+  describe "bot access" do
     it "returns true when the bot account is connected" do
-      job = described_class.new
-      expect(job.send(:configured?)).to be true
+      expect(Telegram::BotAccess.configured?).to be true
     end
 
     it "returns false when the bot account is disconnected" do
       ConnectedAccounts::Account.update_all(status: "revoked")
-      job = described_class.new
-      expect(job.send(:configured?)).to be false
+      expect(Telegram::BotAccess.configured?).to be false
     end
   end
 
@@ -58,7 +63,7 @@ RSpec.describe Telegram::PollUpdatesJob do
     end
 
     it "re-enqueues with backoff when fetching updates fails" do
-      allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_raise(Net::OpenTimeout)
+      stub_request(:get, "#{api}/getUpdates").with(query: hash_including("offset" => "0")).to_timeout
       allow(Rails.logger).to receive(:error)
 
       expect { described_class.new.perform }
@@ -78,20 +83,17 @@ RSpec.describe Telegram::PollUpdatesJob do
         "update_id" => 31,
         "message" => { "from" => { "id" => 99 }, "text" => "next" }
       }
-      allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([failed_update, later_update])
+      deliver_updates([failed_update, later_update])
 
-      failed_router = instance_double(InboundMessageRouter)
-      later_router = instance_double(
-        InboundMessageRouter,
-        call: InboundMessageRouter::Result.new(status: :ok, session: nil)
-      )
-      allow(failed_router).to receive(:call).and_raise(ActiveRecord::RecordInvalid)
-      allow(InboundMessageRouter).to receive(:new).and_return(failed_router, later_router)
-      expect(Rails.logger).to receive(:error).with(include("Telegram update 30"))
+      Factories.platform_identity(user:, platform: "telegram", external_id: "99")
+      allow(InboundMessageRouter).to receive(:new).and_call_original
+      allow(InboundMessageRouter).to receive(:new).with(hash_including(message_text: "poison")).and_raise(ActiveRecord::RecordInvalid)
+      allow(Rails.logger).to receive(:error).and_call_original
 
       described_class.new.perform
 
-      expect(later_router).to have_received(:call)
+      expect(Rails.logger).to have_received(:error).with(include("Telegram update 30"))
+      expect(ChatIngressReceipt.find_by!(sender_user: user).chat_message.content).to eq("text" => "next")
       expect(AppSetting.current.reload.telegram_update_offset).to eq(32)
     end
 
@@ -108,22 +110,23 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "Hello Syrus"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        deliver_updates([update])
 
-        router = instance_double(InboundMessageRouter, call: InboundMessageRouter::Result.new(status: :ok, session: nil))
-        allow(InboundMessageRouter).to receive(:new).and_return(router)
+        allow(InboundMessageRouter).to receive(:new).and_call_original
 
         described_class.new.perform
 
-        expect(InboundMessageRouter).to have_received(:new).with(
+        expect(InboundMessageRouter).to have_received(:new).with(hash_including(
           platform: "telegram",
           external_id: "99",
           external_handle: "alice",
           message_text: "Hello Syrus",
           native_message_id: "1",
           conversation_id: "99"
-        )
-        expect(router).to have_received(:call)
+        ))
+        receipt = ChatIngressReceipt.find_by!(sender_user: user)
+        expect(receipt.chat_message.content).to eq("text" => "Hello Syrus")
+        expect(receipt.chat_session.origin_platform).to eq("telegram")
       end
 
       it "advances telegram_update_offset after processing" do
@@ -134,10 +137,7 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "ping"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
-        allow(InboundMessageRouter).to receive(:new).and_return(
-          instance_double(InboundMessageRouter, call: InboundMessageRouter::Result.new(status: :ok, session: nil))
-        )
+        deliver_updates([update])
 
         described_class.new.perform
 
@@ -154,20 +154,14 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "hello"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
-        allow(InboundMessageRouter).to receive(:new).and_return(
-          instance_double(InboundMessageRouter, call: InboundMessageRouter::Result.new(status: :not_linked, session: nil))
-        )
-
-        telegram = instance_double(Telegram::Client, send_message: nil, get_updates: [update])
-        allow(Telegram::Client).to receive(:new).and_return(telegram)
+        deliver_updates([update])
 
         described_class.new.perform
 
-        expect(telegram).to have_received(:send_message).with(
-          chat_id: 777,
-          text: include("don't recognize")
-        )
+        expect(a_request(:post, "#{api}/sendMessage").with { |request|
+          body = JSON.parse(request.body)
+          body["chat_id"] == 777 && body.fetch("text").include?("don't recognize")
+        }).to have_been_made
       end
     end
 
@@ -192,13 +186,12 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "/start #{link_token}"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        deliver_updates([update])
 
-        expect(AppEvents).to receive(:broadcast).with(
-          hash_including(user: user, type: "platform_identity_linked")
-        )
-
+        allow(AppEvents).to receive(:broadcast).and_call_original
         described_class.new.perform
+
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(user: user, type: "platform_identity_linked"))
 
         identity = PlatformIdentity.find_by!(platform: "telegram", external_id: "555")
         expect(identity.user).to eq(user)
@@ -213,18 +206,14 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "/start #{link_token}"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
-        allow(AppEvents).to receive(:broadcast)
-
-        telegram = instance_double(Telegram::Client, get_updates: [update], send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(telegram)
+        deliver_updates([update])
 
         described_class.new.perform
 
-        expect(telegram).to have_received(:send_message).with(
-          chat_id: 555,
-          text: include("connected")
-        )
+        expect(a_request(:post, "#{api}/sendMessage").with { |request|
+          body = JSON.parse(request.body)
+          body["chat_id"] == 555 && body.fetch("text").include?("connected")
+        }).to have_been_made
       end
 
       it "sends an error reply when the token is expired or invalid" do
@@ -235,23 +224,20 @@ RSpec.describe Telegram::PollUpdatesJob do
             "text" => "/start bad-token"
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
-
-        telegram = instance_double(Telegram::Client, get_updates: [update], send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(telegram)
+        deliver_updates([update])
 
         described_class.new.perform
 
-        expect(telegram).to have_received(:send_message).with(
-          chat_id: 666,
-          text: include("expired, is invalid, or was already used")
-        )
+        expect(a_request(:post, "#{api}/sendMessage").with { |request|
+          body = JSON.parse(request.body)
+          body["chat_id"] == 666 && body.fetch("text").include?("expired, is invalid, or was already used")
+        }).to have_been_made
       end
 
       it "refuses a token issued for Discord" do
         discord_token = PlatformIdentityLinking.generate(user: user, platform: "discord")
         update = linking_update(token: discord_token)
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        deliver_updates([update])
 
         described_class.new.perform
 
@@ -260,7 +246,7 @@ RSpec.describe Telegram::PollUpdatesJob do
 
       it "accepts a token only once" do
         updates = [ linking_update, linking_update(from_id: 556, update_id: 11) ]
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return(updates)
+        deliver_updates(updates)
 
         described_class.new.perform
 
@@ -270,23 +256,24 @@ RSpec.describe Telegram::PollUpdatesJob do
 
       it "refuses to move an identity linked to another user" do
         owner = Factories.user
-        PlatformIdentity.create!(user: owner, platform: "telegram", external_id: "555", linked_at: Time.current)
+        Factories.platform_identity(user: owner, platform: "telegram", external_id: "555")
         update = linking_update
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
-        telegram = instance_double(Telegram::Client, get_updates: [update], send_message: nil)
-        allow(Telegram::Client).to receive(:new).and_return(telegram)
+        deliver_updates([update])
 
         described_class.new.perform
 
         expect(PlatformIdentity.find_by!(platform: "telegram", external_id: "555").user).to eq(owner)
-        expect(telegram).to have_received(:send_message).with(chat_id: 555, text: include("Unlink it there"))
+        expect(a_request(:post, "#{api}/sendMessage").with { |request|
+          body = JSON.parse(request.body)
+          body["chat_id"] == 555 && body.fetch("text").include?("Unlink it there")
+        }).to have_been_made
       end
     end
 
     context "with non-text updates" do
       it "ignores updates without a message field" do
         update = { "update_id" => 20, "channel_post" => { "text" => "irrelevant" } }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        deliver_updates([update])
 
         expect(InboundMessageRouter).not_to receive(:new)
 
@@ -301,7 +288,7 @@ RSpec.describe Telegram::PollUpdatesJob do
             "photo" => [{ "file_id" => "abc" }]
           }
         }
-        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        deliver_updates([update])
 
         expect(InboundMessageRouter).not_to receive(:new)
 
