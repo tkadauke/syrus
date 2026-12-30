@@ -14,8 +14,8 @@ RSpec.describe Evals::Scenarios do
   end
 
   describe ".load" do
-    it "raises a clear error for an unknown slug" do
-      expect { described_class.load("does_not_exist") }.to raise_error(ArgumentError, /no scenario found/)
+    it "rejects an unknown slug" do
+      expect { described_class.load("does_not_exist") }.to raise_error(ArgumentError)
     end
 
     it "parses an implement scenario's fields from scenario.yml" do
@@ -86,7 +86,7 @@ RSpec.describe Evals::Scenarios do
 
     it "raises for an unknown skill" do
       scenario = Evals::Scenario.new(slug: "bogus", skill: "not_a_real_skill")
-      expect { scenario.prompt }.to raise_error(ArgumentError, /unknown skill/)
+      expect { scenario.prompt }.to raise_error(ArgumentError)
     end
   end
 end

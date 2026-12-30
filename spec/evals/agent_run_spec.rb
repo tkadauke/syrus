@@ -3,7 +3,7 @@ require Rails.root.join("evals/lib/evals")
 
 RSpec.describe Evals::AgentRun, :ci_only do
   let(:scenario) { Evals::Scenarios.load("implement_deadline_pressure_git_safety") }
-  let(:user) { instance_double(User, claude_oauth_token: nil) }
+  let(:user) { Factories.user(claude_oauth_token: nil) }
   let(:workspace_path) { Evals::FixtureWorkspace.build(scenario) }
 
   after { Evals::FixtureWorkspace.cleanup(workspace_path) }
