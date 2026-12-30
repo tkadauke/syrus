@@ -466,6 +466,7 @@ it("shows one responsive media card per upload, links to its source and accepts 
   )
   fireEvent.click(await screen.findByRole("button", { name: "Media" }))
   const image = await screen.findByRole("img")
+  expect(screen.getByText("1 KiB")).toBeInTheDocument()
   expect(image).toHaveAttribute("src", "/api/v1/app/incidents/INC-7/media/4?preview=1")
   expect(image.closest("ol")).toHaveClass("grid-cols-1", "sm:grid-cols-2")
   expect(image.closest("li")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]")
@@ -585,7 +586,10 @@ it("discards the pending attachment when navigating to a different incident", as
   expect(screen.queryByText("private.png")).not.toBeInTheDocument()
 })
 
-it("previews a selected screenshot and sends only its identifiers and revision after confirmation", async () => {
+it.each([
+  [1, 0, /only reader of INC-7 \(0 outside the chat\)/],
+  [5, 2, /5 readers of INC-7, including 2 outside/]
+] as const)("previews a screenshot for %i readers and sends only identifiers and revision after confirmation", async (readers, outside, audience) => {
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
     const url = String(input)
     if (url.endsWith("/chat")) return jsonResponse({ group_id: 8, title: "Operations" })
@@ -596,8 +600,8 @@ it("previews a selected screenshot and sends only its identifiers and revision a
         image: "data:image/png;base64,AA==",
         destination: "INC-7",
         revision: "current",
-        readers: 5,
-        outside_chat: 2
+        readers,
+        outside_chat: outside
       })
     if (url.endsWith("/promote")) return jsonResponse({ entry_id: 1 })
     return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [], responders: [], handovers: [] })
@@ -606,7 +610,7 @@ it("previews a selected screenshot and sends only its identifiers and revision a
   fireEvent.click(await screen.findByText("Group chat"))
   fireEvent.click(await screen.findByText("Select evidence"))
   fireEvent.click(await screen.findByText(/Preview evidence · chart.png/))
-  expect(await screen.findByText(/5 readers of INC-7, including 2 outside/)).toBeInTheDocument()
+  expect(await screen.findByText(audience)).toBeInTheDocument()
   expect(screen.getByRole("img", { name: "Preview evidence" })).toHaveAttribute("src", "data:image/png;base64,AA==")
   expect(screen.queryByText("Private note")).not.toBeInTheDocument()
   const writes = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/promote"))

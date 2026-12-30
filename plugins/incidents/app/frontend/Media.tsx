@@ -77,7 +77,7 @@ export function FilePreview({ file, endpoint }: { file: Attachment; endpoint: st
       <a className="text-brand hover:underline" href={url} download>
         {t("downloadFile", { name: file.filename })}
       </a>
-      <span className="ml-2 text-xs text-text-secondary">{Math.ceil(file.byte_size / 1024)} KiB</span>
+      <span className="ml-2 text-xs text-text-secondary">{t("fileSizeKiB", { size: Math.ceil(file.byte_size / 1024) })}</span>
     </div>
   )
 }
