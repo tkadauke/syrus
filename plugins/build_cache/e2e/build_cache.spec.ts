@@ -9,24 +9,17 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
 
   await signInAsDemo(page)
 
-  let loadSucceeded = false
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const dataResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/app/admin/build_cache", { timeout: 45_000 })
-    await page.goto("/admin/build_cache")
-    try {
-      loadSucceeded = (await dataResponse).ok()
-    } catch {
-      loadSucceeded = false
-    }
-    if (loadSucceeded) break
-  }
-  expect(loadSucceeded).toBe(true)
+  const [dataResponse] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/app/admin/build_cache", { timeout: 120_000 }),
+    page.goto("/admin/build_cache")
+  ])
+  expect(dataResponse.ok()).toBe(true)
 
   const main = page.getByRole("main", { name: "Admin build cache" })
   await expect(main.getByRole("heading", { name: "Build Cache", level: 1 })).toBeVisible()
   await expect(main.getByText("Inspect and clear the shared sccache compiler-cache bucket.")).toBeVisible()
   const notConfiguredNotice = main.getByText(/shared sccache bucket is not configured/i)
-  const statsCard = page.getByTestId("build-cache-stats")
+  const statsCard = main.getByRole("heading", { name: "Bucket footprint" })
   const loadedState = notConfiguredNotice.or(statsCard).first()
   await expect(loadedState).toBeVisible()
 
@@ -34,7 +27,6 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
     await expect(statsCard).not.toBeVisible()
   } else {
     await expect(statsCard).toBeVisible()
-    await expect(statsCard.getByRole("heading", { name: "Bucket footprint" })).toBeVisible()
     await expect(notConfiguredNotice).not.toBeVisible()
   }
 
@@ -45,17 +37,16 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   await page.goto("/repositories")
   await page.getByRole("link", { name: "demo/syrus-preview" }).click()
 
-  const recentJobs = page.locator("section").filter({ has: page.getByRole("heading", { name: "Recent jobs" }) })
-  await recentJobs.getByRole("link", { name: "Inspect preview dashboard states" }).click()
+  await expect(page.getByRole("heading", { name: "Recent jobs" })).toBeVisible()
+  await page.getByRole("row").getByRole("link", { name: "Inspect preview dashboard states" }).click()
 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Inspect preview dashboard states")
 
   const sccacheCard = page.getByTestId("sccache-card")
   await expect(sccacheCard).toBeVisible()
-  await expect(sccacheCard.getByText("Compiler Cache (sccache)")).toBeVisible()
+  await expect(sccacheCard.getByRole("heading", { name: "Compiler Cache (sccache)" })).toBeVisible()
 
-  const sccacheSummary = page.getByTestId("sccache-summary")
-  await expect(sccacheSummary.getByText("42", { exact: true })).toBeVisible()
-  await expect(sccacheSummary.getByText("8", { exact: true })).toBeVisible()
-  await expect(sccacheSummary.getByText("84.0%")).toBeVisible()
+  await expect(sccacheCard.getByText("42", { exact: true })).toBeVisible()
+  await expect(sccacheCard.getByText("8", { exact: true })).toBeVisible()
+  await expect(sccacheCard.getByText("84.0%")).toBeVisible()
 })

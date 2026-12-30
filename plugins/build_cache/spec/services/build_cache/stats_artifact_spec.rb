@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe BuildCache::StatsArtifact do
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.first }
-  let(:run) { workflow.steps.first.runs.first || workflow.steps.first.runs.create!(job: job, trigger_kind: workflow.trigger_kind) }
+  let(:run) { job.initial_run }
 
   describe ".read" do
     it "returns [] when nothing has been captured yet" do
@@ -43,13 +43,15 @@ RSpec.describe BuildCache::StatsArtifact do
       described_class.record!(workflow, run: run, step_kind: "prepare", label: "npm ci", stats: {})
       described_class.record!(workflow, run: run, step_kind: "prepare", label: "bundle install", stats: {})
 
-      expect(workflow.reload.artifact(described_class::ARTIFACT_KEY).size).to eq(2)
+      expect(described_class.read(workflow.reload).pluck("label")).to eq([ "npm ci", "bundle install" ])
     end
   end
 
   describe "ARTIFACT_KEY" do
     it "is 'sccache_stats'" do
-      expect(described_class::ARTIFACT_KEY).to eq("sccache_stats")
+      entry = described_class.record!(workflow, run: run, step_kind: "prepare", label: "npm ci", stats: {})
+
+      expect(workflow.reload.artifact("sccache_stats")).to include(entry)
     end
   end
 end

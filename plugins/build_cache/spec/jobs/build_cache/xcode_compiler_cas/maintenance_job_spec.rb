@@ -3,32 +3,67 @@ require "rails_helper"
 RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
   include ActiveJob::TestHelper
 
-  it "fans a reason-required clear out to every live Mac storage root" do
-    allow_any_instance_of(described_class).to receive(:live_resume_queues).and_return(%w[resume-storage-a resume-storage-b])
+  def worker(hostname, os: "macos", heartbeat: Time.current)
+    Syrus::Host::InstanceVersion.create!(hostname:, role: "worker", version: "abc", started_at: 2.hours.ago,
+      last_heartbeat_at: heartbeat, capabilities: { "os" => [ os ] })
+  end
 
-    expect {
-      described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
-    }.to have_enqueued_job(described_class).exactly(2).times
-    expect(enqueued_jobs.map { |job| job[:queue] }).to contain_exactly("resume-storage-a", "resume-storage-b")
+  def queue_processes(queues_by_host)
+    # Solid Queue's process table lives outside the single test database.
+    processes = queues_by_host.map do |hostname, queues|
+      Struct.new(:hostname, :last_heartbeat_at, :metadata).new(hostname, Time.current, { "queues" => queues })
+    end
+    allow(SolidQueue::Process).to receive(:where).and_call_original
+    allow(SolidQueue::Process).to receive(:where).with(no_args).and_return(double(not: processes))
+  end
+
+  def dispatched_queues
+    enqueued_jobs.select { |job| job[:job] == described_class }.pluck(:queue)
+  end
+
+  it "fans a reason-required clear out to every live Mac storage root" do
+    worker("mac-a")
+    worker("mac-b")
+    roots = %w[resume-storage-a resume-storage-b]
+    queue_processes("mac-a" => roots + [ "cleanup" ], "mac-b" => [ roots.last ])
+
+    described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
+
+    expect(dispatched_queues).to match_array(roots)
+    roots.each do |queue|
+      expect(described_class).to have_been_enqueued.on_queue(queue).with("clear", "cache corruption", 7, 11)
+    end
   end
 
   it "does not clear the coordinator's local disk when no Mac storage root is live" do
-    allow_any_instance_of(described_class).to receive(:live_resume_queues).and_return([])
-    allow_any_instance_of(described_class).to receive(:macos_host?).and_return(false)
+    queue_processes({})
+    allow(RbConfig::CONFIG).to receive(:fetch).and_call_original
+    allow(RbConfig::CONFIG).to receive(:fetch).with("host_os", any_args).and_return("linux")
 
-    expect(described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)).to eq("dispatched_roots" => 0)
+    Dir.mktmpdir do |dir|
+      root = Pathname(dir).join("cache", "xcode")
+      namespace = root.join("trust", "toolchain", "generation")
+      namespace.mkpath
+      previous_root = ENV["SYRUS_XCODE_COMPILATION_CACHE_ROOT"]
+      ENV["SYRUS_XCODE_COMPILATION_CACHE_ROOT"] = root.to_s
+
+      expect(described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)).to include("dispatched_roots" => 0)
+      expect(dispatched_queues).to be_empty
+      expect(namespace).to exist
+    ensure
+      ENV["SYRUS_XCODE_COMPILATION_CACHE_ROOT"] = previous_root
+    end
   end
 
   it "selects only fresh workers advertising macOS" do
-    now = Time.current
-    Syrus::Host::InstanceVersion.create!(hostname: "xcode-mac", role: "worker", version: "abc", started_at: 1.hour.ago,
-      last_heartbeat_at: now, capabilities: { "os" => [ "macos" ] })
-    Syrus::Host::InstanceVersion.create!(hostname: "linux-worker", role: "worker", version: "abc", started_at: 1.hour.ago,
-      last_heartbeat_at: now, capabilities: { "os" => [ "linux" ] })
-    Syrus::Host::InstanceVersion.create!(hostname: "stale-mac", role: "worker", version: "abc", started_at: 2.hours.ago,
-      last_heartbeat_at: 1.hour.ago, capabilities: { "os" => [ "macos" ] })
+    worker("xcode-mac")
+    worker("linux-worker", os: "linux")
+    worker("stale-mac", heartbeat: 1.hour.ago)
+    queue_processes("xcode-mac" => "resume-mac", "linux-worker" => "resume-linux", "stale-mac" => "resume-stale")
 
-    expect(described_class.new.send(:mac_worker_hostnames)).to eq(Set["xcode-mac"])
+    described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
+
+    expect(dispatched_queues).to contain_exactly("resume-mac")
   end
 
   it "clears the local root without touching active namespaces" do

@@ -22,8 +22,10 @@ RSpec.describe BuildCache::XcodeCompilerCas::Identity do
   end
 
   it "refuses an incomplete identity instead of sharing an ambiguous cache" do
-    expect {
-      described_class.new(tenant_key: "tenant", repository_key: "repo", toolchain: toolchain.except(:sdk_build))
-    }.to raise_error(ArgumentError, /sdk_build/)
+    toolchain.each_key do |field|
+      expect {
+        described_class.new(tenant_key: "tenant", repository_key: "repo", toolchain: toolchain.except(field))
+      }.to raise_error(ArgumentError), "accepted an identity missing #{field}"
+    end
   end
 end

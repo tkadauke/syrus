@@ -44,7 +44,8 @@ RSpec.describe BuildCache::StatsSummary do
     it "returns an all-nil summary for a non-hash input" do
       summary = described_class.for("sccache: error: server startup failed")
 
-      expect(summary).to eq(described_class::Summary.new(hits: nil, misses: nil, hit_rate: nil, cache_size: nil, max_cache_size: nil, cache_location: nil))
+      expect(summary).to be_a(described_class::Summary)
+      expect(summary.to_h.values).to all(be_nil)
     end
 
     it "returns nil counters for an unrecognized cache_hits/cache_misses shape" do
