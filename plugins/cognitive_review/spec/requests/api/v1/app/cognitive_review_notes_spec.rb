@@ -100,6 +100,17 @@ RSpec.describe "App API review notes", type: :request do
     expect(parse_body["note"]).to include("id" => note.id, "state" => "discussed")
   end
 
+  it "delivers unmentioned group context without starting a turn" do
+    chat = ChatSession.create!(user: user, repository: repo, conversation_kind: "group")
+    chat.chat_participants.create!(user: Factories.user, role: "member")
+    job.chat_attachments.create!(chat_session: chat)
+    post "#{note_path(create_note)}/start_discussion", as: :json
+    expect(response).to have_http_status(:ok)
+    expect(chat.messages.sole.role).to eq("user")
+    expect(chat.reload).not_to be_turn_in_flight
+    expect(ChatTurnJob).not_to have_been_enqueued
+  end
+
   it "starts an agent discussion chat for a note without writing a discussion entry" do
     note = create_note
     discussion_entry_count = CognitiveReview::DiscussionEntry.count

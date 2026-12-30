@@ -48,11 +48,7 @@ module Api
             started_discussion = note.start_discussion!(user: Syrus::Host::Current.user)
             chat_session = discussion_chat_for(job)
             if started_discussion
-              user_message = chat_session.messages.create!(
-                role: "user",
-                content: { "text" => discussion_message(job, note, previous_state: previous_state) },
-                sender_user_id: Syrus::Host::Current.user.id
-              )
+              user_message = create_discussion_message(chat_session, discussion_message(job, note, previous_state: previous_state))
             end
           end
 

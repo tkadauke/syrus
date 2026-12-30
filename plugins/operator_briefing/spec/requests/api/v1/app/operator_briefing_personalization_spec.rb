@@ -149,6 +149,16 @@ RSpec.describe "Operator briefing personalization API", type: :request do
     expect(response.parsed_body.fetch("next_cursor")).to be_nil
   end
 
+  it "delivers unmentioned group context without starting a turn" do
+    chat = ChatSession.create!(user: user, repository: repository, conversation_kind: "group")
+    chat.chat_participants.create!(user: Factories.user, role: "member")
+    post "/api/v1/app/briefing/#{briefing.id}/discuss", as: :json
+    expect(response).to have_http_status(:ok)
+    expect(chat.messages.sole.role).to eq("user")
+    expect(chat.reload).not_to be_turn_in_flight
+    expect(ChatTurnJob).not_to have_been_enqueued
+  end
+
   it "opens a briefing discussion chat with context" do
     allow(User).to receive(:chat_providers).and_return(%w[claude])
 
