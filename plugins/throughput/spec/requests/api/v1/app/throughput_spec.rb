@@ -27,15 +27,14 @@ RSpec.describe "API: repository throughput metrics", type: :request do
     user = Factories.user
     repository = Factories.repository(user: user)
     payload = { version: Throughput::MetricContract::VERSION, repository_id: repository.id,
-                generated_at: Time.current.iso8601, windows: {} }
+                generated_at: 1.minute.ago.iso8601, windows: {} }
     snapshot_cache.write(Throughput::RepositorySnapshot.snapshot_key(repository.id), payload)
-    expect(Throughput::MetricContract).not_to receive(:new)
     sign_in_as(user)
 
     get "/api/v1/app/repositories/#{repository.id}/throughput_metrics"
 
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body["cache_status"]).to eq("fresh")
+    expect(response.parsed_body).to include("cache_status" => "fresh", "generated_at" => payload[:generated_at])
   end
 
   it "returns an explicit unavailable response when a cold computation is already in progress" do

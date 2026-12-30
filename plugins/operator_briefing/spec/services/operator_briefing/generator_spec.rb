@@ -6,9 +6,6 @@ RSpec.describe OperatorBriefing::Generator do
 
   before do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
-    allow(WorkUnits::Launcher).to receive(:create_and_start!) do |kind:, job:, **|
-      OperatorBriefing::Workflow.instantiate(job: job)
-    end
   end
 
   it "skips a scheduled briefing when there is no repository activity" do
@@ -26,36 +23,36 @@ RSpec.describe OperatorBriefing::Generator do
     expect(result.job.kind).to eq("briefing_generate")
     expect(result.job).to be_investigation
     expect(result.briefing).to have_attributes(owner_user: user, repository: repository, job: result.job)
-    expect(WorkUnits::Launcher).to have_received(:create_and_start!).with(
-      kind: "briefing_generate",
-      job: result.job,
-      agent_provider: nil
-    )
+    expect(result.job.workflows.sole).to have_attributes(trigger_kind: "briefing_generate", agent_provider: user.agent_provider)
   end
 
   it "claims the user's settings while generating on demand" do
     settings = OperatorBriefing::BriefingSettings.for_user(user)
+    allow(OperatorBriefing::BriefingSettings).to receive(:for_user).and_call_original
     allow(OperatorBriefing::BriefingSettings).to receive(:for_user).with(user).and_return(settings)
-    allow(settings).to receive(:with_lock).and_call_original
+    # A settings edit committed after the initial read must win when the
+    # generator claims the row and chooses the provider for this briefing.
+    provider = (%w[claude codex] - [ user.agent_provider ]).first
+    OperatorBriefing::BriefingSettings.find(settings.id).update!(agent_provider: provider)
 
-    described_class.generate!(user: user, repository: repository, mode: :on_demand)
+    result = described_class.generate!(user: user, repository: repository, mode: :on_demand)
 
-    expect(settings).to have_received(:with_lock)
+    expect(result.job.agent_provider).to eq(provider)
+    expect(result.job.workflows.sole.agent_provider).to eq(provider)
   end
 
   it "starts another generation workflow on the current live briefing for on-demand regeneration" do
     first = described_class.generate!(user: user, repository: repository, mode: :on_demand)
+    workflow = first.job.workflows.sole
+    workflow.work_unit.mark_terminal!("succeeded")
+    workflow.succeed!
 
     second = described_class.generate!(user: user, repository: repository, mode: :on_demand)
 
     expect(second.job).to eq(first.job)
     expect(second.briefing).to eq(first.briefing)
     expect(first.job.reload).not_to be_closed
-    expect(WorkUnits::Launcher).to have_received(:create_and_start!).with(
-      kind: "briefing_generate",
-      job: first.job,
-      agent_provider: nil
-    ).twice
+    expect(first.job.workflows.where(trigger_kind: "briefing_generate").count).to eq(2)
   end
 
   it "does not relaunch when a scheduled generation wins a race with an on-demand request" do
@@ -68,7 +65,7 @@ RSpec.describe OperatorBriefing::Generator do
     )
 
     travel_to(request_started_at + 1.second) do
-      Job.create!(
+      Factories.job_record(
         user: user,
         owner_user: user,
         repository: repository,
@@ -90,7 +87,7 @@ RSpec.describe OperatorBriefing::Generator do
       expect(result).to be_skipped
       expect(result.reason).to eq("generation_already_started")
       expect(result.briefing).to be_nil
-      expect(WorkUnits::Launcher).to have_received(:create_and_start!).once
+      expect(Workflow.where(trigger_kind: "briefing_generate").sole.job).to eq(OperatorBriefing::Briefing.sole.job)
     end
   end
 
@@ -98,7 +95,7 @@ RSpec.describe OperatorBriefing::Generator do
     now = Time.zone.parse("2026-10-05 09:15:00 UTC")
 
     travel_to(now - 1.second) do
-      Job.create!(
+      Factories.job_record(
         user: user,
         owner_user: user,
         repository: repository,
@@ -116,12 +113,12 @@ RSpec.describe OperatorBriefing::Generator do
       expect(on_demand).to be_created
       expect(scheduled).to be_skipped
       expect(scheduled.reason).to eq("no_activity")
-      expect(WorkUnits::Launcher).to have_received(:create_and_start!).once
+      expect(Workflow.where(trigger_kind: "briefing_generate").sole.job).to eq(OperatorBriefing::Briefing.sole.job)
     end
   end
 
   it "creates a scheduled briefing when activity happened since the last closed briefing" do
-    closed_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    closed_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     closed_job.close_with_reason!("briefing_superseded") if closed_job.may_close?
     OperatorBriefing::Briefing.create!(
       job: closed_job,
@@ -130,7 +127,7 @@ RSpec.describe OperatorBriefing::Generator do
       window_start: 2.days.ago,
       window_end: 1.day.ago
     )
-    Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Changed", priority: "low")
+    Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Changed", priority: "low")
 
     result = described_class.generate!(user: user, repository: repository, mode: :scheduled)
 
@@ -141,9 +138,9 @@ RSpec.describe OperatorBriefing::Generator do
     now = Time.zone.parse("2026-09-27 12:00:00 UTC")
 
     travel_to(now - 3.days) do
-      Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Already covered", priority: "low")
+      Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Already covered", priority: "low")
     end
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(
       job: live_job,
       repository: repository,
@@ -163,7 +160,7 @@ RSpec.describe OperatorBriefing::Generator do
   it "supersedes the current live briefing when scheduled activity is newer than its window" do
     now = Time.zone.parse("2026-09-27 12:00:00 UTC")
     previous_window_end = now - 2.days
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(
       job: live_job,
       repository: repository,
@@ -172,7 +169,7 @@ RSpec.describe OperatorBriefing::Generator do
       window_end: previous_window_end
     )
     travel_to(now - 1.day) do
-      Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Fresh activity", priority: "low")
+      Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Fresh activity", priority: "low")
     end
 
     result = travel_to(now) { described_class.generate!(user: user, repository: repository, mode: :scheduled, now: now) }

@@ -20,7 +20,9 @@ RSpec.describe MetricsDashboard::Engine do
   end
 
   describe "the sidebar page" do
-    let(:page) { MetricsDashboard::SidebarPages.sidebar_pages.sole }
+    let(:page) do
+      MetricsDashboard::SidebarPages.sidebar_pages.select { |entry| entry[:id] == "metrics_dashboard.index" }.sole
+    end
 
     # `paths` is the whole contract: React registers a route per entry and
     # PluginRouteResolver answers Rails' SPA wildcard from the same list. A page

@@ -46,7 +46,7 @@ RSpec.describe Throughput::MetricContract do
   end
 
   def run_for(job, step, attrs = {})
-    Run.create!({
+    Factories.run(**{
       job: job,
       user: job.user,
       step: step,
@@ -763,16 +763,8 @@ RSpec.describe Throughput::MetricContract do
     end
 
     it "is served from the recent succeeded run window rather than an unbounded step id list" do
-      contract = described_class.new(repository: repository, now: now)
-      relation = Run
-        .joins(step: { workflow: :job })
-        .where(state: "succeeded")
-        .where(contract.send(:window_condition, :runs, :finished_at))
-        .where(steps: { kind: described_class::OUTPUT_STEP_KINDS })
-        .where(jobs: { repository_id: repository.id })
-
       plan = ActiveRecord::Base.connection
-                               .select_all("EXPLAIN QUERY PLAN #{relation.to_sql}")
+                               .select_all("EXPLAIN QUERY PLAN #{output_run_sql}")
                                .map { |row| row["detail"] }
       runs_step = plan.find { |detail| detail.include?("runs") }
 

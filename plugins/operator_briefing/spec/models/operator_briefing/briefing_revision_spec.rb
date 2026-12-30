@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe OperatorBriefing::BriefingRevision do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, priority: "low") }
   let(:briefing) do
     OperatorBriefing::Briefing.create!(
       job: job,

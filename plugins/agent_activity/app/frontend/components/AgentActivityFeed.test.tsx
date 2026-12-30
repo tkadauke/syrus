@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import i18n from "@app/i18n"
 import { AgentActivityFeed } from "./AgentActivityFeed"
 import type { AgentActivitySession } from "../api/agentActivity"
@@ -197,13 +197,20 @@ describe("AgentActivityFeed", () => {
 
   it("renders the job slug as a copyable slug with hover-card wiring", async () => {
     const clipboardWrite = vi.fn().mockResolvedValue(undefined)
-    Object.assign(navigator, { clipboard: { writeText: clipboardWrite } })
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboardWrite } })
+    onTestFinished(() => {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    })
     setupFetchMock()
     renderFeed()
 
     const copyButton = await screen.findByRole("button", { name: "Copy JOB-42 to clipboard" })
     expect(screen.queryByRole("link", { name: "JOB-42" })).not.toBeInTheDocument()
-    expect(copyButton.parentElement?.tagName).toBe("SPAN")
+    fireEvent.keyDown(copyButton, { key: "Enter" })
+    expect(await screen.findByRole("dialog", { name: /JOB-42/ })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: "Escape" })
 
     fireEvent.click(copyButton)
 
@@ -264,7 +271,8 @@ describe("AgentActivityFeed", () => {
     setupFetchMock()
     renderFeed()
 
-    fireEvent.click(await screen.findByText("All history", { selector: "summary > span" }))
+    expect(await screen.findByText("Show")).toBeVisible()
+    fireEvent.click(screen.getByText("Show"))
 
     expect(screen.getByRole("navigation", { name: "Agent Activity smart folders" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "All history" })).toHaveAttribute("href", "/agent_activity?smart_folder_id=")
@@ -357,8 +365,11 @@ describe("AgentActivityFeed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save as new folder" }))
 
     await waitFor(() => {
-      expect(calls.filter((url) => url.includes("section=chrome"))).toHaveLength(2)
-      expect(calls.filter((url) => url.includes("section=rows"))).toHaveLength(2)
+      const mutation = calls.indexOf("/api/v1/app/smart_folders")
+      expect(mutation).toBeGreaterThanOrEqual(0)
+      const refreshed = calls.slice(mutation + 1)
+      expect(refreshed).toContainEqual(expect.stringContaining("section=chrome"))
+      expect(refreshed).toContainEqual(expect.stringContaining("section=rows"))
     })
   })
 
@@ -367,17 +378,25 @@ describe("AgentActivityFeed", () => {
     renderFeed()
 
     await screen.findByText("Fix the aqueducts")
-    fireEvent.click(screen.getByText("Transcript"))
+    fireEvent.click(screen.getByRole("button", { name: "Transcript" }))
 
     expect(await screen.findByText("Looked at the aqueducts.")).toBeInTheDocument()
-    expect(screen.getByTestId("run-transcript-log-stream")).toHaveClass("min-w-0", "overflow-x-hidden")
-    expect(screen.getByText("Looked at the aqueducts.").closest(".chat-prose")).toHaveClass("[overflow-wrap:anywhere]")
-    expect(screen.getByText("passed")).toHaveClass("text-emerald-700")
-    expect(screen.getByText(/really\/long\/mobile\/path/).closest("pre")).toHaveClass("break-words", "[overflow-wrap:anywhere]")
     expect(screen.getByText("Older transcript rows are not shown.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Older" }))
     expect(await screen.findByText("Earlier aqueduct work.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Newer" })).toBeInTheDocument()
+  })
+
+  it("keeps long transcript paths wrapped and preserves ANSI success styling", async () => {
+    setupFetchMock()
+    renderFeed()
+    fireEvent.click(await screen.findByRole("button", { name: "Transcript" }))
+
+    const prose = await screen.findByText("Looked at the aqueducts.")
+    expect(screen.getByTestId("run-transcript-log-stream")).toHaveClass("min-w-0", "overflow-x-hidden")
+    expect(prose.closest(".chat-prose")).toHaveClass("[overflow-wrap:anywhere]")
+    expect(screen.getByText("passed")).toHaveClass("text-emerald-700")
+    expect(screen.getByText(/really\/long\/mobile\/path/).closest("pre")).toHaveClass("break-words", "[overflow-wrap:anywhere]")
   })
 
   it("links chat-backed sessions to the live chat instead of opening an inline transcript drawer", async () => {

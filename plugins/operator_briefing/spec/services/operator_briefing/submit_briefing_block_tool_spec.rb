@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe OperatorBriefing::Tools::SubmitBriefingBlockTool do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low") }
   let(:workflow) { OperatorBriefing::Workflow.instantiate(job: job) }
   let(:step) { workflow.steps.find_by!(kind: "briefing_generate_run") }
   let(:run) { step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: user.agent_provider) }

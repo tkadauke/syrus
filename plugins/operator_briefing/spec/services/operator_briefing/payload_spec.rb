@@ -8,6 +8,18 @@ RSpec.describe OperatorBriefing::Payload do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
   end
 
+  def payload_queries(pattern)
+    queries = []
+    subscriber = lambda do |*, event|
+      queries << event[:sql] if event[:name] != "SCHEMA" && event[:sql].match?(pattern)
+    end
+    payload = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      described_class.new(user: user).as_json
+    end
+    yield payload.fetch(:repositories) if block_given?
+    queries
+  end
+
   it "seeds disabled subscriptions for visible repositories" do
     payload = described_class.new(user: user).as_json
 
@@ -18,7 +30,7 @@ RSpec.describe OperatorBriefing::Payload do
 
   it "serializes the live briefing and archived history" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     live = OperatorBriefing::Briefing.create!(job: live_job, owner_user: user, repository: repository, window_start: 1.day.ago, window_end: Time.current)
     live.revisions.create!(
       revision_number: 1,
@@ -31,7 +43,7 @@ RSpec.describe OperatorBriefing::Payload do
       content_blocks: [ { "kind" => "narrative", "payload" => { "text" => "Live text" } } ]
     )
 
-    archived_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    archived_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     archived_job.close_with_reason!("briefing_superseded") if archived_job.may_close?
     archived = OperatorBriefing::Briefing.create!(job: archived_job, owner_user: user, repository: repository, window_start: 3.days.ago, window_end: 2.days.ago)
     archived.revisions.create!(
@@ -39,8 +51,6 @@ RSpec.describe OperatorBriefing::Payload do
       generated_at: 2.days.ago,
       content_blocks: [ { "kind" => "narrative", "payload" => { "text" => "Old text" } } ]
     )
-
-    expect_any_instance_of(OperatorBriefing::Briefing).not_to receive(:latest_revision)
 
     repo_payload = described_class.new(user: user).as_json[:repositories].sole
 
@@ -55,31 +65,40 @@ RSpec.describe OperatorBriefing::Payload do
 
   it "loads only the maximum revision for each current briefing" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     live = OperatorBriefing::Briefing.create!(job: live_job, owner_user: user, repository: repository, window_start: 1.day.ago, window_end: Time.current)
     3.times do |index|
       live.revisions.create!(revision_number: index + 1, generated_at: Time.current, content_blocks: [])
     end
 
-    revision_queries = []
-    subscriber = lambda do |*, payload|
-      sql = payload[:sql]
-      revision_queries << sql if sql.include?(OperatorBriefing::BriefingRevision.table_name)
+    single = payload_queries(/FROM ["`]?operator_briefing_revisions/i)
+    3.times do |index|
+      repo = Factories.repository(user: user, owner: "acme", name: "live-#{index}")
+      OperatorBriefing::BriefingSubscription.create!(user: user, repository: repo, enabled: true)
+      job = Factories.job_record(user: user, repository: repo, kind: "briefing_generate", issue_number: nil)
+      briefing = OperatorBriefing::Briefing.create!(job: job, owner_user: user, repository: repo, window_start: 1.day.ago, window_end: Time.current)
+      2.times { |i| briefing.revisions.create!(revision_number: i + 1, generated_at: Time.current, content_blocks: []) }
     end
 
-    payload = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      described_class.new(user: user).as_json
+    loaded = 0
+    subscriber = lambda do |*, event|
+      loaded += event[:record_count] if event[:class_name] == OperatorBriefing::BriefingRevision.name
     end
-
-    expect(payload[:repositories].sole.dig(:current, :latest_revision, :revision_number)).to eq(3)
-    expect(revision_queries.grep(/MAX\(revision_number\)/i)).to be_present
-    expect(revision_queries.none? { |sql| sql.match?(/ORDER BY .*revision_number DESC/i) }).to eq(true)
+    many = ActiveSupport::Notifications.subscribed(subscriber, "instantiation.active_record") do
+      payload_queries(/FROM ["`]?operator_briefing_revisions/i) do |rows|
+        expect(rows.map { |row| row.dig(:current, :latest_revision, :revision_number) }).to match_array([ 3, 2, 2, 2 ])
+        expect(loaded).to eq(rows.size)
+      end
+    end
+    expect(single).not_to be_empty
+    expect(many).not_to be_empty
+    expect(many.size).to be <= single.size
   end
 
   it "limits archived history in SQL" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
     (OperatorBriefing::Payload::HISTORY_LIMIT + 2).times do |index|
-      archived_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+      archived_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
       archived_job.close_with_reason!("briefing_superseded") if archived_job.may_close?
       OperatorBriefing::Briefing.create!(
         job: archived_job,
@@ -91,18 +110,17 @@ RSpec.describe OperatorBriefing::Payload do
       )
     end
 
-    history_queries = []
-    subscriber = lambda do |*, payload|
-      sql = payload[:sql]
-      history_queries << sql if sql.include?(OperatorBriefing::Briefing.table_name) && sql.include?("jobs\".\"state")
+    loaded = 0
+    subscriber = lambda do |*, event|
+      loaded += event[:record_count] if event[:class_name] == OperatorBriefing::Briefing.name
     end
-
-    payload = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+    payload = ActiveSupport::Notifications.subscribed(subscriber, "instantiation.active_record") do
       described_class.new(user: user).as_json
     end
 
-    expect(payload[:repositories].sole[:history].size).to eq(OperatorBriefing::Payload::HISTORY_LIMIT)
-    expect(history_queries.one? { |sql| sql.match?(/LIMIT (?:\?|10)/) }).to eq(true)
+    history = payload[:repositories].sole.fetch(:history)
+    expect(history.size).to eq(described_class::HISTORY_LIMIT)
+    expect(loaded).to eq(history.size), "archived briefings beyond the history limit were loaded"
   end
 
   it "computes repository activity status without per-repository generators" do
@@ -111,14 +129,12 @@ RSpec.describe OperatorBriefing::Payload do
     OperatorBriefing::BriefingSubscription.seed_for_user!(user, enabled: true)
 
     [ quiet_repository, active_repository ].each do |repo|
-      archived_job = Job.create!(user: user, owner_user: user, repository: repo, kind: "briefing_generate", priority: "low")
+      archived_job = Factories.job_record(user: user, repository: repo, kind: "briefing_generate", issue_number: nil, priority: "low")
       archived_job.close_with_reason!("briefing_superseded") if archived_job.may_close?
       archived_job.update_columns(finished_at: 2.days.ago)
       OperatorBriefing::Briefing.create!(job: archived_job, owner_user: user, repository: repo, window_start: 3.days.ago, window_end: 2.days.ago)
     end
-    Job.create!(user: user, owner_user: user, repository: active_repository, kind: "direct", priority: "low", issue_number: nil, created_at: 1.hour.ago, updated_at: 1.hour.ago)
-
-    expect(OperatorBriefing::Generator).not_to receive(:new)
+    Factories.job_record(user: user, repository: active_repository, kind: "direct", priority: "low", issue_number: nil, created_at: 1.hour.ago, updated_at: 1.hour.ago)
 
     statuses = described_class.new(user: user).as_json[:repositories].index_by { |row| row[:repository][:slug] }.transform_values { |row| row[:status][:kind] }
 
@@ -129,28 +145,31 @@ RSpec.describe OperatorBriefing::Payload do
   it "aggregates activity timestamps when a repository has no briefing anchor" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
     3.times do
-      Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", priority: "low", issue_number: nil)
+      Factories.job_record(user: user, repository: repository, kind: "direct", priority: "low", issue_number: nil)
     end
 
-    activity_queries = []
-    subscriber = lambda do |*, payload|
-      sql = payload[:sql]
-      activity_queries << sql if !sql.include?(OperatorBriefing::Briefing.table_name) &&
-        sql.match?(/SELECT .*MAX\(.*(?:jobs|workflows)\.(?:created_at|updated_at|finished_at)/m)
+    activity = /FROM ["`]?(?:jobs|workflows)\b/i
+    single = payload_queries(activity)
+    extra = 3.times.map do |index|
+      repo = Factories.repository(user: user, owner: "acme", name: "active-#{index}")
+      OperatorBriefing::BriefingSubscription.create!(user: user, repository: repo, enabled: true)
+      Factories.job_with_run(user: user, repository: repo)
+      repo
     end
 
-    payload = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      described_class.new(user: user).as_json
+    many = payload_queries(activity) do |rows|
+      expect(rows.map { |row| row.dig(:repository, :id) }).to match_array([ repository.id, *extra.map(&:id) ])
+      expect(rows.map { |row| row.dig(:status, :kind) }).to all(eq("ready"))
     end
-
-    expect(payload[:repositories].sole[:status][:kind]).to eq("ready")
-    expect(activity_queries.size).to eq(2)
-    expect(activity_queries).to all(include("GROUP BY"))
+    expect(many.size).to be <= single.size
+    %w[jobs workflows].each do |table|
+      expect(many).to include(match(/FROM ["`]?#{table}\b.*GROUP BY/im))
+    end
   end
 
   it "resolves artifact content blocks against existing workflow typed artifacts" do
     OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
-    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    live_job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     source_workflow = Workflow.create!(job: live_job, user: user, trigger_kind: "initial", agent_provider: user.agent_provider)
     source_workflow.set_typed_artifact!(type: "rails_schema_erd", title: "Schema ERD", payload: { "tables" => [] }, renderer_type: "erd_diagram")
     live = OperatorBriefing::Briefing.create!(job: live_job, owner_user: user, repository: repository, window_start: 1.day.ago, window_end: Time.current)

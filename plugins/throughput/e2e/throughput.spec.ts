@@ -155,7 +155,7 @@ test("Throughput plugin renders repository delivery metrics on its own tab", asy
   // plugins that depend on it ("Required by: tailscale, git_mirror"), so a
   // loose text match now resolves to two cards.
   const pluginCard = page.getByRole("region", { name: "Registered plugins" })
-    .locator("article")
+    .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Throughput", exact: true }) })
   await expect(pluginCard).toBeVisible()
   const enableButton = pluginCard.getByRole("button", { name: "Enable" })

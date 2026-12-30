@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "Operator briefing personalization API", type: :request do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Briefing fixture", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Briefing fixture", priority: "low") }
   let!(:briefing) do
     OperatorBriefing::Briefing.create!(
       job: job,
@@ -80,11 +80,6 @@ RSpec.describe "Operator briefing personalization API", type: :request do
   end
 
   it "starts a briefing dive workflow with the selected text context" do
-    allow(WorkUnits::Launcher).to receive(:create_and_start!) do |kind:, job:, artifacts:, **|
-      workflow = OperatorBriefing::DiveWorkflow.instantiate(job: job, artifacts: artifacts)
-      instance_double(WorkUnits::Launcher::Result, workflow: workflow, status: "started")
-    end
-
     post "/api/v1/app/briefing/#{briefing.id}/dive",
          params: {
            dive: {
@@ -96,17 +91,13 @@ RSpec.describe "Operator briefing personalization API", type: :request do
          as: :json
 
     expect(response).to have_http_status(:created)
-    expect(WorkUnits::Launcher).to have_received(:create_and_start!).with(
-      kind: "briefing_dive",
-      job: job,
-      artifacts: hash_including(
-        "briefing_dive_context" => hash_including(
-          "briefing_id" => briefing.id,
-          "selected_text" => "architecture change",
-          "prompt" => "Explain this",
-          "evidence" => [ { "workflow_id" => 123 } ]
-        )
-      )
+    workflow = job.workflows.find(response.parsed_body.fetch("workflow_id"))
+    expect(workflow.trigger_kind).to eq("briefing_dive")
+    expect(workflow.artifact("briefing_dive_context")).to include(
+      "briefing_id" => briefing.id,
+      "selected_text" => "architecture change",
+      "prompt" => "Explain this",
+      "evidence" => [ { "workflow_id" => 123 } ]
     )
     expect(response.parsed_body.keys).to contain_exactly("v", "workflow_id", "status")
   end

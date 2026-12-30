@@ -87,6 +87,7 @@ RSpec.describe AgentActivity::SessionSerializer do
   end
 
   it "computes duration from started_at to finished_at, or to now while still running" do
+    freeze_time
     job = Factories.job_with_run(
       repository: repository,
       run_attrs: { state: "succeeded", started_at: 10.minutes.ago, finished_at: 4.minutes.ago }
@@ -96,7 +97,10 @@ RSpec.describe AgentActivity::SessionSerializer do
 
     payload = described_class.call(agent, transcript_path: "x")
 
-    expect(payload[:duration_seconds]).to be_within(2).of(6.minutes.to_i)
+    expect(payload[:duration_seconds]).to eq(6.minutes.to_i)
+
+    running = Factories.job_with_run(repository: repository, issue_number: 43, run_attrs: { state: "running", started_at: 5.minutes.ago })
+    expect(described_class.call(agent_for_run(running.runs.sole))[:duration_seconds]).to eq(5.minutes.to_i)
   end
 
   it "surfaces the submitted outcome text and verdict" do
