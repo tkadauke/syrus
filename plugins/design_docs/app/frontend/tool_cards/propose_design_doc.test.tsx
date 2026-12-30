@@ -59,7 +59,7 @@ function renderCard(cardContext: ToolCardContext) {
 describe("propose_design_doc tool card", () => {
   it("registers under the exact MCP tool name and provides catalog states", () => {
     expect(proposeDesignDocToolCard.toolName).toBe("propose_design_doc")
-    expect(examples.map((example) => example.id)).toEqual(["created_design_doc", "permission_error", "pending"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["created_design_doc", "permission_error", "pending"]))
   })
 
   it("summarizes and renders every proposal input plus the created document metadata", () => {

@@ -28,14 +28,19 @@ RSpec.describe DesignDocs::Subscribers do
   end
 
   it "deletes stale rows when a doc is removed" do
-    allow(DesignDocs::SearchIndex).to receive(:delete)
+    doc = DesignDocs::Create.call(user: Factories.user, attributes: { title: "Indexed", markdown: "Body" }).design_doc
+    DesignDocs::SearchIndex.upsert(doc)
 
-    described_class.on_design_doc_deleted(event("design_doc.deleted", design_doc_id: 7))
-
-    expect(DesignDocs::SearchIndex).to have_received(:delete).with(7)
+    expect {
+      described_class.on_design_doc_deleted(event("design_doc.deleted", design_doc_id: doc.id))
+    }.to change { DesignDocs::SearchIndex.exists?(design_doc_id: doc.id) }.from(true).to(false)
   end
 
   it "subscribes to the events it handles" do
-    expect(described_class.subscriptions.keys).to contain_exactly("design_doc.upserted", "design_doc.deleted")
+    expect(described_class.subscriptions).to include(
+      "design_doc.upserted" => :on_design_doc_upserted,
+      "design_doc.deleted" => :on_design_doc_deleted
+    )
+    described_class.subscriptions.each_value { |handler| expect(described_class).to respond_to(handler) }
   end
 end

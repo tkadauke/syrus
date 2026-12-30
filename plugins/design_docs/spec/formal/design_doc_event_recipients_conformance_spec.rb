@@ -6,7 +6,8 @@ RSpec.describe "Design doc event recipient model conformance" do
   cases = FormalConformance.cases("design_doc_event_recipients")
 
   it "matches the real broadcaster recipient selection and visible_to scope" do
-    expect(cases.size).to eq(64)
+    flags = %w[collaborator direct_repository_member linked_repository owner public_doc team_repository_member]
+    expect(cases.map { |example| example.fetch_values(*flags) }).to match_array([ true, false ].repeated_permutation(flags.size).to_a)
 
     cases.each_with_index do |example, index|
       owner = Factories.user(email_address: "event-owner-#{index}@example.com")
@@ -30,7 +31,10 @@ RSpec.describe "Design doc event recipient model conformance" do
       end
 
       recipients = []
-      allow(AppEvents).to receive(:broadcast) { |user:, **| recipients << user.id }
+      allow(AppEvents).to receive(:broadcast).and_call_original
+      allow(AppEvents).to receive(:broadcast).with(hash_including(type: "design_doc.updated", id: doc.id)) do |user:, **|
+        recipients << user.id
+      end
       DesignDocs::CommentBroadcaster.call(design_doc: doc, changed: [ "comments" ])
 
       receives_event = recipients.include?(actor.id)

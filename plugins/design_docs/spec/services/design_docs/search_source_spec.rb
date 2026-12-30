@@ -80,18 +80,18 @@ RSpec.describe DesignDocs::SearchSource, type: :service do
   end
 
   it "prepares and backfills only when global search is available" do
-    calls = []
-    allow(SyrusSearchDatabaseTasks).to receive(:prepare!) { calls << :prepare }
-    allow(described_class).to receive(:backfill_search_table) { |name| calls << name }
+    owner = Factories.user
+    doc = DesignDocs::Create.call(user: owner, attributes: { title: "Backfill", markdown: "runtime" }).design_doc
+    SearchRecord.connection.execute("DROP TABLE design_doc_fts")
 
     DesignDocs::Callbacks.on_enable
-    expect(calls).to eq([ :prepare, "design_doc_fts" ])
+    expect(DesignDocs::SearchIndex.search("runtime", user: owner)).to include(include(design_doc_id: doc.id))
 
-    calls.clear
+    SearchRecord.connection.execute("DROP TABLE design_doc_fts")
     PluginRecord.find_or_create_by!(name: "global_search").update!(enabled: false, disableable: true)
 
     DesignDocs::Callbacks.on_enable
-    expect(calls).to eq([])
+    expect(SearchRecord.connection.table_exists?(:design_doc_fts)).to be(false)
   end
 
   it "lets global_search re-enable catch up Design Docs changes" do

@@ -19,8 +19,10 @@ RSpec.describe "Design doc canonical update revision model conformance" do
   end
 
   it "covers every writer, current revision, and optional base revision" do
-    expect(cases.size).to eq(48)
-    expect(cases.map { |example| example.values_at("writer", "current", "base") }.uniq.size).to eq(48)
+    writers = %w[canonical_update suggestion_accept autosave admin_update]
+    revisions = (0..2).to_a
+    inputs = cases.map { |example| example.fetch_values("writer", "current", "base") }
+    expect(inputs).to match_array(writers.product(revisions, [ nil, *revisions ]))
   end
 
   cases.each do |example|
@@ -31,6 +33,7 @@ RSpec.describe "Design doc canonical update revision model conformance" do
       doc = design_doc(current)
       base_revision = base == current ? doc.canonical_revision : ("stale-#{base}" if base)
 
+      revision = doc.canonical_revision
       applied = begin
         DesignDocs::Update.call(
           design_doc: doc,
@@ -42,6 +45,7 @@ RSpec.describe "Design doc canonical update revision model conformance" do
         false
       end
 
+      expect(doc.reload.canonical_revision != revision).to eq(applied)
       actual = {
         "applied" => applied,
         "next_revision" => applied ? current + 1 : current
