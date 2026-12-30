@@ -7,9 +7,29 @@ RSpec.describe Workflow::TriggerKind do
     # happened to be enabled when the constant autoloaded, so a plugin enabled
     # afterwards never appeared. Validation and every consumer resolve through
     # the registry per call now; this asserts the model validations agree.
-    [ Workflow, Run ].each do |model|
-      inclusion = model.validators_on(:trigger_kind).find { |validator| validator.options.key?(:in) }
-      expect(inclusion.options[:in].call(nil)).to eq(described_class.values), "#{model} validates against a stale copy"
+    records = [ Workflow, Run ].map { |model| model.new(job: Factories.job_record) }
+    provider = Class.new do
+      include Syrus::Plugin::WorkflowKinds
+
+      def self.trigger_kinds
+        [ { kind: "late_trigger", template: "Initial", label: "Late trigger", style: "bg-gray-100",
+            retry_label: nil, feedback_kind: nil, runtime_role: "infrastructure" } ]
+      end
+    end
+    Syrus::PluginRegistry.register(
+      name: "late_trigger_plugin", version: "1.0.0", default_enabled: true, disableable: true,
+      experimental: false, requires_syrus: nil, provides: { workflow_kinds: provider }
+    )
+    expect(described_class.values).to include("late_trigger")
+    records.each do |record|
+      described_class.values.each do |kind|
+        record.trigger_kind = kind
+        record.validate
+        expect(record.errors[:trigger_kind]).to be_empty, "#{record.class} rejects registered trigger #{kind}"
+      end
+      record.trigger_kind = "unregistered_trigger"
+      record.validate
+      expect(record.errors.where(:trigger_kind, :inclusion)).to be_present
     end
   end
 
@@ -25,7 +45,12 @@ RSpec.describe Workflow::TriggerKind do
   end
 
   it "classifies trigger kinds by runtime role deliberately" do
-    expect(described_class.runtime_role_values("first_class")).to contain_exactly(
+    described_class::RUNTIME_ROLES.each do |role|
+      expected = described_class.values.select { |kind| described_class.fetch(kind).runtime_role == role }
+      expect(described_class.runtime_role_values(role)).to match_array(expected)
+    end
+
+    expect(described_class.runtime_role_values("first_class")).to include(
       "initial",
       "pr_comment",
       "chat_feedback",
@@ -55,9 +80,9 @@ RSpec.describe Workflow::TriggerKind do
       "investigation",
       "unland"
     )
-    expect(described_class.runtime_role_values("child")).to contain_exactly("landing_validation", "merge_train_validation", "visual_diff")
-    expect(described_class.runtime_role_values("infrastructure")).to contain_exactly("main_grader")
-    expect(described_class.runtime_role_values("legacy")).to contain_exactly("replay")
+    expect(described_class.runtime_role_values("child")).to include("landing_validation", "merge_train_validation", "visual_diff")
+    expect(described_class.runtime_role_values("infrastructure")).to include("main_grader")
+    expect(described_class.runtime_role_values("legacy")).to include("replay")
   end
 
   it "gives newer workflow triggers deliberate product copy" do

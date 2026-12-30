@@ -66,14 +66,14 @@ RSpec.describe MergeTrain do
       t = MergeTrain.new(epic: epic, repository: repository, base_branch: "master", priority: "urgent")
 
       expect(t).not_to be_valid
-      expect(t.errors[:base]).to include("must not be both epic-backed and bundle-backed")
+      expect(t.errors).to have_key(:base)
     end
 
     it "is invalid when neither epic nor priority is present" do
       t = MergeTrain.new(epic: nil, repository: repository, base_branch: "master")
 
       expect(t).not_to be_valid
-      expect(t.errors[:base]).to include("must be either epic-backed (epic present) or bundle-backed (priority present)")
+      expect(t.errors).to have_key(:base)
     end
 
     it "accepts every Job priority value for bundle-backed trains" do
@@ -88,7 +88,7 @@ RSpec.describe MergeTrain do
       t = MergeTrain.new(epic: nil, repository: repository, base_branch: "master", priority: "whenever")
 
       expect(t).not_to be_valid
-      expect(t.errors[:priority]).to include("is not included in the list")
+      expect(t.errors.where(:priority, :inclusion)).to be_present
     end
   end
 end

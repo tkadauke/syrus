@@ -31,7 +31,7 @@ RSpec.describe TargetHealthRecord do
 
     record.assign_attributes(valid_attributes(status: "maybe"))
     expect(record).not_to be_valid
-    expect(record.errors[:status]).to include("is not included in the list")
+    expect(record.errors.where(:status, :inclusion)).to be_present
   end
 
   it "enforces one current row for a target, commit, and fingerprint tuple" do
@@ -40,7 +40,7 @@ RSpec.describe TargetHealthRecord do
     duplicate = described_class.new(valid_attributes(status: "failed"))
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:repository_id]).to include("has already been taken")
+    expect(duplicate.errors.where(:repository_id, :taken)).to be_present
   end
 
   it "finds the latest matching target health outside a workflow" do

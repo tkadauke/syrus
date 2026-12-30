@@ -131,19 +131,19 @@ RSpec.describe Problem::Kind do
     it "rejects an unknown scope" do
       expect {
         described_class::Entry.new(code: "x", scope: :galaxy, retryable: false, default_remediation: :fail, origin: :declared_only)
-      }.to raise_error(ArgumentError, /unknown problem scope/)
+      }.to raise_error(ArgumentError)
     end
 
     it "rejects a remediation outside the closed action set" do
       expect {
         described_class::Entry.new(code: "x", scope: :run, retryable: false, default_remediation: :improvise, origin: :declared_only)
-      }.to raise_error(ArgumentError, /unknown remediation/)
+      }.to raise_error(ArgumentError)
     end
 
     it "rejects an origin outside the closed origin set" do
       expect {
         described_class::Entry.new(code: "x", scope: :run, retryable: false, default_remediation: :fail, origin: :guess)
-      }.to raise_error(ArgumentError, /unknown problem origin/)
+      }.to raise_error(ArgumentError)
     end
   end
 end

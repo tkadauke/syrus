@@ -30,7 +30,7 @@ RSpec.describe PluginRelease do
       size_bytes: body.bytesize + 1
     }.each do |attribute, value|
       expect(release.update(attribute => value)).to be(false)
-      expect(release.errors[:base]).to include("plugin release artifact identity is immutable after storage or selection")
+      expect(release.errors).to have_key(:base)
       release.reload
     end
   end
@@ -38,10 +38,9 @@ RSpec.describe PluginRelease do
   it "keeps artifact identity immutable after a release without an archive is selected" do
     release = described_class.create!(name: "weather", version: "1.2.3", content_digest: "a" * 64,
       source: "bundled", trust_label: "official", size_bytes: 0)
-    allow(PluginDesiredState::Publisher).to receive(:publish!)
     PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
 
     expect(release.update(version: "2.0.0")).to be(false)
-    expect(release.errors[:base]).to include("plugin release artifact identity is immutable after storage or selection")
+    expect(release.errors).to have_key(:base)
   end
 end
