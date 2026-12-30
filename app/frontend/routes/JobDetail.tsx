@@ -1855,7 +1855,11 @@ function AuthorizationRequestsPanel({ requests, jobId }: { requests: NonNullable
     <section className="rounded border border-amber-200 bg-amber-50 p-4 dark:border-amber-800/60 dark:bg-amber-950/30">
       <h2 className="text-sm font-semibold text-amber-900 dark:text-amber-200">{t("authorization_requests_title")}</h2>
       <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{t("authorization_requests_description")}</p>
-      {resolved != null ? <p role="status" className="text-sm text-text-secondary">{t("settings:approval_inbox.resolved", { count: resolved })}</p> : null}
+      {resolved != null ? (
+        <p role="status" className="text-sm text-text-secondary">
+          {t("settings:approval_inbox.resolved", { count: resolved })}
+        </p>
+      ) : null}
       <ul className="mt-3 space-y-2">
         {requests.map((request) => (
           <li key={request.id}>
