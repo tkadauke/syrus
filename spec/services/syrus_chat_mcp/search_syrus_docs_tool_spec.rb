@@ -170,13 +170,10 @@ RSpec.describe Mcp::Tools::SearchSyrusDocsTool do
   # them with it; core only sees them while the plugin is enabled.
   describe "plugin documentation" do
     def manifest(name:, enabled:, long_description: "Opens a real PTY on the worker and streams it to the browser.")
-      instance_double(
-        Syrus::Plugin::Manifest,
-        name: name, display_name: name.capitalize, enabled?: enabled,
-        long_description: long_description, description: "short blurb",
-        # The stub is global, so unrelated machinery (domain event delivery
-        # during User.create!) walks these manifests too.
-        provides: {}, family_provides: []
+      Syrus::Plugin::Manifest.new(
+        name:, display_name: name.capitalize, enabled:, version: "1.0.0",
+        long_description:, description: "short blurb", provides: {}, metadata: {},
+        default_enabled: true, disableable: true, experimental: false, requires_syrus: nil
       )
     end
 
@@ -187,6 +184,7 @@ RSpec.describe Mcp::Tools::SearchSyrusDocsTool do
     it "searches an enabled plugin's own docs" do
       dir = Pathname.new(Dir.mktmpdir)
       (dir / "terminal.md").write("# Terminal\n\n## Sessions\nA session survives browser navigation.\n")
+      allow(described_class).to receive(:plugin_docs_dir).and_call_original
       allow(described_class).to receive(:plugin_docs_dir).with("terminal").and_return(dir)
       with_plugins(manifest(name: "terminal", enabled: true))
 
@@ -210,6 +208,7 @@ RSpec.describe Mcp::Tools::SearchSyrusDocsTool do
     it "does not search a disabled plugin's docs" do
       dir = Pathname.new(Dir.mktmpdir)
       (dir / "terminal.md").write("# Terminal\n\n## Sessions\nA session survives browser navigation.\n")
+      allow(described_class).to receive(:plugin_docs_dir).and_call_original
       allow(described_class).to receive(:plugin_docs_dir).with("terminal").and_return(dir)
       with_plugins(manifest(name: "terminal", enabled: false))
 

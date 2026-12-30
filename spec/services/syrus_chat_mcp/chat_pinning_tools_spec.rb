@@ -97,7 +97,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("pin_chat", chat_session_id: ChatSession.maximum(:id).to_i + 100)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
   end
 
   it "does not disclose a missing chat when unpinning" do
@@ -106,7 +106,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("unpin_chat", chat_session_id: ChatSession.maximum(:id).to_i + 100)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
     expect(chat_session.reload.pinned?).to be(true)
   end
 
@@ -119,9 +119,9 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     deleted_response = call_tool("pin_chat", chat_session_id: deleted.id)
 
     expect(hidden_response[:result][:isError]).to be(true)
-    expect(hidden_response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(hidden_response)).to include(error: "not_authorized")
     expect(deleted_response[:result][:isError]).to be(true)
-    expect(deleted_response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(deleted_response)).to include(error: "not_authorized")
     expect(hidden.reload.pinned?).to be(false)
     expect(deleted.reload.pinned?).to be(false)
   end
@@ -133,7 +133,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("pin_chat", chat_session_id: other_chat.id)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
     expect(other_chat.reload.pinned?).to be(false)
   end
 
@@ -145,7 +145,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("pin_chat", chat_session_id: target.id)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
     expect(target.reload.pinned?).to be(false)
   end
 
@@ -157,7 +157,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("unpin_chat", chat_session_id: target.id)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
     expect(target.reload.pinned?).to be(true)
   end
 
@@ -174,7 +174,7 @@ RSpec.describe "chat pinning MCP tools", :full_chat_access do
     response = call_tool("pin_chat", chat_session_id: target.id)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("not_authorized")
+    expect(response_payload(response)).to include(error: "not_authorized")
     expect(target.reload.pinned?).to be(false)
   end
 end

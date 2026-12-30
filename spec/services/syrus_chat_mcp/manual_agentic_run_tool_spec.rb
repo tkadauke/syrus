@@ -63,9 +63,6 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
   end
 
   it "confirms by dispatching the manual agentic workflow with audit snapshots" do
-    allow(StepDispatcher).to receive(:start_workflow) do |workflow|
-      workflow.first_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
-    end
     response = described_class.call(
       job_id: job.id,
       base: "current_pr_branch",
@@ -84,7 +81,7 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
     expect(workflow.artifact("manual_agentic_run_instructions")).to eq("Inspect the failing rspec check.")
     expect(action.before_snapshot).to include("jobs")
     expect(action.after_snapshot).to include("jobs")
-    expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(workflow.first_step.runs).to include(have_attributes(job:, trigger_kind: "manual_agentic_run"))
   end
 
   it "rejects unconfirmed or unverifiable break-glass credential use" do

@@ -23,21 +23,14 @@ RSpec.describe Mcp::Tools::RepoInfoTool do
   end
 
   it "returns authoritative attached metadata and explicitly sourced remote fields" do
-    allow(RepositoryInfo).to receive(:call).with(repository: repository, chat_session: chat_session).and_return(
-      RepositoryInfo::Result.new(
-        remote_default_branch: "main",
-        canonical_slug: "acme/widgets",
-        provenance: { repository: "attached_repository", default_branch: "attached_repository", recent_commits: "github", branches: "github" },
-        incomplete_fields: [],
-      recent_commits: [
-        { sha: "abc123", subject: "Polish the tablets" }
-      ],
-      branches: [
-        { name: "trunk", sha: "abc123" },
-        { name: "syrus/issue-1", sha: "def456" }
-      ]
-      )
-    )
+    api = "https://api.github.com/repos/#{repository.slug}"
+    stub_request(:get, api).to_return_json(body: { full_name: repository.slug, default_branch: "main" })
+    stub_request(:get, "#{api}/commits").with(query: hash_including("sha" => "trunk"))
+      .to_return_json(body: [ { sha: "abc123", commit: { message: "Polish the tablets" } } ])
+    stub_request(:get, "#{api}/branches").with(query: hash_including({})).to_return_json(body: [
+      { name: "trunk", commit: { sha: "abc123" } },
+      { name: "syrus/issue-1", commit: { sha: "def456" } }
+    ])
 
     response = call_tool
     payload = response_payload(response).fetch(:repository)
@@ -57,19 +50,11 @@ RSpec.describe Mcp::Tools::RepoInfoTool do
   end
 
   it "returns bounded attached metadata when remote fields are unavailable" do
-    allow(RepositoryInfo).to receive(:call).and_return(
-      RepositoryInfo::Result.new(
-        recent_commits: [],
-        branches: [],
-        remote_default_branch: nil,
-        canonical_slug: nil,
-        provenance: { repository: "attached_repository", default_branch: "attached_repository", recent_commits: "unavailable", branches: "unavailable" },
-        incomplete_fields: [
-          { field: "recent_commits", code: "installation_missing", message: "Grant the installation access and retry." },
-          { field: "branches", code: "installation_missing", message: "Grant the installation access and retry." }
-        ]
-      )
-    )
+    installation = Factories.installation(user:, repository_selection: "selected", selected_repository_ids: [ 123 ],
+      cached_token: "ghs_test", cached_token_expires_at: 1.hour.from_now)
+    repository.update!(installation:, github_repository_id: 456)
+    stub_request(:get, %r{\Ahttps://api\.github\.com/(?:repos/acme/widgets|repositories/456)(?:[/?].*)?\z})
+      .to_return_json(status: 404, body: { message: "Not Found" })
 
     response = call_tool
     payload = response_payload(response).fetch(:repository)
