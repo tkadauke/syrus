@@ -229,6 +229,17 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
     expect(s_summarize.reload.runs.count).to eq(1)
   end
 
+  it "localizes the Run start event while retaining the machine-readable transition" do
+    run = StepDispatcher.start_workflow(workflow)
+    I18n.with_locale(:de) do
+      WorkflowActivity.synchronously { described_class.perform_now(run.id) }
+    end
+
+    event = WorkflowActivityEvent.find_by!(event_type: "run_started", run_id: run.id)
+    expect(event.message).to eq(I18n.t!("services.workflow_activity.run_started", locale: :de, id: run.id))
+    expect(event.metadata).to include("from_state" => "queued", "to_state" => "running")
+  end
+
   it "captures and clears the Solid Queue role on workflow activity events" do
     run = StepDispatcher.start_workflow(workflow)
 

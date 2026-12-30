@@ -1099,7 +1099,7 @@ class RunJob < ApplicationJob
       source: "run",
       run: @run,
       duration_ms: nil,
-      message: "Run ##{@run.id} queued -> running.",
+      message: I18n.t("services.workflow_activity.run_started", id: @run.id),
       metadata: {
         from_state: "queued",
         to_state: "running"

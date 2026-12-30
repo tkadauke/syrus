@@ -179,6 +179,8 @@ de:
         terminal_states_mutually_exclusive: "Eine Außerkraftsetzung kann nicht zugleich verbraucht und ungültig gemacht sein"
 
   services:
+    workflow_activity:
+      run_started: "Lauf #%{id} wurde aus der Warteschlange gestartet."
     proposal_dependencies:
       tracking_disabled: "erfordert deployment_stages im vorgelagerten Repository"
       unknown_stage: "ist im vorgelagerten Repository nicht konfiguriert"

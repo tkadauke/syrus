@@ -179,6 +179,8 @@ la:
         terminal_states_mutually_exclusive: "exceptio simul consumpta et infirmata esse non potest"
 
   services:
+    workflow_activity:
+      run_started: "Run #%{id} ex ordine exspectantium incepit."
     proposal_dependencies:
       tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
       unknown_stage: "in repositorio priore definitus non est"

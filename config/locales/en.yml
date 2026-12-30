@@ -209,6 +209,8 @@ en:
         terminal_states_mutually_exclusive: "an override cannot be both consumed and invalidated"
 
   services:
+    workflow_activity:
+      run_started: "Run #%{id} queued -> running."
     proposal_dependencies:
       tracking_disabled: "requires deployment_stages to be configured for the upstream repository"
       unknown_stage: "is not configured for the upstream repository"
