@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 require_relative "support/postgresql_commands"
 require "pg"
 
@@ -10,13 +11,9 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
   let(:path) { "/api/v1/admin/data_invariants" }
-  let(:credential) do
-    CredentialStore::Credential.create!(name: "Reporting", credential_type: "database",
-      scope_type: "instance", created_by: admin, payload: "private connection")
-  end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  include_context "authorized external invariant reader"
+  let(:engine) { "postgresql" }
   let(:rule) { target.rules.create!(name: "Owners", max_rows: 2) }
-  let(:source) { DataInvariants::Database::Source.new("reports", credential.updated_at) }
   let(:client) { double("PostgreSQL") }
   let(:rows) { [ { "id" => 7 }, { "id" => 9 } ] }
   let(:seeks) { [] }
@@ -83,7 +80,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(seeks).to be_empty
     expect { rule.update!(enabled: true) }.to raise_error(ActiveRecord::RecordInvalid)
     credential.update!(revoked_at: nil)
-    restored = DataInvariants::Database::Source.new("reports", credential.updated_at)
+    restored = source.with(revision: source.revision.with(credential_updated_at: credential.updated_at))
     adapter = target.database(context: context)
     allow(adapter).to receive(:preview) do |_, on_columns:, **|
       2.times { |pass| on_columns.call([ "id" ], pass) }
@@ -215,6 +212,25 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       expect { DataInvariants::Callbacks.on_tick }.not_to have_enqueued_job(described_class)
     end
     expect(reads.size).to be <= 4
+  end
+
+  it "rechecks a shared PostgreSQL grant before committing a resumed page" do
+    adapter = target.database(context:)
+    allow(adapter).to receive(:with_client).and_call_original
+    allow(client).to receive(:set_notice_processor)
+    expect(PG).to receive(:connect).with(hash_including(sslmode: "verify-full", options: /default_transaction_read_only=on/)).and_yield(client)
+    check.update!(pages_completed: 1, rows_processed: 1, violation_count: 1,
+      page_checkpoint: { "key" => [ 7 ] }, cursor_upper: [ 7 ])
+    allow(rows).to receive(:select).and_wrap_original do |original, &predicate|
+      credential.update!(allowed_tools: [ "data_invariants" ])
+      original.call(&predicate)
+    end
+    described_class.perform_now(check.id)
+    expect(seeks).to eq([ 7 ])
+    expect(check.reload).to have_attributes(outcome: "unknown", pages_completed: 1, cursor_upper: [ 7 ],
+      page_checkpoint: { "key" => [ 7 ] })
+    expect(check.occurrences).to be_empty
+    expect(credential.access_events.order(:id).pluck(:action)).to eq(%w[lease revoke])
   end
 
   it "runs a manual check on one snapshot and exposes progress without row data" do

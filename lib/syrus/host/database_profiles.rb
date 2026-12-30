@@ -14,19 +14,23 @@ module Syrus
       # The provider receives a fresh metadata reader, never a password or a
       # cached authorization decision. Disabled providers cannot open sessions.
       def self.connections(context:, consumer:)
-        reader = lambda do |id|
+        reader = lambda do |id, lock: false|
           records = ::DatabaseProfile.order(:label, :id)
           records = records.where(id: id) unless id.nil?
+          records = records.lock if lock
           records.map { |record| metadata(record) }
         end
         request = Syrus::Plugin::Context::DatabaseContext.new(context, consumer, reader)
         Syrus::Plugin::Dispatch.call(:ecosystem, :database_connections, request)
       end
 
-      def self.list(context:)
+      def self.list(context:, engine: nil, credential_ids: nil)
         return [] unless admin?(context)
 
-        ::DatabaseProfile.order(:label, :id).map { |record| metadata(record) }
+        records = ::DatabaseProfile.order(:label, :id)
+        records = records.where(engine:) if engine
+        records = records.where(credential_store_credential_id: credential_ids) if credential_ids
+        records.map { |record| metadata(record) }
       end
 
       def self.find(id, context:)

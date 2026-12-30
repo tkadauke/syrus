@@ -3,15 +3,27 @@ require "pg"
 module DataInvariants
   class Database
     class Postgresql < Database
-      # The database name lives inside the brokered payload. Recheck the
-      # leased record's revision without reading that payload outside the broker.
-      def source_current?(source)
-        source.revision.present? && CredentialStore::Credential.where(id: credential_id).lock.pick(:updated_at) == source.revision
+      def self.migration_profile(context, credential, profile)
+        if credential.credential_type == ProfileBinding::SHARED_POSTGRESQL
+          raise Unavailable unless profile && ProfileBinding.public_schema?(profile)
+
+          return profile
+        end
+        raise Unavailable unless credential.credential_type == "data_invariants.postgresql"
+
+        endpoint = ProfileBinding.legacy_endpoint(context, credential.id)
+        if profile
+          raise Unavailable unless ProfileBinding.public_schema?(profile) && endpoint.matches?(profile)
+          return profile
+        end
+
+        Syrus::Host::DatabaseProfiles::Profile.new(id: nil, label: "Data Invariants PostgreSQL #{credential.id}",
+          engine: "postgresql", **endpoint.to_h, default_schema: "public", search_path: [ "public" ],
+          tls_mode: "verify_full", credential_store_credential_id: credential.id, agentic_access_enabled: false,
+          allow_writes: false, created_at: nil, updated_at: nil)
       end
 
       private
-
-      def credential_tool(_actor) = "data_invariants"
 
       def driver_failure(error)
         return InvalidSql if PG::SyntaxError === error
@@ -26,41 +38,7 @@ module DataInvariants
 
       def placeholder(index) = "$#{index}"
       def schema_expression = "CURRENT_SCHEMA()"
-      def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
-
-      def with_client(timeout_ms)
-        host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
-        raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
-
-        revision = nil
-        capture_revision = lambda do |credential|
-          revision = credential.updated_at
-          nil
-        end
-        CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
-          credential_validator: capture_revision,
-          type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
-          tool_name: credential_tool(context), target: { host: host }) do |payload, metadata|
-          settings = metadata.fetch(:safe_metadata)
-          raise Unavailable unless settings.fetch("host") == host
-
-          login = JSON.parse(payload)
-          raise Unavailable unless %w[database username password].all? do |key|
-            String === login[key] && login[key].present? && !login[key].include?("\0")
-          end
-          database = login.fetch("database")
-          raise Unavailable unless /\A[a-zA-Z0-9_-]+\z/.match?(database)
-          port = Integer(settings.fetch("port", 5432))
-          raise Unavailable unless port.between?(1, 65_535)
-
-          PG.connect(host: host, port: port, dbname: database, user: login.fetch("username"),
-            password: login.fetch("password"), connect_timeout: [ 5, timeout_ms.fdiv(1000).ceil ].min, sslmode: "verify-full",
-            options: "-c client_encoding=UTF8 -c search_path=public") do |client|
-            client.set_notice_processor { |_| nil }
-            yield client, Source.new(source_fingerprint(host, port, database, login.fetch("username")), revision)
-          end
-        end
-      end
+      def clock_sql = CredentialStore::DatabaseConnections::InvariantSession::Postgresql::CLOCK
 
       # Preserve numeric and temporal cursor ordering without a catalog query.
       def result_types
@@ -78,7 +56,7 @@ module DataInvariants
       # automatic blocking flush and wait in short, cancellable intervals.
       def flush(client, budget, deadline)
         until client.flush
-          budget.wait_for_io(deadline) { |seconds| client.socket_io.wait_writable(seconds) }
+          budget.wait_for_io(deadline) { |seconds| client.wait_writable(seconds) }
         end
       end
 
@@ -110,12 +88,7 @@ module DataInvariants
         client.setnonblocking(true)
         budget.query(timeout_ms) do |ms|
           command(client, budget, timeout_ms, "SET statement_timeout = #{ms}")
-          command(client, budget, timeout_ms, <<~SQL)
-            SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
-                   pg_is_in_recovery() AS replica,
-                   EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch,
-                   pg_last_wal_replay_lsn() AS position
-          SQL
+          command(client, budget, timeout_ms, CredentialStore::DatabaseConnections::InvariantSession::Postgresql::OBSERVATION)
         end
       rescue PG::InsufficientPrivilege, PG::UndefinedFunction
         budget.query(timeout_ms) do |ms|

@@ -31,6 +31,7 @@ export type CredentialStoreCredential = {
   target_constraints: Record<string, unknown>
   allowed_surfaces: string[]
   allowed_tools: string[]
+  invariant_access?: string | null
   plugin_managed: boolean
   effective_typed_consumers: string[]
   explicit_wrapper_grants: string[]
@@ -82,6 +83,7 @@ export type CredentialStoreInput = {
   scope_type: CredentialStoreCredential["scope_type"]
   scope_id: number | null
   payload?: string
+  invariant_access?: string
   safe_metadata: Record<string, unknown>
   target_constraints: Record<string, unknown>
   allowed_surfaces: string[]

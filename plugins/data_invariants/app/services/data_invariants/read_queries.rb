@@ -4,7 +4,7 @@ module DataInvariants
     MAX_PAGE_SIZE = 50
     # Approved tool calls persist at most 64 KiB of JSON.
     MAX_RESULT_BYTES = 64.kilobytes
-    FAILURE_CODES = %w[administrator_unavailable cancelled cursor_busy database_unavailable disabled enqueue_failed
+    FAILURE_CODES = %w[administrator_unavailable cancelled connection_changed cursor_busy database_unavailable disabled enqueue_failed
       execution_failed interrupted invalid_query limit_exceeded missing_credentials plugin_disabled pool_pressure
       rate_limited rejected replica_pressure rule_disabled rule_invalid schema_drift source_unavailable target_busy
       target_pressure version_activated worker_timeout].freeze

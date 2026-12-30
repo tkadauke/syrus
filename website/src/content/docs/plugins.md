@@ -585,6 +585,7 @@ PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
 read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
 diagnostics are unavailable. Chat and workflow agents use `postgresql_read`
 with a separate `postgresql.read` grant and agent access enabled on the profile.
+PostgreSQL query results sent to agents omit the SQL statement.
 
 With Credential Store enabled, integrations can list, test and read saved
 MySQL and PostgreSQL connections even when DB Browser is disabled.
@@ -1336,8 +1337,23 @@ even when its credential is unavailable.
 
 Open **Data Invariants** beside **Monitors** at `/data_invariants`.
 Legacy Admin links redirect after authorization. Under **Database targets**,
-administrators can register a database by Credential Store ID. Connection
-managers can rename targets and set credentials before adding rules.
+administrators can register an external database. In the target or latest
+rule editor, choose an authorized MySQL or PostgreSQL connection by its saved
+ID. Check the label, database and PostgreSQL schema before saving. Operators
+with the target’s connections grant can select profiles with Data Invariants
+read access even when DB Browser is disabled. Only administrators see the
+management link when DB Browser is enabled. Syrus targets keep their dedicated reader.
+
+In chat, call `list_data_invariant_connections` with the target ID, then
+`bind_data_invariant_connection` with `target_id`, `connection_id` and
+`confirm: true`. For a replica pair pass a distinct `replica_connection_id`.
+After remapping, test a draft and republish. Saved tests require the original read connection.
+If the target has rules, replacing the connection requires edit, test, activate
+and cursor access. Confirm the reset (`confirm_reset: true` in chat) to stop
+all rules on that target. History remains available. Review and republish
+each rule after a bounded test to start fresh violation identities, then
+explicitly activate with a full cursor reset.
+
 Non-admin operators need credentials scoped to them for the `api` surface.
 The session API lives under `/api/v1/app/data_invariants`.
 
@@ -1351,8 +1367,7 @@ plan and warnings after saving. **Rules** shows immutable versions.
 Open the latest to edit it. Changing the schedule requires edit and
 activation access. For external targets, you also need access to the target’s
 credential through the app, even if an administrator published the rule.
-For MySQL, non-admin schedule editors need `mysql_db_browser_execute_query`
-when the credential restricts which tools can use it.
+Schedule editors need the same background read grant as the publisher.
 **Check history** has its own per-rule view permission.
 Each check reports its trigger, version, work, duration, truncation, deferrals
 and any failure code. Cursor values require cursor access.
@@ -1529,7 +1544,7 @@ Lower limits can stop a check sooner. PostgreSQL checks also enforce
 deadlines and poll for cancellation while waiting for a server response.
 A budget failure leaves the outcome unknown.
 
-Configure `replica_credential_id` before publishing to use a read replica.
+Bind the saved replica connection before publishing to use a read replica.
 Checks never fall back to the primary. When available, check details show
 replication position and lag. Set `max_lag_seconds` in `runtime_limits` to
 defer checks on excessive or unknown lag. PostgreSQL measures time since
@@ -1563,11 +1578,49 @@ to continue within the original bounds. Check details show the operation and
 source check IDs without exposing cursor values.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
-under **Admin → Plugins**. External targets reference a Credential Store ID.
+under **Admin → Plugins**. External targets reference a saved connection ID.
+On upgrade, run the [external target migration](https://github.com/tkadauke/syrus/blob/main/plugins/data_invariants/README.md#upgrade-external-targets)
+as an administrator with access to the original credentials. Review the dry run
+and map any ambiguous IDs explicitly. Unbound targets cannot run. The dedicated
+Syrus target needs no migration. To roll back an external binding, stop
+checks, preview rollback with the exact saved IDs, then apply it. The
+profiles and historical violations remain available. Restore the binding
+before resuming checks on this release.
+
+Use MySQL 8 with `max_execution_time` or PostgreSQL with a trusted server
+certificate. PostgreSQL readers need CONNECT to the database and USAGE on
+`public`. Review inherited privileges, including PUBLIC grants, and withhold
+schema creation and temporary table privileges. Test on representative rows
+before activation. Some MySQL clients cannot stream text results from
+prepared statements. An unavailable check leaves existing violations open.
+
 Use a dedicated login with SELECT access only to the required tables and
 no file or administrative privileges. MySQL reuses a MySQL DB Browser
-connection with a default database. PostgreSQL uses a
-`data_invariants.postgresql` credential and verifies the server certificate.
+connection with a default database. PostgreSQL requires verified TLS and only
+the public schema. For both engines, explicitly allow the host and grant
+`data_invariants` on the original caller’s surface. Activation and all queued
+checks also require `database.scheduled_read` on the `api` surface. Browser
+write and agent permissions do not grant this access. Disabling DB Browser
+leaves external checks running. A missing or revoked connection leaves the
+result unknown and blocks cursor advancement, episode resolution and Job filing.
+Rotating a password preserves progress. For a different database, reset identity
+and activate with a full cursor reset.
+
+In **Credential Store**, edit the credential for the saved connection and
+choose **Data Invariants access**. New browser connections start with access
+off. Choose **Preview only** to validate and preview rules. Choose
+**Background checks** to also activate and run them. Save changes.
+Background checks add the API surface to a restricted list and grant the shared
+`database.scheduled_read` permission. Choosing **Off** removes both invariant
+read permissions, including the shared scheduled grant. Review allowed
+surfaces separately if you also want to remove API access. The setting
+applies to every profile using that credential.
+
+For a legacy login without a saved profile, you can
+approve creation with `"create"` in the primary or replica mapping and keep
+the returned ID for rollback. Migrated PostgreSQL profiles use the
+existing `data_invariants.postgresql` credential, the public schema and full
+TLS verification. Migration grants no additional database or agent access.
 Use an administrator bearer token to list targets at
 `GET /api/v1/admin/data_invariants/targets` and rule settings at
 `GET /api/v1/admin/data_invariants/rules`. Neither endpoint exposes SQL or

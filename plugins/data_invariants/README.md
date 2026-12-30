@@ -1,5 +1,77 @@
 # Bundled Data Invariants rules
 
+## Verify shared readers locally
+
+Use an isolated runner with the project bundle, Rails test database, MySQL 8
+server, PostgreSQL server tools, native client libraries and OpenSSL. Run as
+an unprivileged user from the repository root. Set `MYSQL_BASE` to the MySQL
+prefix containing `sbin/mysqld` and `PG_BIN` to the directory containing
+`initdb` if they differ from `/usr` and `pg_config --bindir`.
+
+```sh
+RAILS_ENV=test bin/rails db:test:prepare
+plugins/mysql_db_browser/spec/native-smoke plugins/data_invariants/spec/native_connections.rb
+bin/test-e2e --project=data_invariants
+```
+
+The first test command is the database CI step. It starts temporary loopback
+servers on ports 33316 and 55439 and removes their data on exit. Keep those
+ports free. The temporary MySQL root account has an empty password. Never
+supply existing server credentials. The fixture owner creates and repairs
+rows. Each invariant reader has SELECT on its fixture tables. The Job sink
+returns a test record without starting a Workflow.
+
+The browser test uses a separate seeded app and a reserved `.invalid` host.
+Its scoped user can submit a draft for validation. The native request tests
+exercise successful reads with the same grant. The ordinary RSpec shards
+check the bridge default, release manifests, schema coverage and removal of
+pack providers. To repeat those checks locally, run
+`bundle exec rspec spec/architecture/invariant_coverage_spec.rb plugins/data_invariants/spec/{release_coverage,plugin_packs,monitor_bridge}_spec.rb`.
+
+## Upgrade external targets
+
+Run the schema migrations and retire workers using the previous code before
+binding targets. With Credential Store and Data Invariants enabled, use
+`bin/rails console` as an administrator authorized for the original credentials.
+The dedicated Syrus reader is excluded. No rule is activated by the upgrade.
+
+```ruby
+migration = DataInvariants::ProfileMigration.new(user: Syrus::Host::Users.find(ADMIN_ID))
+migration.call                         # Dry run
+migration.call(apply: true)            # Bind unique matches
+mapping = { TARGET_ID => [CONNECTION_ID] }
+migration.call(mappings: mapping)      # Preview one explicit selection
+migration.call(mappings: mapping, apply: true)
+```
+
+Keep the returned IDs for rollback. For a replica, supply both IDs in primary,
+replica order. Each pair commits together. Repeating the command checks existing
+bindings without retargeting them. Dry runs can produce credential access audit
+events but change no targets or profiles. A preview reads targets in batches.
+Applying the migration rechecks access and candidates under lock for each target.
+
+- For `ambiguous`, compare the saved profiles for that credential and supply
+  an explicit mapping. For `missing` or `unavailable`, restore the matching
+  connection or use an administrator already in scope. Never broaden a grant
+  to run the migration.
+- For an eligible PostgreSQL login with no saved profile, `create` means
+  the migration will save only connection metadata and the original credential
+  reference. It uses verified TLS and the public schema, with writes and agent
+  access off. The browser's own tool permissions remain separate.
+  To approve creation explicitly, use `{ TARGET_ID => ["create"] }` or mix
+  a selected ID with creation, as in `{ TARGET_ID => [PRIMARY_ID, "create"] }`.
+  Creation fails if a matching profile already exists. Use the returned numeric
+  IDs for subsequent checks and rollback.
+- For `reset_required`, review the changed source before explicitly selecting
+  its connection. Publish a new version with identity reset and activate with
+  a full cursor reset. No historical version or violation is rewritten.
+
+To undo a binding, preview `migration.call(mappings: mapping, rollback: true)`,
+then add `apply: true`. Rollback checks the exact IDs, clears only the bindings
+and leaves shared profiles intact for reuse. Unbound targets cannot execute
+on this release. For a code rollback, stop the new workers first. The previous
+credential references remain available even after reverting the schema migration.
+
 ## Operator walkthrough
 
 Follow [local registration](docs/syrus_docs/data_invariants.md#register-the-local-database-after-deployment)

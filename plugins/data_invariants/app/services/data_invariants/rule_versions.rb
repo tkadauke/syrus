@@ -34,6 +34,7 @@ module DataInvariants
     # A pack samples all its candidates before opening one write transaction.
     def prepare!(reset:, confirm_same_identity: false, pack: nil)
       previous = check_current!(@rule)
+      reset = true if @rule.connection_changed?
       evaluation = @definition.evaluation
       prior = previous&.evaluation
       query_changed = previous && (previous.sql != @definition.sql || prior["parameters"] != evaluation["parameters"])
@@ -65,6 +66,8 @@ module DataInvariants
       snapshot["author_chat_id"] = @context.chat_session.id if @context.chat?
       snapshot["pack"] = pack if pack
       -> { persist!(database, source, number, snapshot) }
+    rescue Database::SourceChanged
+      raise Stale
     end
 
     private
@@ -79,6 +82,7 @@ module DataInvariants
         locked.save! if locked.new_record?
         version = locked.versions.build(number: number, sql: @definition.sql, evaluation: snapshot)
         version.save!(context: :publication)
+        locked.invalid_reason = nil if locked.connection_changed?
         locked.update!(@rule.attributes.slice(*Rule::VERSION_SETTINGS)) unless locked.active_version_id
         version
       end

@@ -12,6 +12,7 @@ de:
       invalid_cursor_operation: "Wähle eine gültige Cursor-Aktion und eine passende Prüfung für diese Regelversion."
       invalid_activation: "Prüfe Version, Cursor und Datenbankverbindung. Die Aktivierung erfordert einen erfolgreichen begrenzten Test."
       recovery:
+        connection_changed: "Die Verbindung hat sich geändert. Öffne die neueste Version, teste und veröffentliche sie erneut und aktiviere sie mit vollständigem Zurücksetzen."
         schema_drift: "Prüfe Tabelle, Spalten und Schlüsseltypen. Stelle das Schema wieder her oder veröffentliche eine korrigierte Version. Teste und aktiviere sie."
         missing_credentials: "Stelle die Zugangsdaten wieder her. Teste und aktiviere dann die Regel."
         invalid_query: "Korrigiere das SQL und veröffentliche eine neue Version. Teste und aktiviere sie."

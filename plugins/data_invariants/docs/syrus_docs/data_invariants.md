@@ -43,7 +43,7 @@ raw cursor bounds, row identities and database messages.
 Use numeric IDs. Every action requires `target_id`. For an existing rule,
 include its `rule_id` on that target. Supply `version_id` for a saved test,
 activation, disable, manual run or cursor reset. Names cannot select records.
-All actions except tests require `confirm: true`. Approval applies to one
+All mutations require `confirm: true`. Approval applies to one
 exact invocation.
 Approval details show the cursor operation and `confirm_same_identity` when
 supplied. They omit SQL and bind values.
@@ -55,11 +55,13 @@ for editing, testing, activation, running checks and changing cursors.
 Except when disabling a rule or filing a Job, the credential must be in scope for the
 operator and permit chat access. Operators with activation access can stop
 checks even if the credential is missing or restricted to another surface.
-These tools cannot change connections, credentials or grants. Coworkers and
+Binding a connection does not change its credentials or grants. Coworkers and
 workflow agents cannot use these actions.
 
 | Tool | Required actions and inputs |
 | --- | --- |
+| `list_data_invariant_connections` | Requires the target’s connections grant. Lists authorized saved profiles for its engine. Pass `next_before_id` as `before_id` for another page. Chat requires agent access on the profile. |
+| `bind_data_invariant_connection` | Pass the numeric `connection_id` and, for a replica pair, `replica_connection_id`. If `reset_required`, explain the impact on every rule and obtain explicit confirmation before sending `confirm_reset: true`. |
 | `test_data_invariant_rule` | Test a saved version or pass a `draft` for a bounded read-only test. |
 | `create_data_invariant_rule` | Edit and test. Pass `name` and `draft` to save an inactive first version. |
 | `update_data_invariant_rule` | Edit and test. Pass the latest `expected_number` and a complete `draft`. For changed SQL or binds, set `confirm_same_identity` only after checking that the keys still identify the same violations. |
@@ -84,9 +86,22 @@ session under `/api/v1/app/data_invariants`. The administrator APIs above
 retain their existing authentication.
 
 - **Database targets** lists targets for visible rules and explicit target
-  grants. Administrators can add an external target using a Credential Store
-  ID. Connection managers can rename their target or change its credential
-  before it has rules. Passwords and saved credential IDs are never shown.
+  grants. Administrators can register an external target. In the target or
+  latest rule editor, operators with the target’s **connections** grant can
+  select saved profiles by ID. Check the label, engine, database and PostgreSQL
+  schema. Leave the selection blank to rename only. The picker requires
+  Data Invariants read access and works with DB Browser disabled. Only admins
+  see the management link when DB Browser is enabled. Never enter login details.
+- To replace an unavailable connection, select a new profile of the same
+  engine. For a replica pair, choose distinct primary and replica IDs.
+  After remapping, test a draft until you republish. Saved tests require
+  the original read connection. If the target has rules,
+  you also need edit, test, activate and cursor permissions. Confirming stops
+  every rule on the target. History stays available. Open each latest version,
+  review its SQL, then publish after a bounded test to start fresh violation
+  identities. Explicitly activate with **Reset and scan all rows**. In chat,
+  use `update_data_invariant_rule` followed by `enable_data_invariant_rule`
+  with `operation: "full_reset"`. Syrus targets have no picker.
 - Open a target to test a read-only SELECT. Enter comma-separated identity
   columns. Use JSON for keyset pagination and the incremental cursor, or
   `null` to omit either. For example, use `{"columns":["id"],"page_size":50}`
@@ -106,7 +121,7 @@ retain their existing authentication.
   rule view access. Changing the schedule requires edit and activation access.
   For external targets, the credential must also allow the person changing
   the schedule to use it through the app, even if an administrator published the rule.
-  For MySQL, allowing only `mysql_db_browser_admin` prevents non-admin schedule changes.
+  Schedule editors also need the background read grant described below.
 - **Check history** requires separate check view access per rule. Open a
   check to see its trigger, version, bounds, work, timing, deferrals and
   failure code. Cursor permission reveals bound values. An incomplete check
@@ -116,9 +131,28 @@ Non-admin operators use separate target grants for edit, activation, test,
 run, cursor operations and connection management. Activation also requires
 test access, and reset or rewind requires cursor access. The publisher must
 retain run access for scheduled checks. App actions by non-admin users
-require a credential available to that user on the `api` surface. For MySQL
-it must also allow `mysql_db_browser_execute_query`. Admin-only credentials
-stay unavailable to those users. Workers recheck the original user's access.
+require a credential available to that user on the `api` surface.
+Workers recheck the original user's access.
+
+In **Credential Store**, edit the credential for the saved connection and
+choose **Data Invariants access**. New browser connections start with access
+off. Choose **Preview only** to validate and preview rules. Choose
+**Background checks** to also activate and run them. Save changes.
+Background checks add the API surface to a restricted list and grant the shared
+`database.scheduled_read` permission. Choosing **Off** removes both invariant
+read permissions, including the shared scheduled grant. Review allowed
+surfaces separately if you also want to remove API access. The setting
+applies to every profile using that credential.
+
+For external MySQL and PostgreSQL connections, explicitly grant the credential
+the target host and the `data_invariants` tool on the initiating surface.
+Activation and background execution also require `database.scheduled_read`
+on the `api` surface. This includes manual checks, retries, resumes and
+reconciliation. Browser write access and agent access grant neither permission.
+Turning off DB Browser leaves checks available. Revoking the credential or
+removing the profile blocks further checks and Job filing. Incomplete checks
+remain unknown and cannot advance the cursor or resolve an episode.
+Password rotation takes effect on the next lease and preserves the cursor.
 
 Open a rule to see the active and latest saved versions.
 A new rule is a draft. Publishing an edit leaves an enabled rule on its active
@@ -226,8 +260,8 @@ session setup and replica observation. If the server stops responding, the
 worker closes the connection at the earlier of the read and check deadlines.
 A blocked MySQL call may take until its socket timeout to return.
 
-To prefer a read replica, configure `replica_credential_id` on the target
-before publishing. Publication, tests and checks use that credential.
+To prefer a read replica, bind its saved connection alongside the primary
+before publishing. Publication, tests and checks use the replica.
 An unavailable replica never redirects work to the primary. Changing the
 source requires a new version and identity reset. PostgreSQL reports the
 replay position and age of the last replayed transaction when available.
@@ -291,6 +325,18 @@ columns are included. Nulls remain null and every other value becomes
 A waiver or acceptance of legacy data requires a reason. Further detections
 still count and preserve that decision. Only verified absence ends the episode.
 If the same violation returns, a new episode starts without the earlier waiver or acceptance.
+
+## Upgrade external targets
+
+Have an administrator run the external target migration in the plugin README.
+The dry run reports target IDs and connection IDs. Ambiguous matches need
+an explicit selection. For a legacy PostgreSQL login with no saved profile,
+use `"create"` in its mapping slot to approve profile creation. Keep the
+returned numeric ID for rollback. A missing, deleted or mismatched reader
+connection blocks reads.
+Migration keeps the original credential scope and does not enable agent access.
+If the database source changed, reset identity and activate the new version
+with a full cursor reset. Equivalent mappings preserve existing history and cursors.
 
 ## Register the local database after deployment
 
@@ -384,9 +430,8 @@ of failure history written by upgraded workers to cover the full lookback.
 ## Definitions
 
 Choose the adapter explicitly. Use `syrus` for the local MySQL primary with the
-instance reader described above. For `mysql` or `postgresql`, reference an active Credential Store
-record by numeric ID. Keep connection strings, usernames and passwords in
-Credential Store. Never put secrets in SQL or names.
+instance reader described above. For `mysql` or `postgresql`, enter the numeric ID
+of a saved connection. Keep passwords in Credential Store. Never put secrets in SQL or names.
 
 Save a version before activating a draft. Each publication records the exact SQL, adapter,
 typed parameters, output columns, consistency, pagination, cursor and limits.
@@ -626,19 +671,35 @@ PostgreSQL PUBLIC privileges. Only use trusted schemas, views, types and
 functions. Read-only transactions cannot prevent every external side effect
 of server extensions or stored code.
 
-- For MySQL, enable MySQL DB Browser. Configure a connection with a default
-  database and a Credential Store password. Reference its credential ID,
-  not the browser connection ID. The connection must be unique for that
-  credential. Use a server supporting `max_execution_time`. The browser's
+- For external MySQL, use DB Browser to configure a connection with a default
+  database and a Credential Store password. Reference its saved connection ID. Use a server supporting `max_execution_time`. The browser's
   write option never enables writes for invariants. For chat, enable agent
-  access on the connection and permit `mysql_db_browser_execute_query` on the credential.
-- For PostgreSQL, use credential type `data_invariants.postgresql`. Set
+  access on the connection and grant `data_invariants` on the credential for the host and chat surface.
+- For a saved DB Browser PostgreSQL connection, use verified TLS and only
+  the public schema. The credential must explicitly allow the connection host,
+  the `data_invariants` tool and the intended surface if surfaces are restricted.
+  Browser permissions alone do not grant access. Chat also requires agent access.
+- For existing PostgreSQL targets, the upgrade binds a saved connection
+  to the original `data_invariants.postgresql` credential. The profile must
+  match the original endpoint and use only the public schema. Set
   safe metadata `host` and optionally `port` (default 5432). Restrict
   `allowed_hosts` to that host. Store a JSON object with string fields
   `database`, `username` and `password` in the encrypted payload.
   Use a database name containing letters, digits, underscores or hyphens.
   Allow the `data_invariants` tool for the surfaces you use, `admin`, `api` or `chat`. Configure a trusted libpq root certificate for full TLS hostname
   verification. Schema inspection uses the public schema.
+
+Use MySQL 8 with server-side statement timeouts or PostgreSQL with verified
+TLS. MariaDB and SQLite are outside the external target test matrix. For
+PostgreSQL, allow CONNECT to the selected database and USAGE on `public`.
+Grant SELECT only on the required objects. Keep CREATE and TEMPORARY out
+of the reader's effective grants. The local Syrus registration stays separate
+and takes no external connection ID.
+
+Test each rule on representative rows before activation. Some MySQL client
+libraries cannot stream variable-length results from prepared statements.
+If a rule with text evidence reports an unavailable result, try a bounded
+preview with integer IDs alone. An unavailable result cannot prove resolution.
 
 The adapters accept one SELECT,
 including SELECT-based CTEs, with positional `?` parameters. Use binds for

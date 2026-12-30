@@ -17,6 +17,9 @@ For either engine, if a password is saved, enter a password again before
 changing the host or port. This also applies to legacy MySQL passwords.
 Choose the narrowest credential scope. Enable agent access only when needed.
 
+Select the number beside **Connection ID** in the list or **Edit** dialog to
+copy it for use in Data Invariants. Copying the ID grants no database access.
+
 The upgrade keeps MySQL bookmarks, including `connection_id`, `database`,
 `table` and `tab`. Open an existing bookmark and test the saved connection.
 You can move an inline password to Credential Store by entering it again
@@ -48,6 +51,7 @@ JSON scalars for positional parameters such as `$1::integer`. A JSON `null`
 binds SQL NULL without shifting subsequent parameters. The admin SQL
 endpoint accepts the same fields under `mysql_query`. Use binds for sensitive
 values because the audit records statement text.
+PostgreSQL query results sent to agents omit the SQL statement.
 
 Every PostgreSQL read runs in a database-enforced read-only transaction.
 Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,

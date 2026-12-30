@@ -33,6 +33,7 @@ module DataInvariants
     def activate!(version_id:, operation:, from_check_id: nil)
       version = RuleVersion.find_by(rule_id: @rule.id, id: version_id) || raise(Invalid)
       raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
+      raise Invalid if @rule.connection_changed?
       raise Invalid unless version.pack_available?
       @original = @rule.attributes
       target = @rule.target
@@ -45,7 +46,7 @@ module DataInvariants
       # Re-test the immutable candidate without holding a lock over remote I/O.
       database = target.database(context: @context)
       test = RuleTest.new(-> { false })
-      @report = test.call(@rule, @context, RuleDefinition.published_options(version))
+      @report = test.call(@rule, @context, RuleDefinition.published_options(version), saved_version: version)
       reject!(version, report[:status]) unless report[:status] == :ok
       source = test.source
       reject!(version, :invalid_schema) unless source.fingerprint == config["source_fingerprint"]

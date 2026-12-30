@@ -71,6 +71,7 @@ module DataInvariants
         "policy" => rule.attributes.slice("severity", "interval_seconds").merge("job_policy" => rule.job_mode),
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
+      @evaluation["connection_id"] = rule.target.read_connection_id if rule.target.read_connection_id
       @binds = build_binds(@evaluation.fetch("parameters"))
       tokens = []
       Database::Statement.compile(@sql, binds, tokens: tokens) { "?" }

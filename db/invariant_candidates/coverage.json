@@ -1489,12 +1489,17 @@
       "plugin_migrations": [
         "plugins/data_invariants/db/migrate/20261228194418_create_data_invariants_records.rb",
         "plugins/data_invariants/db/migrate/20261228212806_create_data_invariants_checks.rb",
-        "plugins/data_invariants/db/migrate/20261229002235_add_runtime_controls_to_data_invariants.rb"
+        "plugins/data_invariants/db/migrate/20261229002235_add_runtime_controls_to_data_invariants.rb",
+        "plugins/data_invariants/db/migrate/20261229174216_bind_data_invariants_targets_to_profiles.rb"
       ],
       "classification": "structural",
       "rules": {
+        "data_invariants_targets_binding_connection_id": {"family": "binding","key": "connection_id","sources": ["Data Invariants saved database profiles"],"adapters": ["mysql","sqlite"]},
+        "data_invariants_targets_binding_repli_bfe170853e88": {"family": "binding","key": "replica_connection_id","sources": ["Data Invariants saved database profiles"],"adapters": ["mysql","sqlite"]},
         "data_invariants_targets_check_data_in_5f8250d818eb": {"family": "check","key": "data_invariants_target_connection","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "data_invariants_targets_domain_adapter": {"family": "domain","key": "adapter","sources": ["DataInvariants::Target.inclusion"],"adapters": ["mysql","sqlite"]},
+        "data_invariants_targets_orphan_connection_id": {"family": "orphan","key": "connection_id","sources": ["Data Invariants saved database profiles"],"adapters": ["mysql","sqlite"]},
+        "data_invariants_targets_orphan_replic_c478514f7202": {"family": "orphan","key": "replica_connection_id","sources": ["Data Invariants saved database profiles"],"adapters": ["mysql","sqlite"]},
         "data_invariants_targets_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "data_invariants_targets_unique_index__085e83a3732b": {"family": "unique","key": "index_data_invariants_targets_on_name","sources": ["DataInvariants::Target.uniqueness","db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },

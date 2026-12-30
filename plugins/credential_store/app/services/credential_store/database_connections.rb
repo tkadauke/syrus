@@ -39,6 +39,11 @@ module CredentialStore
       run: [ Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT, Syrus::Host::AgentRole::COWORKER ].freeze
     }.freeze
 
+    def self.grant_denial(credential, consumer, host)
+      return "database consumer not granted" unless credential.allowed_tools.include?(consumer)
+      "database host not granted" unless Array(credential.target_constraints["allowed_hosts"]).include?(host)
+    end
+
     def initialize(request)
       @context = request.caller_context
       @consumer = request.consumer
@@ -52,6 +57,47 @@ module CredentialStore
     def find(id)
       profile = resolve(id)
       summary(profile) if profile
+    end
+
+    def invariant_access(id, background: false)
+      raise Unavailable unless consumer == "data_invariants" && context&.user && !restricted?
+
+      InvariantAccess.new(context, @profiles, id, background)
+    end
+
+    # Discovery uses the same read grant as execution, even when the
+    # caller can administer or browse other connections.
+    def invariant_choices
+      return [] unless consumer == "data_invariants" && context&.user && !restricted?
+
+      InvariantAccess.new(context, @profiles, nil, false).choices.map do |profile|
+        profile.to_h.slice(:id, :label, :engine, :default_database, :default_schema)
+      end
+    end
+
+    # Binding and migration can inspect existing browser grants without
+    # granting permission to execute an invariant.
+    def invariant_profile(id, lock: false)
+      invariant_profiles([ id ], lock:).first
+    end
+
+    def invariant_profiles(ids, lock: false)
+      return [] unless consumer == "data_invariants" && CredentialStore.enabled? && context&.user && !restricted?
+      return [] unless ids.is_a?(Array) && ids.all? { |id| id.is_a?(Integer) && id.positive? }
+      interactive = context.role.nil? && (context.surface == :api || (context.surface == :admin && context.user.admin?))
+      return [] unless interactive || (context.chat? && AGENT_ROLES.fetch(:chat).include?(context.role))
+
+      profiles = @profiles.call(ids, lock:)
+      credentials = Credential.where(id: profiles.filter_map(&:credential_store_credential_id)).index_by(&:id)
+      visibility = {}
+      profiles.select do |profile|
+        credential = credentials[profile.credential_store_credential_id]
+        next unless credential && profile.default_database.present? && ENGINES[profile.engine]&.valid?(profile)
+        next if context.chat? && !profile.agentic_access_enabled
+
+        invariant_broker(profile, credential).permits?(credential, visibility:) ||
+          broker(profile).permits?(credential, visibility:)
+      end
     end
 
     # Preserve the browser's setup hint only after all scope checks pass.
@@ -241,15 +287,24 @@ module CredentialStore
       profile.allow_writes && !restricted? && consumer.in?([ Mysql::ADMIN, Mysql::QUERY ])
     end
 
+    def invariant_broker(profile, credential)
+      return broker(profile) if profile.engine == "postgresql" && credential.credential_type == Postgresql::TYPE
+
+      type, tool = {
+        "mysql" => [ Mysql::TYPE, context.surface == :admin ? Mysql::ADMIN : Mysql::QUERY ],
+        "postgresql" => [ "data_invariants.postgresql", consumer ]
+      }.fetch(profile.engine)
+      Broker.new(context:, credential_ref: profile.credential_store_credential_id, type:,
+        purpose: "Read Data Invariants target", tool_name: tool, target: { host: profile.host },
+        expires_in: Broker::DEFAULT_LEASE_TTL, credential_validator: nil, attempt_metadata: {})
+    end
+
     def broker(profile)
       Broker.new(context:, credential_ref: profile.credential_store_credential_id,
         type: ENGINES.fetch(profile.engine)::TYPE, purpose: "database session", tool_name: consumer,
         target: { host: profile.host }, expires_in: Broker::DEFAULT_LEASE_TTL,
         attempt_metadata: { profile_id: profile.id, engine: profile.engine },
-        credential_validator: lambda do |credential|
-          next "database consumer not granted" unless credential.allowed_tools.include?(consumer)
-          next "database host not granted" unless Array(credential.target_constraints["allowed_hosts"]).include?(profile.host)
-        end)
+        credential_validator: ->(credential) { self.class.grant_denial(credential, consumer, profile.host) })
     end
 
     def record_denial(id)

@@ -12,7 +12,12 @@ RSpec.describe DataInvariants::Database do
       target_constraints: { allowed_hosts: [ "reports.example.org" ] }, allowed_tools: [ "data_invariants" ],
       payload: { database: "reports", username: "reader", password: "private-login" }.to_json)
   end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  let(:profile) do
+    DatabaseProfile.create!(label: "Reports", engine: "postgresql", host: "reports.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id, connection_id: profile.id) }
   let(:database) { target.database(context: context) }
   let(:bind) { described_class::Bind.new(type: :integer, value: 42) }
   let(:audits) { [] }
@@ -333,8 +338,29 @@ RSpec.describe DataInvariants::Database do
       Syrus::Host::MysqlConnection.new(label: "Reporting", host: "reports.example.org", port: 3306,
         username: "reader", default_database: "reports", allow_writes: true).tap(&:save!)
     end
-    let(:credential) { MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user) }
-    let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
+    let(:credential) do
+      MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user).tap do |record|
+        record.update!(allowed_surfaces: %w[admin api chat],
+          allowed_tools: record.allowed_tools + %w[data_invariants database.scheduled_read])
+      end
+    end
+    let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id, connection_id: connection.id) }
+  end
+
+  describe "verified MySQL invariant reads" do
+    include_context "MySQL target"
+
+    [ nil, 1 ].each do |status|
+      it "refuses to connect when the native TLS setter returns #{status.inspect}" do
+        PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+        connection.update!(tls_mode: "verify_full")
+        stub_const("Mysql2::Client::SSL_MODE_VERIFY_IDENTITY", 5)
+        expect_any_instance_of(Mysql2::Client).to receive(:ssl_mode=).with(5).and_return(status)
+        expect_any_instance_of(Mysql2::Client).not_to receive(:connect)
+
+        expect { database.server_time }.to raise_error(described_class::Unavailable)
+      end
+    end
   end
 
   describe "publishing against a mutable MySQL connection" do
@@ -354,7 +380,7 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:each).and_yield({ "id" => 1 })
     end
 
-    it "uses only caller-scoped API credentials and the query tool for app tests" do
+    it "uses only caller-scoped API credentials and the invariant grant for app tests" do
       operator = Factories.user(admin: false)
       app = DataInvariants::AppAccess.new(operator)
       target.action_grants.create!(user_id: operator.id, action: "test")
@@ -364,7 +390,7 @@ RSpec.describe DataInvariants::Database do
       credential.update!(scope_id: operator.id, allowed_tools: [ "mysql_db_browser_admin" ])
       expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
       expect(Mysql2::Client).not_to have_received(:new)
-      credential.update!(allowed_tools: [ "mysql_db_browser_execute_query" ])
+      credential.update!(allowed_tools: [ "data_invariants" ])
       expect(DataInvariants::RuleTest.call(**args)[:status]).to eq(:ok)
       expect(Mysql2::Client).to have_received(:new).once
     end
@@ -378,7 +404,7 @@ RSpec.describe DataInvariants::Database do
       credential.update!(allowed_tools: [ "mysql_db_browser_admin" ])
       expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
       expect(Mysql2::Client).not_to have_received(:new)
-      credential.update!(allowed_tools: [ "mysql_db_browser_execute_query" ])
+      credential.update!(allowed_tools: [ "data_invariants" ])
       expect(DataInvariants::RuleTest.call(**args)[:status]).to eq(:ok)
       expect(Mysql2::Client).to have_received(:new).once
     end
@@ -394,9 +420,85 @@ RSpec.describe DataInvariants::Database do
       credential.update!(allowed_tools: [ "mysql_db_browser_admin" ])
       expect(&activate).to raise_error(DataInvariants::RuleActivation::Invalid)
       expect(rule.reload.state).to eq("draft")
-      credential.update!(allowed_tools: %w[mysql_db_browser_admin mysql_db_browser_execute_query])
+      credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
       activate.call
       expect(rule.reload).to be_enabled
+    end
+
+    def activate
+      version = DataInvariants::RuleVersions.publish!(**options)
+      DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
+      rule.reload
+    end
+
+    def scan_client
+      statement = instance_double(Mysql2::Statement, execute: result, close: nil)
+      client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
+      allow(client).to receive(:query).with(/SELECT UNIX_TIMESTAMP/).and_return([ { "epoch" => 123456 } ])
+      client
+    end
+
+    it "runs with the browser disabled and leases the rotated password under the API grant" do
+      activate
+      check = DataInvariants::Scheduler.due!(rule)
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: false)
+      credential.update!(payload: "rotated-password")
+      client = scan_client
+      expect(Mysql2::Client).to receive(:new).with(hash_including(password: "rotated-password")).and_return(client)
+      DataInvariants::CheckJob.perform_now(check.id)
+      expect(check.reload.outcome).to eq("violations")
+      expect(client).to have_received(:query).with("START TRANSACTION READ ONLY")
+      expect(client).to have_received(:close)
+      lease = credential.access_events.where(action: "lease").last
+      expect(lease).to have_attributes(surface: "api", tool_name: "database.scheduled_read", user_id: user.id)
+      expect(lease.metadata).to include("profile_id" => connection.id, "target_id" => target.id, "operation" => "scan")
+      expect(lease.metadata.to_json).not_to include("rotated-password", "SELECT")
+    end
+
+    it "never substitutes browser, agent or unrestricted grants for an explicit background grant" do
+      connection.update!(agentic_access_enabled: true)
+      activate
+      [ %w[data_invariants mysql_db_browser_admin mysql_db_browser_execute_query], [] ].each do |tools|
+        check = DataInvariants::Scheduler.manual!(rule, user:)
+        credential.update!(allowed_tools: tools)
+        expect { DataInvariants::CheckJob.perform_now(check.id) }.not_to change(credential.access_events.where(action: "lease"), :count)
+        expect(check.reload).to have_attributes(outcome: "unknown", pages_completed: 0, cursor_upper: nil)
+      end
+    end
+
+    it "discards a page when the profile changes during a read and leaves the original episode open" do
+      activate
+      client = scan_client
+      allow(Mysql2::Client).to receive(:new).and_return(client)
+      first = DataInvariants::Scheduler.manual!(rule, user:)
+      DataInvariants::CheckJob.perform_now(first.id)
+      episode = rule.violations.sole
+      second = DataInvariants::Scheduler.manual!(rule, user:)
+      allow(result).to receive(:each) do |&block|
+        block.call("id" => 2)
+        connection.update!(default_database: "other")
+      end
+      DataInvariants::CheckJob.perform_now(second.id)
+      expect(second.reload).to have_attributes(outcome: "unknown", pages_completed: 0, page_checkpoint: nil)
+      expect(second.occurrences).to be_empty
+      expect(episode.reload.resolved_at).to be_nil
+      expect(rule.violations.count).to eq(1)
+      expect(rule.reload.pending_filing_check_id).to be_nil
+      expect(client).to have_received(:close).twice
+    end
+
+    it "refuses queued reconciliation and deferred filing after deletion, even with an equivalent replacement" do
+      activate
+      queued = rule.checks.create!(target:, rule_version: rule.active_version, user_id: user.id,
+        trigger_kind: "reconciliation", scheduled_at: Time.current)
+      connection.dup.save!
+      connection.destroy!
+      expect(Mysql2::Client).not_to receive(:new)
+      DataInvariants::CheckJob.perform_now(queued.id)
+      expect(queued.reload).to have_attributes(outcome: "unknown", pages_completed: 0)
+      filing = DataInvariants::JobFiling.new(rule, context)
+      expect(DataInvariants::Filing).not_to receive(:refresh!)
+      filing.automatic
     end
 
     it "checks the published version with its brokered login, clock and read-only snapshot" do
@@ -419,7 +521,10 @@ RSpec.describe DataInvariants::Database do
     it "uses the configured replica for publication and checks and retains only numeric replication metadata" do
       primary = CredentialStore::Credential.create!(name: "Primary", credential_type: "database",
         scope_type: "instance", created_by: user, payload: "private primary")
-      target.update!(credential_id: primary.id, replica_credential_id: credential.id)
+      primary_profile = connection.dup
+      primary_profile.update!(credential_store_credential_id: primary.id)
+      target.update!(credential_id: primary.id, connection_id: primary_profile.id,
+        replica_credential_id: credential.id, replica_connection_id: connection.id)
       version = DataInvariants::RuleVersions.publish!(**options)
       expect(version.evaluation["credential_id"]).to eq(credential.id)
       DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
@@ -436,6 +541,28 @@ RSpec.describe DataInvariants::Database do
       expect(check.reload.observations).to eq("available" => true, "replica" => true, "lag_seconds" => 4, "position" => "123")
       expect(check.runtime_usage).to include("statements" => 3)
       expect(audits.to_json).not_to include("private")
+    end
+
+    it "preserves identity through an equivalent explicit mapping and fences a changed endpoint" do
+      original = DataInvariants::RuleVersions.publish!(**options)
+      replacement = connection.dup
+      replacement.save!
+      target.update_columns(connection_id: nil)
+      migration = DataInvariants::ProfileMigration.new(user:)
+      migration.call(apply: true, mappings: { target.id => [ replacement.id ] })
+      second = DataInvariants::RuleVersions.publish!(**options.merge(expected_number: 1))
+      expect(second.evaluation["connection_id"]).to eq(replacement.id)
+      expect(second.evaluation.values_at("source_fingerprint", "identity_generation"))
+        .to eq(original.evaluation.values_at("source_fingerprint", "identity_generation"))
+      target.update_columns(connection_id: nil)
+      connection.destroy!
+      replacement.update!(default_database: "another")
+      expect(migration.call(apply: true).sole[:status]).to eq("reset_required")
+      expect(target.reload.connection_id).to be_nil
+      expect(migration.call(apply: true, mappings: { target.id => [ replacement.id ] }).sole[:reset_required]).to be(true)
+      edit = options.merge(expected_number: 2)
+      expect { DataInvariants::RuleVersions.publish!(**edit) }.to raise_error(DataInvariants::RuleVersions::ResetRequired)
+      expect(DataInvariants::RuleVersions.reset_identity!(**edit).evaluation["identity_generation"]).to eq(3)
     end
 
     it "requires a reset when the same credential points at another database" do
@@ -547,16 +674,16 @@ RSpec.describe DataInvariants::Database do
       expect(client).to have_received(:close)
     end
 
-    def prepare(sql, *params, rows:)
+    def prepare(sql, *params, rows:, stream: true)
       allow(client).to receive(:close)
       expect(client).to receive(:query).with("ROLLBACK")
       allow(statement).to receive(:close)
       expect(client).to receive(:prepare).with(sql).ordered.and_return(statement)
-      expect(statement).to receive(:execute).with(*params, hash_including(stream: true, cache_rows: false)).and_return(rows)
+      expect(statement).to receive(:execute).with(*params, hash_including(stream: stream, cache_rows: !stream)).and_return(rows)
     end
 
     it "uses a read-only transaction even on a write-enabled connection and closes on early exit" do
-      prepare("EXPLAIN SELECT ?", 42, rows: [ { "plan" => "private" }, {} ])
+      prepare("EXPLAIN SELECT ?", 42, stream: false, rows: [ { "plan" => "private" }, {} ])
       database.explain("SELECT ?", binds: [ bind ]) { break }
       expect(audits.sole).to include("rows" => 1, "outcome" => "interrupted")
     end

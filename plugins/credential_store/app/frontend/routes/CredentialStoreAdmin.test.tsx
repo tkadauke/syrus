@@ -164,6 +164,39 @@ describe("CredentialStoreAdmin", () => {
     expect(requestCredential(fetchSpy, "/api/v1/app/credential_store/credentials", "POST").allowed_tools).toEqual([])
   })
 
+  it.each(["mysql_db_browser.connection", "credential_store.postgresql_connection"])("opts %s into checks without editing managed tools", async (type) => {
+    const record = credential({
+      credential_type: type,
+      plugin_managed: true,
+      invariant_access: "off",
+      allowed_tools: ["browser.read"],
+      allowed_surfaces: ["admin"]
+    })
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockImplementation((_input, init) =>
+        Promise.resolve(jsonResponse(init?.method === "PATCH" ? { credential: record } : payload({ credentials: [record] })))
+      )
+    renderRoute(<CredentialStoreAdmin />)
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+    const dialog = within(screen.getByRole("dialog", { name: "Edit credential" }))
+    const access = dialog.getByLabelText(/Data Invariants access/)
+    expect(access).toHaveValue("off")
+    expect(access).toHaveDisplayValue("Off")
+    fireEvent.change(access, { target: { value: "preview" } })
+    expect(access).toHaveDisplayValue("Preview only")
+    fireEvent.change(access, { target: { value: "checks" } })
+    expect(access).toHaveDisplayValue("Background checks")
+    expect(dialog.getByText(/Both options allow validation and previews/)).toBeVisible()
+    fireEvent.click(dialog.getByRole("button", { name: "Save changes" }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credential_store/credentials/1", expect.objectContaining({ method: "PATCH" })))
+    expect(requestCredential(fetchSpy, "/api/v1/app/credential_store/credentials/1", "PATCH")).toMatchObject({
+      invariant_access: "checks",
+      allowed_surfaces: ["admin", "api"],
+      allowed_tools: ["browser.read"]
+    })
+  })
+
   it("keeps wrappers protected when editing a credential whose plugin type is unavailable", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse(

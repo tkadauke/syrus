@@ -3,6 +3,7 @@ module Api
     module App
       class DataInvariantsController < Syrus::Host::AppController
         DI = ::DataInvariants
+        wrap_parameters false
 
         before_action :require_access
         rescue_from ActiveRecord::RecordNotFound, with: :unavailable
@@ -18,7 +19,9 @@ module Api
 
         def targets
           deny! unless access.targets?
-          render json: { targets: access.targets.order(:name).select(:id, :name, :adapter) }
+          payload = { targets: access.targets.order(:name).select(:id, :name, :adapter) }
+          payload.merge!(connection_options) if user.admin?
+          render json: payload
         end
 
         def target
@@ -38,10 +41,7 @@ module Api
         def update_target
           record = access.targets.find(id(:target_id))
           access.actions.authorize_target!(record, :connections)
-          record.with_lock do
-            record.name = params.require(:name)
-            save_target(record)
-          end
+          save_target(record)
         end
 
         def rules
@@ -80,7 +80,12 @@ module Api
         end
 
         def version
-          render json: { version: history.version(rule_record.versions.find(id(:version_id))) }
+          version = history.version(rule_record.versions.find(id(:version_id)))
+          target = rule_record.target
+          if version[:editable] && DI::Target::EXTERNAL_ADAPTERS.include?(target.adapter) && access.actions.allowed?(:connections, target:)
+            version[:target] = target_payload(target)
+          end
+          render json: { version: version }
         end
 
         def checks
@@ -260,19 +265,35 @@ module Api
 
         def target_payload(record)
           actions = access.permissions(record)
-          record.attributes.slice("id", "name", "adapter", "max_concurrent_checks", "max_pending_checks")
+          payload = record.attributes.slice("id", "name", "adapter", "max_concurrent_checks", "max_pending_checks")
             .merge(actions: actions, in_use: actions.include?("connections") && (record.replica_credential_id.present? || record.rules.exists?))
+          return payload unless actions.include?("connections") && DI::Target::EXTERNAL_ADAPTERS.include?(record.adapter)
+
+          payload.merge(connection_options(record))
+        end
+
+        def connection_options(record = nil)
+          selection = DI::ConnectionSelection.new(access.context)
+          options = record ? selection.options(record) : { connections: selection.choices }
+          if user.admin? && Syrus::Host::PluginRecords.find_by_name("mysql_db_browser")&.effective_enabled?
+            options[:management_path] = "/db_browser"
+          end
+          options
         end
 
         def save_target(record)
-          if params[:credential_id].present?
-            deny! if record.adapter == "syrus" || record.replica_credential_id || (record.persisted? && record.rules.exists?)
-            record.credential_id = id(:credential_id)
-            credential = access.actions.authorize_credential!(record)
-            types = { "postgresql" => "data_invariants.postgresql", "mysql" => "mysql_db_browser.connection" }
-            deny! unless credential&.active? && credential.credential_type == types[record.adapter]
+          deny! if params.key?(:adapter) && params[:adapter] != record.adapter
+          allowed = %w[name adapter connection_id replica_connection_id confirm_reset]
+          deny! if request.query_parameters.any? || (request.request_parameters.keys - allowed).any?
+          deny! unless String === params.require(:name)
+          deny! if params.key?(:connection_id) && ![ String, Integer ].any? { |type| type === params[:connection_id] }
+          if params[:connection_id].present?
+            DI::ConnectionSelection.new(access.context).bind!(record, name: params[:name], connection_id: id(:connection_id),
+              replica_connection_id: id(:replica_connection_id), confirm_reset: params[:confirm_reset])
+          else
+            deny! if params.key?(:replica_connection_id) || (record.new_record? && record.adapter != "syrus")
+            record.update!(name: params[:name])
           end
-          record.save!
           render json: { target: target_payload(record) }
         end
       end

@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 
 RSpec.describe DataInvariants::ChatToolSet do
   let!(:admin) { Factories.user(admin: true) }
@@ -96,7 +97,7 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   it "registers seven confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
-    expect(definitions.size).to eq(15)
+    expect(definitions.size).to eq(17)
     definitions = definitions.select { |entry| DataInvariants::PermissionProvider::VIEW_OPERATIONS.key?(entry[:name]) }
     expect(definitions.size).to eq(7)
     definitions.each do |definition|
@@ -191,18 +192,14 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   describe "rule operations" do
     let(:user) { admin }
-    let(:credential) do
-      CredentialStore::Credential.create!(name: "Reporting", credential_type: "database", scope_type: "instance",
-        created_by: admin, payload: "private connection")
-    end
-    let(:target) { DataInvariants::Target.create!(name: "Reporting", adapter: "mysql", credential_id: credential.id) }
+    include_context "authorized external invariant reader"
+    let(:engine) { "mysql" }
     let(:draft) do
       { sql: "SELECT id FROM private_accounts", identity_columns: [ "id" ],
         cursor: { strategy: "append_only", columns: [ "id" ] }, settings: { max_rows: 10 } }
     end
     let(:create_args) { { target_id: target.id, name: "Customers", draft: draft, confirm: true } }
     let(:database) { target.database(context: McpToolContext.from_chat_session(chat)) }
-    let(:source) { DataInvariants::Database::Source.new("private source", 1) }
     let(:created) { read("create_data_invariant_rule", **create_args) }
     let(:refs) do
       { target_id: target.id, rule_id: created.fetch("rule_id"), version_id: created.fetch("version_id") }
@@ -212,7 +209,9 @@ RSpec.describe DataInvariants::ChatToolSet do
       adapter = database
       allow(DataInvariants::Database).to receive(:for).with(target, context: satisfy(&:chat?)).and_return(adapter)
       allow(adapter).to receive(:source_current?).with(source).and_return(true)
+      @preview_count = 0
       allow(adapter).to receive(:preview) do |_, on_plan:, on_columns:, **|
+        @preview_count += 1
         on_plan.call("type" => "ALL", "key" => nil, "Extra" => "private plan")
         2.times { |pass| on_columns.call([ "id" ], pass) }
         source
@@ -221,6 +220,77 @@ RSpec.describe DataInvariants::ChatToolSet do
         2.times { |pass| on_columns.call([ "id" ], pass) }
         source
       end
+    end
+
+    it "binds approval to numeric profile IDs and redacts unsafe labels from discovery" do
+      profile.update!(label: "mysql://reader:private_password@db.example.org")
+      result = approved_read("list_data_invariant_connections", target_id: target.id)
+      expect(result.fetch("connections").sole).to eq("id" => profile.id, "database" => "reports", "engine" => engine)
+      args = { target_id: target.id, connection_id: profile.id, confirm_reset: true }
+      item = pending_request("bind_data_invariant_connection", **args, confirm: true).authorization_items.sole
+      expect(item.normalized_arguments).to eq(args.stringify_keys)
+      expect(item.resource_scope).to eq(args.except(:confirm_reset).stringify_keys)
+    end
+
+    it "omits authorization headers, keys and bearer tokens from profile metadata" do
+      profile.update!(label: "Authorization: Bearer abc123", default_database: "api_key=abc123")
+      expect(read("list_data_invariant_connections", target_id: target.id).fetch("connections").sole)
+        .to eq("id" => profile.id, "engine" => engine)
+    end
+
+    it "omits bare tokens from approved connection discovery" do
+      profile.update!(label: "sk-" + "a" * 32, default_database: "github_pat_" + "b" * 36)
+      result = approved_read("list_data_invariant_connections", target_id: target.id)
+      expect(result.fetch("connections").sole).to eq("id" => profile.id, "engine" => engine)
+    end
+
+    it "preserves active rules and replica bindings when the two IDs coincide" do
+      replica = profile.dup
+      replica.update!(label: "Replica")
+      target.update!(replica_connection_id: replica.id, replica_credential_id: credential.id)
+      read("enable_data_invariant_rule", **refs, confirm: true, operation: "full_reset")
+      result = call_tool("bind_data_invariant_connection", target_id: target.id, connection_id: profile.id,
+        replica_connection_id: profile.id, confirm: true, confirm_reset: true)
+      expect(result.error?).to be(true)
+      expect(target.reload.attributes.values_at("connection_id", "replica_connection_id")).to eq([ profile.id, replica.id ])
+      expect(target.rules.find(refs[:rule_id])).to have_attributes(enabled: true, active_version_id: refs[:version_id])
+    end
+
+    it "remaps an unavailable profile only with reset confirmation and requires fresh publication and activation" do
+      args = refs.merge(confirm: true)
+      read("enable_data_invariant_rule", **args, operation: "full_reset")
+      owner = target.rules.find(args[:rule_id])
+      replacement = profile.dup
+      replacement.update!(label: "Reports copy")
+      profile.update!(agentic_access_enabled: false)
+      list = read("list_data_invariant_connections", target_id: target.id)
+      expect(list.fetch("connections")).to eq([ { "id" => replacement.id, "engine" => engine,
+        "database" => "reports", "label" => "Reports copy" } ])
+      expect(list["reset_required"]).to be(true)
+      bind = "bind_data_invariant_connection"
+      selection = { target_id: target.id, connection_id: replacement.id, confirm: true }
+      expect(call_tool(bind, **selection).error?).to be(true)
+      expect(owner.reload).to be_enabled
+      expect(read(bind, **selection, confirm_reset: true)).to include("republish_required" => true)
+      expect(owner.reload).not_to be_enabled
+      expect(owner.active_version_id).to be_nil
+      expect(owner).to be_connection_changed
+      reject_saved_test = lambda do
+        expect do
+          expect(call_tool("test_data_invariant_rule", **refs).error?).to be(true)
+        end.not_to change { @preview_count }
+      end
+      reject_saved_test.call
+      expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("status" => "invalid_activation")
+      target.reload
+      updated = read("update_data_invariant_rule", **args.except(:version_id), expected_number: 1, draft: draft)
+      expect(updated.dig("test", "status")).to eq("ok")
+      expect(owner.reload).not_to be_enabled
+      expect(owner.current_version.evaluation).to include("identity_generation" => 2, "connection_id" => replacement.id)
+      expect(owner).not_to be_connection_changed
+      reject_saved_test.call
+      expect(read("enable_data_invariant_rule", **args.merge(version_id: updated.fetch("version_id")),
+        operation: "full_reset")).to include("state" => "enabled")
     end
 
     it "distinguishes cursor operations in approval evidence without changing the resource scope" do
@@ -324,6 +394,22 @@ RSpec.describe DataInvariants::ChatToolSet do
 
     context "as a non-administrator" do
       let(:user) { Factories.user(admin: false) }
+
+      it "allows a scoped non-admin to select by ID and rechecks the exact grant on use" do
+        grant = target.action_grants.create!(user_id: user.id, action: "connections")
+        name = "list_data_invariant_connections"
+        expect(read(name, target_id: target.id).fetch("connections").sole["id"]).to eq(profile.id)
+        args = { target_id: target.id, connection_id: profile.id, confirm: true }
+        bind = "bind_data_invariant_connection"
+        expect(read(bind, **args)).to include("connection_id" => profile.id)
+        expect(call_tool(bind, **args, credential_id: credential.id).error?).to be(true)
+        expect(call_tool(bind, **args.merge(connection_id: profile.label)).error?).to be(true)
+        credential.update!(allowed_surfaces: [ "admin" ])
+        expect(read(name, target_id: target.id)["connections"]).to be_empty
+        expect(call_tool(bind, **args).error?).to be(true)
+        grant.destroy!
+        expect(call_tool(name, target_id: target.id).error?).to be(true)
+      end
 
       it "loads action grants once per discovery and reflects revocations on the next pass" do
         grant = target.action_grants.create!(user_id: user.id, action: "edit")
