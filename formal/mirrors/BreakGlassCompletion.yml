@@ -137,7 +137,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: ownership_snapshot
-    sha: 8d15adcdd8a632b0
+    sha: e0449a19b09986e4
   - path: app/services/break_glass/state_tools.rb
     owner: Transition
     method: apply_and_snapshot!
