@@ -44,16 +44,18 @@ describe("CodeBlock", () => {
     render(<CodeBlock code="class User" lang="ruby" />)
 
     await waitFor(() => expect(warnSpy.mock.calls.some((args) => args.includes(failure))).toBe(true))
-    expect(reports).toContainEqual(expect.objectContaining({
-      metadata: expect.objectContaining({
-        handled_error: expect.objectContaining({
-          surface: "code_block",
-          operation: "highlight",
-          stage: "tokenize",
-          recoverability: "non_retryable"
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          handled_error: expect.objectContaining({
+            surface: "code_block",
+            operation: "highlight",
+            stage: "tokenize",
+            recoverability: "non_retryable"
+          })
         })
       })
-    }))
+    )
 
     const code = screen.getByRole("code")
     expect(code?.textContent).toBe("class User")

@@ -14,15 +14,17 @@ describe("ConnectionStatusButton", () => {
 
     render(
       <MemoryRouter>
-        <ConnectionContext.Provider value={{
-          events: [
-            { id: 1, kind: "reconnecting", at: Date.now() },
-            { id: 2, kind: "disconnected", at: Date.now() - 1000 }
-          ],
-          isDisconnected: true,
-          reconnectAt: null,
-          status: "reconnecting"
-        }}>
+        <ConnectionContext.Provider
+          value={{
+            events: [
+              { id: 1, kind: "reconnecting", at: Date.now() },
+              { id: 2, kind: "disconnected", at: Date.now() - 1000 }
+            ],
+            isDisconnected: true,
+            reconnectAt: null,
+            status: "reconnecting"
+          }}
+        >
           <ConnectionStatusButton prefix="" />
         </ConnectionContext.Provider>
       </MemoryRouter>
@@ -57,12 +59,14 @@ describe("ConnectionStatusButton", () => {
 describe("ConnectionStatusRoute", () => {
   it("renders the full-page mobile-style panel", () => {
     render(
-      <ConnectionContext.Provider value={{
-        events: [{ id: 1, kind: "connected", at: Date.now() }],
-        isDisconnected: false,
-        reconnectAt: Date.now(),
-        status: "connected"
-      }}>
+      <ConnectionContext.Provider
+        value={{
+          events: [{ id: 1, kind: "connected", at: Date.now() }],
+          isDisconnected: false,
+          reconnectAt: Date.now(),
+          status: "connected"
+        }}
+      >
         <MemoryRouter initialEntries={["/app-shell/connection"]}>
           <Routes>
             <Route element={<ConnectionStatusRoute />} path="/app-shell/connection" />

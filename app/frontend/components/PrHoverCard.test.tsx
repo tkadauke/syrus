@@ -15,8 +15,8 @@ function mockMatchMedia(matches: boolean) {
       removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
+      dispatchEvent: vi.fn()
+    }))
   })
 }
 
@@ -45,7 +45,9 @@ describe("PrHoverCard on a touch / non-pointer device", () => {
     renderCard()
     vi.useFakeTimers()
     fireEvent.mouseEnter(screen.getByRole("link", { name: "PR #99" }))
-    act(() => { vi.runOnlyPendingTimers() })
+    act(() => {
+      vi.runOnlyPendingTimers()
+    })
     expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
 })
@@ -78,7 +80,9 @@ describe("PrHoverCard on a pointer:fine device", () => {
     const link = screen.getByRole("link", { name: "PR #99" })
     fireEvent.mouseEnter(link)
 
-    await act(async () => { vi.advanceTimersByTime(300) })
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
 
     expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Fix preview" })).toHaveAttribute("href", "/jobs/42")
@@ -91,7 +95,9 @@ describe("PrHoverCard on a pointer:fine device", () => {
     fireEvent.mouseEnter(link)
     fireEvent.mouseLeave(link)
 
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
@@ -100,11 +106,15 @@ describe("PrHoverCard on a pointer:fine device", () => {
     renderCard()
     const link = screen.getByRole("link", { name: "PR #99" })
     fireEvent.mouseEnter(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
     expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
 
     fireEvent.mouseLeave(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
@@ -113,12 +123,16 @@ describe("PrHoverCard on a pointer:fine device", () => {
     renderCard()
     const link = screen.getByRole("link", { name: "PR #99" })
     fireEvent.mouseEnter(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     const card = screen.getByRole("link", { name: "Fix preview" })
     fireEvent.mouseLeave(link)
     fireEvent.mouseEnter(card)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
   })
@@ -127,10 +141,14 @@ describe("PrHoverCard on a pointer:fine device", () => {
     renderCard()
     const link = screen.getByRole("link", { name: "PR #99" })
     fireEvent.mouseEnter(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     const card = screen.getByRole("link", { name: "Fix preview" })
-    await act(async () => { fireEvent.mouseLeave(card) })
+    await act(async () => {
+      fireEvent.mouseLeave(card)
+    })
 
     expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
   })
@@ -143,7 +161,9 @@ describe("PrHoverCard on a pointer:fine device", () => {
 
     unmount()
 
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(screen.queryByRole("link", { name: "Fix preview" })).not.toBeInTheDocument()
     expect(errorSpy).not.toHaveBeenCalled()
@@ -155,13 +175,17 @@ describe("PrHoverCard on a pointer:fine device", () => {
     const { unmount } = renderCard()
     const link = screen.getByRole("link", { name: "PR #99" })
     fireEvent.mouseEnter(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
     expect(screen.getByRole("link", { name: "Fix preview" })).toBeInTheDocument()
 
     fireEvent.mouseLeave(link)
     unmount()
 
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()

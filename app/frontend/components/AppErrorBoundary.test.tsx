@@ -71,10 +71,12 @@ describe("AppErrorBoundary", () => {
       </AppErrorBoundary>
     )
 
-    await waitFor(() => expect(browserErrors[0]).toMatchObject({
-      message: "App tree explosion",
-      metadata: { boundary: "app" }
-    }))
+    await waitFor(() =>
+      expect(browserErrors[0]).toMatchObject({
+        message: "App tree explosion",
+        metadata: { boundary: "app" }
+      })
+    )
     expect(await screen.findByRole("link", { name: "Browser error #456 captured" })).toHaveAttribute("href", "/admin/browser_errors?id=456&revision_scope=all")
   })
 
@@ -88,9 +90,7 @@ describe("AppErrorBoundary", () => {
     await screen.findByRole("link", { name: "Browser error #456 captured" })
     fireEvent.click(screen.getByRole("button", { name: "Send error report" }))
 
-    await waitFor(() =>
-      expect(filedJobs).toContainEqual({ event_type: "browser_error", event_id: 456 })
-    )
+    await waitFor(() => expect(filedJobs).toContainEqual({ event_type: "browser_error", event_id: 456 }))
     expect(window.fetch).not.toHaveBeenCalledWith("/api/v1/app/bug_reports", expect.anything())
   })
 
