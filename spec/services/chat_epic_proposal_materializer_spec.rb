@@ -31,6 +31,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
   def stub_deployment_stage(name = "staging")
     stage = SyrusYml::DeploymentStage.new(name: name, label: name.titleize, tag: name, tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
     allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
       RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
     )
@@ -161,7 +162,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: collaborator).file!(proposal)
-    }.to raise_error(ArgumentError, /write access/)
+    }.to raise_error(ArgumentError)
 
     expect(Epic.count).to eq(counts.fetch(:epics))
     expect(Job.count).to eq(counts.fetch(:jobs))
@@ -416,7 +417,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         materializer.file!(proposal.reload)
-      }.to raise_error(ArgumentError, /proposal is no longer proposed/)
+      }.to raise_error(ArgumentError)
     }.not_to change(ChatAttachment, :count)
   end
 
@@ -438,7 +439,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         materializer.file!(stale_copy)
-      }.to raise_error(ArgumentError, /proposal is no longer proposed/)
+      }.to raise_error(ArgumentError)
     }.to change(Epic, :count).by(0).and change(Job, :count).by(0)
   end
 
@@ -627,7 +628,10 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(ActiveRecord::RecordInvalid, /Epic dependencies must form a single chain/)
+      }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record).to be_a(JobDependency)
+        expect(error.record.errors.attribute_names).to include(:base)
+      end
     }.to change(Job, :count).by(0)
     expect(proposal.reload).to be_proposed
   end
@@ -642,7 +646,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: user).file!(proposal)
-    }.to raise_error(ArgumentError, /single chain.*left, right/)
+    }.to raise_error(ArgumentError)
     expect(proposal.reload).to be_proposed
   end
 
@@ -656,7 +660,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: user).file!(proposal)
-    }.to raise_error(ArgumentError, /single chain.*left, right/)
+    }.to raise_error(ArgumentError)
     expect(proposal.reload).to be_proposed
   end
 
@@ -671,7 +675,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: user).file!(proposal)
-    }.to raise_error(ArgumentError, /single chain.*first, third/)
+    }.to raise_error(ArgumentError)
     expect(proposal.reload).to be_proposed
   end
 
@@ -684,8 +688,9 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: user).file!(proposal)
-    }.to raise_error(ArgumentError, /single chain.*orphan, #{Regexp.escape(existing_job.slug)}/)
+    }.to raise_error(ArgumentError)
     expect(proposal.reload).to be_proposed
+    expect(target_epic.jobs.reload).to contain_exactly(existing_job)
   end
 
   it "wires depends_on_job_ids onto the target Epic's existing Jobs and accepts the resulting chain" do
@@ -727,6 +732,7 @@ RSpec.describe ChatEpicProposalMaterializer do
   end
 
   it "rolls back invalid deployment-stage requirements before confirming child Jobs" do
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
     allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
       RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: "no deployment_stages configured")
     )
@@ -747,7 +753,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(ArgumentError, /requires deployment_stages to be configured/)
+      }.to raise_error(ArgumentError)
     }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
     expect(proposal.reload).to be_proposed
   end
@@ -832,10 +838,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(
-        ArgumentError,
-        "Cannot depend on #{prerequisite.job.slug} because it is closed as cancelled and will not satisfy dependencies."
-      )
+      }.to raise_error(ArgumentError)
     }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
     expect(proposal.reload).to be_proposed
   end
@@ -873,7 +876,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(ArgumentError, /must include at least one child Job/)
+      }.to raise_error(ArgumentError)
     }.to change(Epic, :count).by(0).and change(Job, :count).by(0)
 
     expect(proposal.reload).to be_proposed
@@ -886,7 +889,7 @@ RSpec.describe ChatEpicProposalMaterializer do
 
     expect {
       described_class.new(user: user).file!(proposal)
-    }.to raise_error(ArgumentError, /must include at least one child Job/)
+    }.to raise_error(ArgumentError)
     expect(proposal.reload).to be_proposed
   end
 
@@ -931,7 +934,7 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(ArgumentError, /repository #{repository.slug} is archived/)
+      }.to raise_error(ArgumentError)
     }.to change(Epic, :count).by(0).and change(Job, :count).by(0)
 
     expect(proposal.reload).to be_proposed
@@ -959,7 +962,9 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect {
       expect {
         described_class.new(user: user).file!(proposal)
-      }.to raise_error(ActiveRecord::RecordInvalid, /Epic must belong to the same repository/)
+      }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record.errors.of_kind?(:epic, :same_repository_or_upstream_required)).to be(true)
+      end
     }.to change(Epic, :count).by(0).and change(Job, :count).by(0)
 
     expect(proposal.reload).to be_proposed

@@ -132,11 +132,13 @@ RSpec.describe ChatWorkspaceRelay do
 
       it "passes an optional ref to ChatWorkspace.file_tree" do
         sha = "d" * 40
+        allow(ChatWorkspace).to receive(:file_tree).with(chat_session, repository, hash_including(ref: sha))
+          .and_return(files: [ "historical.rb" ])
 
         res = get_relay("/workspace/files?session_id=#{chat_session.id}&ref=#{sha}")
 
         expect(res.code).to eq("200")
-        expect(ChatWorkspace).to have_received(:file_tree).with(anything, anything, ref: sha)
+        expect(JSON.parse(res.body).fetch("files")).to include("historical.rb")
       end
 
       it "returns 401 for a wrong bearer token" do
@@ -190,21 +192,25 @@ RSpec.describe ChatWorkspaceRelay do
 
       it "passes an optional ref to ChatWorkspace.file_content" do
         sha = "b" * 40
+        allow(ChatWorkspace).to receive(:file_content).with(chat_session, repository, "README.md", hash_including(ref: sha))
+          .and_return(content: "Historical README")
 
         res = get_relay("/workspace/file?session_id=#{chat_session.id}&path=README.md&ref=#{sha}")
 
         expect(res.code).to eq("200")
-        expect(ChatWorkspace).to have_received(:file_content).with(anything, anything, "README.md", ref: sha)
+        expect(JSON.parse(res.body).fetch("content")).to eq("Historical README")
       end
 
       it "reads from a specifically attached repository when requested" do
         workspace_repository = Factories.repository(user: user)
         chat_session.chat_attachments.find_or_create_by!(attachable: workspace_repository)
+        allow(ChatWorkspace).to receive(:file_content).with(chat_session, repository, "SOUL.md", hash_including(ref: nil))
+          .and_return(content: "Attached repository")
 
         res = get_relay("/workspace/file?session_id=#{chat_session.id}&path=SOUL.md&repository_id=#{repository.id}")
 
         expect(res.code).to eq("200")
-        expect(ChatWorkspace).to have_received(:file_content).with(chat_session, repository, "SOUL.md", ref: nil)
+        expect(JSON.parse(res.body).fetch("content")).to eq("Attached repository")
       end
 
       it "rejects a repository that is not attached to the chat" do
@@ -244,8 +250,9 @@ RSpec.describe ChatWorkspaceRelay do
       end
 
       it "returns the jailed bundle base64-encoded, forwarding the selected ref" do
-        expect(ChatWorkspace).to receive(:html_preview_bundle)
-          .with(chat_session, anything, "site/index.html", ref: "a" * 40)
+        allow(ChatWorkspace).to receive(:html_preview_bundle).and_call_original
+        allow(ChatWorkspace).to receive(:html_preview_bundle)
+          .with(chat_session, anything, "site/index.html", hash_including(ref: "a" * 40))
           .and_return(bundle(:ok, files: { "index.html" => "<p>hi</p>".b }))
 
         res = get_relay("/workspace/html-preview?session_id=#{chat_session.id}&path=site/index.html&ref=#{'a' * 40}")
@@ -289,11 +296,14 @@ RSpec.describe ChatWorkspaceRelay do
       end
 
       it "accepts mode=turn" do
+        allow(ChatWorkspace).to receive(:coding_diff).with(chat_session, repository, hash_including(mode: :turn, ref: nil))
+          .and_return("turn changes")
+
         res = get_relay("/workspace/diff?session_id=#{chat_session.id}&mode=turn")
 
         expect(res.code).to eq("200")
         expect(JSON.parse(res.body)["mode"]).to eq("turn")
-        expect(ChatWorkspace).to have_received(:coding_diff).with(anything, anything, mode: :turn, ref: nil)
+        expect(JSON.parse(res.body).fetch("diff")).to eq("turn changes")
       end
 
       it "defaults to cumulative for an unrecognized mode value" do
@@ -310,11 +320,13 @@ RSpec.describe ChatWorkspaceRelay do
 
       it "passes an optional ref to ChatWorkspace.coding_diff" do
         sha = "c" * 40
+        allow(ChatWorkspace).to receive(:coding_diff).with(chat_session, repository, hash_including(mode: :cumulative, ref: sha))
+          .and_return("historical changes")
 
         res = get_relay("/workspace/diff?session_id=#{chat_session.id}&ref=#{sha}")
 
         expect(res.code).to eq("200")
-        expect(ChatWorkspace).to have_received(:coding_diff).with(anything, anything, mode: :cumulative, ref: sha)
+        expect(JSON.parse(res.body).fetch("diff")).to eq("historical changes")
       end
     end
   end

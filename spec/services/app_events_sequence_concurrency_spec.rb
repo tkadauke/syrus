@@ -9,7 +9,7 @@ RSpec.describe "AppEvents.next_sequence concurrency" do
   end
 
   it "never assigns the same sequence number to two events broadcast concurrently for the same user" do
-    user = User.create!(email_address: "sequence-race@example.com", password: "supersecret")
+    user = Factories.user(email_address: "sequence-race@example.com")
 
     sequences = broadcast_concurrently(user, count: 8)
 
@@ -18,33 +18,17 @@ RSpec.describe "AppEvents.next_sequence concurrency" do
   end
 
   def broadcast_concurrently(user, count:)
-    errors = Queue.new
     results = Queue.new
     allow(AppUserChannel).to receive(:broadcast_to) do |_target, event|
       results << event.fetch("sequence")
     end
 
-    ready = Queue.new
-    start = Queue.new
-
-    threads = Array.new(count) do |i|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          AppEvents.broadcast(user: user, type: "job.updated", resource: "job", id: i)
-        rescue StandardError => e
-          errors << e
-        end
-      end
+    callers = Array.new(count) do |i|
+      ->(_barrier) { AppEvents.broadcast(user: user, type: "job.updated", resource: "job", id: i) }
     end
+    run_concurrent_writers(callers, timeout: 60)
 
-    count.times { ready.pop }
-    count.times { start << true }
-    threads.each(&:join)
-
-    raise errors.pop unless errors.empty?
-
-    Array.new(count) { results.pop }
+    # Every writer has finished, so missing broadcasts must fail without blocking.
+    Array.new(results.size) { results.pop(true) }
   end
 end

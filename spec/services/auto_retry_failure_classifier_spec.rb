@@ -328,7 +328,7 @@ RSpec.describe AutoRetryFailureClassifier do
     fail_run!(agent_outcome: "turn_failed")
     run.update!(agent_provider: "codex")
     persist_auth_expiry!
-    only_codex = [ instance_double(ProviderRouting::Resolver::Candidate, provider: "codex") ]
+    only_codex = [ ProviderRouting::Resolver::Candidate.new(provider: "codex", model: nil, effort_level: nil) ]
     allow(ProviderRouting::Resolver).to receive(:call).and_return(only_codex)
 
     result = described_class.call(workflow: workflow)

@@ -84,12 +84,14 @@ RSpec.describe "authorization checkpoint failure recovery", :ci_only do
       outcome: :approved,
       tool_result: { "content" => "different" }
     )
-    replacement_worker = RunJob.new
-    replacement_worker.instance_variable_set(:@run, run.reload)
-
     expect(duplicate.status).to eq(:already_claimed)
-    expect(replacement_worker.send(:pending_authorization_continuation?)).to be(true)
-    expect(replacement_worker.send(:claim_authorization_continuation!)).to be(true)
+    expect(enqueued_jobs.count { |job| job[:job] == RunJob }).to eq(1)
+
+    # Stop at the handler boundary after the replacement worker claims the continuation.
+    allow_any_instance_of(Steps.handler_for(run.step.kind)).to receive(:call)
+      .and_raise(Steps::Base::AuthorizationCheckpointReached)
+    RunJob.perform_now(run.id)
+
     expect(request.reload).to have_attributes(checkpoint_state: "resumed", resume_attempts: 1)
     expect(run.reload.prompt).to include("written")
     expect(run.prompt).not_to include("different")

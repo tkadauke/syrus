@@ -167,55 +167,35 @@ RSpec.describe AutoRebase, :ci_only do
   end
 
   it "keeps overlapping calls for the same Job in independently cleaned clone directories" do
-    job
-    allow(SecureRandom).to receive(:hex).with(4).and_return("first", "second")
-    first = described_class.new(job)
-    second = described_class.new(job)
-    first_path = first.send(:clone_path)
-    second_path = second.send(:clone_path)
-    first.send(:acquire_clone_lease)
-    second.send(:acquire_clone_lease)
-    FileUtils.mkdir_p([ first_path, second_path ])
-    File.write(first_path.join("in-progress"), "first")
-    File.write(second_path.join("in-progress"), "second")
+    push_branch_with_file(job.branch_name, "feature.rb", "FEATURE\n", "feature")
+    inner = RecordingGitRunner.new
+    outer = RecordingGitRunner.new(after_clone: lambda do |live|
+      expect(described_class.new(job, git: inner).call).to be_succeeded
+      expect(inner.clone_path).not_to eq(live)
+      expect(inner.clone_path).not_to exist
+      expect(live.join(".git")).to exist
+    end)
 
-    first.send(:cleanup_clone)
-
-    expect(first_path).not_to exist
-    expect(second_path.join("in-progress")).to exist
-    expect(first_path.basename.to_s).to eq("#{job.id}-first")
-    expect(second_path.basename.to_s).to eq("#{job.id}-second")
-  ensure
-    second&.send(:cleanup_clone)
+    expect(described_class.new(job, git: outer).call).to be_succeeded
+    expect(outer.clone_path).not_to exist
+    expect(inner.clone_path).to be_present
   end
 
   it "reclaims an abandoned clone without removing a concurrent live clone" do
-    job
-    allow(SecureRandom).to receive(:hex).with(4).and_return("abandoned", "live", "next")
-    abandoned = described_class.new(job)
-    live = described_class.new(job)
-    newcomer = described_class.new(job)
-    abandoned_path = abandoned.send(:clone_path)
-    live_path = live.send(:clone_path)
-    abandoned.send(:acquire_clone_lease)
-    live.send(:acquire_clone_lease)
-    FileUtils.mkdir_p([ abandoned_path, live_path ])
-    File.write(abandoned_path.join("clone-data"), "abandoned")
-    File.write(live_path.join("clone-data"), "in use")
+    push_branch_with_file(job.branch_name, "feature.rb", "FEATURE\n", "feature")
+    outer = RecordingGitRunner.new(after_clone: lambda do |live|
+      abandoned = live.dirname.join("#{job.id}-abandoned")
+      FileUtils.mkdir_p(abandoned)
+      abandoned.join("clone-data").write("abandoned")
 
-    abandoned_lease = abandoned.instance_variable_get(:@clone_lease)
-    abandoned_lease.flock(File::LOCK_UN)
-    abandoned_lease.close
-    abandoned.instance_variable_set(:@clone_lease, nil)
+      expect(described_class.new(job).call).to be_succeeded
 
-    newcomer.send(:acquire_clone_lease)
-    newcomer.send(:reclaim_abandoned_clones)
+      expect(abandoned).not_to exist
+      expect(live.join(".git")).to exist
+    end)
 
-    expect(abandoned_path).not_to exist
-    expect(live_path.join("clone-data")).to exist
-  ensure
-    live&.send(:cleanup_clone)
-    newcomer&.send(:cleanup_clone)
+    expect(described_class.new(job, git: outer).call).to be_succeeded
+    expect(outer.clone_path).to be_present
   end
 
   it "is a no-op when the branch is already up-to-date with base" do
@@ -335,20 +315,18 @@ RSpec.describe AutoRebase, :ci_only do
   end
 
   it "uses force-with-lease when pushing a rebased branch" do
-    git = instance_double(GitRunner)
-    client = instance_double(GithubClient, access_token: "ghp_test_token")
-    repository_for_job = job.repository
+    push_branch_with_file(job.branch_name, "feature.rb", "FEATURE\n", "feature")
+    push_main_advance("README.md", "README\n", "main advances")
+    git = RecordingGitRunner.new
 
-    allow(GithubClient).to receive(:for).with(repository: repository_for_job, user: user).and_return(client)
-    allow(repository_for_job).to receive(:authenticated_push_url).with("ghp_test_token").and_return("https://push.example/repo.git")
+    result = described_class.new(job, git: git).call
 
-    expect(git).to receive(:run).with(
-      "push", "--force-with-lease=refs/heads/#{job.branch_name}:old-sha", "https://push.example/repo.git",
-      "HEAD:refs/heads/#{job.branch_name}",
-      chdir: kind_of(String), env: { "GIT_TERMINAL_PROMPT" => "0" }
-    )
-
-    described_class.new(job, git: git).send(:force_push, expected_sha: "old-sha")
+    expect(result).to be_succeeded
+    ref = "refs/heads/#{job.branch_name}"
+    expect(git.commands).to include(a_collection_including(
+      "push", "--force-with-lease=#{ref}:#{result.pre_sha}", "file://#{bare_remote_dir}", "HEAD:#{ref}"
+    ))
+    expect(git.push_options).to include(chdir: git.clone_path.to_s, env: include("GIT_TERMINAL_PROMPT" => "0"))
   end
 
   # ---- helpers --------------------------------------------------------
@@ -441,9 +419,10 @@ RSpec.describe AutoRebase, :ci_only do
   end
 
   class RecordingGitRunner
-    attr_reader :commands
+    attr_reader :commands, :clone_path, :push_options
 
-    def initialize(before_push: nil, push_error: nil)
+    def initialize(before_push: nil, push_error: nil, after_clone: nil)
+      @after_clone = after_clone
       @delegate = GitRunner.new
       @before_push = before_push
       @push_error = push_error
@@ -454,11 +433,17 @@ RSpec.describe AutoRebase, :ci_only do
     def run(*args, **kwargs)
       @commands << args
       if args.first == "push" && !@before_push_called
+        @push_options = kwargs
         @before_push_called = true
         @before_push&.call
         raise @push_error if @push_error
       end
-      @delegate.run(*args, **kwargs)
+      @delegate.run(*args, **kwargs).tap do
+        if args.first == "clone"
+          @clone_path = Pathname.new(args.last)
+          @after_clone&.call(@clone_path)
+        end
+      end
     end
 
     # Mirror GitRunner#configure_author via the recording run so the config
