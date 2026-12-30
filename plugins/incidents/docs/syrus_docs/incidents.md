@@ -349,6 +349,13 @@ Before confirmation, call `propose_incident_follow_up` in the same chat
 with its `proposal_slug`, incident, owner and due date. This cannot confirm
 the proposal. Only a successfully filed Job gets a link.
 
+If the proposer leaves before filing, responders with access to the filed
+Job can still see its live outcome. Choose **Link filed Job** in Work or,
+when `needs_attachment` is true, call `set_incident_disposition` with the
+incident, `disposition: "attach"` and the item's `id` as `follow_up_id`.
+This links only the Job already filed from that proposal. Use the resulting
+`link_id` for further decisions.
+
 For cancelled work, supply `replacement_job_id` with the tracking fields.
 For a withdrawn proposal, use its `follow_up_id` instead of `link_id`.
 Use `no_action` with `rationale` for an explicit decision. Agents cannot
