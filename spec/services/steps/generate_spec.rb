@@ -98,6 +98,27 @@ RSpec.describe Steps::Generate do
       expect(chunks).to include("$ echo buf-generated")
     end
 
+    # Regression: a generator that boots the repository's own app fell back to
+    # the worker's real data root, found its checkout inside workflows/<id>/,
+    # and failed attributing its subprocesses to a Workflow its test database
+    # did not have -- so the generated file stayed stale.
+    it "runs each command with a data root whose workflows/ does not contain the checkout" do
+      write_syrus_yml(<<~YAML)
+        generated:
+          - command: printf '%s' "$SYRUS_DATA_ROOT" > data_root.txt
+            sources: "proto/**/*.proto"
+            generates: "data_root.txt"
+      YAML
+
+      handler.call
+
+      data_root = @ws_path.join("data_root.txt").read
+      expect(data_root).to be_present
+      expect(File.directory?(data_root)).to be(true)
+      expect(@ws_path.expand_path.to_s).not_to start_with(File.join(File.expand_path(data_root), "workflows") + "/")
+      expect(data_root).to start_with(WorkflowWorkspace.scratch_path_for(workflow).to_s)
+    end
+
     it "keeps generated changes outside the source-file diff" do
       write_syrus_yml(<<~YAML)
         generated:
