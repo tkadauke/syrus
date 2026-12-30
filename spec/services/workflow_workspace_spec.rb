@@ -201,19 +201,26 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     before { allow(ws).to receive(:sleep) }
 
     it "retries a refused lock and runs the block once it is granted" do
+      lock_path = described_class.preparation_lock_path_for(workflow)
       refused = false
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
-        if !refused && mode == File::LOCK_EX && original.receiver.path == described_class.preparation_lock_path_for(workflow).to_s
+        if !refused && mode == File::LOCK_EX && original.receiver.path == lock_path.to_s
           refused = true
           raise Errno::ENOTSUP
         end
 
         original.call(mode)
       end
+      contender_acquired = nil
+      allow(ws).to receive(:setup_locked).and_wrap_original do |prepare|
+        contender_acquired = File.open(lock_path, "r+") { |file| file.flock(File::LOCK_EX | File::LOCK_NB) }
+        prepare.call
+      end
 
       ws.setup
 
       expect(refused).to be(true)
+      expect(contender_acquired).to be(false), "workspace preparation must hold the lock after a transient refusal"
       expect(current_branch(ws)).to eq(ws.branch_name)
     end
 
