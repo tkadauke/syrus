@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/unpaused_main_health_transitions"
 
 RSpec.describe Workflows::MainBranchRepair do
   let(:user) { Factories.user }
@@ -179,13 +180,7 @@ RSpec.describe Workflows::MainBranchRepair do
         expect(Notification.where(user: user, kind: "main_recovered")).to be_present
       end
 
-      it "does not announce recovery when grader health and CI were already healthy" do
-        repository.update!(grader_health: "healthy", ci_health: "healthy")
-
-        described_class.after_success(workflow)
-
-        expect(Notification.where(user: user, kind: %w[main_broken main_recovered main_inconclusive])).to be_empty
-      end
+      it_behaves_like "unpaused main health transitions"
 
       it "resumes landing when graders recover without configured CI" do
         repository.update!(ci_health: "not_configured", landing_paused: true)
