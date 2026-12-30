@@ -41,7 +41,7 @@ module Permissions
     def match_status(invocation, descriptor:, context:, arguments: {})
       return :no_match if capability && !names?(capability, invocation.capability, descriptor&.capability_aliases)
       return :no_match if operation && !names?(operation, invocation.operation, descriptor&.operation_aliases)
-      return :no_match unless selectors.all? { |key, expected| context.fetch(key, nil) == expected }
+      return :no_match unless selectors_match?(context)
       return :no_match unless constraints.all? { |key, expected| constraint_satisfied?(key, expected, descriptor, arguments) }
       return :match unless resource_scope
 
@@ -87,6 +87,23 @@ module Permissions
     end
 
     private
+
+    # A Run in a repository is addressed by both its workflow role and that
+    # role in this repository. Match both in the same evaluation so a denial
+    # at either scope still wins. All IDs remain exact comparisons.
+    def selectors_match?(context)
+      selectors.all? do |key, expected|
+        next true if context[key] == expected
+        next false unless key == :subject_selector_type && context[:subject_repository_id].present?
+
+        role = context[:role]
+        AgentRole::WORKFLOW_ROLES.include?(role) && selectors[:subject_selector_id] == role &&
+          context[:subject_selector_id] == role &&
+          %w[workflow_role repository_role].include?(expected) &&
+          %w[workflow_role repository_role].include?(context[key]) &&
+          (expected != "repository_role" || selectors[:subject_repository_id].present?)
+      end
+    end
 
     # A rule written for an identifier the descriptor has since renamed still
     # names it through the descriptor's aliases (CapabilityDescriptor#names_*).

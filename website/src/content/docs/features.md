@@ -112,6 +112,9 @@ other pending requests it covers. A chat or Job grant stays within that chat
 or Job. A permanent rule can cover calls across chats. Syrus checks each
 request against the saved authority and current policy, then shows how many
 additional requests it resolved. A request for permission alone runs no tool.
+For scheduled work, a Job approval covers matching calls from that Job’s Runs.
+It does not carry over to the next scheduled Job. Workflow and repository
+denials still apply.
 
 The approval inbox at `/permissions/inbox` collects operational requests from
 chats and background work. A compact global drawer and inline Job cards show
