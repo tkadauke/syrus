@@ -10,9 +10,13 @@ module Incidents
       return unless Incidents.enabled? && event[:job_id]
 
       proposals = Syrus::Host::ChatProposalRecord.where(kind: "job", state: "confirmed", job_id: event[:job_id])
-      FollowUp.where(chat_proposal_id: proposals.select(:id), work_link_id: nil).find_each do |item|
-        item.incident.with_lock do
-          next if item.reload.work_link_id || item.incident.merged_into_id
+      FollowUp.where(chat_proposal_id: proposals.select(:id), work_link_id: nil).find_each do |candidate|
+        incident = candidate.incident
+        incident.with_lock do
+          next if incident.merged_into_id
+
+          item = FollowUp.lock.find_by(id: candidate.id, incident: incident, work_link_id: nil)
+          next unless item
 
           proposal = proposals.find_by(id: item.chat_proposal_id, repository_id: item.repository_id)
           next unless proposal&.filed_at
