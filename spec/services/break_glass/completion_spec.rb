@@ -107,6 +107,109 @@ RSpec.describe BreakGlass::Completion do
     expect(step.reload.slice(*before.keys)).to eq(before)
   end
 
+  def committed_call
+    committed = false
+    result = ApplicationRecord.transaction(requires_new: true) do
+      ActiveRecord.after_all_transactions_commit { committed = true }
+      yield
+    end
+    expect(committed).to be(true)
+    result
+  end
+
+  def persisted_graph(rows)
+    rows.map { |row| row.reload.attributes.except("updated_at", "entity_revision").deep_dup }
+  end
+
+  it "keeps provisional Job closure from retiring an owner before validation" do
+    unit = stale_unit(job)
+    unit.update!(state: "queued")
+    rows = [ unit, unit.work_intent, unit.work_unit_locks.active.sole ]
+    before = persisted_graph(rows)
+    result = committed_call { invoke("job_transition", job_id: job.id, event: "close") }
+    expect(result.fetch("after")).to include("state" => "closed")
+    expect(persisted_graph(rows)).to eq(before)
+    repair.reload.fail!
+    expect(job.reload).to be_failed
+    expect(persisted_graph(rows)).to eq(before)
+  end
+
+  %w[step_transition run_transition].each do |tool|
+    it "keeps #{tool} failure local through commit and restores the queued graph" do
+      unit = stale_unit(job)
+      unit.update!(state: "queued")
+      workflow = unit.workflow
+      workflow.update_columns(state: "queued")
+      target = run_for(workflow)
+      sibling = run_for(workflow, "adversarial_review")
+      rows = [ workflow, unit, unit.work_intent, unit.work_unit_locks.active.sole, target.step, target, sibling.step, sibling ]
+      before = persisted_graph(rows)
+      initial_state = job.reload.state
+      args = tool == "step_transition" ? { step_id: target.step_id } : { run_id: target.id }
+      result = committed_call { invoke(tool, **args, event: "fail") }
+      expect(result.fetch("after")).to include("state" => "failed")
+      expect(workflow.reload).to be_queued
+      expect(job.reload.state).to eq(initial_state)
+      repair.reload.fail!
+      expect(repair.reload.problem_evidence).to include("reverted" => true)
+      expect(persisted_graph(rows)).to eq(before)
+      expect(job.reload.state).to eq(initial_state)
+    end
+  end
+
+  it "suppresses propagation even when Rails retains dirty state until commit" do
+    target = run_for(workflow_for(job))
+    step = target.step
+    expect(Steps::LifecyclePropagation).not_to receive(:failed!)
+    expect(Runs::LifecyclePropagation).not_to receive(:failed!)
+    committed_call do
+      StateTransition.with_source("operator", user: operator, metadata: { break_glass_run: caller_run.id }) do
+        step.fail!
+        target.fail!
+      end
+      expect([ step, target ]).to all(be_saved_change_to_state)
+    end
+    expect([ step, target ]).to all(satisfy { |row| !row.break_glass_transition? })
+  end
+
+  it "allows ordinary propagation on the same record after a repair transaction rolls back" do
+    step = run_for(workflow_for(job)).step
+    ApplicationRecord.transaction(requires_new: true) do
+      StateTransition.with_source("operator", user: operator, metadata: { break_glass_run: caller_run.id }) do
+        step.fail!
+        expect(step).to be_break_glass_transition
+      end
+      raise ActiveRecord::Rollback
+    end
+    expect(step.reload).not_to be_break_glass_transition
+    expect(Steps::LifecyclePropagation).to receive(:failed!).with(step).once
+    committed_call { step.fail! }
+  end
+
+  %w[retire_work_unit workflow_transition cancel_stale_work].each do |tool|
+    it "refuses #{tool} before commit can cancel a different Job's active child" do
+      parent = stale_unit(job)
+      parent.update!(state: "queued")
+      workflow = parent.workflow
+      workflow.update_columns(state: "queued") unless tool == "retire_work_unit"
+      child = stale_unit(other)
+      child.update!(parent_work_unit: parent, state: "queued")
+      child.workflow.update_columns(state: "queued")
+      child_run = run_for(child.workflow)
+      rows = [ parent, workflow, parent.work_intent, parent.work_unit_locks.active.sole,
+        other, child, child.workflow, child.work_intent, child.work_unit_locks.active.sole, child_run.step, child_run ]
+      before = persisted_graph(rows)
+      args = tool == "retire_work_unit" ? { work_unit_id: parent.id } : { workflow_id: workflow.id }
+      args[:event] = "cancel" if tool == "workflow_transition"
+      result = committed_call { invoke(tool, **args) }
+      expect(result.dig("error", "code")).to eq("ineligible")
+      expect(BreakGlassEffect.count).to eq(0)
+      expect(persisted_graph(rows)).to eq(before)
+      repair.reload.fail!
+      expect(persisted_graph(rows)).to eq(before)
+    end
+  end
+
   it "keeps a cancelled Workflow checkout available for rollback" do
     target = workflow_for(job)
     allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
@@ -160,12 +263,13 @@ RSpec.describe BreakGlass::Completion do
     lock = unit.work_unit_locks.active.sole
     expect(intent).to be_requested
     rows = [ target, unit, intent, lock, child.step, child ]
-    graph = -> { rows.map { |row| row.reload.attributes.except("updated_at", "entity_revision").deep_dup } }
-    before = graph.call
+    before = persisted_graph(rows)
     expect(target.may_fail?).to be(true)
-    expect(invoke("workflow_transition", workflow_id: target.id, event: "fail").dig("error", "code")).to eq("unknown_event")
+    %w[fail succeed block].each do |event|
+      expect(invoke("workflow_transition", workflow_id: target.id, event:).dig("error", "code")).to eq("unknown_event")
+    end
     expect(BreakGlassEffect.count).to eq(0)
-    expect(graph.call).to eq(before)
+    expect(persisted_graph(rows)).to eq(before)
 
     expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel")).to have_key("effect_id")
     expect(unit.reload).to be_cancelled
@@ -173,7 +277,7 @@ RSpec.describe BreakGlass::Completion do
     expect(lock.reload).not_to be_active
     repair.reload.fail!
     expect(repair.reload.problem_evidence).to include("reverted" => true)
-    expect(graph.call).to eq(before)
+    expect(persisted_graph(rows)).to eq(before)
     expect(target.artifact("cancellation")).to be_nil
   end
 
