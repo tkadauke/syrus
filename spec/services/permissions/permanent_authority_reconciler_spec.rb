@@ -17,7 +17,7 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     Permissions::CapabilityDescriptor.new(
       capability: "communication.chat@v1", operation:, effects: %i[external_write], risk: :medium,
       requestable_roles: [ role ], defaults: { role => :ask }, maximum_autonomy: :permanent,
-      authority_durations: %i[invocation chat_session permanent],
+      authority_durations: %i[invocation chat_session job permanent],
       breadth_ceilings: %i[family tool resource].index_with(:permanent), resource_scope: schema,
       constraint_fields: { "channel" => :string },
       classifier: ->(_arguments) { { operation:, confidence: :certain } },
@@ -36,7 +36,7 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
         kind: "operation", capability: "communication.chat", capability_version: 1,
         operation:, operation_version: 1, resource_type: "none", resource_scope: {},
         normalized_arguments: arguments, invocation_fingerprint: "fingerprint-#{key}", effects: [ "external_write" ],
-        policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation permanent]
+        policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation chat_session job permanent]
       )
     end
   end
@@ -45,6 +45,75 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     item = source.authorization_items.sole
     draft = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration: "permanent", breadth:)
     draft.apply!(digest: draft.preview.digest, actor: user)
+  end
+
+  %w[chat_session job].each do |duration|
+    it "resolves only the matching #{duration} lifetime, without spending unrelated leases" do
+      allow(Mcp::ActorToolResolver).to receive(:resolve).and_return(Struct.new(:descriptor).new(send_descriptor))
+      source, sibling, outside = request("source"), request("inside"), request("outside")
+      if duration == "job"
+        job = Factories.job_record(user:, repository:)
+        [ source, sibling ].each { |record| record.update!(origin: job, chat_session: nil) }
+        outside.update!(origin: Factories.job_record(user:, repository:), chat_session: nil)
+      else
+        session = ChatSession.create!(user:, repository:, title: "Other")
+        outside.update!(origin: session, chat_session: session)
+      end
+      item = source.authorization_items.sole
+      draft = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration:, breadth: "tool")
+      expect(draft.preview).to be_valid
+      expect(draft.additional_matches(source)).to eq(1)
+      result = Permissions::AuthorizationDecision.new(request: source, item:, user:).call(
+        decision: "approved", smart: { duration:, breadth: "tool", digest: draft.preview.digest })
+      expect(result.additional_resolved).to eq(1)
+      expect(sibling.reload).to be_confirming
+      expect(sibling.authorization_items.sole).to have_attributes(selected_duration: duration, resulting_authority: item.reload.resulting_authority)
+      expect(outside.reload).to be_pending
+    end
+  end
+
+  it "leaves a partly covered request and its lease untouched until every operation is covered" do
+    source = request("source")
+    candidate = request("candidate")
+    sibling = request("other", operation: "communication.chat/delete")
+    second = sibling.authorization_items.sole.dup
+    second.chat_pending_action = candidate
+    second.save!
+    item = source.authorization_items.sole
+    draft = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration: "chat_session", breadth: "tool")
+    lease = draft.apply!(digest: draft.preview.digest, actor: user)
+
+    expect(described_class.call(rule: lease, source_request: source)).to be_empty
+    expect(candidate.authorization_items.reload).to all(be_pending)
+    expect(lease.reload.used_count).to eq(0)
+    expect(AuthorizedInvocation.where(authority: lease)).to be_empty
+  end
+
+  it "skips expired leases and denied operations even when their subjects match" do
+    source = request("source")
+    candidate = request("candidate")
+    item = source.authorization_items.sole
+    draft = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration: "chat_session", breadth: "tool")
+    lease = draft.apply!(digest: draft.preview.digest, actor: user)
+    lease.update!(expires_at: 1.minute.ago)
+    expect(described_class.call(rule: lease, source_request: source)).to be_empty
+    rule = permanent_rule(source)
+    deny = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration: "permanent", policy: "deny")
+    deny.apply!(digest: deny.preview.digest, actor: user)
+    expect(described_class.call(rule:, source_request: source)).to be_empty
+    expect(candidate.reload).to be_pending
+    expect(candidate.authorization_items.sole.authorized_invocation).to be_nil
+  end
+
+  it "counts a covered grant-only request without issuing or replaying an invocation" do
+    source = request("source")
+    candidate = request("grant")
+    candidate.update!(action: Permissions::PermissionRequest::ACTION, payload: { requested_duration: "permanent" })
+    rule = permanent_rule(source)
+    expect(described_class.call(rule:, source_request: source)).to contain_exactly(candidate)
+    expect(candidate.reload).to be_confirmed
+    expect(candidate.authorization_items.sole.authorized_invocation).to be_nil
+    expect(described_class.call(rule:, source_request: source)).to be_empty
   end
 
   it "reconciles every covered exact operation through the existing execution queue without duplicating rules" do
@@ -76,7 +145,7 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
       kind: "operation", capability: "communication.chat", capability_version: 1,
       operation: "communication.chat/send", operation_version: 1, resource_type: "none", resource_scope: {},
       normalized_arguments: {}, invocation_fingerprint: "fingerprint-candidate-second", effects: [ "external_write" ],
-      policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation permanent]
+      policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation chat_session job permanent]
     )
     allow(Mcp::ActorToolResolver).to receive(:resolve).and_call_original
     allow(Mcp::ActorToolResolver).to receive(:resolve).with(hash_including(tool_name: "communication_chat_send"))

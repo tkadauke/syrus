@@ -672,8 +672,8 @@ describe("PendingActionCard", () => {
   })
 
   it("previews and confirms the adaptive permission through the smart decision endpoint", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ pending_actions: [], message: "Permission decision recorded." }))
-    const { onNotice } = renderCard(
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ pending_actions: [], additional_resolved: 4, message: "Permission decision recorded." }))
+    const { client, onNotice } = renderCard(
       pendingAction({
         action: "coworker_tool_call",
         request_kind: "authorization_request",
@@ -759,8 +759,10 @@ describe("PendingActionCard", () => {
     expect(screen.getByRole("button", { name: "Customize" })).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
 
+    client.setQueryData(["permission_requests", "summary"], { requests: [] })
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Permission decision recorded."))
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Additional requests resolved: 4"))
+    await waitFor(() => expect(client.getQueryState(["permission_requests", "summary"])?.isInvalidated).toBe(true))
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/v1/app/chats/122/pending_actions/501/authorization_items/42/smart_decision",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ duration: "chat_session", breadth: "resource", digest: "chat-digest" }) })
