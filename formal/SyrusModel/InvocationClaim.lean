@@ -19,7 +19,11 @@ An approved tool call becomes an `AuthorizedInvocation` in state `issued`.
 - the originating action must still be resumable, else it becomes
   `non_resumable` (a terminal state distinct from `invalidated`);
 - authority is re-evaluated at claim time (`revalidate`), so a revoked or
-  narrowed grant invalidates it (`revalidation_failed`);
+  narrowed grant invalidates it (`revalidation_failed`). For reconciled leases,
+  `authorityHolds` includes a matching immutable reservation, live scope and
+  the issuing lease winning current policy. These checks are inputs because
+  the claim transition only observes callback success or refusal. LeaseScope
+  models the lease predicates separately;
 - otherwise it becomes `claimed` under the caller's claim key.
 
 The tool gate (`claimed_invocation_authorizes?`) then requires the same claim
