@@ -61,26 +61,30 @@ RSpec.describe "API: /api/v1/admin/queue/*", type: :request do
 
   describe "POST /api/v1/admin/queue/reap_stale_runs" do
     it "always runs the unified reconciler inline with repairs and returns ok" do
-      result = WorkEngine::Reconciler::Result.new(
-        "spec",
-        Time.current,
-        instance_double(WorkEngine::Reconciler::Snapshot, as_json: {}),
-        [ instance_double(WorkEngine::Reconciler::Issue) ],
-        [],
-        [ instance_double(WorkEngine::RepairExecutor::Execution) ]
-      )
-      expect(WorkEngine::Reconciler).to receive(:call_locked!)
-        .with(source: "Api::V1::Admin::QueueController", execute_repairs: true)
-        .and_return(result)
+      job = Factories.job(user: admin, agent_provider: "claude")
+      workflow = job.latest_workflow
+      workflow.steps.delete_all
+      workflow.update!(state: "running", started_at: (WorkEngine::Reconciler::ORPHAN_RUN_GRACE_PERIOD * 2).ago)
+      completed = workflow.steps.create!(kind: "implement", position: 0, state: "succeeded")
+      cancelled = workflow.steps.create!(kind: "pr_open", position: 1, state: "cancelled", cancellation_reason: "upstream_step_cancelled")
+      completed.update!(next_step: cancelled)
 
-      post "/api/v1/admin/queue/reap_stale_runs", headers: auth
+      Dir.mktmpdir do |workspace|
+        allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+        allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(workspace))
+        post "/api/v1/admin/queue/reap_stale_runs", headers: auth
+      end
 
       expect(response).to be_successful
+      expect(workflow.reload).to be_failed
+      expect(workflow.failure_reason).to eq("no_runnable_steps_after_cancellation")
+      Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+      activity = WorkEngineReconcilerActivityEvent.where(source: "Api::V1::Admin::QueueController", event_type: "run_finished").last!
+      expect(activity.details).to include("execute_repairs" => true, "repair_executions_count" => be_positive)
       expect(parse_body).to include(
-        "ok" => true,
-        "message" => "WorkEngine reconciler ran inline.",
-        "issues_count" => 1,
-        "repairs_count" => 1
+        "ok" => true, "message" => be_present,
+        "issues_count" => activity.details.fetch("issues_count"),
+        "repairs_count" => activity.details.fetch("repair_executions_count")
       )
     end
 

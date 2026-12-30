@@ -5,31 +5,6 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   let(:user) { Factories.user }
 
-  def attach_active_work_unit(owner_job:, member_job:, kind: "merge_train")
-    workflow = Workflow.create!(job: owner_job, trigger_kind: kind, state: "running")
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: owner_job.repository,
-      scope_type: "job",
-      scope_id: owner_job.id,
-      actor: owner_job.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: "running",
-      repository: owner_job.repository,
-      scope_type: "job",
-      scope_id: owner_job.id,
-      workflow: workflow
-    )
-    unit.work_unit_members.create!(job: owner_job, role: "primary")
-    unit.work_unit_members.create!(job: member_job, role: "member") unless owner_job == member_job
-    unit
-  end
-
   def parse_body
     JSON.parse(response.body)
   end
@@ -44,20 +19,6 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { yield }
     queries
-  end
-
-  def fake_issue(number:, title: "Fix something", state: "open", labels: [], body: nil)
-    double(
-      "issue",
-      number: number,
-      title: title,
-      state: state,
-      html_url: "https://github.com/acme/widgets/issues/#{number}",
-      body: body,
-      created_at: 1.day.ago,
-      user: double("user", login: "alice"),
-      labels: labels.map { |name| double("label", name: name, color: "0075ca") }
-    )
   end
 
   def workflow_for(job, trigger_kind: "initial", started_at: Time.current - 10.minutes, finished_at: Time.current - 5.minutes)
@@ -111,15 +72,15 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "returns an ETag-backed readiness summary without the full report" do
     repository = Factories.repository(user: user)
-    allow(RepositoryReadiness).to receive(:call).and_return(
-      double(to_h: { status: "ready", summary: "Ready", revision: "abc", checks: [ { key: "large" } ] })
-    )
+    revision = stub_repository_content(repository, files: { ".syrus.yml" => "prepare: []\n" })
+    report = RepositoryReadiness.call(repository:, user:)
+    expect(report.checks).not_to be_empty
     sign_in_as(user)
 
     get "/api/v1/app/repositories/#{repository.id}/readiness", params: { view: "summary" }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["readiness"]).to eq("status" => "ready", "summary" => "Ready", "revision" => "abc")
+    expect(parse_body["readiness"]).to eq("status" => report.status.to_s, "summary" => report.summary, "revision" => revision.id)
     etag = response.headers.fetch("ETag")
 
     get "/api/v1/app/repositories/#{repository.id}/readiness", params: { view: "summary" }, headers: { "If-None-Match" => etag }
@@ -485,7 +446,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     }.not_to change(RepositoryMembership, :count)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("already in your workspace")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.already_in_workspace", slug: existing_repo.slug))
   end
 
   it "rejects repository mutation endpoints for read-tier repository members" do
@@ -903,7 +864,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
   it "summarizes repository .syrus.yml configuration on the detail payload" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
-    config = SyrusYml.new(<<~YAML).parse
+    yaml = <<~YAML
       prepare:
         - bundle install
         - npm ci
@@ -946,8 +907,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
           - keep_assembly
           - keep_fixes
     YAML
-    loaded = RepoDefaultBranchSyrusYml::Result.new(config: config, source: ".syrus.yml", note: nil)
-    allow(RepoDefaultBranchSyrusYml).to receive(:new).and_return(instance_double(RepoDefaultBranchSyrusYml, resolve: loaded))
+    stub_repository_content(repository, files: { ".syrus.yml" => yaml })
 
     get "/api/v1/app/repositories/#{repository.id}?include=syrus_yml"
 
@@ -1052,10 +1012,12 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     )
   end
 
-  it "loads repository detail run counts through one grouped query" do
+  it "counts distinct jobs without additional run queries as the repository grows" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
     running = Factories.job_with_run(repository: repository, run_attrs: { state: "running" })
+    baseline = capture_sql { get "/api/v1/app/repositories/#{repository.id}" }
+    expect(parse_body.fetch("counts")).to include("running" => 1, "queued" => 0, "failed_7d" => 0)
     Factories.job_with_run(repository: repository, run_attrs: { state: "queued" })
     Factories.job_with_run(repository: repository, run_attrs: { state: "failed", updated_at: 1.day.ago })
     old_failure = Factories.job_with_run(repository: repository, run_attrs: { state: "failed" })
@@ -1073,10 +1035,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(parse_body["counts"]).to include("running" => 1, "queued" => 1, "failed_7d" => 1)
 
     expect(queries).not_to include(a_string_including("COUNT(DISTINCT CASE WHEN"))
-    run_count_queries = queries.select do |query|
-      query.include?("COUNT(DISTINCT") && query.include?("runs") && query.include?("jobs") && query.include?("GROUP BY")
-    end
-    expect(run_count_queries.size).to eq(1)
+    run_reads = /(?:FROM|JOIN) [`"]?runs\b/i
+    expect(queries.grep(run_reads).size).to be <= baseline.grep(run_reads).size
   end
 
   it "uses WorkUnit-owned active work when serializing repository detail retry state" do
@@ -1089,7 +1049,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
       run_attrs: { state: "failed", finished_at: Time.current }
     )
     owner = Factories.job_with_run(repository: repository, issue_number: 2, issue_title: "Owner work")
-    attach_active_work_unit(owner_job: owner, member_job: member)
+    workflow = Workflow.create!(job: owner, trigger_kind: "merge_train", state: "running")
+    attach_work_unit(workflow, kind: "job_bundle", member_jobs: [ owner, member ])
 
     get "/api/v1/app/repositories/#{repository.id}?include=jobs"
 
@@ -1099,27 +1060,28 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(member_payload.fetch("retry_state")).to include("retryable" => false)
   end
 
-  it "loads latest repository-detail runs with one ranked query" do
+  it "loads latest repository-detail runs without per-job queries or a grouped maximum" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
     job = Factories.job_with_run(repository: repository, run_attrs: { state: "failed" })
     Run.create!(job: job, user: user, trigger_kind: "retry", agent_provider: "claude", state: "queued")
 
-    queries = capture_sql do
-      get "/api/v1/app/repositories/#{repository.id}?include=jobs"
-    end
-
+    path = "/api/v1/app/repositories/#{repository.id}?include=jobs"
+    baseline = capture_sql { get path }
+    expect(parse_body.fetch("jobs").pluck("id")).to eq([ job.id ])
+    others = 4.times.map { |i| Factories.job_with_run(repository:, issue_number: i + 1) }
+    queries = capture_sql { get path }
     expect(response).to have_http_status(:ok)
-    latest_run_queries = queries.select do |query|
-      query.match?(/ROW_NUMBER\(\) OVER \(PARTITION BY runs\.job_id ORDER BY runs\.id DESC\)/i)
-    end
+    expect(parse_body.fetch("jobs").pluck("id")).to match_array([ job.id, *others.map(&:id) ])
+    expect(parse_body.fetch("jobs")).to all(include("retry_state" => include("retryable" => false)))
     grouped_latest_run_queries = queries.select do |query|
       query.match?(/FROM [`"]?runs[`"]?/i) &&
         query.match?(/GROUP BY [`"]?runs[`"]?\.[`"]?job_id[`"]?/i) &&
         query.match?(/MAX\([`"]?runs[`"]?\.[`"]?id[`"]?\)/i)
     end
 
-    expect(latest_run_queries.size).to eq(1)
+    run_reads = /FROM [`"]?runs\b/i
+    expect(queries.grep(run_reads).size).to be <= baseline.grep(run_reads).size
     expect(grouped_latest_run_queries).to be_empty
   end
 
@@ -1190,7 +1152,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
   it "includes workflow_path in health history records linked to a grader workflow" do
     sign_in_as(user)
     repository = Factories.repository(user: user)
-    grader_job = Job.create!(
+    grader_job = Factories.job_record(
       user: user,
       repository: repository,
       kind: "main_grader",
@@ -1385,7 +1347,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
+    expect(parse_body.dig("error", "message")).to include(Repository.human_attribute_name(:epic_dependency_policy))
   end
 
   it "honors explicit main branch repair settings when creating fork repositories" do
@@ -1454,7 +1416,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Owner")
+    expect(parse_body.dig("error", "message")).to include(Repository.human_attribute_name(:owner))
   end
 
   it "updates repositories" do
@@ -1521,7 +1483,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
+    expect(parse_body.dig("error", "message")).to include(Repository.human_attribute_name(:epic_dependency_policy))
     expect(repository.reload.epic_dependency_policy).to eq("linear")
   end
 
@@ -1548,8 +1510,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: true)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Polling acme/widgets now.")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.polling", slug: "acme/widgets"))
+    expect(parse_body.keys).to contain_exactly("v", "message")
   end
 
   it "does not render the detail payload when a poll requests a detail return" do
@@ -1561,8 +1523,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: true)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Polling acme/widgets now.")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.polling", slug: "acme/widgets"))
+    expect(parse_body.keys).to contain_exactly("v", "message")
   end
 
   it "rejects polling an archived repository" do
@@ -1576,7 +1538,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to include("archived")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.archived_first", slug: repository.slug))
   end
 
   it "archives and unarchives repositories" do
@@ -1588,15 +1550,15 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(repository.reload).to be_archived
     expect(repository.polling_enabled).to eq(false)
-    expect(parse_body["message"]).to eq("acme/widgets archived.")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.archived", slug: "acme/widgets"))
+    expect(parse_body.keys).to contain_exactly("v", "message")
 
     post "/api/v1/app/repositories/#{repository.id}/unarchive"
 
     expect(response).to have_http_status(:ok)
     expect(repository.reload).not_to be_archived
-    expect(parse_body["message"]).to include("unarchived")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body["message"]).to eq(I18n.t("api.repositories.unarchived", slug: "acme/widgets"))
+    expect(parse_body.keys).to contain_exactly("v", "message")
   end
 
   it "lists and releases needs-triage jobs for developers" do
@@ -1704,9 +1666,9 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "returns GitHub owners for repository selectors" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_return(
-      instance_double(GithubClient, accessible_owners: { user: "john", orgs: %w[org-a] })
-    )
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, "https://api.github.com/user").to_return_json(body: { login: "john" })
+    stub_request(:get, %r{api.github.com/user/orgs\b}).to_return_json(body: [ { login: "org-a" } ])
 
     get "/api/v1/app/repositories/owners"
 
@@ -1716,7 +1678,6 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "returns no_token for owner selectors without GitHub credentials" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_raise(ArgumentError)
 
     get "/api/v1/app/repositories/owners"
 
@@ -1727,18 +1688,18 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
   it "localizes repository selector errors in German" do
     user.update!(locale: "de")
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_raise(ArgumentError)
 
     get "/api/v1/app/repositories/owners"
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("no_token")
-    expect(parse_body.dig("error", "message")).to eq("Kein GitHub-Token konfiguriert.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.selector.no_token", locale: :de))
   end
 
   it "500s and logs unexpected owner selector errors" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_raise(StandardError, "boom")
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, "https://api.github.com/user").to_raise(StandardError.new("boom"))
     allow(Rails.logger).to receive(:error)
 
     get "/api/v1/app/repositories/owners"
@@ -1749,58 +1710,47 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
       .with(/GitHub selector owners failed unexpectedly: StandardError: boom/)
   end
 
+  def stub_owner_repositories
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, %r{api.github.com/user/repos\b}).to_return_json(body: [
+      { name: "alpha", id: 456, owner: { id: 123 }, fork: false },
+      { name: "beta", id: 789, owner: { id: 123 }, fork: false }
+    ])
+  end
+
   it "returns repositories for a selected owner" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_return(
-      instance_double(
-        GithubClient,
-        owner_repos: [
-          { name: "alpha", github_repository_id: 456, github_owner_id: 123 },
-          { name: "beta", github_repository_id: 789, github_owner_id: 123 }
-        ]
-      )
-    )
+    stub_owner_repositories
 
     get "/api/v1/app/repositories/repos", params: { owner: "john", owner_type: "user" }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["repos"]).to contain_exactly(
-      { "name" => "alpha", "github_repository_id" => 456, "github_owner_id" => 123 },
-      { "name" => "beta", "github_repository_id" => 789, "github_owner_id" => 123 }
+      include("name" => "alpha", "github_repository_id" => 456, "github_owner_id" => 123),
+      include("name" => "beta", "github_repository_id" => 789, "github_owner_id" => 123)
     )
   end
 
   it "filters and caches repository selector results and returns an ETag" do
     sign_in_as(user)
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-    client = instance_double(
-      GithubClient,
-      owner_repos: [
-        { name: "alpha", github_repository_id: 456, github_owner_id: 123 },
-        { name: "beta", github_repository_id: 789, github_owner_id: 123 }
-      ]
-    )
-    allow(GithubClient).to receive(:for_user).and_return(client)
+    listing = stub_owner_repositories
 
     2.times { get "/api/v1/app/repositories/repos", params: { owner: "john", owner_type: "user", q: "alp" } }
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["repos"]).to contain_exactly(include("name" => "alpha"))
     expect(response.headers["ETag"]).to be_present
-    expect(client).to have_received(:owner_repos).once
+    expect(listing).to have_been_requested.once
   end
 
   it "passes through fork metadata for a selected owner" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_return(
-      instance_double(
-        GithubClient,
-        owner_repos: [
-          { name: "syrus", github_repository_id: 456, github_owner_id: 123, fork: true,
-            parent_full_name: "tkadauke/syrus", parent_default_branch: "main" }
-        ]
-      )
-    )
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, %r{api.github.com/user/repos\b}).to_return_json(body: [
+      { name: "syrus", id: 456, owner: { id: 123 }, fork: true,
+        parent: { full_name: "tkadauke/syrus", default_branch: "main" } }
+    ])
 
     get "/api/v1/app/repositories/repos", params: { owner: "skadauke", owner_type: "user" }
 
@@ -1813,9 +1763,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "500s and logs unexpected repository selector errors" do
     sign_in_as(user)
-    client = instance_double(GithubClient)
-    allow(client).to receive(:owner_repos).and_raise(StandardError, "boom")
-    allow(GithubClient).to receive(:for_user).and_return(client)
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, %r{api.github.com/user/repos\b}).to_raise(StandardError.new("boom"))
     allow(Rails.logger).to receive(:error)
 
     get "/api/v1/app/repositories/repos", params: { owner: "john", owner_type: "user" }
@@ -1828,9 +1777,9 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "returns branches for a selected repository" do
     sign_in_as(user)
-    allow(GithubClient).to receive(:for_user).and_return(
-      instance_double(GithubClient, repo_branches: { branches: %w[main trunk], default_branch: "main" })
-    )
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, "https://api.github.com/repos/john/alpha").to_return_json(body: { default_branch: "main" })
+    stub_request(:get, %r{api.github.com/repos/john/alpha/branches\b}).to_return_json(body: [ { name: "main" }, { name: "trunk" } ])
 
     get "/api/v1/app/repositories/branches", params: { owner: "john", name: "alpha" }
 
@@ -1840,9 +1789,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   it "500s and logs unexpected branch selector errors" do
     sign_in_as(user)
-    client = instance_double(GithubClient)
-    allow(client).to receive(:repo_branches).and_raise(StandardError, "boom")
-    allow(GithubClient).to receive(:for_user).and_return(client)
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, %r{api.github.com/repos/john/alpha\b}).to_raise(StandardError.new("boom"))
     allow(Rails.logger).to receive(:error)
 
     get "/api/v1/app/repositories/branches", params: { owner: "john", name: "alpha" }
@@ -2001,7 +1949,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Epic dependency policy")
+    expect(parse_body.dig("error", "message")).to include(Repository.human_attribute_name(:epic_dependency_policy))
   end
 
   it "enqueues main branch graders for the tracked SHA" do
@@ -2014,7 +1962,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["message"]).to eq("Graders enqueued for abc1234 on acme/widgets.")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body.keys).to contain_exactly("v", "message")
   end
 
   it "rejects run_main_branch_graders for an archived repository" do
@@ -2025,7 +1973,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     post "/api/v1/app/repositories/#{repository.id}/run_main_branch_graders"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("archived")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.archived_first", slug: repository.slug))
   end
 
   it "rejects run_main_branch_graders when no SHA has been tracked yet" do
@@ -2036,7 +1984,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     post "/api/v1/app/repositories/#{repository.id}/run_main_branch_graders"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("No branch SHA tracked")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.no_sha_to_grade"))
   end
 
   it "includes run_main_branch_graders path in the detail payload" do
@@ -2120,7 +2068,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["message"]).to eq("CI check enqueued for acme/widgets.")
-    expect(parse_body.keys).to eq([ "v", "message" ])
+    expect(parse_body.keys).to contain_exactly("v", "message")
   end
 
   it "rejects check_ci_now for an archived repository" do
@@ -2131,7 +2079,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     post "/api/v1/app/repositories/#{repository.id}/check_ci_now"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("archived")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.archived_first", slug: repository.slug))
   end
 
   it "rejects check_ci_now when CI is not configured" do
@@ -2142,7 +2090,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
     post "/api/v1/app/repositories/#{repository.id}/check_ci_now"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("No CI checks found")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repositories.ci_not_configured", slug: repository.slug))
   end
 
   it "includes check_ci_now path in the detail payload" do
@@ -2405,36 +2353,55 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
       expect(parse_body.keys).to contain_exactly("v", "delivery")
     end
 
-    it "serves and caches the syrus config summary in the viewer's credential context" do
+    it "refreshes the cached config summary when the branch points to a new revision" do
       sign_in_as(user)
-      cache_fetches = []
-      allow(Rails.cache).to receive(:fetch) do |key, **options, &block|
-        cache_fetches << [ key, options ]
-        block.call
-      end
-
-      get "/api/v1/app/repositories/#{repository.id}/syrus_yml"
-
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      path = "/api/v1/app/repositories/#{repository.id}/syrus_yml"
+      stub_repository_content(repository, files: { ".syrus.yml" => "prepare: [first]" })
+      get path
       expect(response).to have_http_status(:ok)
       expect(parse_body.keys).to contain_exactly("v", "syrus_yml")
-      expect(cache_fetches).to include(
-        satisfy("a revision-keyed syrus_yml cache entry") do |key, options|
-          key.first(2) == [ "repository_syrus_yml_summary", repository.id ] && key.length == 3 && options == { expires_in: 5.minutes }
-        end
-      )
+      expect(parse_body.dig("syrus_yml", "prepare_commands_count")).to eq(1)
+
+      # A repeated request within the five-minute window reuses the rendered summary.
+      travel 4.minutes
+      hits = []
+      subscriber = ->(*, payload) { hits << payload[:key] }
+      ActiveSupport::Notifications.subscribed(subscriber, "cache_fetch_hit.active_support") { get path }
+      summary = parse_body.fetch("syrus_yml")
+      summary_key = hits.find { |key| Rails.cache.read(key).as_json == summary }
+      expect(summary_key).to be_present
+
+      stub_repository_content(repository, files: { ".syrus.yml" => "prepare: [first, second]" })
+      RepositoryContent.for(repository, user: user).resolve(repository.default_branch, max_age: 0)
+      get path
+      expect(parse_body.dig("syrus_yml", "prepare_commands_count")).to eq(2)
+
+      travel 61.seconds
+      expect(Rails.cache.exist?(summary_key)).to be(false)
     end
 
     it "isolates cached job counts by viewer" do
+      viewer = Factories.user
+      repository.repository_memberships.create!(user: viewer, role: "read")
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      path = "/api/v1/app/repositories/#{repository.id}"
       sign_in_as(user)
-      allow(Rails.cache).to receive(:fetch).and_call_original
+      get path
+      expect(parse_body.dig("counts", "running")).to eq(0)
 
-      get "/api/v1/app/repositories/#{repository.id}"
+      Factories.job_with_run(repository:, run_attrs: { state: "running" })
+      get path
+      expect(parse_body.dig("counts", "running")).to eq(0)
 
-      expect(response).to have_http_status(:ok)
-      expect(Rails.cache).to have_received(:fetch).with(
-        [ "repository_detail_counts", repository.id, user.id ],
-        expires_in: 30.seconds
-      )
+      sign_in_as(viewer)
+      get path
+      expect(parse_body.dig("counts", "running")).to eq(1)
+
+      travel 31.seconds
+      sign_in_as(user)
+      get path
+      expect(parse_body.dig("counts", "running")).to eq(1)
     end
 
     it "combines explicitly included sections and memoizes provider availability" do

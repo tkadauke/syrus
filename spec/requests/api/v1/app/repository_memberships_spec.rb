@@ -70,7 +70,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/memberships", type:
       post "/api/v1/app/repositories/#{repository.id}/memberships", params: { email: "nobody@example.com", role: "write" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to eq("Kein Benutzer mit dieser E-Mail-Adresse gefunden.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repository_memberships.user_not_found", locale: :de))
     end
 
     it "rejects an invalid role" do
@@ -85,7 +85,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/memberships", type:
       post "/api/v1/app/repositories/#{repository.id}/memberships", params: { email: owner.email_address, role: "write" }, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("already a member")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.repository_memberships.already_member", email: owner.email_address))
     end
 
     it "changes an existing member's role" do

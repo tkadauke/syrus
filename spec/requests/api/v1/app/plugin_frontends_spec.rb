@@ -21,7 +21,7 @@ RSpec.describe "API: external plugin frontends", type: :request do
   before do
     sign_in_as(user)
     allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ manifest ])
-    allow(Syrus::PluginRegistry).to receive(:health).and_return(double(healthy?: true))
+    allow(Syrus::PluginRegistry).to receive(:health).and_return(Syrus::PluginHealth.new([ manifest ], enabled_names: [ "external_fixture" ]))
   end
 
   def manifest(enabled: true, frontend: { bundle: "dist/plugin.js", css: "dist/plugin.css", i18n: [ "app/frontend/i18n/locales/*/*.json" ] })
@@ -37,7 +37,7 @@ RSpec.describe "API: external plugin frontends", type: :request do
 
   it "advertises and serves declared locale files" do
     get api_v1_app_bootstrap_path
-    frontend = JSON.parse(response.body).dig("app", "external_plugin_frontends", 0)
+    frontend = JSON.parse(response.body).dig("app", "external_plugin_frontends").find { |entry| entry["name"] == "external_fixture" }
     german = frontend.fetch("locales").find { |entry| entry["locale"] == "de" }
 
     expect(german).to include("namespace" => "external_fixture")
@@ -49,7 +49,7 @@ RSpec.describe "API: external plugin frontends", type: :request do
 
   it "advertises content-hashed URLs and serves immutable JavaScript and CSS" do
     get api_v1_app_bootstrap_path
-    frontend = JSON.parse(response.body).dig("app", "external_plugin_frontends", 0)
+    frontend = JSON.parse(response.body).dig("app", "external_plugin_frontends").find { |entry| entry["name"] == "external_fixture" }
 
     expect(frontend).to include("name" => "external_fixture", "hash" => match(/\A[0-9a-f]{64}\z/))
 

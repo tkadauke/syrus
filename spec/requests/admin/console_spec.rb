@@ -11,7 +11,7 @@ RSpec.describe "Admin operator console", type: :request do
       get "/admin/console"
 
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "serves the React console shell for admins" do

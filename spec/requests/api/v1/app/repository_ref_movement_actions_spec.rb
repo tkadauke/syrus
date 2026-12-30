@@ -5,11 +5,19 @@ RSpec.describe "App API repository ref-movement actions", type: :request do
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   before do
-    allow_any_instance_of(DeliveryPolicy).to receive(:promotion_enabled?).and_return(true)
-    allow_any_instance_of(DeliveryPolicy).to receive(:promotion_mode).and_return("manual_pr")
-    allow_any_instance_of(DeliveryPolicy).to receive(:promotion_source_branch).and_return("develop")
-    allow_any_instance_of(DeliveryPolicy).to receive(:promotion_target_branch).and_return("main")
-    allow(StepDispatcher).to receive(:start_workflow)
+    clone = RepositoryBareClone.new(repository)
+    allow(RepositoryBareClone).to receive(:new).and_call_original
+    allow(RepositoryBareClone).to receive(:new).with(repository).and_return(clone)
+    allow(clone).to receive(:read_from_default_branch).and_call_original
+    allow(clone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: develop
+        promotion:
+          enabled: true
+          mode: manual_pr
+    YAML
   end
 
   it "dispatches a promotion for a writable repository" do
@@ -20,7 +28,9 @@ RSpec.describe "App API repository ref-movement actions", type: :request do
     }.to change(RefMovementAction, :count).by(1)
 
     expect(response).to have_http_status(:ok)
-    expect(RefMovementAction.last).to be_dispatched
+    action = RefMovementAction.find(JSON.parse(response.body).fetch("ref_movement_action_id"))
+    expect(action).to be_dispatched
+    expect(action).to have_attributes(source_ref: "develop", target_ref: "main", mode: "manual_pr")
   end
 
   it "returns the blocker for an in-flight promotion" do
@@ -31,7 +41,10 @@ RSpec.describe "App API repository ref-movement actions", type: :request do
     post "/api/v1/app/repositories/#{repository.id}/ref_movement_actions", params: { action_name: "promote_development_to_release" }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(JSON.parse(response.body).dig("error", "message")).to include("workflow #{workflow.id}", "queued")
+    blocked = RefMovementAction.last
+    expect(blocked).to be_blocked
+    expect(blocked.blocked_reason).to include(workflow.id.to_s, workflow.reload.state)
+    expect(JSON.parse(response.body).fetch("error")).to include("code" => "validation_failed", "message" => blocked.blocked_reason)
   end
 
   it "rejects unsupported actions with localized copy" do
