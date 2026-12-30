@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe WorkflowWorkspaceLifecycle do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(repository: repository, user: user) }
-  let(:workflow) { Workflow.create!(job: job, user: user, trigger_kind: "manual") }
+  let(:job) { Factories.job_with_run(repository: repository, user: user, workflow_attrs: { trigger_kind: "manual" }) }
+  let(:workflow) { job.latest_workflow }
 
   it "keeps last-known ownership when routing affinity is cleared after storage loss" do
     described_class.record_identity!(workflow, hostname: "worker-a", storage_key: "storage-a")
@@ -69,12 +69,15 @@ RSpec.describe WorkflowWorkspaceLifecycle do
 
   it "does not write or record an event when the identity is unchanged" do
     described_class.record_identity!(workflow, hostname: "worker-a", storage_key: "storage-a")
-    allow(workflow).to receive(:update_columns).and_call_original
+    writes = []
+    subscriber = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/UPDATE ["`]?workflows\b/i) }
 
     expect {
-      described_class.record_identity!(workflow, hostname: "worker-a", storage_key: "storage-a")
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        described_class.record_identity!(workflow, hostname: "worker-a", storage_key: "storage-a")
+      end
     }.not_to change { workflow.workflow_workspace_events.count }
-    expect(workflow).not_to have_received(:update_columns)
+    expect(writes).to be_empty
   end
 
   it "does not record storage loss when there is no routing affinity to clear" do

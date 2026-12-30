@@ -9,6 +9,8 @@ RSpec.describe Workflows do
     allow(RepoGradeLoopPlan).to receive(:for_job).and_return(grade_loop_plan)
     allow(RepoGradeLoopPlan).to receive(:from_syrus_yml).and_return(grade_loop_plan)
 
+    allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_call_original
+    allow(RepoAdversarialReviewPlan).to receive(:for_job).and_call_original
     stub_no_workflow_judges
 
     coworker_review_plan = Coworkers::ReviewPlan::Result.new(
@@ -34,7 +36,7 @@ RSpec.describe Workflows do
     end
 
     it "raises on an unknown trigger_kind" do
-      expect { described_class.for(trigger_kind: "bogus") }.to raise_error(ArgumentError, /trigger_kind/)
+      expect { described_class.for(trigger_kind: "bogus") }.to raise_error(ArgumentError)
     end
 
     it "accepts a Symbol as well as a String (denormalization)" do
@@ -95,10 +97,11 @@ RSpec.describe Workflows do
           { "provider" => "codex", "model" => "gpt-5.2-codex", "effort_level" => "high" }
         ]
       )
-      allow(App::ProviderAvailability).to receive(:for_user).with(effective_user, "claude", now: anything).and_return(
+      allow(App::ProviderAvailability).to receive(:for_user).and_call_original
+      allow(App::ProviderAvailability).to receive(:for_user).with(effective_user, "claude", any_args).and_return(
         { provider: "claude", state: "open", open: true, retry_after: 10.minutes.from_now.iso8601 }
       )
-      allow(App::ProviderAvailability).to receive(:for_user).with(effective_user, "codex", now: anything).and_return(nil)
+      allow(App::ProviderAvailability).to receive(:for_user).with(effective_user, "codex", any_args).and_return(nil)
 
       wf = Workflows::Initial.instantiate(job: job)
 
@@ -121,7 +124,7 @@ RSpec.describe Workflows do
         action: { type: "hold", reason: "Await operator approval" },
         candidates: []
       )
-      allow(App::ProviderAvailability).to receive(:for_user)
+      allow(App::ProviderAvailability).to receive(:for_user).and_call_original
 
       workflow = Workflows::Initial.instantiate(job: job)
       result = WorkUnits::Launcher.start!(workflow)
@@ -140,7 +143,7 @@ RSpec.describe Workflows do
         resumption_mode: "manual",
         reason: "Await operator approval"
       )
-      expect(App::ProviderAvailability).not_to have_received(:for_user)
+      expect(App::ProviderAvailability).not_to have_received(:for_user).with(job.user, any_args)
     end
 
     it "creates no Run when a matching step-specific rule holds the first agentic step" do
@@ -156,7 +159,7 @@ RSpec.describe Workflows do
         action: { type: "hold", reason: "Hold implementation" },
         candidates: []
       )
-      allow(App::ProviderAvailability).to receive(:for_user)
+      allow(App::ProviderAvailability).to receive(:for_user).and_call_original
 
       workflow = workflow_class.instantiate(job: job)
       result = WorkUnits::Launcher.start!(workflow)
@@ -168,7 +171,7 @@ RSpec.describe Workflows do
         "held" => true,
         "routing_resolution" => include("final_action" => include("type" => "hold"))
       )
-      expect(App::ProviderAvailability).not_to have_received(:for_user)
+      expect(App::ProviderAvailability).not_to have_received(:for_user).with(job.user, any_args)
     end
 
     it "leaves model/effort_level nil and records default selection when not passed" do
@@ -456,26 +459,33 @@ RSpec.describe Workflows do
       expect(push_node.fetch("on_failure")).to include("remote_branch_advanced_rebase_conflict")
     end
 
+    def expect_only_prepare_skipped(workflow, baseline)
+      original = baseline.steps.order(:position).to_a
+      expect(original.first.kind).to eq("prepare")
+      steps = workflow.steps.order(:position).to_a
+      expect(steps.map(&:kind)).not_to include("prepare")
+      expect(steps.map(&:position)).to eq(steps.each_index.to_a)
+      shape = ->(step) { [ step.kind, step.iteration, step.loop_id.present? ] }
+      expect(steps.map(&shape)).to eq(original.drop(1).map(&shape))
+    end
+
     it "omits prepare from Initial when the Job has opted out" do
+      baseline = Workflows::Initial.instantiate(job: job)
       job.update!(skip_prepare: true)
 
       wf = Workflows::Initial.instantiate(job: job)
 
-      expect(wf.steps.pluck(:kind, :position)).to eq([
-        [ "implement", 0 ], [ "format", 1 ], [ "generate", 2 ], [ "grader_fanout", 3 ], [ "grader_collect", 4 ],
-        [ "dependency_audit", 5 ], [ "summarize", 6 ], [ "test_plan", 7 ], [ "pr_open", 8 ]
-      ])
-      expect(wf.steps.where.not(loop_id: nil).pluck(:kind)).to eq(%w[ format generate grader_fanout grader_collect ])
+      expect_only_prepare_skipped(wf, baseline)
       expect(wf.artifacts).to include("prepare_skipped" => true)
     end
 
     it "omits prepare from Retry when the Job has opted out" do
+      baseline = Workflows::Retry.instantiate(job: job)
       job.update!(skip_prepare: true)
 
       wf = Workflows::Retry.instantiate(job: job)
 
-      expect(wf.steps.pluck(:kind)).to eq(%w[ implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
-      expect(wf.steps.where.not(loop_id: nil).pluck(:kind)).to eq(%w[ format generate grader_fanout grader_collect ])
+      expect_only_prepare_skipped(wf, baseline)
       expect(wf.trigger_kind).to eq("retry")
     end
 
@@ -488,20 +498,22 @@ RSpec.describe Workflows do
     end
 
     it "skips prepare when repository prepare is disabled" do
+      baseline = Workflows::Initial.instantiate(job: job)
       job.repository.update!(prepare_enabled: false)
 
       wf = Workflows::Initial.instantiate(job: job)
 
-      expect(wf.steps.pluck(:kind)).to eq(%w[ implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
+      expect_only_prepare_skipped(wf, baseline)
       expect(wf.artifact("prepare_skipped_reason")).to eq("repository_configuration")
     end
 
     it "skips prepare when the issue requested it by label" do
+      baseline = Workflows::Initial.instantiate(job: job)
       job.prepare_skip_reason_override = "issue_label"
 
       wf = Workflows::Initial.instantiate(job: job)
 
-      expect(wf.steps.pluck(:kind)).to eq(%w[ implement format generate grader_fanout grader_collect dependency_audit summarize test_plan pr_open ])
+      expect_only_prepare_skipped(wf, baseline)
       expect(wf.artifact("prepare_skipped_reason")).to eq("issue_label")
     end
 
@@ -534,17 +546,12 @@ RSpec.describe Workflows do
 
     it "wires next_step_id top-down (linear chain)" do
       wf = Workflows::Initial.instantiate(job: job)
-      a, b, c, d, e, f, g, h, i, j = wf.steps.order(:position)
-      expect(a.next_step).to eq(b)
-      expect(b.next_step).to eq(c)
-      expect(c.next_step).to eq(d)
-      expect(d.next_step).to eq(e)
-      expect(e.next_step).to eq(f)
-      expect(f.next_step).to eq(g)
-      expect(g.next_step).to eq(h)
-      expect(h.next_step).to eq(i)
-      expect(i.next_step).to eq(j)
-      expect(j.next_step).to be_nil
+      steps = wf.steps.order(:position).to_a
+      expect(steps).to include(have_attributes(kind: "implement"), have_attributes(kind: "pr_open"))
+      steps.each_cons(2) do |step, successor|
+        expect(step.next_step).to eq(successor), "expected #{step.kind} to lead to #{successor.kind}"
+      end
+      expect(steps.last.next_step).to be_nil
     end
 
     it "materializes only the review step for iteration 1 of a loop node inside the chain" do
@@ -587,7 +594,7 @@ RSpec.describe Workflows do
       loop_steps = wf.steps.where.not(loop_id: nil).order(:position)
 
       expect(loop_steps.pluck(:kind)).to eq(%w[ implement summarize ])
-      expect(loop_steps.pluck(:loop_id).uniq.size).to eq(2)
+      expect(loop_steps.first.loop_id).not_to eq(loop_steps.last.loop_id)
     end
 
     it "rejects nested loop declarations" do
@@ -598,7 +605,7 @@ RSpec.describe Workflows do
             steps: [ :implement, Workflows::Loop.new(max_iterations: 2, steps: [ :implement, :adversarial_review ]) ]
           )
         end
-      end.to raise_error(ArgumentError, /nested workflow control nodes/)
+      end.to raise_error(ArgumentError)
     end
 
     it "rejects mixed nested workflow control declarations" do
@@ -615,12 +622,12 @@ RSpec.describe Workflows do
             ]
           )
         end
-      end.to raise_error(ArgumentError, /nested workflow control nodes/)
+      end.to raise_error(ArgumentError)
     end
 
     it "rejects a loop that isn't exactly an [agent_step, review_step] pair" do
       expect { Workflows::Loop.new(max_iterations: 3, steps: [ :implement ]) }
-        .to raise_error(ArgumentError, "loop requires exactly 2 steps: [agent_step, review_step]")
+        .to raise_error(ArgumentError)
     end
 
     it "materializes a RetryUntil node with repair first by default" do

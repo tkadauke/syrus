@@ -34,47 +34,50 @@ RSpec.describe ToolProbe do
   end
 
   describe ".missing_for" do
-    let(:run) { instance_double(Run) }
-    let(:workflow) { instance_double(Workflow) }
-    let(:target) { { env: { "A" => "1" }, mounts: [], run: run, workflow: workflow } }
+    before do
+      target
+      allow(ProcessRunner.backend).to receive(:run).and_call_original
+    end
+
+    let(:run) { Factories.job_with_run.initial_run }
+    let(:workflow) { run.workflow }
+    let(:target) { { env: { "A" => "1" }, mounts: ProcessRunner.probe_mounts, run: run, workflow: workflow } }
 
     it "asks the execution backend, through ProcessRunner with the failed command's environment, and not this host's PATH" do
       probed = []
-      allow(ProcessRunner).to receive(:new) do |**opts|
-        probed << opts
-        instance_double(ProcessRunner, run: result_for(opts[:command].last == "bundle" ? ok : not_found))
+      allow(ProcessRunner.backend).to receive(:run).with(have_attributes(run: run)) do |request|
+        probed << request
+        result_for(exit_status: request.command.last == "bundle" ? 0 : described_class::NOT_FOUND_EXIT)
       end
 
       missing = described_class.missing_for({ "exit_status" => 127, "command" => "bundle install && xcodegen generate" }, **target)
 
       expect(missing).to eq("xcodegen")
-      expect(probed.map { |o| o[:command].last }).to eq(%w[bundle xcodegen])
-      expect(probed).to all(include(env: { "A" => "1" }, run: run, workflow: workflow, kind: "prepare"))
+      expect(probed.map { |o| o.command.last }).to eq(%w[bundle xcodegen])
+      expect(probed).to all(have_attributes(env: { "A" => "1" }, run: run, workflow: workflow, kind: "prepare"))
     end
 
-    def result_for(attrs)
-      double("result", { success?: false, timed_out?: false, silent_timed_out?: false, stopped: false, operator_killed: false, exit_status: 0 }.merge(attrs))
+    def result_for(exit_status:, timed_out: false, stopped: false)
+      ProcessRunner::Result.new(exit_status:, timed_out:, stopped:, silent_timed_out: false,
+        operator_killed: false, aliveness_failed: false, duration_s: 0, spawned_process_id: nil)
     end
-
-    let(:ok) { { success?: true } }
-    let(:not_found) { { exit_status: described_class::NOT_FOUND_EXIT } }
 
     it "does not call a program missing when the probe timed out or failed some other way" do
-      [ { timed_out?: true, exit_status: nil }, { stopped: true, exit_status: nil }, { exit_status: 1 }, { exit_status: 255 } ].each do |attrs|
-        allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: result_for(attrs)))
+      [ { timed_out: true, exit_status: nil }, { stopped: true, exit_status: nil }, { exit_status: 1 }, { exit_status: 255 } ].each do |attrs|
+        allow(ProcessRunner.backend).to receive(:run).with(have_attributes(run: run)).and_return(result_for(**attrs))
 
         expect(described_class.missing_for({ "exit_status" => 127, "command" => "xcodegen generate" }, **target)).to be_nil
       end
     end
 
     it "treats a probe that raises as inconclusive instead of masking the prepare failure" do
-      allow(ProcessRunner).to receive(:new).and_raise(Execution::Router::BackendUnavailable)
+      allow(ProcessRunner.backend).to receive(:run).with(have_attributes(run: run)).and_raise(Execution::Router::BackendUnavailable)
 
       expect(described_class.missing_for({ "exit_status" => 127, "command" => "xcodegen generate" }, **target)).to be_nil
     end
 
     it "does not probe a failure that is not the shell's command-not-found status" do
-      expect(ProcessRunner).not_to receive(:new)
+      expect(ProcessRunner.backend).not_to receive(:run).with(have_attributes(kind: "prepare"))
 
       expect(described_class.missing_for({ "exit_status" => 1, "command" => "xcodegen" }, **target)).to be_nil
     end

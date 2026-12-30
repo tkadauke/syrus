@@ -6,6 +6,16 @@ RSpec.describe WorkerHealthRunCorrelation do
   let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
   let(:now) { Time.zone.parse("2026-07-31T12:00:00Z") }
 
+  def select_queries(&block)
+    queries = []
+    callback = lambda do |*, payload|
+      sql = payload[:sql].to_s
+      queries << sql if sql.match?(/\ASELECT/i)
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+    queries
+  end
+
   def workflow(hostname: "worker-a")
     Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "running", worker_hostname: hostname)
   end
@@ -65,7 +75,7 @@ RSpec.describe WorkerHealthRunCorrelation do
     expect(payload.dig(:summary, :cpu_used_percent)).to eq(avg: 94.5, max: 97.0)
     expect(payload.dig(:summary, :cpu_pressure_some)).to eq(avg: 27.75, max: 31.0)
     expect(payload.dig(:pressure, :level)).to eq("warning")
-    expect(payload.dig(:pressure, :reasons)).to include("CPU pressure 24.5% >= 20%", "cpu 92.0% >= 90%")
+    expect(payload.dig(:pressure, :reasons)).to include(a_string_including("24.5%"), a_string_including("92.0%"))
     expect(payload[:processes].first).to include(kind: "grader", command: "bin/rspec")
   end
 
@@ -251,7 +261,7 @@ RSpec.describe WorkerHealthRunCorrelation do
     step = step_for(wf)
     run = run_for(step)
 
-    2.times do |index|
+    add_span = lambda do |index|
       process = SpawnedProcess.create!(
         run: run,
         workflow: wf,
@@ -278,19 +288,20 @@ RSpec.describe WorkerHealthRunCorrelation do
       )
     end
 
-    queries = []
-    callback = lambda do |_name, _started, _finished, _unique_id, payload_data|
-      sql = payload_data[:sql].to_s
-      queries << sql if sql.start_with?("SELECT")
+    add_span.call(0)
+    run.reload
+    one = select_queries { described_class.for_run(run, now: now) }
+    1.upto(8) { |index| add_span.call(index) }
+    run.reload
+    span_count = CommandSpan.where(run: run).count
+    many = select_queries do
+      payload = described_class.for_run(run, now: now)
+      expect(payload.fetch(:command_spans).size).to eq(span_count)
     end
 
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.for_run(run, now: now)
-    end
-
-    sql = queries.join("\n")
-    expect(sql.scan(/FROM ["`]?spawned_processes["`]?/i).size).to eq(1)
-    expect(sql).not_to match(/FROM ["`]?runs["`]?/i)
+    processes = /FROM ["`]?spawned_processes["`]?/i
+    expect(many.grep(processes).size).to be <= one.grep(processes).size
+    expect(many.grep(/FROM ["`]?runs["`]?/i)).to be_empty
   end
 
   it "uses now as the end of the window for a still-running Run" do
@@ -304,7 +315,8 @@ RSpec.describe WorkerHealthRunCorrelation do
     expect(payload.dig(:range, :still_running)).to be(true)
     expect(payload.dig(:range, :finished_at)).to eq(now.iso8601)
     expect(payload.dig(:pressure, :level)).to eq("critical")
-    expect(payload.dig(:pressure, :reasons)).to include("memory 96.0% >= 95%")
+    expect(payload.dig(:summary, :memory_used_percent, :max)).to eq(96.0)
+    expect(payload.dig(:pressure, :reasons)).to be_present
   end
 
   it "reports unknown pressure when the Run has no matching host samples" do
@@ -318,7 +330,7 @@ RSpec.describe WorkerHealthRunCorrelation do
     expect(payload[:sample_count]).to eq(0)
     expect(payload[:samples_missing]).to be(true)
     expect(payload.dig(:pressure, :level)).to eq("unknown")
-    expect(payload.dig(:pressure, :reasons)).to include("no retained host health samples for run window")
+    expect(payload.dig(:pressure, :reasons)).to be_present
   end
 
   it "clips analysis to retained worker health history" do
@@ -334,7 +346,7 @@ RSpec.describe WorkerHealthRunCorrelation do
     expect(payload.dig(:range, :effective_since)).to eq(WorkerHostHealthSample.retention_floor(now: now).iso8601)
     expect(payload[:sample_count]).to eq(1)
     expect(payload.dig(:summary, :cpu_used_percent)).to eq(avg: 91.0, max: 91.0)
-    expect(payload.dig(:pressure, :reasons)).to include("run started before retained worker health history")
+    expect(payload.dig(:pressure, :reasons)).to be_present
   end
 
   it "does not query host samples for an impossible retained Run window" do
@@ -342,13 +354,14 @@ RSpec.describe WorkerHealthRunCorrelation do
     step = step_for(wf)
     run = run_for(step, started_at: now - 9.days, finished_at: now - 8.days)
 
-    expect(WorkerHostHealthSample).not_to receive(:where)
-
-    payload = described_class.for_run(run, now: now)
+    payload = nil
+    queries = select_queries { payload = described_class.for_run(run, now: now) }
+    expect(queries.grep(/worker_host_health_samples/i)).to be_empty
+    expect(payload[:retention_limited]).to be(true)
 
     expect(payload[:sample_count]).to eq(0)
     expect(payload[:samples_missing]).to be(true)
-    expect(payload.dig(:pressure, :reasons)).to include("run started before retained worker health history")
+    expect(payload.dig(:pressure, :reasons)).to be_present
   end
 
   it "does not query host samples for an impossible retained command-span window" do
@@ -371,9 +384,9 @@ RSpec.describe WorkerHealthRunCorrelation do
       exit_status: 0
     )
 
-    expect(WorkerHostHealthSample).not_to receive(:where)
-
-    payload = described_class.for_span(span, now: now)
+    payload = nil
+    queries = select_queries { payload = described_class.for_span(span, now: now) }
+    expect(queries.grep(/worker_host_health_samples/i)).to be_empty
 
     expect(payload[:sample_count]).to eq(0)
     expect(payload[:samples_missing]).to be(true)

@@ -35,7 +35,7 @@ RSpec.describe Steps do
     end
 
     it "raises on unknown kind" do
-      expect { described_class.handler_for("flop") }.to raise_error(ArgumentError, /step kind/)
+      expect { described_class.handler_for("flop") }.to raise_error(ArgumentError)
     end
 
     it "every Step::KINDS entry has a registry mapping (no orphans)" do

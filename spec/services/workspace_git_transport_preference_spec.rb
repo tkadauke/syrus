@@ -252,7 +252,7 @@ RSpec.describe WorkspaceGitTransportPreference do
       )
     end
 
-    before { allow(includer).to receive(:transport_retry_sleep) }
+    before { allow(includer).to receive(:sleep) }
     after { FileUtils.rm_rf(dest.to_s) }
 
     # A landing's push step had to re-clone a lost workspace from GitHub, and
@@ -272,19 +272,24 @@ RSpec.describe WorkspaceGitTransportPreference do
 
       expect(envs).to eq([ {}, WorkspaceGitTransportPreference::HTTP1_GIT_ENV ])
       expect(dest_seen).to eq([ false, false ])
-      expect(includer).to have_received(:transport_retry_sleep).with(5)
+      expect(includer).to have_received(:sleep).with(be_positive)
     end
 
     it "gives up after the bounded retries and raises the last failure" do
       calls = 0
+      last_failure = nil
 
       expect {
         includer.clone_via_transport!(repository: repository, user: user, dest: dest, clone_args: [ "--branch", "main" ]) do
           calls += 1
-          raise http2_reset
+          last_failure = http2_reset.dup
+          raise last_failure
         end
-      }.to raise_error(GitRunner::GitError, /early EOF/)
-      expect(calls).to eq(3)
+      }.to raise_error(GitRunner::GitError) { |error|
+        expect(error).to be_transient
+        expect(error).to equal(last_failure)
+      }
+      expect(calls).to eq(described_class::HOSTING_PLATFORM_CLONE_RETRY_DELAYS.size + 1)
     end
 
     # Regression: the retry used to be decided by reading the output, so a
@@ -308,9 +313,9 @@ RSpec.describe WorkspaceGitTransportPreference do
           calls += 1
           raise GitRunner::GitError.new(%w[clone], 128, "remote: Repository not found.\nfatal: repository not found", kind: :auth_denied)
         end
-      }.to raise_error(GitRunner::GitError)
+      }.to raise_error(GitRunner::GitError) { |error| expect(error.kind).to eq(:auth_denied) }
       expect(calls).to eq(1)
-      expect(includer).not_to have_received(:transport_retry_sleep)
+      expect(includer).not_to have_received(:sleep)
     end
   end
 
