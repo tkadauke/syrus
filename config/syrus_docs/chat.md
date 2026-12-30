@@ -1007,8 +1007,13 @@ permissions. GitHub access alone leaves state mutations disabled.
 When push is enabled, the confirmation fixes the repository, branch and PR.
 Changing the target stops publication and requires a new confirmation.
 `job_transition` uses the same 13 events as `force_state_transition`.
-`workflow_transition`, `step_transition`, and `run_transition` require an event
-permitted in the current state. The agent can use `release_lock` for a stale
+`workflow_transition` accepts only `cancel`, `dismiss` and
+`resume_for_execution_takeover`. Other events, including `fail`, can trigger
+changes that the repair cannot undo. Both Workflow cancellation tools refuse
+to act when a custom cancellation hook, a live process, pending feedback or
+a pending Job closure could cause additional effects. All transitions,
+including `step_transition` and `run_transition`, must be permitted in the
+current state. The agent can use `release_lock` for a stale
 or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
 for one stale Workflow, and `reenqueue_work` for one queued Run.
 Syrus records the queue job ID before dispatch. If the journal transaction
