@@ -15,7 +15,9 @@
     "permissions": "Permissions"
   },
   "approval_inbox": {
-    "group": "{{count}} requests · {{origins}} origins",
+    "group": "{{count}} requests · {{origins}}",
+    "origins_one": "{{count}} origin",
+    "origins_other": "{{count}} origins",
     "differences": "Argument differences",
     "allow_all": "Allow all {{count}}",
     "deny_all": "Deny all {{count}}",
