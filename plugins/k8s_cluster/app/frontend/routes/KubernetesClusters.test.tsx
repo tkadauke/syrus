@@ -316,7 +316,9 @@ describe("KubernetesClusters", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /Delete cluster "Staging".*cannot be undone/ })
     expect(screen.getByText("Staging")).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    const confirm = within(dialog).getByRole("button", { name: "Confirm" })
+    expect(confirm).toHaveClass("bg-danger")
+    fireEvent.click(confirm)
     await waitFor(() => expect(screen.queryByText("Staging")).not.toBeInTheDocument())
     expect(await screen.findByText("No clusters yet. Add one to get started.")).toBeInTheDocument()
   })
