@@ -1,9 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { ApiError } from "../../api/client"
-import * as jobsApi from "../../api/jobs"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { jsonResponse } from "../../testSupport"
 import type { JobDetailPayload } from "../../api/jobs"
 import { ShortcutsProvider } from "../../contexts/ShortcutsContext"
 import { jobDetailPayload } from "../../test/app/jobPayloads"
@@ -157,7 +156,7 @@ describe("headerActions Reset Job", () => {
 })
 
 describe("HeaderActions destructive actions", () => {
-  const post = vi.fn()
+  afterEach(() => vi.restoreAllMocks())
 
   function Harness({ payload, onNotice }: { payload: JobDetailPayload; onNotice: (message: string | null, tone?: string) => void }) {
     const command = useJobCommand(7, ["job", 7] as never, undefined, onNotice as never)
@@ -197,11 +196,6 @@ describe("HeaderActions destructive actions", () => {
     return onNotice
   }
 
-  beforeEach(() => {
-    post.mockReset()
-    vi.spyOn(jobsApi, "postJobCommand").mockImplementation(post)
-  })
-
   function approvedJob() {
     const payload = payloadFor("approved", false)
     payload.actions.can_manage_execution = true
@@ -211,15 +205,15 @@ describe("HeaderActions destructive actions", () => {
   }
 
   it("offers Abandon Job only in More actions and confirms before posting the repair", async () => {
-    post.mockResolvedValue({ message: "Job cancelled" })
+    const post = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job cancelled" }))
     renderHarness(approvedJob())
     expect(screen.queryByText("Abandon Job")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
     fireEvent.click(screen.getByRole("menuitem", { name: "Abandon Job" }))
     expect(await screen.findByRole("dialog")).toHaveTextContent("Open pull requests and the Job branch may be removed.")
-    expect(post).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "POST" }))
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/repair", { operation: "abandon" }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/repair", expect.objectContaining({ method: "POST", body: JSON.stringify({ operation: "abandon" }) })))
   })
 
   it.each([{ can_manage_execution: false }, { recovery_decision: null }, { repair_availability: {} }])(
@@ -233,7 +227,7 @@ describe("HeaderActions destructive actions", () => {
   )
 
   it("shows Reset Job for a failed Job, confirms with the discard list, and issues the request", async () => {
-    post.mockResolvedValue({ message: "reset ok" })
+    const post = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "reset ok" }))
     const onNotice = renderHarness(payloadFor("failed", true))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
@@ -245,15 +239,16 @@ describe("HeaderActions destructive actions", () => {
     expect(dialog).toHaveTextContent("• Delete branch syrus/job-7")
     expect(dialog).toHaveTextContent("• Delete 2 checkpoints")
     expect(dialog).toHaveTextContent("• Cancel 1 active workflow")
-    expect(post).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "POST" }))
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/reset", undefined))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/reset", expect.objectContaining({ method: "POST", body: undefined })))
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("reset ok"))
   })
 
   it("displays the service refusal when the reset is rejected", async () => {
-    post.mockRejectedValue(new ApiError("SYR-7 is landing; cancel or finish landing before reset_job.", { status: 422, code: "validation_failed" }))
+    const message = "SYR-7 is landing; cancel or finish landing before reset_job."
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ error: { code: "validation_failed", message } }, 422))
     const onNotice = renderHarness(payloadFor("failed", true))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
@@ -261,7 +256,7 @@ describe("HeaderActions destructive actions", () => {
     await screen.findByText(/PR #12/)
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining("is landing"), "error"))
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(message, "error"))
   })
 
   it("does not offer Reset Job when the payload has no reset action", () => {
@@ -326,9 +321,10 @@ describe("HeaderActions guided failed-step retry", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(command.mutate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Fix the remaining recovery assertion." } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry" }))
 
     expect(command.mutate).toHaveBeenCalledOnce()
     expect(command.mutate).toHaveBeenCalledWith(

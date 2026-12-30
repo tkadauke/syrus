@@ -26,21 +26,21 @@ describe("ReviewDiffSettingsModal", () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
       review_diff_settings: {
         ...DEFAULT_REVIEW_DIFF_SETTINGS,
-        line_wrapping: "scroll"
+        line_wrapping: "wrap"
       },
       message: "Review settings updated."
     }))
     const client = renderModal()
 
-    fireEvent.change(screen.getByLabelText("Line wrapping"), { target: { value: "scroll" } })
+    fireEvent.change(screen.getByLabelText("Line wrapping"), { target: { value: "wrap" } })
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/review_diff_settings", expect.objectContaining({
       method: "PATCH",
-      body: JSON.stringify({ review_diff_settings: { line_wrapping: "scroll" } })
+      body: JSON.stringify({ review_diff_settings: { line_wrapping: "wrap" } })
     })))
-    expect(client.getQueryData(["review_diff_settings"])).toMatchObject({
-      review_diff_settings: expect.objectContaining({ line_wrapping: "scroll" })
-    })
+    await waitFor(() => expect(client.getQueryData(["review_diff_settings"])).toMatchObject({
+      review_diff_settings: { line_wrapping: "wrap" }
+    }))
   })
 
   it("persists boolean settings without a save button", async () => {
@@ -95,7 +95,7 @@ describe("ReviewDiffSettingsModal", () => {
         context_lines: DEFAULT_REVIEW_DIFF_SETTINGS.context_lines
       }
     }))
-    renderModal()
+    const client = renderModal()
 
     const contextLines = screen.getByLabelText("Context lines")
     fireEvent.focus(contextLines)
@@ -106,6 +106,9 @@ describe("ReviewDiffSettingsModal", () => {
       method: "PATCH",
       body: JSON.stringify({ review_diff_settings: { line_wrapping: "wrap" } })
     })))
+    await waitFor(() => expect(client.getQueryData(["review_diff_settings"])).toMatchObject({
+      review_diff_settings: { line_wrapping: "wrap" }
+    }))
     expect(contextLines).toHaveValue(1)
   })
 
