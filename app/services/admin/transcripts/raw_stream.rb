@@ -66,16 +66,12 @@ module Admin
 
           # Multi-line exports and broken records cannot safely be separated
           # into independently downloadable JSONL records.
-          events = ClaudeTranscript.new(record).events.to_a
-          JSON.parse(record) if events.empty?
-          events.each { |event| privacy.track(event, index) }
+          return withhold unless privacy.track_line(record, index)
         end
         return if @withheld
 
         @hidden = privacy.private_indices
         @hidden.each { |index| @bytesize += MARKER.bytesize - sizes.fetch(index) }
-      rescue JSON::ParserError
-        withhold
       end
 
       # Avoid parsing ordinary downloads. ASCII tool names may also be
