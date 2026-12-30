@@ -1069,7 +1069,9 @@ export function PendingActionCard({
     onSettled: () => refreshApprovals(queryClient),
     onSuccess: (updated) => {
       mergeChatPayloadUpdate(queryClient, queryKey, updated)
-      onNotice(updated.additional_resolved == null ? updated.message || null : i18n.t("settings:approval_inbox.resolved", { count: updated.additional_resolved }))
+      onNotice(
+        updated.additional_resolved == null ? updated.message || null : i18n.t("settings:approval_inbox.resolved", { count: updated.additional_resolved })
+      )
     }
   })
   const terminalLabel = pendingActionTerminalLabel(pendingAction.state)
