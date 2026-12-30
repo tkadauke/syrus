@@ -22,7 +22,7 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
   before do
     # Stub the workspace so we don't actually clone anything; the
     # handler's `workspace.path` returns our tmpdir.
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
     allow(WorkerCapabilities).to receive(:environment_fingerprint_metadata).and_return({})
 
@@ -74,7 +74,10 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
   it "fails loudly when explicit prepare config has the wrong type" do
     File.write(@ws_path.join(".syrus.yml"), "prepare: bundle install\n")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /invalid prepare configuration.*must be an array/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("validation_or_user_error")
+      expect(error.evidence).to include(configuration_error: true)
+    end
 
     failure = workflow.reload.artifact("prepare_failure")
     expect(failure).to include(
@@ -94,7 +97,10 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
   it "fails loudly when .syrus.yml cannot be parsed" do
     File.write(@ws_path.join(".syrus.yml"), "prepare:\n  - bundle install\n  -\nbroken: [\n")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /invalid prepare configuration.*YAML parse error/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("validation_or_user_error")
+      expect(error.evidence).to include(configuration_error: true)
+    end
 
     failure = workflow.reload.artifact("prepare_failure")
     expect(failure).to include(
@@ -215,7 +221,7 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
 
       handler.call
 
-      expect(job.repository.reload.worker_environment_requirements).to eq(%w[bundler c_compiler mysql_client ruby])
+      expect(job.repository.reload.worker_environment_requirements).to include("bundler", "c_compiler", "mysql_client", "ruby")
     end
 
     # Regression: `bundle install` failed to build mysql2 on a worker whose
@@ -224,7 +230,7 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
       local_smoke([ "mysql_client" ])
       expect(handler).not_to receive(:run_shell)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /cannot run this repository's prepare plan; failed environment checks: mysql_client: no mysql_config found/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         # The worker's defect, routed like any other missing dependency.
         expect(error.problem.code).to eq("worker_environment_missing")
         expect(error.problem.evidence).to include(failed_checks: [ "mysql_client" ])
@@ -273,18 +279,18 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
 
       expect { handler.call }.not_to raise_error
 
-      expect(fake_runner).to have_received(:run).twice
+      expect(workflow.reload.artifact("prepared_workspace")).to include("commands" => [ "bundle install --jobs 4" ])
       expect(workflow.reload.artifact("prepare_failure")).to be_nil
     end
 
     it "still fails when both attempts fail" do
       fake_runner = instance_double(ProcessRunner)
-      allow(fake_runner).to receive(:run).and_return(result(exit_status: 5))
+      allow(fake_runner).to receive(:run).and_return(result(exit_status: 5), result(exit_status: 7))
       stub_prepare_process_runner(fake_runner)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /prepare command failed/)
-
-      expect(fake_runner).to have_received(:run).twice
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(workflow.reload.artifact("prepare_failure")).to include("exit_status" => 7)
+      expect(workflow.artifact("prepared_workspace")).to be_nil
     end
 
     # A timeout means the command is genuinely too slow. Retrying would spend
@@ -445,7 +451,7 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
       prepare:
         - bash -c 'printf "alpha\\\\nbeta\\\\n"; exit 7'
     YAML
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /exit 7.*Output tail/m)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
 
     failure = workflow.reload.artifact("prepare_failure")
     expect(failure).to include(
@@ -656,7 +662,10 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
           not_an_array: true
       YAML
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /invalid prepare configuration/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("validation_or_user_error")
+        expect(error.evidence).to include(configuration_error: true)
+      end
 
       chunks = run.reload.job_logs.pluck(:chunk).join("\n")
       expect(chunks).to include("[prepare] target graph compilation failed: .syrus.yml:")

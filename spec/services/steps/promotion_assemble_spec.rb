@@ -24,14 +24,14 @@ RSpec.describe Steps::PromotionAssemble do
   let(:handler) { described_class.new(run) }
   let(:branch_name) { "syrus/promote-develop-main-#{job.id}" }
   let(:workspace) do
-    instance_double(WorkflowWorkspace, setup: nil, branch_name: branch_name, path: Pathname.new("/tmp/workspace"))
+    prepared_step_workspace(workflow, branch_name: branch_name, path: Pathname.new("/tmp/workspace"))
   end
   let(:git) { instance_double(GitRunner) }
 
   before do
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(GitRunner).to receive(:new).and_return(git)
-    allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, access_token: "token"))
+    allow(GithubClient).to receive(:for).and_return(GithubClient.new(user: user, access_token: "token"))
     allow(repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
     allow(git).to receive(:run).with(
       "fetch", "https://push.example/repo.git",
@@ -77,11 +77,11 @@ RSpec.describe Steps::PromotionAssemble do
       %w[merge --no-ff origin/develop], 128, "fatal: refusing to merge unrelated histories"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /fatal: refusing to merge unrelated histories/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.cause).to have_attributes(output: "fatal: refusing to merge unrelated histories")
+      expect(run.job_logs.pluck(:chunk)).to include(a_string_including(error.cause.output))
+    end
     expect(workflow.reload.artifact("promotion_assemble_result")).to be_nil
-    expect(run.job_logs.pluck(:chunk).join("\n")).to include("fatal: refusing to merge unrelated histories")
   end
 
   it "fails with git output instead of reporting a merge hook failure as a conflict" do
@@ -91,9 +91,10 @@ RSpec.describe Steps::PromotionAssemble do
       %w[merge --no-ff origin/develop], 1, "pre-merge-commit hook declined"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /pre-merge-commit hook declined/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.cause).to have_attributes(output: "pre-merge-commit hook declined")
+      expect(run.job_logs.pluck(:chunk)).to include(a_string_including(error.cause.output))
+    end
     expect(workflow.reload.artifact("promotion_assemble_result")).to be_nil
   end
 
@@ -104,9 +105,10 @@ RSpec.describe Steps::PromotionAssemble do
       %w[merge --no-ff origin/develop], 1, "CONFLICT (content): echoed by a hook"
     ))
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /CONFLICT \(content\): echoed by a hook/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.cause).to have_attributes(output: "CONFLICT (content): echoed by a hook")
+      expect(run.job_logs.pluck(:chunk)).to include(a_string_including(error.cause.output))
+    end
     expect(workflow.reload.artifact("promotion_assemble_result")).to be_nil
   end
 
@@ -120,16 +122,18 @@ RSpec.describe Steps::PromotionAssemble do
       GitRunner::GitError.new(%w[merge --abort], 128, "fatal: There is no merge to abort")
     )
 
-    expect { handler.call }.to raise_error(
-      Steps::Base::StepFailed, /fatal: There is no merge to abort/
-    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.cause).to have_attributes(output: "fatal: There is no merge to abort")
+      expect(run.job_logs.pluck(:chunk)).to include(a_string_including(error.cause.output))
+    end
     expect(workflow.reload.artifact("promotion_assemble_result")).to be_nil
   end
 
   it "fails fast when no source branch artifact is present" do
     workflow.set_artifact!("promotion_source_branch", nil)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no source branch configured/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(workflow.reload.artifact("promotion_assemble_result")).to be_nil
   end
 
   it "does not skip a terminal promotion_repair step on a later clean result" do

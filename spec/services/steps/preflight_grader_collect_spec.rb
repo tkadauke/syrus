@@ -31,7 +31,7 @@ RSpec.describe Steps::PreflightGraderCollect do
   end
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
 
@@ -352,7 +352,7 @@ RSpec.describe Steps::PreflightGraderCollect do
       replacement = workflow.steps.where(kind: "preflight_grader_collect").where.not(id: step.id).sole
       replacement_run = replacement.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: 1)
       replacement_handler = described_class.new(replacement_run)
-      allow(replacement_handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: @ws_path))
+      allow(replacement_handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: @ws_path))
       replacement_handler.call
 
       expect(workflow.reload.artifact("preflight_passed")).to eq(`git -C #{@ws_path} rev-parse HEAD`.strip)

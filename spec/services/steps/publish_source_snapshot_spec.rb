@@ -5,7 +5,7 @@ RSpec.describe Steps::PublishSourceSnapshot do
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "base_refresh_retry", state: "running") }
   let(:step) { Step.create!(workflow: workflow, kind: "publish_source_snapshot", position: 0, state: "running") }
   let(:run) { step.runs.create!(job: job, user: job.user, trigger_kind: workflow.trigger_kind, agent_provider: "claude", state: "running") }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/refreshed-workspace")) }
+  let(:workspace) { prepared_step_workspace(workflow, setup: true, path: Pathname.new("/tmp/refreshed-workspace")) }
   let(:git) { instance_double(GitRunner) }
 
   it "publishes and records the refreshed immutable source" do

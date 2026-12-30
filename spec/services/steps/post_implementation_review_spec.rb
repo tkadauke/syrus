@@ -6,7 +6,7 @@ RSpec.describe Steps::PostImplementationReview do
   let(:step) { Step.create!(workflow: workflow, kind: "post_implementation_review", position: 100) }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind) }
   let(:handler) { described_class.new(run) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace")) }
+  let(:workspace) { prepared_step_workspace(workflow, setup: true, path: Pathname.new("/tmp/workspace")) }
 
   around do |example|
     snapshot = Syrus::PluginRegistry.boot_snapshot
@@ -83,9 +83,14 @@ RSpec.describe Steps::PostImplementationReview do
       contributes: { post_implementation_review_provider: provider }
     )
 
-    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed, "agent didn't call submit_review_notes")
+    result = AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+                                         outcome: "success", final_text: "done", session_id: nil)
+    allow_any_instance_of(AgentProviders.for(run.agent_provider || workflow.agent_provider)).to receive(:run).and_return(result)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "agent didn't call submit_review_notes")
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("missing_required_tool_call")
+      expect(error.evidence).to include(tools: include("submit_review_notes"))
+    end
   end
 
   it "resolves the source warning after a successful manual retry" do
