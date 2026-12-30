@@ -260,7 +260,10 @@ theorem existing_pull_request_prevents_successful_closure (s : State)
 
 /-- A successful no-change close and an unsuccessful abandonment are both
     operator decisions. Runaway protection changes the suggested outcome
-    only when the underlying no-change evidence is still actionable. -/
+    only when the underlying no-change evidence is still actionable.
+    This models the server decision. For an abandonment recommendation,
+    the recovery card explains the options and the Job header offers
+    Abandon in its overflow menu subject to authority and availability. -/
 def closureRecommendation (s : State) (runaway : Bool) : Option Operation :=
   if offered .closeNoChange s then
     some (if runaway then .abandon else .closeNoChange)
