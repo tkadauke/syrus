@@ -269,7 +269,7 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
   it "refuses to broaden severe revocation when the revision has no image digest" do
     expect {
       described_class.new(environment).revoke!(revision, reason: "critical_vulnerability", severity: :severe)
-    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /requires an affected image digest/)
+    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
 
     expect(environment.reload.last_error_code).to be_nil
   end
@@ -303,7 +303,9 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
     authority.subject.image_digest = "sha256:#{'9' * 64}"
 
     expect { described_class.new(environment).publish!(revision, authority:) }
-      .to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /authority does not match/)
+      .to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
+    expect(revision.reload).to be_candidate
+    expect(environment.reload.active_revision).to be_nil
   end
 
   it "rejects a succeeded build whose image record is missing" do

@@ -474,26 +474,27 @@ RSpec.describe "Coworker chat surface" do
   it "advertises workspace tools without treating legacy grants as authority" do
     PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
-    allow(Coworkers::WorkspaceFileTools::Write).to receive(:call)
-      .and_return(Mcp::Tools.success(path: "notes.txt"))
-    arguments = { path: "notes.txt", content: "Remember this" }
+    root = Pathname(Dir.mktmpdir("coworker-write"))
+    allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
+    allow(ChatWorkspace).to receive(:repo_path_for).with(chat, repository).and_return(root)
 
     expect(Mcp::Sidecar.chat_tool_names(chat, tier: :essential)).to include("write_coworker_file")
     grant = coworker.grants.create!(capability: "workspace.files", approval_policy: "confirm")
     expect(Mcp::Sidecar.chat_tool_names(chat.reload, tier: :essential)).to include(
       "write_coworker_file", "edit_coworker_file", "move_coworker_file", "delete_coworker_file"
     )
-    expect(response_payload(coworker_tool("write_coworker_file").call(**arguments, server_context: { chat_session: chat })))
-      .to include("path" => "notes.txt")
-    grant.update!(approval_policy: "queue")
-    expect(response_payload(coworker_tool("write_coworker_file").call(**arguments, server_context: { chat_session: chat })))
-      .to include("path" => "notes.txt")
-    grant.update!(approval_policy: "auto")
-    expect(response_payload(coworker_tool("write_coworker_file").call(**arguments, server_context: { chat_session: chat })))
-      .to include("path" => "notes.txt")
-    expect(Coworkers::WorkspaceFileTools::Write).to have_received(:call).exactly(3).times
+    %w[confirm queue auto].each do |policy|
+      grant.update!(approval_policy: policy)
+      response = coworker_tool("write_coworker_file").call(
+        path: "notes.txt", content: "Remember #{policy}", server_context: { chat_session: chat }
+      )
+      expect(response_payload(response)).to include("path" => "notes.txt")
+      expect(root.join("notes.txt").read).to eq("Remember #{policy}")
+    end
     grant.destroy!
     expect(Mcp::Sidecar.chat_tool_names(chat.reload, tier: :essential)).to include("write_coworker_file")
+  ensure
+    FileUtils.rm_rf(root) if root
   end
 
   it "requires confirmation for protected workspace paths even with automatic file access" do

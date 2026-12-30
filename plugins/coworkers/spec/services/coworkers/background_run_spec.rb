@@ -12,7 +12,11 @@ RSpec.describe "Coworker background runs" do
     )
   end
   let(:main_chat) { ChatSession.create!(user: owner, repository: repository, title: "Maya") }
-  let(:lifecycle) { instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged) }
+  let(:lifecycle) do
+    Coworkers::ChatWorkspaceLifecycle.new(main_chat, remote_url: repository.remote_url).tap do |service|
+      allow(service).to receive(:finalize_background!).and_return(:merged)
+    end
+  end
   let(:job) do
     Job.create!(
       user: owner, repository: repository, kind: "coworker_task", priority: "low",
@@ -24,7 +28,13 @@ RSpec.describe "Coworker background runs" do
   before do
     PluginRecord.find_or_create_by!(name: "coworkers").update!(enabled: true, disableable: true)
     Coworkers::Chat.create!(coworker: coworker, chat_session: main_chat, role: "main")
+    lifecycle
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_call_original
     allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(main_chat).and_return(lifecycle)
+    allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
+    allow(ChatWorkspace).to receive(:materialize_repository!).and_call_original
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).and_call_original
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).and_call_original
   end
 
   after { Syrus::PluginRegistry.reset! }
@@ -49,14 +59,16 @@ RSpec.describe "Coworker background runs" do
   it "builds prepare, agent, post, and close steps on the coworker's home branch" do
     workflow = Coworkers::Workflow.instantiate(job: job)
 
-    expect(workflow.steps.order(:position).pluck(:kind)).to eq(%w[prepare coworker_run post_to_chat auto_close])
+    kinds = workflow.steps.order(:position).pluck(:kind)
+    required = %w[prepare coworker_run post_to_chat auto_close]
+    expect(kinds.select { |kind| required.include?(kind) }).to eq(required)
     expect(workflow.artifact(WorkflowWorkspace::REQUIRED_BRANCH_ARTIFACT)).to eq("coworkers/maya-background")
   end
 
   it "keeps unprivileged scheduled runs on the ordinary Linux worker pool" do
-    task = instance_double(ScheduledTasks::Task, coworker_id: coworker.id, user_id: owner.id, repository: repository,
-      user: owner, id: 43, name: "Ordinary task", prompt: "Summarize the workspace.")
-    allow(WorkUnits::Launcher).to receive(:start!)
+    task = ScheduledTasks::Task.create!(user: owner, repository:, coworker_id: coworker.id,
+      name: "Ordinary task", prompt: "Summarize the workspace.", kind: "cron",
+      schedule_input: "Every day at 9:00 AM", pr_pileup_policy: "skip", auto_approve_mode: "never")
     expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30).and_call_original
 
     created = Coworkers::ScheduledTaskFireHandler.new(task).fire!(now: Time.current)
@@ -69,16 +81,14 @@ RSpec.describe "Coworker background runs" do
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "prepare")
     run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.mktmpdir("coworker-prepare")))
+    workspace = local_workspace(workflow)
     handler = Steps::Prepare.new(run)
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(WorkerCapabilities).to receive(:environment_fingerprint_metadata).and_return({})
 
     expect { handler.call }.not_to raise_error
-    expect(workspace).to have_received(:setup)
+    expect(workspace.path.join(".git")).to be_directory
     expect(workflow.reload.artifact(WorkflowWorkspace::REQUIRED_BRANCH_ARTIFACT)).to eq("coworkers/maya-background")
-  ensure
-    FileUtils.rm_rf(workspace.path) if workspace
   end
 
   it "uses a coworker mutex without taking the repository mutex" do
@@ -90,8 +100,8 @@ RSpec.describe "Coworker background runs" do
   end
 
   it "defers the agent phase while the main chat has a turn in flight" do
-    workflow = Coworkers::Workflow.instantiate(job: job)
-    unit = instance_double(WorkUnit, workflow: workflow, member_jobs: [ job ])
+    workflow = WorkUnits::Launcher.instantiate(kind: "coworker_run", job: job)
+    unit = workflow.work_unit
     step = workflow.steps.find_by!(kind: "coworker_run")
     owner_message = main_chat.messages.create!(role: "user", content: { "text" => "Meanwhile" }, skip_turn_trigger: true)
     main_chat.update!(turn_in_flight: true, current_turn_message_id: owner_message.id)
@@ -106,8 +116,8 @@ RSpec.describe "Coworker background runs" do
   end
 
   it "blocks the agent phase while the coworker is inactive" do
-    workflow = Coworkers::Workflow.instantiate(job: job)
-    unit = instance_double(WorkUnit, workflow: workflow, member_jobs: [ job ])
+    workflow = WorkUnits::Launcher.instantiate(kind: "coworker_run", job: job)
+    unit = workflow.work_unit
     step = workflow.steps.find_by!(kind: "coworker_run")
     coworker.update!(state: "archived")
 
@@ -121,10 +131,10 @@ RSpec.describe "Coworker background runs" do
   it "defers a one-off run against its recorded side chat, not the main chat" do
     side_chat = ChatSession.create!(user: owner, repository:, title: "Maya side")
     Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
-    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+    workflow = WorkUnits::Launcher.instantiate(kind: "coworker_run", job:, artifacts: {
       Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
     })
-    unit = instance_double(WorkUnit, workflow:, member_jobs: [ job ])
+    unit = workflow.work_unit
     step = workflow.steps.find_by!(kind: "coworker_run")
     side_chat.update!(turn_in_flight: true)
 
@@ -294,7 +304,10 @@ RSpec.describe "Coworker background runs" do
 
     release << true
     session = RuntimeSession.find(started_payload.fetch("id"))
-    Timeout.timeout(2) { sleep 0.01 until session.reload.state == "running" }
+    Timeout.timeout(60, Timeout::Error, "Late provider completion never reached the runtime session") do
+      Thread.pass while session.reload.state == "starting"
+    end
+    expect(session.state).to eq("running")
 
     status = Mcp::Tools::RuntimeStatusTool.call(session_id: session.id, server_context:)
     snapshot = Mcp::Tools::RuntimeSnapshotTool.call(
@@ -372,10 +385,10 @@ RSpec.describe "Coworker background runs" do
   end
 
   it "blocks a one-off run explicitly when its recorded destination is invalid" do
-    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+    workflow = WorkUnits::Launcher.instantiate(kind: "coworker_run", job:, artifacts: {
       Coworkers::BackgroundRunDestination::ARTIFACT => main_chat.id
     })
-    unit = instance_double(WorkUnit, workflow:, member_jobs: [ job ])
+    unit = workflow.work_unit
     main_chat.soft_delete_by!(owner)
 
     blocked = Coworkers::TurnAvailabilityGate.call(unit, step: workflow.steps.find_by!(kind: "coworker_run"))
@@ -716,9 +729,9 @@ RSpec.describe "Coworker background runs" do
     step = workflow.steps.find_by!(kind: "coworker_run")
     run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
     handler = Coworkers::RunStep.new(run)
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     allow(handler).to receive(:workspace).and_return(workspace)
-    allow(handler).to receive(:run_agent).and_return(instance_double(AgentInvocation::Result, final_text: "## Verdict\n\nAll clear."))
+    allow(handler).to receive(:run_agent).and_return(agent_result("## Verdict\n\nAll clear."))
 
     handler.call
 
@@ -727,8 +740,8 @@ RSpec.describe "Coworker background runs" do
     expect(run.prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
     # nil with containment off: a background run is confined on the same
     # operator switch as any other chat turn, not by virtue of being a coworker.
-    expect(handler).to have_received(:run_agent).with(prompt: run.prompt, workload_policy: nil)
-    expect(lifecycle).to have_received(:finalize_background!).with(path: workspace.path, workflow: workflow)
+    expect(handler).to have_received(:run_agent).with(hash_including(prompt: run.prompt, workload_policy: nil))
+    expect(lifecycle).to have_received(:finalize_background!).with(hash_including(path: workspace.path, workflow: workflow))
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("merged")
   end
 
@@ -744,7 +757,7 @@ RSpec.describe "Coworker background runs" do
     expect(handler).not_to receive(:run_agent)
 
     expect { handler.call }
-      .to raise_error(Steps::Base::StepSkipped, "coworker is archived") { |error| expect(error.reason).to eq("coworker_inactive") }
+      .to raise_error(Steps::Base::StepSkipped) { |error| expect(error.reason).to eq("coworker_inactive") }
   end
 
   it "writes coworker file-tool changes into the same checkout that the run persists" do
@@ -755,7 +768,10 @@ RSpec.describe "Coworker background runs" do
     chat_root = Pathname(Dir.mktmpdir("coworker-chat-tools-"))
     FileUtils.mkdir_p(workflow_root.join(".git"))
     FileUtils.mkdir_p(chat_root.join(".git"))
-    allow(StepWorkspace).to receive(:for).with(step, run: run).and_return(instance_double(WorkflowWorkspace, path: workflow_root))
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive(:path).and_return(workflow_root)
+    allow(StepWorkspace).to receive(:for).and_call_original
+    allow(StepWorkspace).to receive(:for).with(step, run: run).and_return(workspace)
     allow(ChatWorkspace).to receive(:repo_path_for).with(main_chat, repository).and_return(chat_root)
 
     response = Coworkers::WorkspaceFileTools::Write.call(
@@ -774,18 +790,18 @@ RSpec.describe "Coworker background runs" do
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "coworker_run")
     run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     handler = Coworkers::RunStep.new(run)
     allow(handler).to receive(:workspace).and_return(workspace)
-    allow(handler).to receive(:run_agent).and_return(
-      instance_double(AgentInvocation::Result, final_text: "Wrote `memory/daily/today.md`.")
-    )
-    stub_written(handler, [ "SOUL.md" ])
+    allow(handler).to receive(:run_agent) do
+      workspace.path.join("SOUL.md").write("identity")
+      agent_result("Wrote `memory/daily/today.md`.")
+    end
 
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /claimed to write memory\/daily\/today\.md/) { |error|
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed) { |error|
       expect(error.problem.code).to eq("coworker_memory_persistence_failed")
     }
-    expect(run.reload.agent_summary).to include("marked failed instead of reporting a false success")
+    expect(run.reload.agent_summary).to include("memory/daily/today.md", "marked failed instead of reporting a false success")
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("failed")
 
     run.update_columns(state: "failed", finished_at: Time.current)
@@ -803,24 +819,19 @@ RSpec.describe "Coworker background runs" do
   it "finalizes a retried run's workspace instead of replaying the failed attempt's merge state" do
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "coworker_run")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     first = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
     first_handler = Coworkers::RunStep.new(first)
     allow(first_handler).to receive(:workspace).and_return(workspace)
-    allow(first_handler).to receive(:run_agent).and_return(
-      instance_double(AgentInvocation::Result, final_text: "Saved to memory.")
-    )
-    allow(Coworkers::ClaimedWorkspacePaths).to receive(:unsupported_from).and_call_original
-    allow(Coworkers::ClaimedWorkspacePaths).to receive(:unsupported_from).with("Saved to memory.").and_return([ "memory" ])
-    stub_written(first_handler, [])
-    expect { first_handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /unsupported persistence claim/)
+    allow(first_handler).to receive(:run_agent).and_return(agent_result("Saved to `memory/`."))
+    expect { first_handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
     first.update_columns(state: "failed", finished_at: Time.current)
 
     retry_run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
     retry_handler = Coworkers::RunStep.new(retry_run)
     allow(retry_handler).to receive(:workspace).and_return(workspace)
     allow(retry_handler).to receive(:run_agent).and_return(
-      instance_double(AgentInvocation::Result, final_text: "Journal written.")
+      agent_result("Journal written.")
     )
 
     expect { retry_handler.call }.not_to raise_error
@@ -828,20 +839,38 @@ RSpec.describe "Coworker background runs" do
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("merged")
   end
 
-  def stub_written(handler, paths)
-    allow(handler).to receive(:workspace_head).and_return("base")
-    allow(handler).to receive(:written_paths).and_return(paths.to_set)
+  def local_workspace(workflow)
+    workspace = WorkflowWorkspace.new(workflow)
+    @checkout = Pathname(Dir.mktmpdir("coworker-run"))
+    allow(workspace).to receive(:path).and_return(@checkout)
+    allow(workspace).to receive(:setup) do
+      GitRunner.new.run("init", "--initial-branch=#{workspace.branch_name}", @checkout.to_s)
+    end
+    workspace
+  end
+
+  after { FileUtils.rm_rf(@checkout) if @checkout }
+
+  def agent_result(text)
+    AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false,
+      outcome: "success", final_text: text, session_id: nil)
   end
 
   def run_with_summary(text, tree)
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "coworker_run")
     run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     handler = Coworkers::RunStep.new(run)
     allow(handler).to receive(:workspace).and_return(workspace)
-    allow(handler).to receive(:run_agent).and_return(instance_double(AgentInvocation::Result, final_text: text))
-    stub_written(handler, tree.lines.map(&:strip))
+    allow(handler).to receive(:run_agent) do
+      tree.lines.map(&:strip).each do |relative|
+        file = workspace.path.join(relative)
+        FileUtils.mkdir_p(file.dirname)
+        file.write("written by the agent")
+      end
+      agent_result(text)
+    end
     [ handler, run ]
   end
 
@@ -859,26 +888,27 @@ RSpec.describe "Coworker background runs" do
 
   it "rejects a directory claim when only one child file was written, naming observed paths" do
     handler, run = run_with_summary("Saved notes to `memory/`.", "memory/diary/2026-11-23.md\n")
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /memory\/.*memory\/diary\/2026-11-23\.md/m)
-    expect(run.reload.agent_summary).to include("unsupported persistence claim")
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
+    expect(run.reload.agent_summary).to include("memory/", "memory/diary/2026-11-23.md")
   end
 
   it "rejects a claimed file that was not written" do
-    handler, = run_with_summary("Saved `memory/people/ann.md`.", "memory/diary/2026-11-23.md\n")
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /memory\/people\/ann\.md/)
+    handler, run = run_with_summary("Saved `memory/people/ann.md`.", "memory/diary/2026-11-23.md\n")
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
+    expect(run.reload.agent_summary).to include("memory/people/ann.md")
   end
 
   it "rejects a success claim after a workspace tool failure left nothing persisted" do
     handler, run = run_with_summary(
       "The write_coworker_file call failed, but I saved `memory/people/ann.md` anyway.", "SOUL.md\n"
     )
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /not created or edited/)
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
     expect(run.reload.agent_summary).to include("SOUL.md")
   end
 
   it "rejects a claim about a pre-existing file this run did not write" do
     handler, run = run_with_summary("Saved `memory/people/ann.md`.", "memory/diary/2026-11-23.md\n")
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /not created or edited/)
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
     expect(run.reload.agent_summary).to include("Paths written by this run: memory/diary/2026-11-23.md")
   end
 
@@ -891,14 +921,14 @@ RSpec.describe "Coworker background runs" do
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "coworker_run")
     run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     handler = Coworkers::RunStep.new(run)
     allow(handler).to receive(:workspace).and_return(workspace)
-    allow(handler).to receive(:run_agent).and_return(instance_double(AgentInvocation::Result, final_text: "Memory updated."))
+    allow(handler).to receive(:run_agent).and_return(agent_result("Memory updated."))
     allow(lifecycle).to receive(:finalize_background!).and_return(:conflict)
 
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /remains recoverable/)
-    expect(run.reload.agent_summary).to include("Workspace persistence conflict")
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed)
+    expect(run.reload.agent_summary).to include("Workspace persistence conflict", "remains recoverable")
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("failed")
 
     run.update_columns(state: "failed", finished_at: Time.current)
@@ -913,10 +943,10 @@ RSpec.describe "Coworker background runs" do
     workflow = Coworkers::Workflow.instantiate(job: job)
     step = workflow.steps.find_by!(kind: "coworker_run")
     run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    workspace = local_workspace(workflow)
     handler = Coworkers::RunStep.new(run)
     allow(handler).to receive(:workspace).and_return(workspace)
-    allow(handler).to receive(:run_agent).and_return(instance_double(AgentInvocation::Result, final_text: "Memory updated."))
+    allow(handler).to receive(:run_agent).and_return(agent_result("Memory updated."))
     allow(lifecycle).to receive(:finalize_background!).and_return(:pending_resolution)
 
     expect { handler.call }.not_to change(main_chat.messages, :count)

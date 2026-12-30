@@ -32,7 +32,8 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
   end
 
   it "finalizes once and posts one result card when callbacks arrive concurrently" do
-    lifecycle = instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged)
+    lifecycle = Coworkers::ChatWorkspaceLifecycle.new(@chat, remote_url: @repository.remote_url)
+    allow(lifecycle).to receive(:finalize_background!).and_return(:merged)
     allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_return(lifecycle)
     allow(Syrus::Host::ChatDelivery).to receive(:deliver_next_if_idle!)
 
@@ -63,11 +64,12 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
   end
 
   it "allows a later callback to retry when the finalization claimant fails" do
+    interrupted = Class.new(StandardError)
     attempts = 0
-    lifecycle = instance_double(Coworkers::ChatWorkspaceLifecycle)
+    lifecycle = Coworkers::ChatWorkspaceLifecycle.new(@chat, remote_url: @repository.remote_url)
     allow(lifecycle).to receive(:finalize_background!) do
       attempts += 1
-      raise "finalization interrupted" if attempts == 1
+      raise interrupted if attempts == 1
 
       :merged
     end
@@ -76,7 +78,7 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
     post_run = Run.new(job: @job, user: @owner,
       step: @workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
 
-    expect { Coworkers::PostToChat.new(post_run).call }.to raise_error("finalization interrupted")
+    expect { Coworkers::PostToChat.new(post_run).call }.to raise_error(interrupted)
     expect(@workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to be_nil
 
     expect { Coworkers::PostToChat.new(post_run).call }.to change(@chat.messages, :count).by(1)
@@ -85,23 +87,7 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
   end
 
   def concurrently(&block)
-    ready = Queue.new
-    start = Queue.new
-    errors = Queue.new
-    threads = 2.times.map do
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          block.call
-        rescue StandardError => error
-          errors << error
-        end
-      end
-    end
-    threads.size.times { ready.pop }
-    threads.size.times { start << true }
-    threads.each(&:join)
-    raise errors.pop unless errors.empty?
+    callers = Array.new(2) { ->(barrier) { barrier.wait(:both_callbacks_ready); block.call } }
+    run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60)
   end
 end

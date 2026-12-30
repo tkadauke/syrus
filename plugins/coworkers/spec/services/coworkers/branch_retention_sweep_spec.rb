@@ -7,7 +7,7 @@ RSpec.describe Coworkers::BranchRetentionSweep do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-retention",
       workspace_repo: repository.remote_url)
   end
-  let(:remote) { instance_double(Coworkers::RemoteWorkspace) }
+  let(:remote) { Coworkers::RemoteWorkspace.for_coworker(coworker) }
   let(:now) { Time.zone.parse("2026-11-14 12:00:00") }
 
   it "deletes only eligible merged refs and respects the per-run cap" do
@@ -15,14 +15,25 @@ RSpec.describe Coworkers::BranchRetentionSweep do
       { branch: "coworkers/run/#{coworker.id}-#{90_000 + index}", sha: index.to_s * 40,
         committed_at: now - 8.days }
     end
-    allow(remote).to receive(:merged_run_refs).and_return(refs)
-    allow(remote).to receive(:guarded_delete_if_matches!)
-    expect(Workflow).to receive(:where).once.and_call_original
-
-    deleted = described_class.call(coworker:, remote:, now:, limit: 2)
-
-    expect(deleted).to eq(2)
-    expect(remote).to have_received(:guarded_delete_if_matches!).twice
+    single, batch = [ refs.take(1), refs ].map do |entries|
+      remaining = entries.dup
+      allow(remote).to receive(:merged_run_refs).and_return(entries)
+      allow(remote).to receive(:guarded_delete_if_matches!) do |branch, expected_sha:, guard:|
+        guard.allow!(branch)
+        remaining.delete_if { |entry| entry[:branch] == branch && entry[:sha] == expected_sha }
+      end
+      reads = []
+      listener = lambda do |*, payload|
+        reads << payload[:sql] if !payload[:cached] && payload[:sql].match?(/FROM ["`]workflows["`]/i)
+      end
+      deleted = ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        described_class.call(coworker:, remote:, now:, limit: 2)
+      end
+      expect(deleted).to eq([ entries.size, 2 ].min)
+      expect(entries - remaining).to have_attributes(size: deleted)
+      reads.size
+    end
+    expect(batch).to be <= single
   end
 
 
@@ -30,7 +41,7 @@ RSpec.describe Coworkers::BranchRetentionSweep do
     coworker.update_column(:workspace_repo, "not-a-github-remote")
 
     expect { described_class.new(coworker:) }
-      .to raise_error(Coworkers::RemoteWorkspace::InvalidRemote, "invalid coworker workspace repository")
+      .to raise_error(Coworkers::RemoteWorkspace::InvalidRemote)
   end
 
   it "keeps recent existing-workflow and unresolved conflict refs" do

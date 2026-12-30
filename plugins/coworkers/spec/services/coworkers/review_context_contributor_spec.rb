@@ -54,6 +54,6 @@ RSpec.describe Coworkers::ReviewContextContributor do
   it "rejects a post-verdict update without a key learning" do
     expect {
       described_class.persist(target: { type: "coworker", reference: "7" }, run:, context: {}, verdict: "approved", update: {})
-    }.to raise_error(KeyError, /key_learning/)
+    }.to raise_error(KeyError) { |error| expect(error.key).to eq("key_learning") }
   end
 end

@@ -20,9 +20,28 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
 
   around do |example|
     Dir.mktmpdir("coworker-review-spec") do |directory|
-      @directory = Pathname(directory)
+      previous_root = ENV["SYRUS_DATA_ROOT"]
+      ENV["SYRUS_DATA_ROOT"] = directory
+      @remote = Pathname(directory).join("home.git")
       example.run
+    ensure
+      ENV["SYRUS_DATA_ROOT"] = previous_root
     end
+  end
+
+  before do
+    @directory = Coworkers::ReviewWorkspace.path_for(run)
+    @directory.mkpath
+  end
+
+  def prepare_checkout
+    git = GitRunner.new
+    git.run("init", "--bare", @remote.to_s)
+    remote = Coworkers::RemoteWorkspace.for_coworker(coworker, authenticated_url: @remote.to_s)
+    remote.seed!(branch: "coworkers/maya", files: { "SOUL.md" => "identity" },
+      identity: Coworkers::GitIdentity.new(name: coworker.name, handle: coworker.handle))
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield(@remote.to_s)
+    described_class.prepare!(coworker:, run:, evidence:, criteria: [])
   end
 
   def context
@@ -37,7 +56,7 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
       .to eq("memory/preferences.md")
     expect(@directory.join("memory/preferences.md").read).to eq("Keep it terse.")
     expect { described_class.update!(coworker:, run:, path: "../credentials", content: "bad") }
-      .to raise_error(ArgumentError, /memory/)
+      .to raise_error(ArgumentError)
     expect(record.reload.exact_context).to eq("protected_prompt" => "secret")
   end
 
@@ -46,36 +65,50 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
     selected = [ { id: 12, revision: "2026-11-06T10:00:00Z", content: "Use the repository policy." } ]
     allow(Syrus::Host::Memory).to receive(:selected_review_memories).and_return(selected)
 
-    expect(described_class.send(:eligible_memories, coworker, run)).to eq(selected)
+    record = prepare_checkout
+
+    expect(record.manifest.fetch("memories")).to contain_exactly(include("id" => 12, "revision" => selected.first.fetch(:revision)))
+    expect(described_class.prompt_section(record)).to include(selected.first.fetch(:content))
     expect(Syrus::Host::Memory).to have_received(:selected_review_memories)
-      .with(user: owner, repository_id: repository.id, ids: [ 12 ])
+      .with(hash_including(user: owner, repository_id: repository.id, ids: [ 12 ]))
   end
 
   it "writes one deterministic journal and makes persistence retry-idempotent" do
-    record = context
-    allow(described_class).to receive(:persist_checkout!) do
-      record.update!(persistence_state: "persisted", persisted_commit_sha: "e" * 40, persisted_at: Time.current)
-    end
+    record = prepare_checkout
+    described_class.persist!(coworker:, run:, key_learning: "Check authorization boundaries.", verdict: "approved")
+    sha = record.reload.persisted_commit_sha
+    expect(sha).to be_present
+    expect {
+      described_class.persist!(coworker:, run:, key_learning: "A retry must not replace the journal.", verdict: "approved")
+    }.not_to change { record.reload.persisted_at }
 
-    2.times { described_class.persist!(coworker:, run:, key_learning: "Check authorization boundaries.", verdict: "approved") }
-
-    journal = @directory.join("reviews/journal/evidence-#{evidence.id}.md").read
+    git = GitRunner.new
+    expect(git.run("rev-parse", "coworkers/maya", chdir: @remote.to_s).strip).to eq(sha)
+    journal = git.run("show", "#{sha}:reviews/journal/evidence-#{evidence.id}.md", chdir: @remote.to_s)
     expect(journal).to include("Reviewed SHA: #{evidence.reviewed_head_sha}", "Key learning: Check authorization boundaries.")
-    expect(described_class).to have_received(:persist_checkout!).once
+    expect(@directory.join("reviews/journal/evidence-#{evidence.id}.md").read).to eq(journal)
   end
 
   it "registers repository merge drivers before reconciling the reviewer checkout" do
-    record = context
-    git = instance_double(GitRunner, configure_author: nil, run: "")
+    record = prepare_checkout
+    @directory.join(".gitattributes").write("memory/** merge=notes\n")
+    @directory.join("bin").mkdir
+    driver = @directory.join("bin/merge-notes")
+    driver.write("#!/bin/sh\nexit 0\n")
+    driver.chmod(0o755)
+    git = GitRunner.new
     allow(GitRunner).to receive(:new).and_return(git)
-    allow(git).to receive(:run).with("rev-parse", "origin/coworkers/maya", chdir: @directory.to_s).and_return("a" * 40)
-    allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: @directory.to_s).and_return("b" * 40)
-    allow(described_class).to receive(:with_git_auth).and_yield("https://github.com/acme/home.git", {})
-    expect(GitMergeDrivers).to receive(:register!).with(git:, path: @directory.to_s)
+    allow(git).to receive(:run).and_wrap_original do |original, *args, **options|
+      if args.first == "rebase"
+        expect(original.call("config", "--get", "merge.notes.driver", chdir: @directory.to_s)).to include(driver.to_s)
+      end
+      original.call(*args, **options)
+    end
 
-    described_class.send(:persist_checkout!, coworker, run, record)
+    described_class.persist!(coworker:, run:, key_learning: "Check merge drivers.", verdict: "approved")
 
-    expect(git).to have_received(:run).with("rebase", "origin/coworkers/maya", chdir: @directory.to_s)
+    expect(record.reload.persistence_state).to eq("persisted")
+    expect(git).to have_received(:run).with("rebase", "origin/coworkers/maya", any_args)
   end
 
   it "tombstones raw context while preserving the safe manifest and lineage" do
@@ -91,21 +124,21 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
 
     expect do
       described_class.update!(coworker:, run:, path: "memory/preferences.md", content: "revive")
-    end.to raise_error(described_class::PersistenceError, /tombstoned/)
+    end.to raise_error(described_class::PersistenceError)
     expect do
       described_class.persist!(coworker:, run:, key_learning: "revive", verdict: "approved")
-    end.to raise_error(described_class::PersistenceError, /persistence failed/)
+    end.to raise_error(described_class::PersistenceError)
 
     expect(record.reload).to have_attributes(persistence_state: "tombstoned", exact_context: "[tombstoned]")
   end
 
   it "purges plugin-owned context and its isolated workspace without deleting generic evidence" do
     record = context
-    allow(Coworkers::ReviewWorkspace).to receive(:remove!).with(record)
+    @directory.join("restricted.md").write("private")
 
     coworker.destroy!
 
-    expect(Coworkers::ReviewWorkspace).to have_received(:remove!).with(record)
+    expect(@directory).not_to exist
     expect(Coworkers::ReviewContext.where(id: record.id)).to be_empty
     expect(ReviewEvidence.where(id: evidence.id)).to exist
   end
@@ -113,7 +146,7 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
   it "purges an already-tombstoned context without revalidating its removed workspace" do
     record = context
     record.tombstone!
-    expect(Coworkers::ReviewWorkspace).not_to receive(:remove!)
+    @directory.rmdir
 
     coworker.destroy!
 
@@ -122,9 +155,8 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
   end
 
   it "serializes persistence for the coworker home branch" do
-    record = context
-    allow(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30).and_yield
-    allow(described_class).to receive(:persist_checkout!) { record.update!(persistence_state: "persisted") }
+    prepare_checkout
+    allow(Coworkers::OperationLock).to receive(:with).and_call_original
 
     described_class.persist!(coworker:, run:, key_learning: "Keep boundaries narrow.", verdict: "approved")
 
@@ -134,24 +166,32 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
   it "records only redacted persistence failure details" do
     record = context
     error = GitRunner::GitError.new([ "push" ], 1, "https://x-access-token:secret@github.com failed")
-    allow(described_class).to receive(:persist_checkout!).and_raise(error)
+    allow(GithubAuthenticatedGit).to receive(:run).and_raise(error)
+    GitRunner.new.run("init", @directory.to_s)
 
     expect { described_class.persist!(coworker:, run:, key_learning: "No secrets.", verdict: "needs_work") }
-      .to raise_error(described_class::PersistenceError, "coworker memory persistence failed")
+      .to raise_error(described_class::PersistenceError) { |failure| expect(failure.message).not_to include("secret", "github.com") }
+    expect(record.reload.persistence_error_code).to eq("coworker_memory_persistence_failed")
     expect(record.reload.persistence_error_details.to_json).not_to include("secret", "github.com")
   end
 
   it "keeps Git credentials out of command arguments and removes the askpass helper" do
     allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://x-access-token:top-secret@github.com/acme/home.git")
-    captured = nil
+    git = GitRunner.new
+    allow(GitRunner).to receive(:new).and_return(git)
+    helpers = []
+    allow(git).to receive(:run).and_wrap_original do |original, *args, **options|
+      next original.call(*args, **options) unless args.first == "clone"
 
-    described_class.send(:with_git_auth, workspace_repository, run, operation_type: "review_test") do |url, env|
-      captured = [ url, env.fetch("GIT_ASKPASS") ]
-      expect(url).to eq("https://github.com/acme/home.git")
-      expect(File.read(env.fetch("GIT_ASKPASS"))).to include("top-secret")
+      expect(args).to include("https://github.com/acme/home.git")
+      expect(args.join(" ")).not_to include("top-secret", "x-access-token")
+      helpers << options.fetch(:env).fetch("GIT_ASKPASS")
+      expect(File.read(helpers.last)).to include("top-secret")
     end
 
-    expect(captured.first).not_to include("top-secret", "x-access-token")
-    expect(File).not_to exist(captured.last)
+    described_class.prepare!(coworker:, run:, evidence:, criteria: [])
+
+    expect(helpers).not_to be_empty
+    helpers.each { |path| expect(File).not_to exist(path) }
   end
 end

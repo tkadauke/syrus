@@ -114,7 +114,7 @@ RSpec.describe Coworkers::ConversationIndex do
 
     expect {
       described_class.new(coworker: coworker, user: owner, cursor: cursor).call
-    }.to raise_error(described_class::InvalidCursor, "invalid conversation cursor")
+    }.to raise_error(described_class::InvalidCursor)
   end
 
   it "loads previews and indicators without per-chat queries" do

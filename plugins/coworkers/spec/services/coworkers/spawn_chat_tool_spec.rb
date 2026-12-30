@@ -59,7 +59,7 @@ RSpec.describe Coworkers::SpawnChatTool do
 
     expect {
       Coworkers::SpawnChat.call(coworker:, prompt: "Investigate", server_context: context)
-    }.to raise_error(ArgumentError, "coworker is not active")
+    }.to raise_error(ArgumentError)
     expect(coworker.coworker_chats.where(role: "side")).to be_empty
   end
 

@@ -16,27 +16,28 @@ RSpec.describe Coworkers::UnsavedWorkspace do
     expect(link.reload).not_to be_unsaved_workspace
   end
   it "does not promise automatic retry for permanent failures" do
-    allow(Coworkers::WorkspaceSaveRetryJob).to receive(:set)
-    expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch hook declined)") }).to eq(:unsaved)
-    expect(Coworkers::WorkspaceSaveRetryJob).not_to have_received(:set)
-    expect(chat.messages.last.content.fetch("text")).to include("needs your attention")
+    expect {
+      expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch hook declined)") }).to eq(:unsaved)
+    }.not_to have_enqueued_job(Coworkers::WorkspaceSaveRetryJob)
+    expect(chat.messages.last.content.fetch("text")).to include(I18n.t("api.coworkers.needs_attention"))
   end
   it "does not treat a 5xx-looking number in git progress output as transient" do
-    allow(Coworkers::WorkspaceSaveRetryJob).to receive(:set)
     progress = "Writing objects: 100% (523/523), done.\n!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch)"
-    expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, progress) }).to eq(:unsaved)
+    expect {
+      expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, progress) }).to eq(:unsaved)
+    }.not_to have_enqueued_job(Coworkers::WorkspaceSaveRetryJob)
     expect(link.reload.unsaved_workspace_failure_kind).to eq("permanent")
-    expect(Coworkers::WorkspaceSaveRetryJob).not_to have_received(:set)
   end
   it "counts each workspace push failure by handle and bounded failure kind" do
-    counter = instance_double(Syrus::Metrics::Counter, increment: nil)
-    allow(Syrus::Metrics.registry).to receive(:declared?).with(:syrus_coworkers_workspace_push_failures_total).and_return(true)
-    allow(Syrus::Metrics).to receive(:counter).and_call_original
-    allow(Syrus::Metrics).to receive(:counter).with(:syrus_coworkers_workspace_push_failures_total).and_return(counter)
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
+    Syrus::Metrics.declare_plugin("coworkers") do
+      counter :workspace_push_failures_total, tags: %i[coworker kind]
+    end
 
     attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch hook declined)") }
 
-    expect(counter).to have_received(:increment).with(tags: { coworker: "maya-unsaved", kind: "permanent" }).once
+    counter = Syrus::Metrics.counter(:syrus_coworkers_workspace_push_failures_total)
+    expect(counter.samples).to contain_exactly([ { coworker: coworker.handle, kind: "permanent" }, 1 ])
   end
   it "preserves state on conflict" do
     link.update!(unsaved_workspace_branch: "coworkers/chat/1-2", unsaved_workspace_operation: "chat_branch")
@@ -51,20 +52,26 @@ RSpec.describe Coworkers::UnsavedWorkspace do
     expect(service.begin_retry!("old-token")).to be(false)
   end
   it "deduplicates scheduled retries and updates one notice" do
-    allow(Coworkers::WorkspaceSaveRetryJob).to receive_message_chain(:set, :perform_later)
-    2.times { attempt { raise transient_error } }
-    expect(link.reload.unsaved_workspace_attempt_count).to eq(6)
-    expect(chat.messages.count).to eq(1)
-    expect(Coworkers::WorkspaceSaveRetryJob).to have_received(:set).once
+    failures = 0
+    expect {
+      2.times do
+        attempt do
+          failures += 1
+          raise transient_error
+        end
+      end
+    }.to have_enqueued_job(Coworkers::WorkspaceSaveRetryJob).with(link.id, anything).once
+    expect(link.reload.unsaved_workspace_attempt_count).to eq(failures)
+    expect(chat.messages.sole.content.fetch("coworker_unsaved_workspace")).to eq(link.unsaved_workspace_json.as_json)
   end
 
   it "stops transient retries at the durable cap" do
     link.update!(unsaved_workspace_attempt_count: described_class::RETRY_CAP - 1)
-    allow(Coworkers::WorkspaceSaveRetryJob).to receive(:set)
-    expect(attempt { raise transient_error }).to eq(:unsaved)
+    expect {
+      expect(attempt { raise transient_error }).to eq(:unsaved)
+    }.not_to have_enqueued_job(Coworkers::WorkspaceSaveRetryJob)
     expect(link.reload.unsaved_workspace_attempt_count).to eq(described_class::RETRY_CAP)
     expect(link.unsaved_workspace_retry_exhausted_at).to be_present
     expect(sleeper).not_to have_received(:sleep)
-    expect(Coworkers::WorkspaceSaveRetryJob).not_to have_received(:set)
   end
 end

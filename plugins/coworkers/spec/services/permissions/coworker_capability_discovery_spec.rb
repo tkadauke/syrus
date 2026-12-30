@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/coworker_discovery_descriptors"
 
 RSpec.describe Permissions::CoworkerCapabilityDiscovery do
+  include CoworkerDiscoveryDescriptors
+
   let(:user) { Factories.user }
   let(:context) do
     McpToolContext.new(
@@ -20,22 +23,9 @@ RSpec.describe Permissions::CoworkerCapabilityDiscovery do
     )
   end
 
-  def permission_descriptor(roles: [ AgentRole::COWORKER_CHAT ], policy: :ask)
-    Permissions::CapabilityDescriptor.new(
-      capability: "example.records@v1", operation: "example.records/read@v1",
-      effects: [ :confidential_read ], risk: :medium,
-      requestable_roles: roles, defaults: roles.index_with { policy },
-      maximum_autonomy: :job, authority_durations: [ :invocation, :job ],
-      resource_scope: { type: :repository, options: { required: [ :repository_id ] } },
-      classifier: ->(*) { {} }, fingerprint_normalizer: ->(value) { value }, redactor: ->(value) { value }
-    )
-  end
-
-  def registry_entry(descriptor)
-    double(descriptor: descriptor, feature_flag: nil, feature_flags_by_role: nil)
-  end
-
   before do
+    allow(McpToolRegistry).to receive(:entry_for).and_call_original
+    allow(Syrus::Host::FeatureFlags).to receive(:enabled?).and_call_original
     allow(Mcp::CoworkerToolCatalog).to receive(:all).and_return([ catalog_descriptor ])
   end
 
@@ -87,19 +77,19 @@ RSpec.describe Permissions::CoworkerCapabilityDiscovery do
   end
 
   it "consults the facade with the bare feature flag name and hides the tool when it is off" do
-    entry = double(descriptor: permission_descriptor, feature_flag: :example_flag, feature_flags_by_role: nil)
+    entry = registry_entry(permission_descriptor).with(feature_flag: :example_flag)
     allow(McpToolRegistry).to receive(:entry_for).with(tool).and_return(entry)
     allow(Syrus::Host::FeatureFlags).to receive(:enabled?).with(:example_flag).and_return(false)
 
     expect(described_class.new(context).call(include_non_requestable: true).sole.to_h).to include(
       state: "unavailable", lock_reason: "provider_unavailable"
     )
-    expect(Syrus::Host::FeatureFlags).to have_received(:enabled?).with(:example_flag)
+    allow(Syrus::Host::FeatureFlags).to receive(:enabled?).with(:example_flag).and_return(true)
+    expect(described_class.new(context).call.sole.state).to eq("requestable")
   end
 
   it "applies the role-specific feature flag through the facade" do
-    entry = double(descriptor: permission_descriptor, feature_flag: nil,
-                   feature_flags_by_role: { AgentRole::COWORKER_CHAT => :role_flag })
+    entry = registry_entry(permission_descriptor).with(feature_flags_by_role: { AgentRole::COWORKER_CHAT => :role_flag })
     allow(McpToolRegistry).to receive(:entry_for).with(tool).and_return(entry)
     allow(Syrus::Host::FeatureFlags).to receive(:enabled?).with(:role_flag).and_return(true)
 
@@ -121,13 +111,13 @@ RSpec.describe Permissions::CoworkerCapabilityDiscovery do
     allow(Mcp::CoworkerToolCatalog).to receive(:all).and_return([ catalog_descriptor, other_catalog_descriptor ])
     allow(McpToolRegistry).to receive(:entry_for).with(tool).and_return(registry_entry(permission_descriptor))
     allow(McpToolRegistry).to receive(:entry_for).with(other_tool).and_return(registry_entry(permission_descriptor))
-    management = instance_double(Permissions::Management)
-    allow(Permissions::Management).to receive(:new).with(user).and_return(management)
-    allow(management).to receive(:explain).and_return(double(policy: :ask))
+    allow(Permissions::Management).to receive(:new).and_call_original
 
-    described_class.new(context).call
+    result = described_class.new(context).call.sole
 
-    expect(Permissions::Management).to have_received(:new).once
+    expect(result.tools).to contain_exactly("read_example", "list_examples")
+    expect(result.effective_policy).to eq("ask")
+    expect(Permissions::Management).to have_received(:new).with(user).once
   end
 
   context "when the family has a legacy grant" do

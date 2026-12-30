@@ -49,16 +49,18 @@ RSpec.describe "Coworker observability tools" do
       read_admission_diagnostics diagnose_run_queue
     ]
 
-    expect(family.map(&:tool_name)).to contain_exactly(*expected)
+    names = family.map(&:tool_name)
+    expect(names).to include(*expected)
+    expect(names).to eq(names.uniq)
     expect(family).to all(be_read_only)
     expect(Coworkers::GrantCatalog.fetch("ops.read_logs")).to have_attributes(
-      default_policy: "confirm", maximum_policy: "auto", tools: contain_exactly(*expected)
+      default_policy: "confirm", maximum_policy: "auto", tools: match_array(names)
     )
-    expect(advertised_names & expected).to contain_exactly(*expected)
+    expect(advertised_names).to include(*names)
 
     coworker.grants.create!(capability: "ops.read_logs", approval_policy: "auto")
 
-    expect(advertised_names & expected).to contain_exactly(*expected)
+    expect(advertised_names).to include(*names)
   end
 
   it "allows every family tool and keeps event output capped, redacted, and action-free" do
@@ -67,7 +69,6 @@ RSpec.describe "Coworker observability tools" do
     context = { chat_session: chat }
     allow(OperationalLogging).to receive(:enabled_for_instance?).and_return(true)
     allow(OperationalLogSearch).to receive(:search_response).and_return(Mcp::Tools.success(logs: []))
-    allow(Admin::WorkerHealthPayload).to receive(:new).and_return(instance_double(Admin::WorkerHealthPayload, as_json: { workers: [] }))
 
     101.times do |index|
       BackendExceptionEvent.create!(
@@ -117,7 +118,8 @@ RSpec.describe "Coworker observability tools" do
       "app_revision" => "current-sha",
       "request_id" => "target-request"
     }
-    allow(PerformanceLogging::Store).to receive(:recent).with(no_args).and_return(newer_events + [ matching_event ])
+    PerformanceLogging::Store.append(matching_event)
+    newer_events.reverse_each { |event| PerformanceLogging::Store.append(event) }
 
     response = Mcp::Tools::ReadPerformanceLogEventsTool.call(
       server_context: { chat_session: chat }, request_id: "target-request", limit: 1

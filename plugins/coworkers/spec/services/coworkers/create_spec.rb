@@ -2,6 +2,9 @@ require "rails_helper"
 
 RSpec.describe Coworkers::Create, :allow_host_execution do
   class FakeCoworkerRemote
+    PushDenied = Class.new(StandardError)
+    SeedFailed = Class.new(StandardError)
+
     attr_reader :repository, :seeded_files, :seeded_identity, :deleted_branches
     attr_accessor :branch_exists, :fail_access, :fail_seed, :delete_error
 
@@ -12,11 +15,11 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
 
     def branch_exists?(_branch) = branch_exists
     def test_push_access!
-      raise "push denied" if fail_access
+      raise PushDenied if fail_access
     end
 
     def seed!(branch:, files:, identity:)
-      raise "seed failed" if fail_seed
+      raise SeedFailed if fail_seed
       @seeded_branch = branch
       @seeded_files = files
       @seeded_identity = identity
@@ -49,32 +52,35 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
     Handle.create!(handle: "maya")
 
     expect { create_service.call }.to raise_error(ActiveRecord::RecordInvalid)
-    expect(Coworkers::Coworker.count).to eq(0)
+    expect(Coworkers::Coworker.where(owner_user: owner)).to be_empty
     expect(Repository.where(owner: "acme", name: "coworker-homes")).to be_empty
     expect(remote.seeded_files).to be_nil
   end
 
   it "rejects an existing home branch before testing push access" do
     remote.branch_exists = true
-    expect(remote).not_to receive(:test_push_access!)
+    remote.fail_access = true
 
-    expect { create_service.call }.to raise_error(Coworkers::Create::BranchExists, /coworkers\/maya/)
-    expect(Coworkers::Coworker.count).to eq(0)
+    expect { create_service.call }.to raise_error(Coworkers::Create::BranchExists)
+    expect(Coworkers::Coworker.where(owner_user: owner)).to be_empty
   end
 
   it "leaves nothing created when the push-access check fails" do
     remote.fail_access = true
 
-    expect { create_service.call }.to raise_error("push denied")
-    expect(Coworkers::Coworker.count).to eq(0)
+    expect { create_service.call }.to raise_error(FakeCoworkerRemote::PushDenied)
+    expect(Coworkers::Coworker.where(owner_user: owner)).to be_empty
     expect(Repository.where(owner: "acme", name: "coworker-homes")).to be_empty
   end
 
   it "rolls repository registration back when seeding fails" do
     remote.fail_seed = true
 
-    expect { create_service.call }.to raise_error(Coworkers::Create::CreationFailed, /cleanup completed: seed failed/)
-    expect(Coworkers::Coworker.count).to eq(0)
+    expect { create_service.call }.to raise_error(described_class::CreationFailed) { |error|
+      expect(error.outcome).to eq(:fully_rolled_back)
+      expect(error.cause).to be_a(FakeCoworkerRemote::SeedFailed)
+    }
+    expect(Coworkers::Coworker.where(owner_user: owner)).to be_empty
     expect(Repository.where(owner: "acme", name: "coworker-homes")).to be_empty
   end
 
@@ -265,7 +271,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
   it "deletes the pushed branch when database creation fails" do
     allow(Coworkers::Coworker).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(Coworkers::Coworker.new))
 
-    expect { create_service.call }.to raise_error(Coworkers::Create::CreationFailed, /cleanup completed/)
+    expect { create_service.call }.to raise_error(described_class::CreationFailed) { |error| expect(error.outcome).to eq(:fully_rolled_back) }
     expect(remote.deleted_branches).to eq([ "coworkers/maya" ])
     expect(Repository.where(owner: "acme", name: "coworker-homes")).to be_empty
   end
@@ -287,7 +293,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
       )
 
       expect { Dir.chdir(caller_directory) { service.call } }
-        .to raise_error(Coworkers::Create::CreationFailed, /cleanup completed/)
+        .to raise_error(described_class::CreationFailed) { |error| expect(error.outcome).to eq(:fully_rolled_back) }
       expect(real_remote.branch_exists?("coworkers/maya")).to be(false)
     end
   end
@@ -303,7 +309,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
     remote.delete_error = cleanup_error
     allow(Rails.logger).to receive(:error)
 
-    expect { create_service.call }.to raise_error(Coworkers::Create::CreationFailed, /cleanup is pending/)
+    expect { create_service.call }.to raise_error(described_class::CreationFailed) { |error| expect(error.outcome).to eq(:cleanup_pending) }
 
     expect(Rails.logger).to have_received(:error) do |message|
       expect(message).to include("durable cleanup pending", "GitRunner::GitError")
@@ -314,7 +320,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
   it "rolls back every record and deletes the branch when kickoff persistence fails" do
     allow_any_instance_of(ChatMessage).to receive(:record_chat_turn_state).and_raise(ActiveRecord::RecordInvalid.new(ChatMessage.new))
 
-    expect { create_service.call }.to raise_error(Coworkers::Create::CreationFailed, /cleanup completed/)
+    expect { create_service.call }.to raise_error(described_class::CreationFailed) { |error| expect(error.outcome).to eq(:fully_rolled_back) }
 
     expect_creation_to_be_absent
   end
@@ -323,7 +329,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
     allow(ChatTurnJob).to receive(:perform_later).and_return(false)
 
     expect { create_service(about: "Research lead").call }
-      .to raise_error(Coworkers::Create::CreationFailed, /cleanup completed/)
+      .to raise_error(described_class::CreationFailed) { |error| expect(error.outcome).to eq(:fully_rolled_back) }
 
     expect_creation_to_be_absent
   end
