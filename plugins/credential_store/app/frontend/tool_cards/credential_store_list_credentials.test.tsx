@@ -20,11 +20,17 @@ describe("credential_store_list_credentials tool card", () => {
   it("provides a catalog fixture with multiple scopes and long metadata", () => {
     const example = examples.find(({ id }) => id === "multiple_scopes_with_long_metadata")
     const result = example?.parsedResult as { credentials: unknown[]; count: number }
-    expect(result.credentials).toEqual(expect.arrayContaining(
-      ["repository", "team", "instance"].map((scope) => expect.objectContaining({
-        scope, safe_metadata: expect.any(Object), target_constraints: expect.any(Object)
-      }))
-    ))
+    expect(result.credentials).toEqual(
+      expect.arrayContaining(
+        ["repository", "team", "instance"].map((scope) =>
+          expect.objectContaining({
+            scope,
+            safe_metadata: expect.any(Object),
+            target_constraints: expect.any(Object)
+          })
+        )
+      )
+    )
     expect(result.count).toBe(result.credentials.length)
   })
 
