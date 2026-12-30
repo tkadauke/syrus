@@ -77,7 +77,8 @@ RSpec.describe Ruby::AffectedTestAnalyzer do
     end
 
     it "rescues unexpected errors by declining rather than raising" do
-      allow(Dir).to receive(:glob).and_raise(Errno::ENOENT)
+      allow(Dir).to receive(:glob).and_call_original
+      allow(Dir).to receive(:glob).with(satisfy { |pattern| pattern.to_s.start_with?("#{@dir}/") }, any_args).and_raise(Errno::ENOENT)
 
       result = described_class.affected_files(repo_path: @dir, changed_files: [ "lib/foo.rb" ])
 
