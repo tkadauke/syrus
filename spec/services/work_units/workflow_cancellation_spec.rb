@@ -116,17 +116,17 @@ RSpec.describe WorkUnits::WorkflowCancellation do
   it "preserves legacy cancellation for workflows without work units" do
     workflow = Workflows::Initial.instantiate(job: job)
 
-    expect(workflow).to receive(:wake_workflow_admission_after_completion!).and_call_original
-    expect(workflow).to receive(:record_workflow_activity_state_change!).and_call_original
+    sleeper = WorkUnits::Launcher.instantiate(kind: "initial", job: Factories.job_record)
+    sleeper.work_unit.block!(reason: "admission_control")
 
     expect {
-      described_class.cancel!(
-        workflow,
-        reason: "job_closed",
-        artifacts: { "start_cancelled_reason" => "job_closed" }
-      )
-    }.not_to raise_error
+      WorkflowActivity.synchronously do
+        described_class.cancel!(workflow, reason: "job_closed", artifacts: { "start_cancelled_reason" => "job_closed" })
+      end
+    }.to have_enqueued_job(WorkflowAdmissionCapacityWakeupJob)
 
+    expect(WorkflowActivityEvent.where(workflow_id: workflow.id, event_type: "workflow_finished"))
+      .to include(have_attributes(workflow_state: "cancelled"))
     expect(workflow.reload).to be_cancelled
     expect(workflow.finished_at).to be_present
     expect(workflow.artifact("start_cancelled_reason")).to eq("job_closed")

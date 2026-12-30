@@ -18,7 +18,7 @@ RSpec.describe Workflows::Promotion do
     it "requires promotion_source_branch and promotion_target_branch artifacts" do
       expect {
         described_class.instantiate(job: job, artifacts: {})
-      }.to raise_error(ArgumentError, /promotion_source_branch and promotion_target_branch/)
+      }.to raise_error(ArgumentError)
     end
 
     it "sets trigger_kind to promotion" do

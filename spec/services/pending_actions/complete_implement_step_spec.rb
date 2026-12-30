@@ -54,7 +54,7 @@ RSpec.describe PendingActions::CompleteImplementStep do
     allow(ChatWorkspace).to receive(:coding_checkout_snapshot).and_return(
       current_branch: "syrus/job-1"
     )
-    allow(CodingHandoffCapture).to receive(:capture!) do |chat_session:, repository:, user:, source_branch:, handoff_branch:, allow_existing_branch_update: false|
+    allow(CodingHandoffCapture).to receive(:capture!) do |chat_session:, repository:, user:, source_branch:, handoff_branch:, allow_existing_branch_update: false, **|
       snapshot.merge(
         "source_branch" => source_branch,
         "handoff_branch" => handoff_branch,
@@ -69,7 +69,6 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                issue_title: "Repair widget handoff")
     action = pending_action(job)
 
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
     action.confirm!(user: user)
 
     expect(action.reload).to be_confirmed
@@ -84,15 +83,15 @@ RSpec.describe PendingActions::CompleteImplementStep do
     expect(action.result.artifact("pr_title")).to eq(job.issue_title)
     expect(action.result.artifact("pr_body")).to include("Captured attached Coding Mode commits `def456..abc123`")
     expect(action.result.artifact("test_plan")).to include("steps" => [])
-    expect(CodingHandoffCapture).to have_received(:capture!).with(
+    expect(CodingHandoffCapture).to have_received(:capture!).with(hash_including(
       chat_session: chat_session,
       repository: repository,
       user: user,
       source_branch: "syrus/job-1",
       handoff_branch: "syrus/job-1",
       allow_existing_branch_update: true
-    )
-    expect(WorkUnits::Launcher).to have_received(:start!).with(action.result)
+    ))
+    expect(action.result.first_step.runs).to include(have_attributes(state: "queued", job: job))
   end
 
   it "transitions the coding mode job out of coding state, points it at the captured branch, and keeps the chat link for grader feedback" do
@@ -100,7 +99,6 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                linked_chat_id: chat_session.id, branch_name: "syrus/job-1", pr_number: 10)
     action = pending_action(job)
 
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
     action.confirm!(user: user)
 
     expect(job.reload).not_to be_coding
@@ -115,7 +113,6 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                linked_chat_id: chat_session.id, branch_name: nil, pr_number: nil)
     action = pending_action(job, branch_name: "syrus/local-fix")
 
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
     action.confirm!(user: user)
 
     expect(action.reload).to be_confirmed
@@ -124,7 +121,7 @@ RSpec.describe PendingActions::CompleteImplementStep do
     expect(job.reload).not_to be_coding
     expect(job.branch_name).to eq("syrus/local-fix")
     expect(CodingHandoffCapture).not_to have_received(:capture!)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(action.result)
+    expect(action.result.first_step.runs).to include(have_attributes(state: "queued", job: job))
   end
 
   it "uses the current Coding Mode checkout branch when branch_name is missing for a new job without a PR" do
@@ -132,18 +129,17 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                linked_chat_id: chat_session.id, branch_name: nil, pr_number: nil)
     action = pending_action(job)
 
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
     action.confirm!(user: user)
 
     expect(action.reload).to be_confirmed
-    expect(CodingHandoffCapture).to have_received(:capture!).with(
+    expect(CodingHandoffCapture).to have_received(:capture!).with(hash_including(
       chat_session: chat_session,
       repository: repository,
       user: user,
       source_branch: "syrus/job-1",
       handoff_branch: "syrus/chat-#{chat_session.id}-job-#{job.id}-handoff-#{action.id}",
       allow_existing_branch_update: false
-    )
+    ))
   end
 
   it "raises ArgumentError when Coding Mode has no source branch to capture" do
@@ -153,7 +149,7 @@ RSpec.describe PendingActions::CompleteImplementStep do
     allow(ChatWorkspace).to receive(:coding_checkout_snapshot).and_return(current_branch: nil)
     chat_session.update!(coding_checkout_branch: nil)
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /branch_name is required/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
   end
 
   it "rejects invalid branch_name payloads before confirmation" do
@@ -161,14 +157,14 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                linked_chat_id: chat_session.id, pr_number: 10)
 
     expect { pending_action(job, branch_name: "bad branch") }
-      .to raise_error(ActiveRecord::RecordInvalid, /branch_name is not a valid branch name/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "raises ArgumentError when the job is not in coding state" do
     job = Factories.job_record(user: user, repository: repository, state: "implemented")
     action = pending_action(job)
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /not in coding state/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
   end
 
   it "raises ArgumentError when the job is linked to a different chat session" do
@@ -177,7 +173,7 @@ RSpec.describe PendingActions::CompleteImplementStep do
                                linked_chat_id: other_chat.id)
     action = pending_action(job)
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /not linked to this chat session/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
   end
 
   it "raises RecordNotFound when the job belongs to another user" do

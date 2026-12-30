@@ -136,6 +136,7 @@ RSpec.describe Workflows::LifecyclePropagation do
       details: { "name" => "rspec", "required" => true }
     )
     run = grader.runs.create!(job: job, trigger_kind: current_workflow.trigger_kind, state: "failed")
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_call_original
     allow(TestEvidenceLookup).to receive(:failed_test_cases_for).with(run, "rspec").and_return([
       { "identity" => "spec/models/widget_spec.rb" }
     ])

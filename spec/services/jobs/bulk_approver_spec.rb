@@ -28,13 +28,9 @@ RSpec.describe Jobs::BulkApprover do
     stale = implemented_job(issue_number: 1)
     fresh = implemented_job(issue_number: 2)
 
-    # Simulate a concurrent transition (e.g. the PR poller's auto-approval,
-    # or AutoApprovalRule) landing on `stale` in the window between the
-    # caller's initial `may_approve?` filter and the service's row lock.
-    # `lock!` is where the service re-observes the row, so that's where we
-    # inject the race: the real `lock!` reload would pick up the concurrent
-    # write the same way.
-    allow(stale).to receive(:lock!) { stale.update_column(:state, "closed") }
+    # A second instance closes the row while the caller still holds an eligible snapshot.
+    Job.find(stale.id).update!(state: "closed")
+    expect(stale).to be_implemented
 
     result = described_class.call([ stale, fresh ], via: "bulk", by_user: user)
 
@@ -48,7 +44,8 @@ RSpec.describe Jobs::BulkApprover do
 
   it "reports no successes when every job in the batch loses the race" do
     stale = implemented_job(issue_number: 1)
-    allow(stale).to receive(:lock!) { stale.update_column(:state, "closed") }
+    Job.find(stale.id).update!(state: "closed")
+    expect(stale).to be_implemented
 
     result = described_class.call([ stale ], via: "bulk", by_user: user)
 

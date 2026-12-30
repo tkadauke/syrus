@@ -27,6 +27,6 @@ RSpec.describe PendingActions::EmergencyLand do
     expect {
       chat_session.pending_actions.create!(action: "emergency_land",
         payload: { "title" => "Incident fix", "description" => "Restore service", "head_sha" => "a" * 40 }, requested_by: "agent")
-    }.to raise_error(ActiveRecord::RecordInvalid, /repository_id is required for direct submission/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 end

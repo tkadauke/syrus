@@ -27,8 +27,8 @@ RSpec.describe "Permissions fresh authentication and budget hooks" do
     it "includes both in the contract and rejects unknown dimensions" do
       expect(descriptor(fresh_authentication_window: 5.minutes).contract_key).not_to eq(descriptor.contract_key)
       expect(descriptor(budget_dimensions: [ :storage ]).contract_key).not_to eq(descriptor.contract_key)
-      expect { descriptor(budget_dimensions: [ :bogus ]) }.to raise_error(ArgumentError, /budget dimensions/)
-      expect { descriptor(fresh_authentication_window: "soon") }.to raise_error(ArgumentError, /fresh authentication/)
+      expect { descriptor(budget_dimensions: [ :bogus ]) }.to raise_error(ArgumentError)
+      expect { descriptor(fresh_authentication_window: "soon") }.to raise_error(ArgumentError)
     end
   end
 

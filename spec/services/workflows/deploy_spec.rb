@@ -38,7 +38,7 @@ RSpec.describe Workflows::Deploy do
     let(:user) { Factories.user }
     let(:repository) { Factories.repository(user: user) }
     let(:anchor_job) do
-      Job.create!(
+      Factories.job(
         user: user,
         repository: repository,
         kind: "deploy",
@@ -48,40 +48,38 @@ RSpec.describe Workflows::Deploy do
       )
     end
 
+    before do
+      stub_repository_content(repository, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  mode: continuous\n" })
+    end
+
     it ".after_success closes a continuous-deploy anchor Job" do
       workflow = described_class.instantiate(job: anchor_job, artifacts: { "deploy_sha" => "abc123" })
-      allow(DeployContinuousTrigger).to receive(:after_deploy!)
 
       expect { described_class.after_success(workflow) }
         .to change { anchor_job.reload.state }.from("running").to("closed")
+        .and have_enqueued_job(MaybeDeployJob).with(repository.id)
 
       expect(anchor_job.closure_reason).to eq(Job::DEPLOY_CLOSURE_REASON)
-      expect(DeployContinuousTrigger).to have_received(:after_deploy!).with(repository)
     end
 
     it ".after_fail closes a continuous-deploy anchor Job" do
       workflow = described_class.instantiate(job: anchor_job, artifacts: { "deploy_sha" => "abc123" })
-      allow(DeployContinuousTrigger).to receive(:after_deploy!)
 
       expect { described_class.after_fail(workflow) }
         .to change { anchor_job.reload.state }.from("running").to("closed")
+        .and have_enqueued_job(MaybeDeployJob).with(repository.id)
 
       expect(anchor_job.closure_reason).to eq(Job::DEPLOY_CLOSURE_REASON)
-      expect(DeployContinuousTrigger).to have_received(:after_deploy!).with(repository)
     end
 
     it "does not close an ordinary Job used for a manual deploy" do
       manual_job = Factories.job_record(repository: repository, state: "approved")
       workflow = described_class.instantiate(job: manual_job)
-      allow(DeployContinuousTrigger).to receive(:after_deploy!)
 
-      expect { described_class.after_success(workflow) }
-        .not_to change { manual_job.reload.state }
-
-      expect { described_class.after_fail(workflow) }
-        .not_to change { manual_job.reload.state }
-
-      expect(DeployContinuousTrigger).not_to have_received(:after_deploy!)
+      expect {
+        expect { described_class.after_success(workflow) }.not_to change { manual_job.reload.state }
+        expect { described_class.after_fail(workflow) }.not_to change { manual_job.reload.state }
+      }.not_to have_enqueued_job(MaybeDeployJob)
     end
   end
 end
