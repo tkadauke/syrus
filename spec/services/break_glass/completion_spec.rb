@@ -45,6 +45,79 @@ RSpec.describe BreakGlass::Completion do
     expect(lock.active_lock_key).to eq(lock.lock_key)
   end
 
+  it "restores lifecycle fields after closing a Job and failing the repair" do
+    job.update_columns(commits_behind_base: 7)
+    before = job.reload.slice(:state, :finished_at, :commits_behind_base)
+    expect(invoke("job_transition", job_id: job.id, event: "close")).to have_key("effect_id")
+    expect(job.reload).to have_attributes(state: "closed", finished_at: be_present, commits_behind_base: nil)
+    expect(BreakGlassEffect.sole.inverse.keys).to match_array(before.keys)
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(job.reload.slice(*before.keys)).to eq(before)
+  end
+
+  it "restores lifecycle fields across close and reopen in reverse order" do
+    job.update_columns(failure_count: 4, commits_behind_base: 2,
+      runaway_protection_at: 1.hour.ago, reopened_at: 2.hours.ago)
+    before = job.reload.slice(:state, :finished_at, :commits_behind_base, :failure_count, :reopened_at,
+      :triaging_reason, :runaway_protection_at, :closure_reason)
+    %w[close reopen].each do |event|
+      expect(invoke("job_transition", job_id: job.id, event:)).to have_key("effect_id")
+    end
+    expect(job.reload).to have_attributes(state: "triaging", failure_count: 0, runaway_protection_at: nil)
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(job.reload.slice(*before.keys)).to eq(before)
+  end
+
+  it "restores lifecycle fields after direct Step and Run transitions" do
+    target = run_for(workflow_for(job))
+    step = target.step
+    step_before = step.reload.slice(:state, :started_at, :finished_at)
+    run_before = target.reload.slice(:state, :started_at, :finished_at, :effective_at, :app_revision, :provider_credential_generation)
+    expect(invoke("step_transition", step_id: step.id, event: "start")).to have_key("effect_id")
+    expect(step.reload.started_at).to be_present
+    %w[start cancel].each do |event|
+      expect(invoke("run_transition", run_id: target.id, event:)).to have_key("effect_id")
+    end
+    expect(target.reload).to have_attributes(state: "cancelled", started_at: be_present, finished_at: be_present)
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(target.reload.slice(*run_before.keys)).to eq(run_before)
+    expect(step.reload.slice(*step_before.keys)).to eq(step_before)
+  end
+
+  it "undoes direct cancellation of a queued Run without retaining a finish time" do
+    target = run_for(workflow_for(job))
+    before = target.reload.slice(:state, :started_at, :finished_at, :effective_at)
+    expect(invoke("run_transition", run_id: target.id, event: "cancel")).to have_key("effect_id")
+    expect(target.reload.finished_at).to be_present
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(target.reload.slice(*before.keys)).to eq(before)
+  end
+
+  it "restores lifecycle fields and inline failure evidence after a direct Step failure" do
+    step = run_for(workflow_for(job)).step
+    before = step.reload.slice(:state, :finished_at, :details)
+    expect(invoke("step_transition", step_id: step.id, event: "fail")).to have_key("effect_id")
+    expect(step.reload.failure_problem).to be_present
+    repair.reload.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(step.reload.slice(*before.keys)).to eq(before)
+  end
+
+  it "keeps a cancelled Workflow checkout available for rollback" do
+    target = workflow_for(job)
+    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
+    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(target)
+    expect(invoke("workflow_transition", workflow_id: target.id, event: "cancel")).to have_key("effect_id")
+    expect(target.reload).to be_cancelled
+    repair.reload.fail!
+    expect(target.reload).to have_attributes(state: "queued", cleaned_up_at: nil, finished_at: nil)
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+  end
+
   it "restores approval backing on invalid repair after unapproval" do
     job.update_columns(state: "approved", approved_at: 1.hour.ago, approved_via: "operator",
       approved_by_user_id: operator.id, approval_evidence: { "reason" => "accepted" })

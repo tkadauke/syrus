@@ -76,6 +76,11 @@ module BreakGlass
     end
 
     def restore_columns(record, attributes)
+      # update_columns bypasses Revisionable. A restored snapshot must sort
+      # after the transition it undoes in the entity store.
+      if record.has_attribute?(:entity_revision)
+        attributes = attributes.merge("entity_revision" => record.entity_revision + 1)
+      end
       raise ActiveRecord::RecordNotFound unless record.update_columns(attributes)
     end
 

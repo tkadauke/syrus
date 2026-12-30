@@ -36,6 +36,22 @@ theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal faile
       (success = false ∨ v.valid = false)) := by
   cases success <;> cases h : v.valid <;> simp [finish, h]
 
+/-- A transition compares locked reads before and after all saves. Each
+    changed column is restored from the first read. The fixed projection
+    also records state and may include unchanged fields. Column ranges over
+    persisted subject fields except updated_at and entity_revision, which
+    track write order. Restoring via update_columns bypasses before_save,
+    so Ruby stamps the next revision explicitly on revisioned records.
+    Values include null and assume lossless serialization and SQL writes.
+    Break-glass transitions skip immediate workspace teardown because
+    deletion has no row inverse. Ordinary cleanup, logging on cleanup errors,
+    later pruning and related-row callbacks are outside this row-level lemma. -/
+theorem transition_projection_restores {Column Value : Type} [DecidableEq Value]
+    (before after : Column → Value) (fixed : Column → Bool) :
+    (fun c => if fixed c || decide (before c ≠ after c) then before c else after c) = before := by
+  funext c
+  by_cases h : before c = after c <;> simp [h]
+
 /-- An entry's inverse is correct for the state immediately before the write.
     The state abstracts the journaled columns (including approval evidence,
     blockers, deduplication and locks) and remote values. Projection completeness
