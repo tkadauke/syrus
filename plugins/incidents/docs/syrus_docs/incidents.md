@@ -106,8 +106,13 @@ authorizes only the change displayed on its card.
 
 ## Response team
 
-Choose **Subscribe** on an incident to follow updates. Choose **Join as
-responder** to volunteer separately. Only you can accept your human role
+Choose **Subscribe** on an incident to follow updates. The **Subscription updates**
+section on the main Incidents page shows the ten latest handovers, decision requests
+and outcomes since you subscribed. The list refreshes every 30 seconds
+while open. Only updates you can still read appear. Unsubscribing clears
+that incident from the list.
+
+Choose **Join as responder** to volunteer separately. Only you can accept your human role
 in a signed-in session. Neither role grants repository access. A responder
 can select another current responder under **Manage lead and repositories**,
 give a reason and choose **Hand over lead**. Open **Recent handovers** to
@@ -138,5 +143,6 @@ target key, reason and latest handover ID (zero for the first transfer).
 Use `preview` with a repository ID, then `request_expansion` with that ID,
 the returned revision, reason, evidence and a retry key. The new repository
 and at least one current link must be in scope. Expand the chat card to
-review the request. Use `remove_repository` with the ID and a reason to
-detach a readable link. No tool can accept human responsibility or sign.
+check the incident reference and title before approving. Follow the link
+to review the history you would share. Use `remove_repository` with the ID
+and a reason to detach a readable link. No tool can accept human responsibility or sign.
