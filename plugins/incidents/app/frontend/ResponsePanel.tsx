@@ -1,3 +1,4 @@
+import { Evidence } from "./Timeline"
 import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { postJson } from "@app/api/client"
@@ -100,7 +101,9 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
         {[...summary, "evidence", ...["intervention", "outcome", "verification", "risks"].filter((key) => live.fields[key])].map((key) => (
           <div key={key} className="min-w-0">
             <dt className="text-sm font-medium text-text-secondary">{t("fields." + key)}</dt>
-            <dd className="whitespace-pre-wrap">{key === "next_update" ? format(live.fields[key]) : live.fields[key] || "—"}</dd>
+            <dd className="whitespace-pre-wrap">
+              {key === "next_update" ? format(live.fields[key]) : key === "evidence" ? <Evidence value={live.fields[key] || "—"} /> : live.fields[key] || "—"}
+            </dd>
           </div>
         ))}
       </dl>
@@ -152,7 +155,13 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
                   ) : times.includes(name) ? (
                     <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
                   ) : (
-                    <Textarea name={name} rows={2} required={!summary.includes(name)} defaultValue={value} />
+                    <Textarea
+                      name={name}
+                      placeholder={name === "evidence" ? t("cite") : undefined}
+                      rows={2}
+                      required={!summary.includes(name)}
+                      defaultValue={value}
+                    />
                   )}
                 </label>
               )

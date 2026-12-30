@@ -1,3 +1,4 @@
+import { Evidence } from "./Timeline"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
@@ -63,7 +64,15 @@ export function DecisionCard({ row }: { row: Request }) {
         {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence }).map(([field, value]) => (
           <div key={field}>
             <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
-            <dd className="whitespace-pre-wrap">{field === "template" ? t(String(value)) : value}</dd>
+            <dd className="whitespace-pre-wrap">
+              {field === "template" ? (
+                t(String(value))
+              ) : field === "evidence" && row.action === "update" ? (
+                <Evidence value={row.evidence} path={row.source?.web_path} />
+              ) : (
+                value
+              )}
+            </dd>
           </div>
         ))}
         {row.repositories && (
