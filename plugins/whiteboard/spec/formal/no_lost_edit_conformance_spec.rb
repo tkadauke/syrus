@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/whiteboard_events"
 
 # Conformance (formal/ORACLE.md): plugins/whiteboard/formal/fixtures/
 # no_lost_edit.json is NoLostEdit.run for the fixed (locked) save over every
@@ -16,6 +17,8 @@ require "rails_helper"
 # re-read under lock! that has to see the agent's edit. Committed writes are
 # counted as broadcasts, which both writers send once per commit.
 RSpec.describe "NoLostEdit model conformance", type: :request do
+  include WhiteboardEvents
+
   cases = FormalConformance.cases("no_lost_edit")
 
   let(:user) { Factories.user }
@@ -28,16 +31,24 @@ RSpec.describe "NoLostEdit model conformance", type: :request do
 
   # Runs one interleaving and returns the model's observables.
   def replay(events, expected)
-    writes = 0
-    allow(Syrus::Host::AppEvents).to receive(:broadcast).and_wrap_original do |m, **kwargs|
-      writes += 1 if kwargs[:changed] == [ "whiteboard" ]
-      m.call(**kwargs)
-    end
+    events_sent = whiteboard_events(chat) { replay_writers(events, expected) }
+    board = Whiteboard::Board.find_by!(chat_session_id: chat.id)
+    ids = board.scene_json.fetch("elements").map { |e| e["id"] }
+    {
+      "version" => board.version,
+      "agent_shape" => ids.include?("agent-shape"),
+      "ui_scene" => ids.include?("ui-shape"),
+      "conflict" => response.status == 409,
+      "writes" => events_sent.size
+    }
+  end
 
+  def replay_writers(events, expected)
+    paused = nil
     ui = nil
     allow(Whiteboard::Board).to receive(:for!).and_wrap_original do |m, *args|
       board = m.call(*args)
-      Fiber.yield(:ui_write) if Fiber.current == ui
+      Fiber.yield(:ui_write) if Fiber.current == ui && paused.nil? && board.chat_session_id == chat.id
       board
     end
     ui = Fiber.new do
@@ -45,7 +56,6 @@ RSpec.describe "NoLostEdit model conformance", type: :request do
       :done
     end
 
-    paused = nil
     events.each do |event|
       case event
       when "agent"
@@ -62,21 +72,13 @@ RSpec.describe "NoLostEdit model conformance", type: :request do
         raise "the save did not finish (#{paused.inspect})" unless paused == :done
       end
     end
-
-    board = Whiteboard::Board.find_by!(chat_session_id: chat.id)
-    ids = board.scene_json.fetch("elements").map { |e| e["id"] }
-    {
-      "version" => board.version,
-      "agent_shape" => ids.include?("agent-shape"),
-      "ui_scene" => ids.include?("ui-shape"),
-      "conflict" => response.status == 409,
-      "writes" => writes
-    }
   end
 
   it "covers every interleaving and expected version" do
-    expect(cases.size).to eq(9)
-    expect(cases.map { |c| c["events"] }.uniq.size).to eq(3)
+    saves = %w[ui_read ui_write]
+    interleavings = (0..saves.size).map { |position| saves.dup.insert(position, "agent") }
+    inputs = cases.map { |example| example.values_at("events", "expected") }
+    expect(inputs).to match_array(interleavings.product([ 0, 1, 2 ]))
   end
 
   cases.each do |example|

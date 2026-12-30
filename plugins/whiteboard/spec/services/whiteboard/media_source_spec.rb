@@ -6,10 +6,10 @@ RSpec.describe Whiteboard::MediaSource do
   let(:other_chat) { ChatSession.create!(repository: repo, user: repo.user) }
 
   def snapshot(session, name: "Board")
-    Whiteboard::Snapshot.create!(
+    Whiteboard::Snapshot.create_from_scene!(
       chat_session: session, name: name,
-      scene_json: { "elements" => [ { "id" => "a" } ], "appState" => {}, "files" => {} },
-      snapshot_kind: "manual", element_count: 1
+      scene: { "elements" => [ { "id" => "a" } ], "appState" => {}, "files" => {} },
+      kind: "manual"
     )
   end
 
@@ -45,14 +45,15 @@ RSpec.describe Whiteboard::MediaSource do
   end
 
   it "lists snapshots and reports the live element count as context" do
-    snapshot(chat, name: "One")
-    Whiteboard::Board.create!(chat_session: chat, scene_json: { "elements" => [ { "id" => "x" }, { "id" => "y" } ], "appState" => {}, "files" => {} })
+    saved = snapshot(chat, name: "One")
+    snapshot(other_chat, name: "Private")
+    Whiteboard::Board.for!(chat).replace_elements!([ { "id" => "x" }, { "id" => "y" } ])
 
     entries = described_class.list_chat_media(chat_session: chat)
 
-    expect(entries.map { |entry| entry[:kind] }).to eq([ "snapshot" ])
-    expect(entries.first[:name]).to eq("One")
-    expect(entries.first[:whiteboard_url]).to eq("/chats/#{chat.id}")
+    expect(entries).to contain_exactly(include(
+      id: "snapshot:#{saved.id}", kind: "snapshot", name: "One", whiteboard_url: "/chats/#{chat.id}"
+    ))
     expect(described_class.chat_media_context(chat_session: chat)).to eq(whiteboard_element_count: 2)
   end
 end

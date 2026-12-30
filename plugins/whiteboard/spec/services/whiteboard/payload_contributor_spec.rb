@@ -5,7 +5,7 @@ RSpec.describe Whiteboard::PayloadContributor do
   let(:chat) { ChatSession.create!(repository: repo, user: repo.user) }
 
   def board(elements)
-    Whiteboard::Board.create!(chat_session: chat, scene_json: { "elements" => elements, "appState" => {}, "files" => {} })
+    Whiteboard::Board.for!(chat).replace_elements!(elements)
   end
 
   it "omits the scene unless the request asked for it" do
@@ -33,10 +33,10 @@ RSpec.describe Whiteboard::PayloadContributor do
   end
 
   it "contributes its path and snapshot count" do
-    Whiteboard::Snapshot.create!(
+    Whiteboard::Snapshot.create_from_scene!(
       chat_session: chat, name: "One",
-      scene_json: { "elements" => [], "appState" => {}, "files" => {} },
-      snapshot_kind: "manual", element_count: 0
+      scene: { "elements" => [], "appState" => {}, "files" => {} },
+      kind: "manual"
     )
 
     expect(described_class.chat_payload_paths(chat_session: chat))
@@ -47,12 +47,19 @@ RSpec.describe Whiteboard::PayloadContributor do
   end
 
   it "uses an existence query until the whiteboard is requested" do
-    snapshots = Whiteboard::Snapshot.where(chat_session_id: chat.id)
-    allow(Whiteboard::Snapshot).to receive(:where).and_return(snapshots)
-    expect(snapshots).to receive(:exists?).and_return(false)
-    expect(snapshots).not_to receive(:count)
+    expect(described_class.chat_payload_counts(chat_session: chat)).to include(whiteboard_snapshot_count: 0)
+    2.times { Whiteboard::Snapshot.create_from_scene!(chat_session: chat, scene: { "elements" => [] }, kind: "manual") }
 
-    expect(described_class.chat_payload_counts(chat_session: chat, context: { params: {} }))
-      .to eq(whiteboard_snapshot_count: 0)
+    # An unopened tab needs only presence, even for a long snapshot history.
+    queries = []
+    record = ->(event) { queries << event.payload[:sql] }
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+      expect(described_class.chat_payload_counts(chat_session: chat)).to include(whiteboard_snapshot_count: 1)
+    end
+    reads = queries.grep(/whiteboard_snapshots/i).grep(/\bSELECT\b/i)
+    expect(reads.grep(/\bCOUNT\s*\(/i)).to be_empty
+    expect(reads).to all(match(/\b(?:LIMIT|EXISTS)\b/i)), "An unopened whiteboard must not load the full snapshot history"
+    expect(described_class.chat_payload_counts(chat_session: chat, context: { params: { include_whiteboard: "1" } }))
+      .to include(whiteboard_snapshot_count: 2)
   end
 end

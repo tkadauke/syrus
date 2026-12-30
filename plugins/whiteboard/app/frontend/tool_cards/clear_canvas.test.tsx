@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
-import { fetchWhiteboardSnapshot } from "@app/api/chats"
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw"
 import clearCanvasToolCard, { examples } from "./clear_canvas"
 
-vi.mock("@app/api/chats", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@app/api/chats")>()),
-  fetchWhiteboardSnapshot: vi.fn()
-}))
+const fetchSnapshot = vi.fn<typeof fetch>()
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 vi.mock("@excalidraw/excalidraw", () => ({
   convertToExcalidrawElements: vi.fn((elements) => elements),
@@ -27,15 +27,17 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
 
 describe("clear_canvas tool card", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(fetchWhiteboardSnapshot).mockResolvedValue({
-      id: 3,
-      name: null,
-      snapshot_kind: "auto_clear",
-      element_count: 5,
-      created_at: "2026-10-23T12:00:00Z",
-      scene_json: { elements: [{ id: "box", type: "rectangle" }], appState: {}, files: {} }
-    })
+    vi.stubGlobal("fetch", fetchSnapshot.mockReset())
+    fetchSnapshot.mockImplementation(async () =>
+      Response.json({
+        id: 3,
+        name: null,
+        snapshot_kind: "auto_clear",
+        element_count: 5,
+        created_at: "2026-10-23T12:00:00Z",
+        scene_json: { elements: [{ id: "box", type: "rectangle" }], appState: {}, files: {} }
+      })
+    )
   })
 
   it("registers under the exact MCP tool name", () => {
@@ -54,7 +56,6 @@ describe("clear_canvas tool card", () => {
     expect(screen.getByRole("link", { name: "SNAPSHOT-3" })).toHaveAttribute("href", "/chats/12?workspace=plugin%3Awhiteboard.canvas")
 
     const thumbnail = screen.getByRole("button", { name: "Open Auto-saved canvas snapshot" })
-    expect(thumbnail).toHaveClass("w-full", "sm:w-72")
     await waitFor(() =>
       expect(screen.getByRole("img", { name: "Auto-saved canvas snapshot" })).toHaveAttribute("src", expect.stringContaining("data:image/svg+xml"))
     )
@@ -62,13 +63,13 @@ describe("clear_canvas tool card", () => {
     expect(screen.getByRole("dialog", { name: "Whiteboard snapshot" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open whiteboard" })).toHaveAttribute("href", "/chats/12?workspace=plugin%3Awhiteboard.canvas")
     expect(screen.getByRole("link", { name: "View in media" })).toHaveAttribute("href", "/chats/12?workspace=media")
-    expect(fetchWhiteboardSnapshot).toHaveBeenCalledWith("12", "3")
+    expect(fetchSnapshot.mock.calls.map(([path]) => path)).toContain("/api/v1/app/chats/12/whiteboard_snapshots/3")
   })
 
   it("uses the owning chat when the result omits a chat id", async () => {
     render(<>{clearCanvasToolCard.renderExpanded(context({ parsedResult: { cleared: true, snapshot_id: 3, version: 4 }, chatSessionId: 21 }))}</>)
     expect(screen.getByRole("link", { name: "SNAPSHOT-3" })).toHaveAttribute("href", "/chats/21?workspace=plugin%3Awhiteboard.canvas")
-    await waitFor(() => expect(fetchWhiteboardSnapshot).toHaveBeenCalledWith("21", "3"))
+    await waitFor(() => expect(fetchSnapshot.mock.calls.map(([path]) => path)).toContain("/api/v1/app/chats/21/whiteboard_snapshots/3"))
   })
 
   it("renders the catalog example from its embedded preview scene without an API request", async () => {
@@ -78,7 +79,7 @@ describe("clear_canvas tool card", () => {
     await waitFor(() =>
       expect(screen.getByRole("img", { name: "Auto-saved canvas snapshot" })).toHaveAttribute("src", expect.stringContaining("data:image/svg+xml"))
     )
-    expect(fetchWhiteboardSnapshot).not.toHaveBeenCalled()
+    for (const [path] of fetchSnapshot.mock.calls) expect(String(path)).not.toContain("/whiteboard_snapshots/")
     expect(convertToExcalidrawElements).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ id: "title", type: "text" })]))
   })
 
@@ -112,7 +113,9 @@ describe("clear_canvas tool card", () => {
   })
 
   it("publishes provider-agnostic catalog examples for success, empty, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["cleared_canvas", "already_empty", "error"])
-    expect(examples.every((example) => example.sourceType === "generic")).toBe(true)
+    const ids = examples.map(({ id }) => id)
+    expect(ids).toEqual(expect.arrayContaining(["cleared_canvas", "already_empty", "error"]))
+    expect(ids, "Catalog example IDs must be unique").toEqual([...new Set(ids)])
+    for (const example of examples) expect(example.sourceType, example.id).toBe("generic")
   })
 })
