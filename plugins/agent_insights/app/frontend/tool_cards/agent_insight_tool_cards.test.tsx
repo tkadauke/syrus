@@ -62,7 +62,6 @@ describe("Agent Insights tool cards", () => {
     const insights = [
       baseInsight,
       {
-        ...baseInsight,
         id: 42,
         title: "Resolved memory cleanup",
         summary: "Removed the stale advice.",
@@ -71,7 +70,6 @@ describe("Agent Insights tool cards", () => {
         severity: "medium"
       },
       {
-        ...baseInsight,
         id: 43,
         title: "Retired duplicate",
         summary: "Already covered.",
@@ -90,11 +88,11 @@ describe("Agent Insights tool cards", () => {
       const row = within(table).getByRole("row", { name: new RegExp(insight.title) })
       for (const value of [insight.title, insight.state, insight.summary, insight.repository.slug]) {
         expect(within(row).getByText(value)).toBeInTheDocument()
-        expect(compact(screen.getAllByText(value))).toBeInTheDocument()
+        expect(compact(screen.getAllByText(value)), `Missing compact insight detail: ${value}`).toBeInTheDocument()
       }
     }
     for (const value of ["repeated failure", "Job", "92% confidence"]) {
-      expect(compact(screen.getAllByText(value))).toBeInTheDocument()
+      expect(compact(screen.getAllByText(value)), `Missing compact insight detail: ${value}`).toBeInTheDocument()
     }
     for (const [name, href] of [
       ["INSIGHT-41", "/s/INSIGHT-41"],
@@ -106,8 +104,14 @@ describe("Agent Insights tool cards", () => {
       expect(compact(links)).toHaveAttribute("href", href)
       for (const link of links) expect(link).toHaveAttribute("href", href)
     }
-    fireEvent.click(within(table).getByRole("button", { name: "Copy INSIGHT-41 to clipboard" }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("INSIGHT-41")
+    const copy = { name: "Copy INSIGHT-41 to clipboard" }
+    const compactCopy = compact(screen.getAllByRole("button", copy))
+    expect(compactCopy).toBeVisible()
+    for (const button of [compactCopy!, within(table).getByRole("button", copy)]) {
+      vi.mocked(navigator.clipboard.writeText).mockClear()
+      fireEvent.click(button)
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("INSIGHT-41")
+    }
   })
 
   it("renders read_insight details with long evidence, recommended action, links, and retirement outcome", () => {
