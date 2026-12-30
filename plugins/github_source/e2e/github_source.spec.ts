@@ -56,3 +56,78 @@ test("signed-in user browses the fixture-backed source on a Job's Source tab", a
   await expect(page.getByText("Viewing")).toBeVisible()
   await expect(page.getByText("GitHub token not configured. Add one in Settings to browse source.")).toHaveCount(0)
 })
+
+test("issue cards, pagination and desktop controls fit at their responsive breakpoints", async ({ page }) => {
+  await signInAsDemo(page)
+  await page.goto("/repositories")
+  await page.getByRole("link", { name: "demo/syrus-preview" }).click()
+  const title = "Issue " + "x".repeat(90)
+  const label = "unbroken".repeat(8)
+  await page.route(/\/api\/v1\/app\/repositories\/\d+\/issues\?/, async (route) => {
+    const response = await route.fetch()
+    const payload = await response.json()
+    await route.fulfill({ response, json: {
+      ...payload, issue_count: 120, page: 1, per_page: 50, total_pages: 3,
+      issues: [{
+        number: 7, title, state: "open", html_url: "https://github.com/demo/syrus-preview/issues/7",
+        labels: [{ name: label, color: "0075ca" }], delegated: false
+      }]
+    } })
+  })
+  await page.getByRole("link", { name: "GitHub Issues", exact: true }).click()
+  const issue = page.getByRole("link", { name: title })
+  const badge = page.getByText(label, { exact: true })
+  for (const width of [320, 375, 402]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.getByRole("article").filter({ has: issue })).toBeVisible()
+    for (const element of [issue, badge, page.getByText("Previous", { exact: true }), page.getByRole("button", { name: "Next" })]) {
+      await expect(element).toBeVisible()
+      const box = await element.evaluate((node) => ({
+        left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right,
+        overflow: node.scrollWidth - node.clientWidth
+      }))
+      expect(box.left).toBeGreaterThanOrEqual(0)
+      expect(box.right).toBeLessThanOrEqual(width)
+      expect(box.overflow).toBeLessThanOrEqual(1)
+    }
+    const status = await page.getByText("Showing 1–50 of 120").boundingBox()
+    const next = await page.getByRole("button", { name: "Next" }).boundingBox()
+    expect(next!.y).toBeGreaterThanOrEqual(status!.y + status!.height)
+  }
+
+  await page.setViewportSize({ width: 768, height: 900 })
+  const cell = page.getByRole("cell").filter({ has: issue })
+  await expect(cell).toBeVisible()
+  expect(await cell.evaluate((node) => node.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))).toBeGreaterThanOrEqual(20)
+  expect(await badge.evaluate((node) => getComputedStyle(node).wordBreak)).not.toBe("break-all")
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const columns = await page.getByRole("button", { name: "Columns" }).boundingBox()
+  for (const element of [page.getByRole("heading", { name: "Open", exact: true }), page.getByText("120 issues", { exact: true })]) {
+    const box = await element.boundingBox()
+    expect(box!.y).toBeLessThan(columns!.y + columns!.height)
+    expect(box!.y + box!.height).toBeGreaterThan(columns!.y)
+  }
+})
+
+test("highlights the GitHub Issues tab and follows the active issue folder", async ({ page }) => {
+  await signInAsDemo(page)
+  await page.goto("/repositories")
+  await page.getByRole("link", { name: "demo/syrus-preview" }).click()
+  const tab = page.getByRole("link", { name: "GitHub Issues", exact: true })
+  const inactiveBorder = await tab.evaluate((node) => getComputedStyle(node).borderBottomColor)
+  await tab.click()
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole("heading", { name: "No issues in Open" })).toBeVisible()
+  await expect(tab).not.toHaveCSS("border-bottom-color", inactiveBorder)
+
+  const folders = page.getByRole("navigation", { name: "Issue folders" })
+  const inbox = folders.getByRole("link", { name: /Inbox/ })
+  const delegated = folders.getByRole("link", { name: /Delegated/ })
+  const inactiveBackground = await inbox.evaluate((node) => getComputedStyle(node).backgroundColor)
+  await inbox.click()
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible()
+  await expect(inbox).not.toHaveCSS("background-color", inactiveBackground)
+  await expect(delegated).toHaveCSS("background-color", inactiveBackground)
+})

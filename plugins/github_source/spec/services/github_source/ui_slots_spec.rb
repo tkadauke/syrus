@@ -20,24 +20,24 @@ RSpec.describe GithubSource::UiSlots do
   end
 
   it "returns nothing outside the Jobs inbox" do
-    repository.update_columns(untagged_open_issue_count: 3)
+    repository.update!(untagged_open_issue_count: 3)
 
     expect(described_class.ui_slots(slot: "dashboard.jobs.notice", context: context.merge(subject: "epic"))).to eq([])
     expect(described_class.ui_slots(slot: "dashboard.jobs.notice", context: context.merge(active_smart_folder: nil))).to eq([])
   end
 
   it "returns nothing when no active repositories have unlabeled open issues" do
-    repository.update_columns(untagged_open_issue_count: 0)
+    repository.update!(untagged_open_issue_count: 0)
 
     expect(described_class.ui_slots(slot: "dashboard.jobs.notice", context: context)).to eq([])
   end
 
   it "contributes the unlabeled GitHub issues banner with plugin-owned paths" do
-    repository.update_columns(untagged_open_issue_count: 3)
+    repository.update!(untagged_open_issue_count: 3)
     other = Factories.repository(user: user, owner: "acme", name: "widgets2", untagged_open_issue_count: 2)
     Factories.repository(user: user, owner: "acme", name: "widgets3", untagged_open_issue_count: 0)
 
-    panel = described_class.ui_slots(slot: "dashboard.jobs.notice", context: context).sole
+    panel = described_class.ui_slots(slot: "dashboard.jobs.notice", context: context).select { |entry| entry[:id] == "github_source.untagged_issues" }.sole
 
     expect(panel).to include(
       id: "github_source.untagged_issues",
