@@ -27,6 +27,17 @@ theorem refuse_conflict {α : Type} [DecidableEq α] (expected : Option α) (cur
     (different : expected ≠ some current) : restoreFields expected current = false := by
   simp [restoreFields, different]
 
+/-- A partial label mutation is reversible only if its observed result
+    agrees with the requested change to the original set. Inputs are
+    canonicalized by the broker before comparison. -/
+def labelEvidence (predicted observed : List String) : Option (List String) :=
+  if predicted = observed then some observed else none
+
+theorem ambiguous_labels_refused (predicted observed current : List String)
+    (conflict : predicted ≠ observed) :
+    restoreFields (labelEvidence predicted observed) current = false := by
+  simp [restoreFields, labelEvidence, conflict]
+
 structure Validation where
   legalPairs : Bool
   runningHoldsLocks : Bool
