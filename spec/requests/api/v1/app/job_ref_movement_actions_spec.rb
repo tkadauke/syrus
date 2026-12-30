@@ -1,27 +1,36 @@
 require "rails_helper"
+require "support/request_git_remote"
 
 RSpec.describe "App API job ref-movement actions", type: :request do
-  let(:user) { Factories.user }
+  include RequestGitRemote
+
+  around { |example| with_local_git { example.run } }
+
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:canonical) { Factories.repository(user: user, default_branch: "main") }
   let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
   let(:job) { Factories.job_record(user: user, repository: fork_repo, issue_number: 7, state: "approved", branch_name: "syrus/issue-7") }
 
-  before do
-    allow(StepDispatcher).to receive(:start_workflow)
-  end
-
   def app_job_path(path) = "/api/v1/app/jobs/#{job.id}#{path}"
 
-  def stub_send_job_upstream_available!(branch: "main")
-    config = SyrusYml::DeliveryRefMovementAction.new(name: "send_job_upstream", enabled: true, source: nil, target: nil, mode: "manual_pr", grade_phases: [])
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_enabled?).and_return(true)
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_target_branch).and_return(branch)
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_action_config).with("send_job_upstream").and_return(config)
+  def enable_send_job_upstream!
+    create_remote(fork_repo, config: <<~YAML)
+      delivery:
+        upstream_export:
+          enabled: true
+        ref_movement_actions:
+          send_job_upstream:
+            enabled: true
+            source: { kind: job_branch }
+            target: { kind: upstream_intake }
+            mode: manual_pr
+    YAML
+    RepositoryBareClone.new(fork_repo).sync!(user: user)
   end
 
   it "dispatches send_job_upstream for an eligible job and returns 200" do
     sign_in_as(user)
-    stub_send_job_upstream_available!
+    enable_send_job_upstream!
 
     expect {
       post app_job_path("/ref_movement_actions"), params: { action_name: "send_job_upstream" }, as: :json
@@ -36,7 +45,7 @@ RSpec.describe "App API job ref-movement actions", type: :request do
 
   it "returns 422 with the blocked reason when the job is not eligible" do
     sign_in_as(user)
-    stub_send_job_upstream_available!
+    enable_send_job_upstream!
     job.update_columns(state: "closed", closure_reason: "pr_merged")
 
     expect {
@@ -45,8 +54,10 @@ RSpec.describe "App API job ref-movement actions", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     body = JSON.parse(response.body)
-    expect(body.dig("error", "message")).to include("not open")
-    expect(RefMovementAction.last).to be_blocked
+    expect(body.dig("error", "code")).to eq("validation_failed")
+    action = RefMovementAction.where(job: job).sole
+    expect(action).to be_blocked
+    expect(body.dig("error", "message")).to eq(action.blocked_reason)
   end
 
   it "rejects ref-movement actions that are not job-scoped" do

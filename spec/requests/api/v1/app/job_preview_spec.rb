@@ -11,6 +11,19 @@ RSpec.describe "App API job preview", type: :request do
   def preview_path(job_record) = "/api/v1/app/jobs/#{job_record.id}/preview"
   def preview_logs_path(job_record) = "/api/v1/app/jobs/#{job_record.id}/preview/logs"
 
+  def stub_root_preview
+    stub_repository_content(repo, files: { ".syrus.yml" => "project:\n  id: repo\n  label: Repository\npreview:\n  start: bin/server\n" })
+  end
+
+  def stub_preview_projects(paths)
+    job.update!(branch_name: "feature")
+    stub_repository_content(repo, files: {
+      "apps/web/.syrus.yml" => "project:\n  id: web\n  label: Web\npreview:\n  start: npm run dev\n",
+      "apps/admin/.syrus.yml" => "project:\n  id: admin\n  label: Admin\npreview:\n  start: npm run dev\n"
+    })
+    stub_repository_changes(repo, head: job.branch_name, paths: paths)
+  end
+
   def create_preview_env(job_record, **attrs)
     PreviewEnvironment.create!({ job: job_record, state: "starting" }.merge(attrs))
   end
@@ -105,10 +118,7 @@ RSpec.describe "App API job preview", type: :request do
   describe "POST /api/v1/app/jobs/:job_id/preview" do
     it "creates a preview environment in starting state for an implemented job" do
       job.update_columns(state: "implemented")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
+      stub_root_preview
 
       expect {
         post preview_path(job), as: :json
@@ -117,16 +127,12 @@ RSpec.describe "App API job preview", type: :request do
       expect(response).to have_http_status(:created)
       expect(parse_body["preview"]).to include("state" => "starting")
       expect(parse_body["preview"]).to include("project_id" => "repo", "project_label" => "Repository")
-      expect(parse_body["message"]).to eq("Preview environment starting.")
+      expect(parse_body["message"]).to eq(I18n.t("api.preview.starting"))
     end
 
     it "requires a project choice when multiple affected preview projects exist" do
       job.update_columns(state: "implemented")
-      selection = App::PreviewProjects::Result.new(choices: [
-        App::PreviewProjects::Choice.new(id: "web", label: "Web", path: "apps/web", owner_config_path: "apps/web/.syrus.yml"),
-        App::PreviewProjects::Choice.new(id: "admin", label: "Admin", path: "apps/admin", owner_config_path: "apps/admin/.syrus.yml")
-      ], unavailable_reason: nil)
-      allow(App::PreviewProjects).to receive(:for_job).with(job).and_return(selection)
+      stub_preview_projects(%w[apps/web/index.tsx apps/admin/index.tsx])
 
       expect {
         post preview_path(job), as: :json
@@ -138,11 +144,7 @@ RSpec.describe "App API job preview", type: :request do
 
     it "creates a preview environment for the selected affected preview project" do
       job.update_columns(state: "implemented")
-      selection = App::PreviewProjects::Result.new(choices: [
-        App::PreviewProjects::Choice.new(id: "web", label: "Web", path: "apps/web", owner_config_path: "apps/web/.syrus.yml"),
-        App::PreviewProjects::Choice.new(id: "admin", label: "Admin", path: "apps/admin", owner_config_path: "apps/admin/.syrus.yml")
-      ], unavailable_reason: nil)
-      allow(App::PreviewProjects).to receive(:for_job).with(job).and_return(selection)
+      stub_preview_projects(%w[apps/web/index.tsx apps/admin/index.tsx])
 
       expect {
         post preview_path(job), params: { project_id: "admin" }, as: :json
@@ -155,22 +157,18 @@ RSpec.describe "App API job preview", type: :request do
 
     it "explains when no affected project has a preview" do
       job.update_columns(state: "implemented")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [], unavailable_reason: "no_affected_preview_project"))
+      stub_preview_projects([ "docs/readme.md" ])
 
       post preview_path(job), as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("preview_unavailable")
-      expect(parse_body.dig("error", "message")).to eq("No affected project has a preview configured.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_preview.no_affected_preview_project"))
     end
 
     it "creates a preview environment for an approved job" do
       job.update_columns(state: "approved")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
+      stub_root_preview
 
       expect {
         post preview_path(job), as: :json
@@ -181,10 +179,7 @@ RSpec.describe "App API job preview", type: :request do
 
     it "creates a preview environment for a landing job" do
       job.update_columns(state: "landing")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
+      stub_root_preview
 
       expect {
         post preview_path(job), as: :json
@@ -202,15 +197,12 @@ RSpec.describe "App API job preview", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to include("implemented, approved, or landing")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_preview.not_previewable"))
     end
 
     it "creates a preview environment for a closed job that landed with a merged commit sha" do
       job.update_columns(state: "closed", landed_sha: "abc123")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
+      stub_root_preview
 
       expect {
         post preview_path(job), as: :json
@@ -244,13 +236,12 @@ RSpec.describe "App API job preview", type: :request do
 
     it "returns conflict when a concurrent preview insert wins the active-owner race" do
       job.update_columns(state: "implemented")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
-      allow_any_instance_of(ActiveRecord::Associations::CollectionProxy)
-        .to receive(:create!)
-        .and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
+      stub_root_preview
+      allow(PreviewEnvironment.connection).to receive(:exec_insert).and_wrap_original do |insert, sql, *args, **kwargs|
+        raise ActiveRecord::RecordNotUnique if sql.to_s.include?("preview_environments")
+
+        insert.call(sql, *args, **kwargs)
+      end
 
       expect {
         post preview_path(job), as: :json
@@ -258,16 +249,13 @@ RSpec.describe "App API job preview", type: :request do
 
       expect(response).to have_http_status(:conflict)
       expect(parse_body.dig("error", "code")).to eq("conflict")
-      expect(parse_body.dig("error", "message")).to eq("A preview environment is already active for this job.")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_preview.already_active"))
     end
 
     it "allows creation after the previous preview has stopped" do
       create_preview_env(job, state: "stopped")
       job.update_columns(state: "implemented")
-      allow(App::PreviewProjects).to receive(:for_job).with(job)
-        .and_return(App::PreviewProjects::Result.new(choices: [
-          App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
-        ], unavailable_reason: nil))
+      stub_root_preview
 
       expect {
         post preview_path(job), as: :json
@@ -383,7 +371,7 @@ RSpec.describe "App API job preview", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(parse_body["preview"]).to include("state" => "stopping")
-      expect(parse_body["message"]).to eq("Preview environment stopping.")
+      expect(parse_body["message"]).to eq(I18n.t("api.preview.stopping"))
       expect(env.reload.state).to eq("stopping")
     end
 

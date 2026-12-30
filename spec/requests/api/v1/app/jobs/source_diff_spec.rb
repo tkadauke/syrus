@@ -9,6 +9,24 @@ RSpec.describe "App API job source diff browser", type: :request do
 
   def parse_body = JSON.parse(response.body)
 
+  def stub_patch(path, patch, previous_path: nil)
+    provider = Class.new(FakeRepositoryContentProvider) do
+      define_method(:file_patch) do |base, head, requested_path, **options|
+        unless [ base, head, requested_path, options[:previous_path] ] == [ "a" * 40, "b" * 40, path, previous_path ]
+          raise RepositoryContent::NotFound
+        end
+
+        patch
+      end
+
+      def file_patch_to(io, ...)
+        io.write(file_patch(...))
+        io
+      end
+    end
+    RepositoryContent.provider_classes_override = [ provider ]
+  end
+
   it "returns source diff refs and changed files" do
     base_sha = "a" * 40
     head_sha = "b" * 40
@@ -99,12 +117,7 @@ RSpec.describe "App API job source diff browser", type: :request do
     base = "a" * 40
     head = "b" * 40
     patch = "@@ -1 +1 @@\n-old\n+new\n"
-    allow_any_instance_of(RepositoryContent::Reader).to receive(:file_patch)
-      .with(base: have_attributes(id: base), head: have_attributes(id: head), path: "app/models/user.rb", previous_path: nil).and_return(patch)
-    allow_any_instance_of(RepositoryContent::Reader).to receive(:file_patch_to) do |_reader, io, **|
-      io.write(patch)
-      io
-    end
+    stub_patch("app/models/user.rb", patch)
 
     get "/api/v1/app/jobs/#{job.id}/source_file_diff", params: { base: base, head: head, path: "app/models/user.rb" }
     expect(response).to have_http_status(:ok)
@@ -112,6 +125,7 @@ RSpec.describe "App API job source diff browser", type: :request do
 
     get "/api/v1/app/jobs/#{job.id}/source_file_diff_download", params: { base: base, head: head, path: "app/models/user.rb" }
     expect(response).to have_http_status(:ok)
+    expect(response.body).to eq(patch)
     expect(response.media_type).to eq("text/x-diff")
     expect(response.headers["Content-Disposition"]).to include("attachment", "user.rb.diff")
     expect(job.diff_review_versions).to be_empty
@@ -130,7 +144,7 @@ RSpec.describe "App API job source diff browser", type: :request do
       reason: "diff_fixture"
     )
 
-    expect(RepositoryContent).not_to receive(:for)
+    RepositoryContent.provider_classes_override = []
 
     get "/api/v1/app/jobs/#{job.id}/source_file_diff", params: { base: base, head: head, path: "app/services/dashboard_payload.rb" }
     expect(response).to have_http_status(:ok)
@@ -146,21 +160,19 @@ RSpec.describe "App API job source diff browser", type: :request do
     head = "f" * 40
     older_patch = "@@ -1 +1 @@\n-old\n+stale\n"
     newest_patch = "@@ -1 +1 @@\n-old\n+current\n"
-    DiffReviewVersion.create!(
+    DiffReviewVersions::Creator.call(
       job: job,
-      version_index: 1,
       base_sha: base,
       head_sha: head,
       source_key: "older-snapshot",
-      files_snapshot: [ { "path" => "app/models/widget.rb", "patch" => older_patch } ]
+      files: [ { "path" => "app/models/widget.rb", "patch" => older_patch } ]
     )
-    DiffReviewVersion.create!(
+    DiffReviewVersions::Creator.call(
       job: job,
-      version_index: 2,
       base_sha: base,
       head_sha: head,
       source_key: "newer-snapshot",
-      files_snapshot: [
+      files: [
         { "path" => "app/models/widget.rb", "patch" => newest_patch },
         { "path" => "tmp/large.txt", "patch" => "x" * 430.kilobytes }
       ]
@@ -168,7 +180,7 @@ RSpec.describe "App API job source diff browser", type: :request do
     statements = []
     subscriber = ->(*, payload) { statements << payload[:sql].to_s }
 
-    expect(RepositoryContent).not_to receive(:for)
+    RepositoryContent.provider_classes_override = []
     ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
       get "/api/v1/app/jobs/#{job.id}/source_file_diff",
         params: { base: base, head: head, path: "app/models/widget.rb" }
@@ -199,7 +211,7 @@ RSpec.describe "App API job source diff browser", type: :request do
     expect(response).to have_http_status(:ok)
     source_diff = parse_body
     job.diff_review_versions.delete_all
-    expect(RepositoryContent).not_to receive(:for)
+    RepositoryContent.provider_classes_override = []
 
     get "/api/v1/app/jobs/#{job.id}/source_file_diff", params: {
       base: source_diff.fetch("base_sha"),
@@ -221,9 +233,7 @@ RSpec.describe "App API job source diff browser", type: :request do
 
   it "passes the previous path for renamed files and serializes UTF-8 patches" do
     patch = "@@ -1 +1 @@\n-café\n+Kaffee\n".dup.force_encoding(Encoding::BINARY)
-    expect_any_instance_of(RepositoryContent::Reader).to receive(:file_patch)
-      .with(base: have_attributes(id: "a" * 40), head: have_attributes(id: "b" * 40), path: "new.txt", previous_path: "old.txt")
-      .and_return(patch.force_encoding(Encoding::UTF_8))
+    stub_patch("new.txt", patch.force_encoding(Encoding::UTF_8), previous_path: "old.txt")
 
     get "/api/v1/app/jobs/#{job.id}/source_file_diff",
       params: { base: "a" * 40, head: "b" * 40, path: "new.txt", previous_path: "old.txt" }
@@ -250,28 +260,32 @@ RSpec.describe "App API job source diff browser", type: :request do
   end
 
   it "reports the interactive row limit with an authenticated download URL" do
-    allow_any_instance_of(RepositoryContent::Reader).to receive(:file_patch).and_return("+line\n" * 10_001)
+    stub_patch("large.txt", "+line\n" * 10_001)
     get "/api/v1/app/jobs/#{job.id}/source_file_diff", params: { base: "a" * 40, head: "b" * 40, path: "large.txt" }
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("10,000-line")
+    expect(parse_body.dig("error", "code")).to eq("interactive_diff_limit")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.interactive_diff_limit"))
     expect(parse_body.dig("error", "download_url")).to include("source_file_diff_download")
   end
 
   it "applies the interactive byte limit to pathological long lines" do
-    allow_any_instance_of(RepositoryContent::Reader).to receive(:file_patch).and_return("+#{'x' * (10.megabytes + 1)}")
+    stub_patch("long.txt", "+#{'x' * (10.megabytes + 1)}")
     get "/api/v1/app/jobs/#{job.id}/source_file_diff", params: { base: "a" * 40, head: "b" * 40, path: "long.txt" }
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("interactive_diff_limit")
   end
 
   it "communicates the raw download ceiling" do
+    # Reader wraps provider errors in Unavailable before the controller can see TooLarge.
     allow_any_instance_of(RepositoryContent::Reader).to receive(:file_patch_to).and_raise(RepositoryContent::TooLarge)
     get "/api/v1/app/jobs/#{job.id}/source_file_diff_download", params: { base: "a" * 40, head: "b" * 40, path: "huge.txt" }
     expect(response).to have_http_status(:content_too_large)
-    expect(parse_body.dig("error", "message")).to include("100 MiB")
+    expect(parse_body.dig("error", "code")).to eq("download_diff_limit")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.download_diff_limit"))
   end
 
   it "renders an unresolvable ref as the unknown_revision code with the requested refs" do
+    # The payload builder converts provider failures to inline diff errors.
     allow(::App::JobSourceDiffPayload).to receive(:build)
       .and_raise(RepositoryContent::UnknownRevision, "revision could not be found anywhere")
 
