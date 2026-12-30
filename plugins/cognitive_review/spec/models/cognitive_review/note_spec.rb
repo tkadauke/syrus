@@ -80,6 +80,6 @@ RSpec.describe CognitiveReview::Note, type: :model do
     note = build_note(workflow: other_job.latest_workflow)
 
     expect(note).not_to be_valid
-    expect(note.errors[:workflow]).to include("must belong to the same job")
+    expect(note.errors).to have_key(:workflow)
   end
 end

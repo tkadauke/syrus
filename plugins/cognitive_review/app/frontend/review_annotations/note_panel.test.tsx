@@ -1,15 +1,8 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import CognitiveReviewNotePanel from "./note_panel"
-
-const apiMocks = vi.hoisted(() => ({ acknowledge: vi.fn() }))
-
-vi.mock("../api/cognitiveReviewNotes", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../api/cognitiveReviewNotes")>()),
-  acknowledgeCognitiveReviewNote: apiMocks.acknowledge
-}))
 
 const openNote = {
   end_line: 4,
@@ -24,6 +17,7 @@ const openNote = {
 
 const handledNote = { ...openNote, handled: true, open_unhandled: false, state: "acknowledged" }
 const historicalKey = ["jobs", "1", "diff_review_versions", 23] as const
+const siblingKey = ["jobs", "1", "diff_review_versions", 24] as const
 const otherJobKey = ["jobs", "2", "diff_review_versions", 41] as const
 
 function HistoricalNote({ fetchVersion }: { fetchVersion: () => Promise<typeof handledNote> }) {
@@ -38,14 +32,26 @@ function HistoricalNote({ fetchVersion }: { fetchVersion: () => Promise<typeof h
 }
 
 describe("CognitiveReviewNotePanel query reconciliation", () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
   it("keeps acknowledgement hidden after refreshing only this job's historical versions", async () => {
-    apiMocks.acknowledge.mockResolvedValue({})
-    const fetchVersion = vi.fn().mockResolvedValue(handledNote)
+    let acknowledged = false
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/app/jobs/1/review_notes/7/acknowledge" && init?.method === "POST") {
+        acknowledged = true
+        return Response.json({ note: handledNote })
+      }
+      return new Response(null, { status: 404 })
+    })
+    const fetchVersion = async () => {
+      if (!acknowledged) throw new Error("Historical version requested before acknowledgement")
+      return handledNote
+    }
     const otherJobFetch = vi.fn().mockResolvedValue(openNote)
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } })
     client.setQueryData(otherJobKey, openNote)
     client.setQueryDefaults(otherJobKey, { queryFn: otherJobFetch, staleTime: Infinity })
-    const invalidateQueries = vi.spyOn(client, "invalidateQueries")
+    client.setQueryData(siblingKey, openNote)
 
     render(
       <MemoryRouter>
@@ -57,10 +63,10 @@ describe("CognitiveReviewNotePanel query reconciliation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
 
-    await waitFor(() => expect(apiMocks.acknowledge).toHaveBeenCalledWith(1, 7))
-    await waitFor(() => expect(fetchVersion).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument())
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["jobs", "1", "diff_review_versions"] })
+    expect(await screen.findByText("Acknowledged")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument()
+    expect(client.getQueryData(historicalKey)).toEqual(handledNote)
+    expect(client.getQueryState(siblingKey)?.isInvalidated).toBe(true)
     expect(otherJobFetch).not.toHaveBeenCalled()
     expect(client.getQueryState(otherJobKey)?.isInvalidated).toBe(false)
   })

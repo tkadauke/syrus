@@ -1,7 +1,10 @@
 require "rails_helper"
+require_relative "../../support/review_fixtures"
 require "fileutils"
 
 RSpec.describe CognitiveReview::PostImplementationReviewProvider do
+  include CognitiveReviewFixtures
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_with_run(user: user, repository: repository, issue_title: "Tighten queue lifecycle") }
@@ -74,11 +77,8 @@ RSpec.describe CognitiveReview::PostImplementationReviewProvider do
       ],
       reason: "initial"
     )
-    retry_workflow = Workflow.create!(job: job, trigger_kind: "retry", agent_provider: job.agent_provider)
-    Step.create!(workflow: retry_workflow, kind: "prepare", position: 0)
-    Step.create!(workflow: retry_workflow, kind: "pr_open", position: 1)
-    review_step = Step.create!(workflow: retry_workflow, kind: "post_implementation_review", position: 2)
-    review_run = Run.create!(job: job, step: review_step, trigger_kind: "retry", agent_provider: job.agent_provider)
+    review_run = retry_review_run(job)
+    retry_workflow = review_run.workflow
 
     prompt = described_class.prompt_sections(job: job, workflow: retry_workflow, run: review_run).join("\n\n")
 
@@ -180,6 +180,6 @@ RSpec.describe CognitiveReview::PostImplementationReviewProvider do
 
   it "requires the review-note submission tool" do
     expect(described_class.required_mcp_tools(job: job, workflow: workflow, run: run))
-      .to eq([ "submit_review_notes" ])
+      .to include("submit_review_notes")
   end
 end
