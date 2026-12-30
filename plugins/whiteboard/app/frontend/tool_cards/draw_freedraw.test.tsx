@@ -55,8 +55,14 @@ describe("draw_freedraw tool card", () => {
     expect(samples.length).toBeLessThanOrEqual(128)
     expect(preview).toHaveAttribute("data-preview-point-count", String(samples.length))
     // In the 160 × 64 viewBox the wave dips below the midline, then rises above it.
-    expect(samples.some(({ x, y }) => x < 80 && y > 48), "The first bend should reach the bottom quarter").toBe(true)
-    expect(samples.some(({ x, y }) => x > 80 && y < 16), "The second bend should reach the top quarter").toBe(true)
+    expect(
+      samples.some(({ x, y }) => x < 80 && y > 48),
+      "The first bend should reach the bottom quarter"
+    ).toBe(true)
+    expect(
+      samples.some(({ x, y }) => x > 80 && y < 16),
+      "The second bend should reach the top quarter"
+    ).toBe(true)
   })
 
   it("shows stroke details for wrapped results", () => {
