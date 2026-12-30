@@ -750,7 +750,7 @@ class ChatSession < ApplicationRecord
   # setting: chats with 0-1 participants always trigger the agent; chats
   # with 2+ participants require an explicit mention of an addressable agent
   # on every message.
-  def should_trigger_agent?(message_or_mentions)
+  def should_trigger_agent?(message_or_mentions, participant_count: nil)
     mentions = if message_or_mentions.is_a?(ChatMessage)
       message_or_mentions.resolved_mentions
     elsif message_or_mentions.is_a?(Array)
@@ -770,7 +770,7 @@ class ChatSession < ApplicationRecord
     )
     return decision.fetch("trigger") if decision
 
-    chat_participants.count <= 1 || agent_addressed?(mentions)
+    (participant_count || chat_participants.count) <= 1 || agent_addressed?(mentions)
   end
 
   def participants_payload
