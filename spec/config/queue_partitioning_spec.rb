@@ -137,67 +137,61 @@ RSpec.describe "queue partitioning" do
   # compute pods select config/queue.compute.yml through SOLID_QUEUE_CONFIG, so
   # a fix applied only to queue.yml -- the Compose/single-host config -- is
   # inert where it matters, and a spec that only reads queue.yml still passes.
-  RUN_POOL_CONFIGS = %w[config/queue.yml config/queue.compute.yml].freeze
+  def self.pool_configs(variable)
+    Dir.glob("config/queue*.yml", base: ROOT).select { |path| ROOT.join(path).read.include?(variable) }
+  end
+
+  def pool_threads(path, queue)
+    workers = load_config(path, capabilities: "os:linux").fetch("default").fetch("workers")
+    workers.find { |worker| Array(worker["queues"]).include?(queue) }.fetch("threads")
+  end
 
   describe "run pool sizing" do
-    def rendered_run_threads(path)
-      raw = File.read(ROOT.join(path))
-      YAML.safe_load(ERB.new(raw).result, aliases: true, permitted_classes: [ Symbol ])
-          .fetch("default").fetch("workers").first.fetch("threads")
-    end
+    paths = pool_configs("JOB_CONCURRENCY")
 
     it "covers every config that declares a run pool" do
-      declaring = Dir[ROOT.join("config/queue*.yml").to_s].select { |path| File.read(path).include?("JOB_CONCURRENCY") }
-      expect(declaring.map { |path| Pathname.new(path).relative_path_from(ROOT).to_s })
-        .to match_array(RUN_POOL_CONFIGS)
+      expect(paths).to include("config/queue.yml", "config/queue.compute.yml")
     end
 
-    RUN_POOL_CONFIGS.each do |path|
+    paths.each do |path|
       it "sizes #{path}'s run pool from the CPU budget rather than a fixed number" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(7)
         stub_const("ENV", ENV.to_h.except("JOB_CONCURRENCY"))
 
-        expect(rendered_run_threads(path)).to eq(7)
+        expect(pool_threads(path, "runs")).to eq(7)
       end
 
       it "still honors an explicit JOB_CONCURRENCY override in #{path}" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(7)
         stub_const("ENV", ENV.to_h.merge("JOB_CONCURRENCY" => "2"))
 
-        expect(rendered_run_threads(path)).to eq(2)
+        expect(pool_threads(path, "runs")).to eq(2)
       end
     end
   end
 
   describe "merge pool sizing" do
-    def rendered_merge_threads(path)
-      raw = File.read(ROOT.join(path))
-      workers = YAML.safe_load(ERB.new(raw).result, aliases: true, permitted_classes: [ Symbol ])
-        .fetch("default").fetch("workers")
-      workers.find { |worker| Array(worker["queues"]).include?("merges") }.fetch("threads")
-    end
+    paths = pool_configs("MERGE_CONCURRENCY")
 
     it "covers every config that declares a merge pool" do
-      declaring = Dir[ROOT.join("config/queue*.yml").to_s].select { |path| File.read(path).include?("MERGE_CONCURRENCY") }
-      expect(declaring.map { |path| Pathname.new(path).relative_path_from(ROOT).to_s })
-        .to match_array(RUN_POOL_CONFIGS)
+      expect(paths).to include("config/queue.yml", "config/queue.compute.yml")
     end
 
     # Regression: a fixed five threads let a 16-core host claim only five
     # graders while more sat ready on `merges`.
-    RUN_POOL_CONFIGS.each do |path|
+    paths.each do |path|
       it "sizes #{path}'s merge pool from the CPU budget on a large host" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
         stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY", "JOB_CONCURRENCY"))
 
-        expect(rendered_merge_threads(path)).to eq(16)
+        expect(pool_threads(path, "merges")).to eq(16)
       end
 
       it "keeps at least five merge threads on a small host in #{path}" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(3)
         stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY", "JOB_CONCURRENCY"))
 
-        expect(rendered_merge_threads(path)).to eq(5)
+        expect(pool_threads(path, "merges")).to eq(5)
       end
 
       # Regression: the merge pool read the host's CPU budget while the run
@@ -208,14 +202,14 @@ RSpec.describe "queue partitioning" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
         stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY").merge("JOB_CONCURRENCY" => "6"))
 
-        expect(rendered_merge_threads(path)).to eq(6)
+        expect(pool_threads(path, "merges")).to eq(6)
       end
 
       it "still honors an explicit MERGE_CONCURRENCY override in #{path}" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
         stub_const("ENV", ENV.to_h.except("JOB_CONCURRENCY").merge("MERGE_CONCURRENCY" => "2"))
 
-        expect(rendered_merge_threads(path)).to eq(2)
+        expect(pool_threads(path, "merges")).to eq(2)
       end
     end
   end
@@ -244,12 +238,22 @@ RSpec.describe "queue partitioning" do
     expect(unknown).to be_empty, message
   end
 
-  it "uses Solid Queue's trailing wildcard to consume external plugin queues" do
-    expect(queues_for("config/queue.yml")[:regular]).to include("plugin_*")
-    expect(queues_for("config/queue.home.yml")[:regular]).to include("plugin_*")
-    selector = SolidQueue::QueueSelector.new([ "plugin_*" ], SolidQueue::ReadyExecution)
-    expect(selector.send(:prefixed_name?, "plugin_*")).to be(true)
-    expect(selector.send(:prefixes)).to eq([ "plugin!_%" ])
+  describe "external plugin queues" do
+    before(:all) { ensure_solid_queue_test_tables! }
+    after(:all) { drop_solid_queue_test_tables! }
+
+    it "uses Solid Queue's trailing wildcard to consume external plugin queues" do
+      expect(queues_for("config/queue.yml")[:regular]).to include("plugin_*")
+      expect(queues_for("config/queue.home.yml")[:regular]).to include("plugin_*")
+      %w[plugin_widgets plugin_reports pluginXwidgets].each do |name|
+        SolidQueue::Job.enqueue(ApplicationJob.new.set(queue: name))
+      end
+
+      selector = SolidQueue::QueueSelector.new([ "plugin_*" ], SolidQueue::ReadyExecution)
+      selected = selector.scoped_relations.flat_map { |relation| relation.pluck(:queue_name) }
+      expect(selected).to include("plugin_widgets", "plugin_reports")
+      expect(selected).to all(start_with("plugin_"))
+    end
   end
 
   it "keeps default plugin worker threads within the configured database pool budget" do
@@ -358,15 +362,18 @@ RSpec.describe "queue partitioning" do
     it "runs builds on their own pool, never sharing threads with agent runs or control-plane work" do
       %w[config/queue.yml config/queue.compute.yml].each do |config|
         workers = build_workers(config, capabilities: "os:linux")
-        expect(workers.size).to eq(1), config
-        expect(Array(workers.first["queues"]).map(&:to_s)).to eq([ "runtime_image_builds" ])
-        expect(workers.first["threads"]).to eq(2)
+        expect(workers).not_to be_empty, config
+        workers.each do |worker|
+          expect(Array(worker.fetch("queues"))).to eq([ "runtime_image_builds" ])
+        end
+        expect(workers.sum { |worker| worker.fetch("threads") }).to eq(2), config
       end
     end
 
     it "bounds the build pool by RUNTIME_IMAGE_BUILD_THREADS" do
       stub_const("ENV", ENV.to_h.merge("RUNTIME_IMAGE_BUILD_THREADS" => "1"))
-      expect(build_workers("config/queue.compute.yml", capabilities: "os:linux").first["threads"]).to eq(1)
+      workers = build_workers("config/queue.compute.yml", capabilities: "os:linux")
+      expect(workers.sum { |worker| worker.fetch("threads") }).to eq(1)
     end
 
     it "never claims builds on the home worker or on macOS compute workers" do
