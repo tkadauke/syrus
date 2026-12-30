@@ -34,6 +34,43 @@ RSpec.describe "Incident timeline", type: :request do
     response.parsed_body
   end
 
+  it "filters post and edit bodies before Rails logs request parameters" do
+    logged = []
+    capture = ->(event) { logged << event.payload.fetch(:params) }
+    ActiveSupport::Notifications.subscribed(capture, "start_processing.action_controller") do
+      ref = publish("comment", body: "Initial access_token=syntheticOriginal")
+      publish("edit", **ref, body: "Revised access_token=syntheticEdit")
+    end
+
+    expect(logged.pluck("operation")).to include("comment", "edit")
+    expect(logged.pluck("body")).to all(eq("[FILTERED]"))
+    expect(logged.to_json).not_to include("access_token")
+    expect(Incidents::TimelineEntry.sole.body).to start_with("Revised")
+  end
+
+  it "batches new mentions on edit and preserves existing mentions" do
+    ref = publish("comment", body: "@user-#{peer.id}")
+    existing = Incidents::Mention.sole
+    readers = Array.new(4) do
+      reader = Factories.user(admin: false)
+      RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+      reader.id
+    end
+    body = [ peer.id, user.id, *readers, readers.first ].map { |id| "@user-#{id}" }.join(" ")
+    inserts = []
+    capture = lambda do |event|
+      sql = event.payload.fetch(:sql)
+      inserts << sql if sql.match?(/INSERT INTO .*incident_mentions/i)
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      publish("edit", **ref, body: body)
+    end
+
+    expect(inserts.size).to eq(1)
+    expect(Incidents::Mention.pluck(:user_id)).to match_array([ peer.id, *readers ])
+    expect(existing.reload.user_id).to eq(peer.id)
+  end
+
   it "orders by occurrence, breaks ties across audit streams and pages threads" do
     stub_const("Incidents::TimelinePage::LIMIT", 2)
     past = 1.day.ago.iso8601
