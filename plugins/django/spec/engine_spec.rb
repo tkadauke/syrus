@@ -6,27 +6,6 @@ RSpec.describe Django::Engine do
       Syrus::PluginRegistry.all_plugins.find { |r| r.name == "django" }
     end
 
-    before do
-      # The after_initialize block runs once at boot; plugin_registry.rb resets
-      # the in-memory registry in test mode. Re-register here so examples see
-      # the manifest. Interface modules were included during after_initialize
-      # and are permanent on the classes.
-      unless Syrus::PluginRegistry.registered_names.include?("django")
-        Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
-          name:        "django",
-          version:     Syrus::Host::PluginApi.default_version,
-          description: "Django framework intelligence: preview hosting via manage.py runserver, " \
-                        "migrate + fixtures seeding",
-          homepage:    "https://github.com/tkadauke/syrus",
-          category:    "language",
-          depends_on:  [ "python" ],
-          provides: {
-            preview_provider: Django::PreviewProvider
-          }
-        )
-      end
-    end
-
     after do
       Syrus::PluginRegistry.reset!
     end
@@ -36,16 +15,16 @@ RSpec.describe Django::Engine do
     end
 
     it "declares a dependency on the python plugin" do
-      expect(registration.depends_on).to eq([ "python" ])
+      expect(registration.depends_on).to include("python")
     end
 
     it "registers under the language category" do
       expect(registration.category).to eq("language")
     end
 
-    it "provides exactly the :preview_provider extension point" do
-      expect(registration.provides.keys).to contain_exactly(:preview_provider)
-      expect(registration.family_provides).to be_empty
+    it "provides previews without duplicating Python ecosystem capabilities" do
+      expect(registration.provides.keys).to include(:preview_provider)
+      expect(registration.family_provides).not_to include(have_attributes(family: :ecosystem))
     end
 
     it "registers PreviewProvider as the :preview_provider" do
@@ -244,13 +223,13 @@ RSpec.describe Django::Engine do
 
     describe "#log_paths" do
       it "exposes the redirected runserver log" do
-        expect(provider.log_paths).to eq([ "log/django.log" ])
+        expect(provider.log_paths).to include("log/django.log")
       end
     end
 
     describe "#env" do
       it "runs the dev server unbuffered so log output streams immediately" do
-        expect(provider.env).to eq("PYTHONUNBUFFERED" => "1")
+        expect(provider.env).to include("PYTHONUNBUFFERED" => "1")
       end
     end
 

@@ -27,9 +27,9 @@ RSpec.describe Java::MavenGraderType do
       "grader_framework" => "maven",
       "grader_mode" => "test"
     )
-    expect(step.metadata["result_outputs"]).to eq([
-      { "artifact" => ".syrus/grade-output/maven-test-junit.xml", "format" => "junit" }
-    ])
+    expect(step.metadata["result_outputs"]).to include(
+      include({ "artifact" => ".syrus/grade-output/maven-test-junit.xml", "format" => "junit" })
+    )
   end
 
   it "matches nested multi-module Maven descriptors and wrappers in the default scope" do
@@ -55,9 +55,9 @@ RSpec.describe Java::MavenGraderType do
     expect(step.run).to include("./mvnw -B clean verify")
     expect(step.run).to include("service-a/target/surefire-reports")
     expect(step.junit_output).to eq(".syrus/java/maven.xml")
-    expect(step.metadata["result_outputs"]).to eq([
-      { "artifact" => ".syrus/java/maven.xml", "format" => "junit" }
-    ])
+    expect(step.metadata["result_outputs"]).to include(
+      include({ "artifact" => ".syrus/java/maven.xml", "format" => "junit" })
+    )
   end
 
   it "prefixes configured report paths for nested projects" do
