@@ -16,11 +16,9 @@ describe("RunTimeline", () => {
   it("marks each run as a pass, flake or failure, oldest on the left, each opening its inspector", () => {
     renderTimeline()
 
-    const marks = within(screen.getByTestId("run-timeline")).getAllByRole("link")
-    expect(marks.map((mark) => mark.getAttribute("data-kind"))).toEqual(["passed", "passed", "flaked", "failed"])
-    expect(marks[3]).toHaveAttribute("aria-label", "Run #53: Failed")
-    expect(marks[3]).toHaveAttribute("href", "/monitors/runs/53")
-    expect(marks[2]).toHaveAttribute("aria-label", "Run #52: Flaked")
+    const marks = within(screen.getByRole("list", { name: "Run timeline, oldest first" })).getAllByRole("link")
+    expect(marks.map((mark) => mark.getAttribute("href"))).toEqual(historyPayload().runs.reverse().map((run) => `/monitors/runs/${run.id}`))
+    expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual(["Run #50: Passed", "Run #51: Passed", "Run #52: Flaked", "Run #53: Failed"])
   })
 
   it("counts each kind in the legend and leaves out kinds with no runs", () => {

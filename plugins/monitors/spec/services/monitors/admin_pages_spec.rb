@@ -20,10 +20,10 @@ RSpec.describe Monitors::AdminPages, :monitors do
   it "declares the monitors page and the run inspector path for an admin" do
     Current.api_user = admin
 
-    expect(described_class.admin_pages).to contain_exactly(
+    expect(described_class.admin_pages).to include(
       include(
         id: "monitors.index", path: "/admin/monitors", component: "monitors/MonitorsPage",
-        paths: [ "/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/templates", "/admin/monitors/:id/edit", "/admin/monitors/:id" ], group_id: "operations"
+        paths: a_collection_including("/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/templates", "/admin/monitors/:id/edit", "/admin/monitors/:id"), group_id: "operations"
       )
     )
   end

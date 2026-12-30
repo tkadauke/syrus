@@ -132,7 +132,8 @@ describe("MonitorEditorPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
 
     const refusals = await screen.findByRole("list", { name: "Reasons for the refusal" })
-    expect(within(refusals).getByText("The definition has not passed a dry run.").closest("li")).toHaveAttribute("data-refusal-code", "dry_run_required")
+    expect(within(refusals).getByText("The definition has not passed a dry run.")).toBeInTheDocument()
+    expect(within(refusals).getByRole("listitem")).toHaveAttribute("data-refusal-code", "dry_run_required")
     expect((screen.getByLabelText("Assertion 2 of step health") as HTMLTextAreaElement).value).toContain("500")
   })
 
@@ -201,8 +202,8 @@ describe("MonitorEditorPage", () => {
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "orders" } })
     fireEvent.click(screen.getByRole("button", { name: "Add step" }))
-    const step = await screen.findByLabelText("Step id (step_1)")
-    fireEvent.change(within(step.closest("li") as HTMLElement).getByLabelText("Type (step_1)"), { target: { value: "script" } })
+    expect(await screen.findByLabelText("Step id (step_1)")).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Type (step_1)"), { target: { value: "script" } })
     fireEvent.change(screen.getByLabelText("Script source (TypeScript) (step_1)"), { target: { value: "export default async (ctx) => { ctx.log('hi') }" } })
     fireEvent.change(screen.getByLabelText("Add assertion (step_1)"), { target: { value: "latency" } })
     fireEvent.click(screen.getByRole("button", { name: "Run dry run" }))

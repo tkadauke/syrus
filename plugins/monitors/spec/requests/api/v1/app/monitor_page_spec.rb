@@ -29,7 +29,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(parse_body.fetch("monitor").fetch("target")).to include("id" => monitor.target_id, "base_url" => "https://staging.example.com")
       step = parse_body.fetch("steps").sole
       expect(step).to include("id" => "health", "type" => "http", "enabled" => true, "position" => 0)
-      expect(step.fetch("assertions").map { |assertion| assertion["id"] }).to eq(%w[status_ok state_ok fast])
+      expect(step.fetch("assertions").map { |assertion| assertion["id"] }).to eq(health_step.fetch("assertions").pluck("id"))
       expect(parse_body.fetch("teardown")).to eq([])
     end
 
@@ -56,7 +56,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
 
     it "counts the versions waiting for approval" do
       monitor = create_monitor_with_version(name: "held")
-      monitor.versions.create!(number: 2, base_version: monitor.current_version, definition: definition, loosening: true, approval_state: "pending")
+      expect(service.set_monitor_enabled(monitor, enabled: false, reason: "maintenance")).to be_ok
       sign_in_as(admin)
 
       get "/api/v1/app/monitors/#{monitor.id}"

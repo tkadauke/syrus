@@ -1,6 +1,6 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { inFlightPayload, monitorsPayload, runInspection } from "../monitorsFixtures"
@@ -37,7 +37,7 @@ describe("MonitorsPage", () => {
 
     expect(await screen.findByRole("table", { name: "Monitors" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Monitors" })).toBeInTheDocument()
-    expect(await screen.findByTestId("in-flight-count")).toHaveTextContent("1")
+    await waitFor(() => expect(screen.getByRole("link", { name: /In flight/ })).toHaveTextContent(/In flight\s*1$/))
     fireEvent.click(screen.getByRole("link", { name: /In flight/ }))
     expect(await screen.findByRole("table", { name: "Runs in flight" })).toBeInTheDocument()
   })

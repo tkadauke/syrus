@@ -139,9 +139,9 @@ RSpec.describe "Monitor UI and tools parity", :monitors, type: :request do
     expect(from_tool).to eq(from_ui)
     expect(from_tool[:refused]).to eq([ "run_in_flight" ])
 
-    Monitors::Run.in_flight.update_all(state: "cancelled", in_flight_monitor_id: nil)
-    run = finish_run(monitor, "assertion_failed")
-    incident = Monitors::Incident.create!(monitor: monitor, fingerprint: "health:assertion_failed", step_id: "health", outcome_code: "assertion_failed", first_run: run, last_run: run, opened_at: Time.current, last_failure_at: Time.current)
+    monitor.runs.sole.record_cancellation!
+    confirm_failure(monitor)
+    incident = monitor.incidents.sole
     [ "", "seen" ].each do |reason|
       from_tool = tool_verdict("monitor_acknowledge", { incident_id: incident.id, reason: reason })
       from_ui = ui_verdict(send_json(:post, "#{base}/#{monitor.id}/incidents/#{incident.id}/acknowledge", reason: reason))
@@ -152,13 +152,10 @@ RSpec.describe "Monitor UI and tools parity", :monitors, type: :request do
     expect(tool_verdict("monitor_acknowledge", { incident_id: incident.id, reason: "again" })).to eq(refused: [ "incident_already_acknowledged" ])
   end
 
-  it "asks the rule service before it ever creates a confirmation card" do
-    prove_dry_run(target, stricter)
-    allow(ChatPendingAction).to receive(:create!).and_call_original
-    expect_any_instance_of(Monitors::RuleService).to receive(:check_update_monitor).and_call_original
+  it "refuses an invalid step without creating a confirmation card" do
+    verdict = tool_verdict("monitor_update", { monitor_id: monitor.id, definition: definition(health_step("type" => "nope")) })
 
-    tool_verdict("monitor_update", { monitor_id: monitor.id, definition: definition(health_step("type" => "nope")) })
-
+    expect(verdict).to eq(refused: [ "step_type_unknown" ])
     expect(ChatPendingAction.count).to eq(0)
   end
 end

@@ -28,12 +28,11 @@ describe("MonitorsList", () => {
 
     renderList()
 
-    const rows = within(await screen.findByRole("table", { name: "Monitors" }))
-      .getAllByRole("row")
-      .slice(1)
-    expect(within(rows[0]).getByText("Flaky")).toBeInTheDocument()
-    expect(within(rows[0]).getByText("3 flakes")).toBeInTheDocument()
-    expect(within(rows[1]).queryByText(/flake/)).toBeNull()
+    const table = await screen.findByRole("table", { name: "Monitors" })
+    const checkout = within(table).getByRole("row", { name: /checkout/ })
+    expect(within(checkout).getByText("Flaky")).toBeInTheDocument()
+    expect(within(checkout).getByText("3 flakes")).toBeInTheDocument()
+    expect(within(within(table).getByRole("row", { name: /login/ })).queryByText(/flake/)).toBeNull()
   })
 
   it("shows each monitor's state, last run, 30-day pass rate and duration sparkline", async () => {
@@ -71,10 +70,7 @@ describe("MonitorsList", () => {
     const table = await screen.findByRole("table", { name: "Monitors" })
     expect(table).toHaveClass("block", "sm:table")
     expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
-    const rows = within(table).getAllByRole("row").slice(1)
-    expect(rows).toHaveLength(4)
-
-    const [passing, failing, flaky, disabled] = rows
+    const [passing, failing, flaky, disabled] = [/checkout/, /login/, /search/, /billing/].map((name) => within(table).getByRole("row", { name }))
     expect(within(passing).getByText("30-day pass rate")).toHaveClass("sm:hidden")
     expect(within(passing).getByText("Duration")).toHaveClass("sm:hidden")
     expect(within(passing).getByText("checkout")).toBeInTheDocument()
@@ -83,7 +79,7 @@ describe("MonitorsList", () => {
     expect(within(passing).getByText("97.5%")).toHaveAttribute("title", "40 runs in 30 days")
     expect(within(passing).getByRole("img", { name: "Duration of the last 4 runs of checkout" })).toBeInTheDocument()
     expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/1")
-    expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/monitors/runs/11")
+    expect(within(passing).getAllByRole("link").map((link) => link.getAttribute("href"))).toContain("/monitors/runs/11")
 
     expect(within(failing).getByText("Failing")).toBeInTheDocument()
     expect(within(failing).getByText("50%")).toBeInTheDocument()

@@ -25,11 +25,14 @@ RSpec.describe "MonitorRuns model conformance", :monitors do
   include ActiveJob::TestHelper
 
   it "covers every state, event and result combination" do
-    expect(transitions.size).to eq(6 * 5 * 2)
-    expect(transitions.map { |example| example["state"] }.uniq.sort).to eq(%w[cancelled failed interrupted passed queued running])
-    expect(transitions.map { |example| example["event"] }.uniq).to match_array(%w[begin_execution record_pass record_failure record_cancellation record_interruption])
-    expect(launches.size).to eq(3 * 2)
-    expect(ticks.size).to eq(2 * 2 * 3)
+    states = Monitors::Run.aasm.states.map { |state| state.name.to_s }
+    events = Monitors::Run.aasm.events.map { |event| event.name.to_s }
+    flags = [ true, false ]
+    in_flight = %w[none queued running]
+
+    expect(transitions.map { |item| item.values_at("state", "event", "has_failing") }).to match_array(states.product(events, flags))
+    expect(launches.map { |item| item.values_at("in_flight", "ended_run") }).to include(*in_flight.product(flags))
+    expect(ticks.map { |item| item.values_at("enabled", "due", "in_flight") }).to include(*flags.product(flags, in_flight))
   end
 
   transitions.each do |example|

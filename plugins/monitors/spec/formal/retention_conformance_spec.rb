@@ -11,9 +11,9 @@ RSpec.describe "Retention model conformance", :monitors do
   now = Time.zone.local(2027, 1, 4, 12, 0, 0)
 
   it "covers the validator bounds" do
-    expect(cases.size).to eq(25)
-    expect(cases.map { |example| example["step_result_setting"] }.uniq).to eq([-1, 0, 1, 14, 90])
-    expect(cases.map { |example| example["artifact_setting"] }.uniq).to eq([-1, 0, 1, 14, 90])
+    bounds = [ -1, 0, 1, 14, 90 ]
+    settings = cases.map { |item| item.values_at("step_result_setting", "artifact_setting") }
+    expect(bounds.product(bounds) - settings).to be_empty
   end
 
   cases.each do |example|

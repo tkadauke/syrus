@@ -63,9 +63,9 @@ RSpec.describe Monitors::DeployDetector, :monitors do
   end
 
   it "runs on every scheduler tick without stopping the schedule when it fails" do
-    scheduler = Monitors::Scheduler.new(deploy_detector: instance_double(described_class, call: nil).tap { |detector| allow(detector).to receive(:call).and_raise("boom") })
+    scheduler = Monitors::Scheduler.new(deploy_detector: ->(**) { raise "boom" })
 
-    expect(scheduler.call.deploys).to eq(0)
+    expect(scheduler.call).to have_attributes(deploys: 0, started: 1)
     tick = Monitors::Scheduler.new.call
     expect(tick.deploys).to eq(0)
     expect(target.reload.observed_revision).to eq("r1")

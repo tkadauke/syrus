@@ -1,14 +1,16 @@
 require "rails_helper"
+require_relative "../../support/monitor_deploys"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
 
 RSpec.describe Monitors::DeploysBetween, :monitors do
+  include MonitorDeploys
   let(:target) { create_target(name: "between-#{SecureRandom.hex(3)}") }
   let(:monitor) { create_monitor_with_version(target: target) }
   let(:base) { Time.zone.local(2027, 1, 4, 12, 0, 0) }
 
   def deploy(minutes, new_revision, old_revision = nil)
-    target.deploy_events.create!(old_revision: old_revision, new_revision: new_revision, source: "detected", occurred_at: base + minutes.minutes)
+    record_deploy(target, from: old_revision, to: new_revision, at: base + minutes.minutes, source: old_revision ? "detected" : "announced")
   end
 
   def run_at(minutes, state)
@@ -49,7 +51,7 @@ RSpec.describe Monitors::DeploysBetween, :monitors do
 
   it "does not show another target's deploys" do
     other = create_target(name: "other-#{SecureRandom.hex(3)}")
-    other.deploy_events.create!(new_revision: "x", source: "detected", occurred_at: base + 1.minute)
+    record_deploy(other, from: nil, to: "x", source: "announced", at: base + 1.minute)
     run_at(0, "passed")
 
     expect(described_class.for_run(run_at(5, "failed"))).to eq([])
@@ -58,12 +60,8 @@ RSpec.describe Monitors::DeploysBetween, :monitors do
   it "shows them on the run inspection, the incident and the monitor page" do
     run_at(0, "passed")
     deploy(2, "r1")
-    root = run_at(5, "failed")
-    root.step_results.create!(step_id: "health", position: 0, duration_ms: 1, outcome: "assertion_failed", fields: MonitorRuns::FAILING_FIELDS["assertion_failed"])
-    incident = Monitors::Incident.create!(
-      monitor: monitor, step_id: "health", outcome_code: "assertion_failed", fingerprint: "health:assertion_failed",
-      first_run: root, last_run: root, opened_at: base, last_failure_at: base
-    )
+    root = travel_to(base + 5.minutes) { confirm_failure(monitor) }
+    incident = monitor.incidents.sole
 
     inspected = Monitors::RunInspection.new(root).call
     detail = Monitors::MonitorDetail.new(monitor, now: base + 6.minutes).call

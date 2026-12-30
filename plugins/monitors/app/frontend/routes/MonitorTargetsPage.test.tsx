@@ -58,7 +58,7 @@ describe("MonitorTargetsPage", () => {
     renderPage()
 
     const list = await screen.findByRole("list", { name: "Targets" })
-    const staging = within(list).getByText("staging").closest("li") as HTMLElement
+    const staging = within(list).getAllByRole("listitem").find((item) => within(item).queryByText("staging"))!
     expect(within(staging).getByText("https://staging.example.com")).toBeInTheDocument()
     expect(within(staging).getByText("Allowed hosts: staging.example.com, api.example.com")).toBeInTheDocument()
     expect(within(staging).getByText("Credentials: api → staging-api-token")).toBeInTheDocument()
@@ -102,7 +102,8 @@ describe("MonitorTargetsPage", () => {
     renderPage()
 
     const list = await screen.findByRole("list", { name: "Targets" })
-    expect(within(within(list).getByText("prod").closest("li") as HTMLElement).getByText("Repository: acme/widgets")).toBeInTheDocument()
+    const prod = within(list).getAllByRole("listitem").find((item) => within(item).queryByText("prod"))!
+    expect(within(prod).getByText("Repository: acme/widgets")).toBeInTheDocument()
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit target staging" }))
     const form = screen.getByRole("form", { name: "Edit target staging" })
@@ -156,6 +157,8 @@ describe("MonitorTargetsPage", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "New target" })).getByRole("button", { name: "Save target" }))
 
     const refusals = await screen.findByRole("list", { name: "Reasons for the refusal" })
+    expect(within(refusals).getByText("Base URL is not an http or https URL.")).toBeInTheDocument()
+    expect(within(refusals).getByText("The credential nope does not exist.")).toBeInTheDocument()
     expect(
       within(refusals)
         .getAllByRole("listitem")
