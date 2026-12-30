@@ -398,8 +398,8 @@ describe("Activity shell", () => {
       ]
     }))
     const group = { members, origin_count: 2, snapshot: "reviewed" }
-    const before = { pending_count: 1, raw_pending_count: 7, blocked_agent_count: 7 }
-    const after = { pending_count: 1, raw_pending_count: 3, blocked_agent_count: 3 }
+    const before = { pending_count: 1, raw_pending_count: 7, blocked_agent_count: 2 }
+    const after = { pending_count: 1, raw_pending_count: 3, blocked_agent_count: 1 }
     let saved = false
     const remaining = members.filter((member) => member.origin.id === 2)
     vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => ({
@@ -420,7 +420,8 @@ describe("Activity shell", () => {
     })
     const { client } = renderChrome()
     client.setQueryData(["permission_requests", "detail", 90], { request: members[0] })
-    fireEvent.click(await screen.findByRole("button", { name: /Approvals, 1 pending.*7 blocked/ }))
+    const trigger = await screen.findByRole("button", { name: /Approvals, 1 pending.*2 blocked/ })
+    fireEvent.click(trigger)
     const panel = within(await screen.findByRole(isMobile ? "dialog" : "complementary"))
     const disclosure = await panel.findByRole("button", { name: "7 requests · 2 origins" })
     expect(disclosure).toHaveAttribute("aria-expanded", "false")
@@ -437,6 +438,7 @@ describe("Activity shell", () => {
     expect(await panel.findByText("Additional requests resolved: 3")).toBeVisible()
     expect(await panel.findByRole("button", { name: /3 requests/ })).toBeVisible()
     expect(panel.queryByTestId("permission-request-1")).toBeNull()
+    await waitFor(() => expect(trigger.getAttribute("aria-label")).toMatch(/Approvals, 1 pending.*1 blocked/))
     expect(client.getQueryData(["permission_requests", "count"])).toEqual({ summary: after })
     expect(client.getQueryState(["permission_requests", "detail", 90])?.isInvalidated).toBe(true)
   })

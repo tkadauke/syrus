@@ -49,6 +49,29 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect(JSON.parse(response.body).fetch("summary")).to eq("pending_count" => 2, "raw_pending_count" => 2, "blocked_agent_count" => 1)
   end
 
+  it "counts each blocked subject once per Run until its last waiting request is resolved" do
+    first, second = Array.new(2) { Factories.run(job:, user: job.user, state: "running", started_at: Time.current) }
+    requests = [ first, first, second ].each_with_index.map do |origin, index|
+      record = authorization_request(origin:, deduplication_key: "blocked-#{index}")
+      record.authorization_items.create!(item_attributes.merge(invocation_fingerprint: "page-#{index}"))
+      record.checkpoint_authorization!(payload: { page: index })
+      record
+    end
+
+    [ [ 3, 2 ], [ 2, 2 ], [ 1, 1 ] ].each do |raw, blocked|
+      expected = { "raw_pending_count" => raw, "blocked_agent_count" => blocked }
+      get "/api/v1/app/permission_requests/count"
+      expect(response.parsed_body.fetch("summary")).to include(expected)
+      get "/api/v1/app/permission_requests", params: { view: "summary" }
+      expect(response.parsed_body.fetch("summary")).to include(expected)
+
+      next if raw == 1
+
+      post "/api/v1/app/permission_requests/#{requests.shift.id}/decide", params: { decision: "denied" }
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
   it "serves a five-row cacheable summary without heavy decision evidence or filter options" do
     6.times do |index|
       request = authorization_request(deduplication_key: "summary-#{index}")
@@ -259,6 +282,13 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
       response.parsed_body
     end
 
+    it "distinguishes coworkers waiting in the same chat" do
+      other = Coworkers::Coworker.create!(owner_user: user, name: "Max", handle: "max", workspace_repo: repository.remote_url)
+      [ read_request(1), read_request(2), read_request(3, actor: other) ].each(&:checkpoint_authorization!)
+
+      expect(summary.fetch("summary")).to include("raw_pending_count" => 3, "blocked_agent_count" => 2)
+    end
+
     it "keeps forced confirmations individual even when an existing reviewed read becomes protected" do
       source, sibling, protected_read = read_request(1), read_request(2), read_request(3)
       old_group = summary.dig("requests", 0, "group")
@@ -447,8 +477,8 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     expect(presentation.to_json).not_to match(/communication\.chat|send@v1|role_default/)
   end
 
-  def authorization_request(deduplication_key: "permission-inbox-spec")
-    ChatPendingAction.create!(request_kind: "authorization_request", user:, repository:, origin: job,
+  def authorization_request(origin: job, deduplication_key: "permission-inbox-spec")
+    ChatPendingAction.create!(request_kind: "authorization_request", user:, repository:, origin:,
       subject: user, runtime_role: "implementer", purpose: "Publish a status update",
       deduplication_key:)
   end
