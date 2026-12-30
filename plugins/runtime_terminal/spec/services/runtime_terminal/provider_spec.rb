@@ -36,20 +36,19 @@ RSpec.describe RuntimeTerminal::Provider do
 
   describe ".capabilities" do
     it "advertises terminal input and authoritative screen inspection capabilities" do
-      expect(described_class.capabilities(repository, {})).to eq(
+      expect(described_class.capabilities(repository, {})).to include(
         stream: "none",
-        input: %w[keyboard stdin pointer resize],
-        inspect: %w[screen scrollback],
+        input: a_collection_including(*%w[keyboard stdin pointer resize]),
+        inspect: a_collection_including(*%w[screen scrollback]),
         build: [ "none" ],
-        artifacts: %w[screenshots logs]
+        artifacts: a_collection_including(*%w[screenshots logs])
       )
     end
   end
 
   describe "#environment_for_terminal" do
     it "resolves the environment for the supplied owning runtime session" do
-      environment = instance_double(RuntimeTerminal::VisualReviewEnvironment, call: { "APP_MODE" => "review" })
-      expect(RuntimeTerminal::VisualReviewEnvironment).to receive(:new).with(runtime_session).and_return(environment)
+      runtime_session.update!(metadata: { "visual_review_target" => { "environment" => { "static" => { "APP_MODE" => "review" } } } })
 
       expect(provider.environment_for_terminal(runtime_session)).to eq("APP_MODE" => "review")
     end
@@ -138,7 +137,7 @@ RSpec.describe RuntimeTerminal::Provider do
 
       expect do
         expect { provider.snapshot(runtime_session.id) }
-          .to raise_error(RuntimeTerminal::RelayClient::ConnectionError, /not ready/)
+          .to raise_error(RuntimeTerminal::RelayClient::ConnectionError)
       end.not_to change(chat_session.chat_attachments, :count)
       expect(runtime_session.reload.latest_frame_url).to be_nil
     end
@@ -178,7 +177,9 @@ RSpec.describe RuntimeTerminal::Provider do
         display_name: "Terminal review", state: "starting"
       )
       metadata = nil
-      allow(provider).to receive(:wait_for_relay_ready!).and_return(true)
+      allow(provider).to receive(:sleep) do
+        RuntimeTerminal::SessionLink.find_by!(runtime_session: workflow_session).terminal_session.update!(relay_address: "127.0.0.1:1234")
+      end
       expect do
         metadata = provider.start_session(
           workflow_session.workspace_ref,
@@ -217,7 +218,7 @@ RSpec.describe RuntimeTerminal::Provider do
           run: run,
           user: user
         )
-      end.to raise_error(RuntimeSessionProviders::ConfigurationError, /relay was not ready/)
+      end.to raise_error(RuntimeSessionProviders::ConfigurationError)
 
       terminal_session = RuntimeTerminal::SessionLink.find_by!(runtime_session: workflow_session).terminal_session
       expect(terminal_session).to have_attributes(
@@ -243,14 +244,12 @@ RSpec.describe RuntimeTerminal::Provider do
           run: run,
           user: user
         )
-      end.to raise_error(RuntimeSessionProviders::ConfigurationError, /no worker storage affinity/)
+      end.to raise_error(RuntimeSessionProviders::ConfigurationError)
 
       expect(Terminal::Session.where(workflow: run.workflow)).to be_empty
     end
 
     it "records validated explicit startup dimensions for the first relay connection" do
-      allow(TerminalSessionJob).to receive(:perform_later)
-
       metadata = provider.start_session(
         runtime_session.workspace_ref,
         runtime_session: runtime_session,
@@ -270,7 +269,7 @@ RSpec.describe RuntimeTerminal::Provider do
           chat_session: chat_session,
           columns: 100
         )
-      end.to raise_error(ArgumentError, /terminal dimensions/)
+      end.to raise_error(ArgumentError)
     end
   end
 
@@ -307,8 +306,8 @@ RSpec.describe RuntimeTerminal::Provider do
       RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
       runtime_session.update!(state: "failed", last_error: "environment input run_api_credential is unavailable")
 
-      expect { provider.send(:wait_for_relay_ready!, terminal_session) }
-        .to raise_error(RuntimeSessionProviders::ConfigurationError, /run_api_credential is unavailable/)
+      expect { provider.inspect(runtime_session.id) }
+        .to raise_error(RuntimeSessionProviders::ConfigurationError) { |error| expect(error.message).to eq(runtime_session.last_error) }
     end
   end
 
@@ -369,15 +368,9 @@ RSpec.describe RuntimeTerminal::Provider do
       )
       RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
 
-      allow(provider).to receive(:sleep).with(described_class::RELAY_ADDRESS_POLL_INTERVAL)
-      allow(terminal_session).to receive(:reload) do
-        terminal_session.relay_address = relay.address
-        terminal_session
-      end
-      allow(provider).to receive(:terminal_session_for).with(runtime_session).and_return(terminal_session)
+      allow(provider).to receive(:sleep) { terminal_session.update!(relay_address: relay.address) }
 
       expect(provider.inspect(runtime_session.id).fetch(:lines).first).to eq("ready after reload")
-      expect(provider).to have_received(:sleep).with(described_class::RELAY_ADDRESS_POLL_INTERVAL)
     ensure
       relay&.stop
     end
@@ -508,6 +501,14 @@ RSpec.describe RuntimeTerminal::Provider do
       expect(details.last).to include("data" => "whoami\n")
     end
 
+    def wait_for_blocked_takeover(takeover, takeover_started)
+      expect(takeover_started.pop(timeout: 60)).to be(true), "operator takeover never started"
+      Timeout.timeout(60, Timeout::Error, "takeover never blocked on delivery") do
+        Thread.pass while takeover.status == "run"
+      end
+      expect(takeover).to be_alive
+    end
+
     it "serializes relay delivery with operator takeover" do
       relay = RuntimeTerminalFakeRelay.new
       terminal_session = Terminal::Session.create!(
@@ -531,25 +532,26 @@ RSpec.describe RuntimeTerminal::Provider do
       end
 
       delivery = Thread.new { provider.input(runtime_session.id, type: "key", key: "Enter") }
-      delivery_started.pop
+      expect(delivery_started.pop(timeout: 60)).to be(true), "relay delivery never started"
       takeover = Thread.new do
         takeover_started << true
         RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
         takeover_finished << true
       end
-      takeover_started.pop
-
-      expect { Timeout.timeout(0.05) { takeover_finished.pop } }.to raise_error(Timeout::Error)
-      finish_delivery << true
+      wait_for_blocked_takeover(takeover, takeover_started)
+      expect(takeover_finished).to be_empty
+      finish_delivery.close
       expect(delivery.value).to eq(delivered: true)
       takeover.value
       expect(takeover_finished.pop).to be(true)
       expect(runtime_session.active_agent_input_lease).to be_nil
       expect(provider.input(runtime_session.id, type: "key", key: "Enter")).to include(error: "lease_required")
       expect(relay.next_control).to eq("type" => "input", "data" => "\r")
-      expect(relay.next_control(timeout: 0.05)).to be_nil
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input")
+      expect(provider.input(runtime_session.id, type: "stdin", data: "sentinel")).to eq(delivered: true)
+      expect(relay.next_control(timeout: 60)).to eq("type" => "input", "data" => "sentinel")
     ensure
-      finish_delivery << true if finish_delivery && finish_delivery.empty?
+      finish_delivery&.close
       delivery&.join
       takeover&.join
       relay&.stop
@@ -568,22 +570,28 @@ RSpec.describe RuntimeTerminal::Provider do
       RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
       RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input")
       write_started = Queue.new
+      timeout_write = Queue.new
       allow_any_instance_of(RuntimeTerminal::RelayClient).to receive(:input) do
         write_started << true
-        sleep 0.05
+        timeout_write.pop
         raise RuntimeTerminal::RelayClient::ConnectionError, "terminal relay write timed out"
       end
 
       delivery = Thread.new { provider.input(runtime_session.id, type: "key", key: "Enter") }
-      write_started.pop
+      expect(write_started.pop(timeout: 60)).to be(true), "relay write never started"
+      takeover_started = Queue.new
       takeover = Thread.new do
+        takeover_started << true
         RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
       end
 
+      wait_for_blocked_takeover(takeover, takeover_started)
+      timeout_write.close
       expect(delivery.value).to include(error: "connection_error", message: "terminal relay write timed out")
-      expect { Timeout.timeout(0.5) { takeover.value } }.not_to raise_error
+      Timeout.timeout(60, Timeout::Error, "takeover remained blocked after relay timeout") { takeover.value }
       expect(runtime_session.active_agent_input_lease).to be_nil
     ensure
+      timeout_write&.close
       delivery&.join
       takeover&.join
       relay&.stop

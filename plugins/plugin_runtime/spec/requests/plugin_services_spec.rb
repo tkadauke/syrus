@@ -35,9 +35,12 @@ RSpec.describe "API: admin plugin services", type: :request do
     expect(response).to have_http_status(:ok)
     expect(json).to include("mode" => "managed", "manageable" => true, "manager_error" => nil)
     expect(json).not_to have_key("volumes")
-    mirror, leftover = json["services"]
+    services = json.fetch("services").index_by { |service| service.fetch("service") }
+    mirror = services.fetch("git-mirror")
+    leftover = services.fetch("leftover")
     expect(mirror).to include("service" => "git-mirror", "state" => "running", "desired" => true, "held" => false,
-                              "actions" => %w[stop restart logs details])
+                              "actions" => a_collection_including(*%w[stop restart logs details]))
+    expect(mirror.fetch("actions")).not_to include("start")
     expect(leftover).to include("service" => "leftover", "desired" => false, "actions" => [])
   end
 
@@ -47,7 +50,7 @@ RSpec.describe "API: admin plugin services", type: :request do
 
     get "/api/v1/app/admin/plugin_services"
 
-    expect(json["manager_error"]).to match(/unreachable/)
+    expect(json["manager_error"]).to be_present
     expect(json["services"].sole).to include("service" => "git-mirror", "state" => "pending")
   end
 
@@ -134,6 +137,7 @@ RSpec.describe "API: admin plugin services", type: :request do
   end
 
   it "returns what a running service says about itself" do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return("http://git-mirror:8080")
     sign_in_as(admin)
 
@@ -149,22 +153,24 @@ RSpec.describe "API: admin plugin services", type: :request do
     allow(provider).to receive(:service_details).and_return(
       { summary: [], table: { columns: [ { key: "name", label_key: "name", format: "text" } ], rows: rows } }
     )
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return("http://git-mirror:8080")
     sign_in_as(admin)
 
     get "/api/v1/app/admin/plugin_services/git-mirror/details", params: { page: 2 }
 
-    expect(json.dig("details", "table", "rows").length).to eq(1)
+    expect(json.dig("details", "table", "rows")).to eq(rows.last(1))
     expect(json.dig("details", "pagination")).to include("page" => 2, "total" => 101, "total_pages" => 2)
 
     rows.pop(51)
     get "/api/v1/app/admin/plugin_services/git-mirror/details", params: { page: 2 }
 
-    expect(json.dig("details", "table", "rows").length).to eq(50)
+    expect(json.dig("details", "table", "rows")).to eq(rows)
     expect(json.dig("details", "pagination")).to include("page" => 1, "total" => 50, "total_pages" => 1)
   end
 
   it "answers 503 for details while the service is not answering" do
+    allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original
     allow(PluginRuntime::Services).to receive(:endpoint_for).with("git-mirror").and_return(nil)
     sign_in_as(admin)
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -26,22 +27,40 @@ func TestCredentialTravelsInTheEnvironmentNotTheArguments(t *testing.T) {
 	}
 }
 
+type cancelOnOutput struct {
+	cancel context.CancelFunc
+}
+
+func (w cancelOnOutput) Write(data []byte) (int, error) {
+	w.cancel()
+	return len(data), nil
+}
+
 func TestCancellationDoesNotWaitForAChildHoldingOutputPipes(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "git")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 10 &\nexec sleep 10\n"), 0o755); err != nil {
+	// The child signals readiness with stdout open, then blocks until killed.
+	if err := syscall.Mkfifo(filepath.Join(dir, "block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n(echo ready; read line < block) &\nwait\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	started := time.Now()
-	_, err := (Runner{Binary: script, WaitDelay: 100 * time.Millisecond}).Run(ctx, dir, nil, "fetch")
-	if err == nil {
-		t.Fatal("expected cancellation error")
-	}
-	if elapsed := time.Since(started); elapsed > time.Second {
-		t.Fatalf("Run waited %v for a child that inherited its output pipes", elapsed)
+	done := make(chan error, 1)
+	go func() {
+		_, err := (Runner{Binary: script, WaitDelay: 100 * time.Millisecond}).RunLimitedTo(ctx, dir, nil, cancelOnOutput{cancel}, 1024, "fetch")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if ctx.Err() != context.Canceled || err == nil {
+			t.Fatalf("expected cancellation after child output, got context %v, error %v", ctx.Err(), err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("Run did not return after cancellation with a child holding its output pipes")
 	}
 }
 

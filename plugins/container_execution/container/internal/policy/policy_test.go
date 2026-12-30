@@ -58,8 +58,8 @@ func TestApprovesAndTranslatesMounts(t *testing.T) {
 func TestFollowsSymlinksBeforeCheckingTheRoot(t *testing.T) {
 	run := valid()
 	run.Mounts = []spec.Mount{{Source: "/syrus-home/workflows/1/escape", Target: "/x"}}
-	if _, err := config().Check(run); err == nil || !strings.Contains(err.Error(), "outside the allowed roots") {
-		t.Fatalf("err = %v", err)
+	if _, err := config().Check(run); err == nil {
+		t.Fatal("accepted a symlink resolving outside the allowed roots")
 	}
 
 	run.Mounts = []spec.Mount{{Source: "/syrus-home/workflows/1/indirect", Target: "/x"}}

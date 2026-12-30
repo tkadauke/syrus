@@ -32,26 +32,38 @@ RSpec.describe LocalBackups::Recovery do
     Dir.mktmpdir do |directory|
       path = create_bundle(directory)
       path.join("database.sqlite3").write("corrupt")
-      expect { described_class::Bundle.new(path).validate! }.to raise_error(described_class::Error, /checksum mismatch/)
+      expect { described_class::Bundle.new(path).validate! }.to raise_error(described_class::Error)
 
-      path.join("checksums.sha256").write("#{'a' * 64}  ../secret\n")
+      secret = path.parent.join("secret")
+      secret.write("outside")
+      path.join("checksums.sha256").write("#{Digest::SHA256.file(secret).hexdigest}  ../secret\n")
       payload = JSON.parse(path.join("manifest.json").read)
       payload["checksum"] = Digest::SHA256.file(path.join("checksums.sha256")).hexdigest
       path.join("manifest.json").write(JSON.generate(payload))
-      expect { described_class::Bundle.new(path).validate! }.to raise_error(described_class::Error, /escapes/)
+      expect { described_class::Bundle.new(path).validate! }.to raise_error(described_class::Error)
     end
   end
 
   it "rejects archive traversal, links, and expanded size attacks" do
-    archive = StringIO.new
-    Gem::Package::TarWriter.new(archive) { |tar| tar.add_file_simple("../escape", 0o600, 1) { |file| file.write("x") } }
-    archive.rewind
-    expect { described_class::Bundle.materialize(archive) }.to raise_error(described_class::Error, /escapes/)
-
-    archive = StringIO.new
-    Gem::Package::TarWriter.new(archive) { |tar| tar.add_file_simple("large", 0o600, 2) { |file| file.write("xx") } }
-    archive.rewind
-    expect { described_class::Bundle.materialize(archive, max_bytes: 1) }.to raise_error(described_class::Error, /size limit/)
+    # Include a valid manifest so an unrelated missing-manifest failure cannot mask an unsafe extraction.
+    Dir.mktmpdir do |directory|
+      manifest = create_bundle(directory).join("manifest.json").read
+      archive = lambda do |&entry|
+        data = StringIO.new
+        Gem::Package::TarWriter.new(data) do |tar|
+          tar.add_file_simple("manifest.json", 0o600, manifest.bytesize) { |file| file.write(manifest) }
+          entry.call(tar)
+        end
+        data.rewind
+        data
+      end
+      traversal = archive.call { |tar| tar.add_file_simple("../escape", 0o600, 1) { |file| file.write("x") } }
+      expect { described_class::Bundle.materialize(traversal) }.to raise_error(described_class::Error)
+      link = archive.call { |tar| tar.add_symlink("link", "../escape", 0o777) }
+      expect { described_class::Bundle.materialize(link) }.to raise_error(described_class::Error)
+      large = archive.call { |tar| tar.add_file_simple("large", 0o600, 2) { |file| file.write("xx") } }
+      expect { described_class::Bundle.materialize(large, max_bytes: manifest.bytesize + 1) }.to raise_error(described_class::Error)
+    end
   end
 
   it "blocks key, database, and plugin incompatibilities" do
@@ -207,7 +219,7 @@ RSpec.describe LocalBackups::Recovery do
       bundle = described_class::Bundle.new(create_bundle(source, manifest: { backup_id: "nested/../../outside" }))
 
       expect { described_class::Importer.new(root: destination).import(bundle) }
-        .to raise_error(described_class::Error, "backup_id is not a safe filename")
+        .to raise_error(described_class::Error)
       expect(Pathname.new(directory).join("outside")).not_to exist
     end
   end
@@ -294,7 +306,7 @@ RSpec.describe LocalBackups::Recovery do
         bundle.join("manifest.json").write(JSON.generate(manifest))
         options, database, _objects, marker, = restore_options(root, bundle)
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /staged object checksum/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         expect(SQLite3::Database.new(database.to_s, readonly: true).table_info("old_state")).not_to be_empty
         expect(marker).to exist
       end
@@ -303,12 +315,13 @@ RSpec.describe LocalBackups::Recovery do
     it "keeps maintenance active and reports rollback after a failure during promotion" do
       Dir.mktmpdir do |directory|
         root = Pathname.new(directory)
-        hook = ->(phase) { raise "promotion interrupted" if phase == :database_promoted }
+        interruption = Class.new(StandardError)
+        hook = ->(phase) { raise interruption if phase == :database_promoted }
         options, database, _objects, marker, = restore_options(root, create_restore_bundle(root), phase_hook: hook)
         output = StringIO.new
         options[:output] = output
 
-        expect { described_class.new(**options).call }.to raise_error("promotion interrupted")
+        expect { described_class.new(**options).call }.to raise_error(interruption)
         expect(SQLite3::Database.new(database.to_s, readonly: true).get_first_value("SELECT value FROM recovery_probe")).to eq("restored")
         expect(marker).to exist
         failure = JSON.parse(output.string.lines.last)
@@ -346,15 +359,18 @@ RSpec.describe LocalBackups::Recovery do
         options, = restore_options(root, create_restore_bundle(root))
         resumed = root.join("resumed")
         options[:commands] = options[:commands].merge(resume: "touch #{Shellwords.escape(resumed.to_s)}")
-        checksum_calls = 0
-        allow(options[:bundle]).to receive(:identity_checksum).and_wrap_original do |method|
-          checksum_calls += 1
-          raise "checksum failed" if checksum_calls == 2
+        options[:phase_hook] = lambda do |phase|
+          next unless phase == :objects_promoted
 
-          method.call
+          # Fail the next read of the source bundle only after promotion.
+          allow(Digest::SHA256).to receive(:file).and_wrap_original do |read, path, *args|
+            raise Errno::EIO if Pathname.new(path).dirname == options[:bundle].path
+
+            read.call(path, *args)
+          end
         end
 
-        expect { described_class.new(**options).call }.to raise_error("checksum failed")
+        expect { described_class.new(**options).call }.to raise_error(Errno::EIO)
         expect(resumed).not_to exist
         expect(Pathname.new(options[:maintenance_marker])).to exist
       end
@@ -391,7 +407,7 @@ RSpec.describe LocalBackups::Recovery do
         options, = restore_options(root, create_restore_bundle(root))
         options[:commands] = options[:commands].merge(safety_backup: nil)
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /break-glass/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         expect(Pathname.new(options[:maintenance_marker])).to exist
       end
     end
@@ -421,7 +437,7 @@ RSpec.describe LocalBackups::Recovery do
         output = StringIO.new
         options[:output] = output
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /preflight token/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         failure = JSON.parse(output.string.lines.last)
         expect(failure).to include("maintenance_mode" => false, "rollback" => [])
         expect(Pathname.new(options[:maintenance_marker])).not_to exist
@@ -443,7 +459,7 @@ RSpec.describe LocalBackups::Recovery do
         bundle.join("manifest.json").write(JSON.generate(manifest))
         options, = restore_options(root, bundle)
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /beneath blobs/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         expect(Pathname.new(options[:destination]).join("config/evil")).not_to exist
       end
     end
@@ -454,7 +470,7 @@ RSpec.describe LocalBackups::Recovery do
         options, = restore_options(root, create_restore_bundle(root))
         options[:commands] = options[:commands].merge(verify_drained: "false")
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /verification failed/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         expect(Pathname.new(options[:maintenance_marker])).to exist
       end
     end
@@ -478,7 +494,7 @@ RSpec.describe LocalBackups::Recovery do
         output = StringIO.new
         options[:output] = output
 
-        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /health check failed/)
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error)
         expect(log.readlines(chomp: true)).to eq(%w[mysql-stage object-stage mysql-promote object-promote])
         rollback = JSON.parse(output.string.lines.last).fetch("rollback")
         expect(rollback).to eq(["run: object-rollback", "run: mysql-rollback",

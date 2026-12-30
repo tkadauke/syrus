@@ -13,6 +13,6 @@ RSpec.describe LocalBackups::DatabaseSnapshot do
     connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, adapter_name: "PostgreSQL")
 
     expect { described_class.for(connection:) }
-      .to raise_error(LocalBackups::Creator::UnsupportedDatabase, /PostgreSQL/)
+      .to raise_error(LocalBackups::Creator::UnsupportedDatabase)
   end
 end

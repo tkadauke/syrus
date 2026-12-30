@@ -68,8 +68,14 @@ RSpec.describe "agy session paths model conformance" do
   end
 
   it "covers every short id and the adversarial ids" do
-    expect(cases.size).to eq(1 + 11 + 121 + 42)
-    expect(cases.count { |c| c.fetch("read") }).to eq(31)
+    alphabet = "aZ0_-./* \\é".chars
+    ids = cases.map { |example| example.fetch("session_id") }
+    short = [ "" ] + alphabet + alphabet.product(alphabet).map(&:join)
+    expect(ids).to include(*short, "../a", "a/b", "a\\b", "a\u0000b", "a\n", "a?", "[a]", "a" * 201, "a" * 202)
+    cases.each do |example|
+      id = example.fetch("session_id")
+      expect(example.fetch("read")).to eq(id.match?(/\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z/)), id.inspect
+    end
   end
 
   it "reads, searches and restores exactly for the ids the model accepts" do

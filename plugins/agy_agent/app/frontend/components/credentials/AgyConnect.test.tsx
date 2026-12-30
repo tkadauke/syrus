@@ -1,5 +1,5 @@
 import { jsonResponse } from "@app/testSupport"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AgyConnect } from "./AgyConnect"
@@ -32,6 +32,10 @@ function mockRoutes(routes: { patch?: () => Response; agyTest?: () => Response }
   })
 }
 
+function validationStage(label: string) {
+  return screen.getAllByRole("listitem").find(stage => within(stage).queryByText(label))
+}
+
 describe("AgyConnect", () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -40,11 +44,11 @@ describe("AgyConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    fireEvent.change(screen.getByPlaceholderText("Paste your Gemini API key here"), { target: { value: VALID_KEY } })
+    fireEvent.change(screen.getByLabelText("Paste your Gemini API key here"), { target: { value: VALID_KEY } })
     fireEvent.click(screen.getByRole("button", { name: "Validate & save" }))
 
-    await waitFor(() => expect(screen.getByTestId("agy-stage-format")).toHaveAttribute("data-status", "ok"))
-    await waitFor(() => expect(screen.getByTestId("agy-stage-reach")).toHaveAttribute("data-status", "ok"))
+    await waitFor(() => expect(validationStage("Key looks well-formed")).toHaveTextContent("✓"))
+    await waitFor(() => expect(validationStage("Google accepts the key")).toHaveTextContent("✓"))
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith(agyValid))
 
     const patchCall = fetchSpy.mock.calls.find(([url]) => String(url).endsWith("/credentials"))
@@ -58,10 +62,10 @@ describe("AgyConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    fireEvent.change(screen.getByPlaceholderText("Paste your Gemini API key here"), { target: { value: "short" } })
+    fireEvent.change(screen.getByLabelText("Paste your Gemini API key here"), { target: { value: "short" } })
     fireEvent.click(screen.getByRole("button", { name: "Validate & save" }))
 
-    await waitFor(() => expect(screen.getByTestId("agy-stage-format")).toHaveAttribute("data-status", "failed"))
+    await waitFor(() => expect(validationStage("Key looks well-formed")).toHaveTextContent("✕"))
     expect(onConnected).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
@@ -71,7 +75,7 @@ describe("AgyConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    fireEvent.change(screen.getByPlaceholderText("Paste your Gemini API key here"), { target: { value: VALID_KEY } })
+    fireEvent.change(screen.getByLabelText("Paste your Gemini API key here"), { target: { value: VALID_KEY } })
     fireEvent.click(screen.getByRole("button", { name: "Validate & save" }))
 
     await waitFor(() => expect(screen.getByText("Antigravity rejected this key.")).toBeInTheDocument())
@@ -83,7 +87,7 @@ describe("AgyConnect", () => {
     const onConnected = vi.fn()
     renderConnect({ onConnected })
 
-    fireEvent.paste(screen.getByPlaceholderText("Paste your Gemini API key here"), {
+    fireEvent.paste(screen.getByLabelText("Paste your Gemini API key here"), {
       clipboardData: { getData: () => `  ${VALID_KEY}  ` }
     })
 

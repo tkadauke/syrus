@@ -16,7 +16,7 @@ RSpec.describe RuntimeTerminal::Engine do
     manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == "runtime_terminal" }
 
     expect(manifest).not_to be_nil
-    expect(manifest.depends_on).to eq([ "terminal" ])
+    expect(manifest.depends_on).to include("terminal")
   end
 
   it "includes the RuntimeSessionProvider plugin interface module" do

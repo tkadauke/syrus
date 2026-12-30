@@ -69,7 +69,8 @@ RSpec.describe ContainerExecution::Backend, "through the execution broker" do
 
   it "is unavailable for a pinned runtime image the broker's daemon cannot see" do
     broker_info
-    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: false, runtime_image: Object.new)
+    policy = Data.define(:chat_agent?, :runtime_image).new(false, RuntimeImage.new)
+    expect(described_class.available_for?(request(workload_policy: policy.with(runtime_image: nil)))).to be(true)
 
     expect(described_class.available_for?(request(workload_policy: policy))).to be(false)
   end
@@ -77,9 +78,9 @@ RSpec.describe ContainerExecution::Backend, "through the execution broker" do
   it "runs the client with the spec on stdin and only the broker settings in its environment" do
     broker_info
     captured = nil
-    allow(ProcessRunner).to receive(:new) do |kwargs|
-      captured = kwargs
-      instance_double(ProcessRunner, run: :result)
+    allow_any_instance_of(Execution::Local).to receive(:run) do |_backend, request|
+      captured = request.to_h
+      :result
     end
 
     result = described_class.new(container_name: -> { "syrus-exec-test" }).run(request)
@@ -114,13 +115,19 @@ RSpec.describe ContainerExecution::Backend, "through the execution broker" do
   it "caches the broker's answer, and a failure only briefly" do
     now = 0
     clock = -> { now }
-    allow(ContainerExecution::Broker).to receive(:fetch_info).and_return(nil, ContainerExecution::Broker::Info.new(roots: [], networks: []))
-
-    expect(ContainerExecution::Broker.info(clock: clock)).to be_nil
-    now = ContainerExecution::Broker::FAILURE_TTL + 1
-    expect(ContainerExecution::Broker.info(clock: clock)).to be_a(ContainerExecution::Broker::Info)
+    answer = nil
+    allow(ContainerExecution::Broker).to receive(:fetch_info) { answer }
+    expect(ContainerExecution::Broker.info(clock:)).to be_nil
+    answer = ContainerExecution::Broker::Info.new(roots: [ @root ], networks: [])
+    now = ContainerExecution::Broker::FAILURE_TTL - 1
+    expect(ContainerExecution::Broker.info(clock:)).to be_nil
+    now += 2
+    expect(ContainerExecution::Broker.info(clock:)).to eq(answer)
+    cached = answer
+    answer = nil
     now += ContainerExecution::Broker::INFO_TTL - 1
-    ContainerExecution::Broker.info(clock: clock)
-    expect(ContainerExecution::Broker).to have_received(:fetch_info).twice
+    expect(ContainerExecution::Broker.info(clock:)).to eq(cached)
+    now += 2
+    expect(ContainerExecution::Broker.info(clock:)).to be_nil
   end
 end

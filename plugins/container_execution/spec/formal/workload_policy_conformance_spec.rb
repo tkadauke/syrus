@@ -15,8 +15,8 @@ RSpec.describe "container execution workload policy model conformance" do
     artifacts = example.fetch("artifacts") ? ProcessRunner::Mount.new(host_path: "/model/artifacts", mount_path: "/artifacts") : nil
     read_write = example.fetch("policy") == "chat" ? [ workspace, home ] : [ workspace ]
     mounts = ProcessRunner::Mounts.new(workdir: workspace, read_write:, read_only:, artifacts:)
-    chat_policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
-    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    chat_policy = Execution::ChatWorkloadPolicy.new
+    chat = ChatSession.new(chat_provider: "codex")
 
     Execution::BackendTestKit.request(
       kind: example.fetch("policy") == "chat" ? "agent" : "grader",
@@ -49,10 +49,7 @@ RSpec.describe "container execution workload policy model conformance" do
       chat_agent_dns: "192.0.2.1",
       seccomp_profile: "builtin"
     )
-    allow(ContainerExecution::MountProfile::Base).to receive(:for).and_return(double(tmpfs: {}))
-    allow(ContainerExecution::EgressPolicy::Base).to receive(:for).and_return(
-      double(configured?: true, proxy_env: {}, profile: "codex")
-    )
+    allow(ContainerExecution::Configuration).to receive(:chat_agent_proxy_url).and_return("http://proxy.test:3128")
 
     req = request(example)
     policy = ContainerExecution::WorkloadPolicy::Base.resolve(req)
@@ -73,7 +70,9 @@ RSpec.describe "container execution workload policy model conformance" do
   end
 
   it "covers every policy and optional-mount combination" do
-    expect(cases.size).to eq(32)
+    flags = [ true, false ]
+    combinations = %w[chat grader].product(flags, flags, flags, flags)
+    expect(cases.map { |c| c.values_at("policy", "read_only", "artifacts", "mcp", "tool") }).to match_array(combinations)
   end
 
   it "matches the real workload policy and launch construction" do

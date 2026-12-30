@@ -24,6 +24,7 @@ RSpec.describe ContainerExecution::EgressPolicy::Base do
   it "records only the normalized host and port for denied destinations" do
     policy = described_class.for("codex")
 
+    allow(Rails.logger).to receive(:info).and_call_original
     expect(Rails.logger).to receive(:info).with(
       event: "coworker_egress_denied",
       profile: "codex",
@@ -35,6 +36,7 @@ RSpec.describe ContainerExecution::EgressPolicy::Base do
   end
 
   it "sets both proxy environment spellings and clears both bypass lists" do
+    allow(ContainerExecution::Configuration).to receive(:chat_agent_proxy_url).and_call_original
     allow(ContainerExecution::Configuration).to receive(:chat_agent_proxy_url)
       .with("codex").and_return("http://proxy.test:3128")
 
@@ -69,6 +71,7 @@ RSpec.describe ContainerExecution::EgressPolicy::Base do
   end
 
   it "denies IPv4-mapped IPv6 metadata addresses" do
+    allow(Rails.logger).to receive(:info).and_call_original
     expect(Rails.logger).to receive(:info).with(hash_including(
       event: "coworker_egress_denied",
       destination_host: "::ffff:169.254.169.254"
