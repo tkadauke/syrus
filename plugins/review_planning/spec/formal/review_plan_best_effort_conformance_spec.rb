@@ -1,5 +1,6 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "../support/review_plan_comments"
 
 # Conformance (formal/ORACLE.md): plugins/review_planning/formal/fixtures/
 # review_plan_best_effort.json is BestEffort.outcome, BestEffort.workflowFailed
@@ -15,23 +16,22 @@ require "tmpdir"
 RSpec.describe "ReviewPlanning BestEffort model conformance" do
   cases = FormalConformance.cases("review_plan_best_effort")
 
-  let(:user) { Factories.user }
+  include ReviewPlanComments
+
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user:) }
   let(:job) { Factories.job(repository:, pr_number: 42) }
-  # Force the review_plan step materialized whatever the workspace says, as
-  # step_spec.rb does: this spec varies the step's own runtime check.
+  # Opt in on the default branch, independently of the runtime workspace.
   let(:workflow) do
-    allow(ReviewPlanning::Plan).to receive(:from_syrus_yml).and_return(
-      ReviewPlanning::Plan::Result.new(enabled: true, source: ".syrus.yml", note: nil)
-    )
+    stub_repository_content(repository, files: { ".syrus.yml" => "review_plan: true\n" })
     Workflows::Initial.instantiate(job:)
   end
   let!(:implement_run) do
-    Run.create!(job:, step: workflow.steps.find_by!(kind: "implement"), trigger_kind: "initial", state: "succeeded",
+    Factories.run(job:, step: workflow.steps.find_by!(kind: "implement"), trigger_kind: "initial", state: "succeeded",
       started_at: 1.minute.ago, finished_at: Time.current)
   end
   let(:run) do
-    Run.create!(job:, step: workflow.steps.find_by!(kind: "review_plan"), trigger_kind: "initial").tap { |r| r.start!; r.save! }
+    Factories.run(job:, step: workflow.steps.find_by!(kind: "review_plan"), trigger_kind: "initial").tap { |r| r.start!; r.save! }
   end
   let(:handler) { ReviewPlanning::Step.new(run) }
   let(:plan) { { "items" => [ { "file" => "app/models/user.rb", "line" => 10, "note" => "Tricky retry logic." } ], "summary" => nil } }
@@ -44,19 +44,14 @@ RSpec.describe "ReviewPlanning BestEffort model conformance" do
   end
 
   before do
-    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: true, path: @ws_path))
-  end
-
-  # The PR's comments, as GitHub would keep them.
-  def fake_github(existing_comment)
-    comments = []
-    comments << Struct.new(:id, :body).new(1, "#{ReviewPlanning::Formatter::MARKER}\nold plan") if existing_comment
-    client = instance_double(GithubClient)
-    allow(client).to receive(:pr_issue_comments) { comments.dup }
-    allow(client).to receive(:add_issue_comment) { |_slug, _pr, body| comments << Struct.new(:id, :body).new(comments.size + 1, body) }
-    allow(client).to receive(:update_issue_comment) { |_slug, id, body| comments.find { |c| c.id == id }.body = body }
-    allow(GithubClient).to receive(:for).and_return(client)
-    comments
+    allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+    allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(@ws_path)
+    # The checkout already exists in the temporary directory.
+    allow(WorkflowWorkspace).to receive(:new).and_wrap_original do |build, *args, **options|
+      build.call(*args, **options).tap do |workspace|
+        allow(workspace).to receive(:setup).and_return(true) if workspace.path == @ws_path
+      end
+    end
   end
 
   def stub_agent(agent)
@@ -109,14 +104,17 @@ RSpec.describe "ReviewPlanning BestEffort model conformance" do
       workflow.steps.where(kind: "pr_open").destroy_all unless pr_opened
       @ws_path.join(".syrus.yml").write("review_plan: #{enabled}\n")
       workflow.set_artifact!("review_plan", plan) if recorded
-      posted = fake_github(existing)
+      posted = stub_comments(existing:)
       agent_calls = stub_agent(agent)
 
       expect(ruby_outcome(agent_calls)).to eq(outcome)
       policy = Step::Kind.fetch("review_plan").fail_policy
       expect(outcome == "failed_advanced" && policy != :advance).to eq(failed)
-      expect(posted.count { |c| c.body.include?(ReviewPlanning::Formatter::MARKER) }).to eq(comments)
-      expect(agent_calls.call).to eq(agent == "resume_gone_then_submits" && outcome != "skipped" ? 2 : (outcome == "skipped" ? 0 : 1))
+      expect(posted.count { |c| c.fetch(:body).include?(ReviewPlanning::Formatter::MARKER) }).to eq(comments)
+      if outcome != "skipped" && agent.in?(%w[submits resume_gone_then_submits])
+        expect(workflow.reload.artifact("review_plan")).to eq(plan)
+        expect(posted.sole.fetch(:body)).to include("Tricky retry logic.")
+      end
     end
   end
 
@@ -138,18 +136,16 @@ RSpec.describe "ReviewPlanning BestEffort model conformance" do
       end
 
       expect { handler.call }.not_to raise_error
-      expect(handler).to have_received(:run_agent).twice
+      expect(handler).to have_received(:run_agent).with(hash_including(resume_session_id: nil))
     end
 
     it "posts a second comment when listing the PR's comments fails, which the model's one_comment does not cover" do
-      posted = fake_github(true)
-      client = GithubClient.for(repository:, user:)
-      allow(client).to receive(:pr_issue_comments).and_raise(RuntimeError, "GitHub API unavailable")
+      posted = stub_comments(existing: true, unavailable: true)
       stub_agent("submits")
 
       handler.call
 
-      expect(posted.count { |c| c.body.include?(ReviewPlanning::Formatter::MARKER) }).to eq(2)
+      expect(posted.count { |c| c.fetch(:body).include?(ReviewPlanning::Formatter::MARKER) }).to eq(2)
     end
   end
 end

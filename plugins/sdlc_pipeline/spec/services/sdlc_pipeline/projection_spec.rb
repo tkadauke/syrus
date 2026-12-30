@@ -3,16 +3,14 @@ require "rails_helper"
 RSpec.describe SdlcPipeline::Projection do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:deployment_stages) {
-    [
-      SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: nil, tag_pattern: nil),
-      SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: nil, tag_pattern: nil)
-    ]
-  }
-
   before do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository)
-      .with(repository).and_return(double(stages: deployment_stages))
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          tag: staging
+        - name: production
+          tag: production
+    YAML
   end
 
   it "places each Job at its furthest proven mutually exclusive stage with evidence" do
@@ -118,20 +116,28 @@ RSpec.describe SdlcPipeline::Projection do
   end
 
   it "keeps projection query count constant as repository size grows" do
-    100.times { |index| Factories.job_record(repository: repository, user: user, state: "running", issue_number: 500 + index) }
-    queries = []
-    callback = ->(_name, _start, _finish, _id, data) {
-      queries << data[:sql] if data[:sql].match?(/\ASELECT/i) && data[:name] != "SCHEMA"
-    }
+    measure = lambda do
+      tables = []
+      callback = lambda do |*, data|
+        next if data[:cached] || data[:name] == "SCHEMA"
 
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.new(repository: repository, user: user).call
+        table = data[:sql][/\bFROM ["`]?(jobs|epics|job_deployment_stage_statuses|workflows|job_pins)\b/i, 1]
+        tables << table if table
+      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.new(repository: repository, user: user).call
+      end
+      tables.tally
     end
 
-    expect(queries.grep(/FROM [\"`]?jobs/i).length).to be <= 2
-    expect(queries.grep(/FROM [\"`]?epics/i).length).to be <= 2
-    expect(queries.grep(/FROM [\"`]?job_deployment_stage_statuses/i).length).to be <= 2
-    expect(queries.grep(/FROM [\"`]?workflows/i).length).to eq(1)
-    expect(queries.grep(/FROM [\"`]?job_pins/i).length).to eq(1)
+    create_job = lambda do |index|
+      Factories.job_record(repository:, user:, state: "running", issue_number: 500 + index)
+    end
+    create_job.call(0)
+    baseline = measure.call
+    (1...100).each { |index| create_job.call(index) }
+
+    expect(baseline).to have_key("jobs")
+    expect(measure.call).to eq(baseline)
   end
 end

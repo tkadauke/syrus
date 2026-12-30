@@ -7,8 +7,11 @@ RSpec.describe SdlcPipeline::History do
   let(:now) { Time.zone.parse("2026-10-31 12:00:00") }
 
   before do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository)
-      .with(repository).and_return(double(stages: [ SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: nil, tag_pattern: nil) ]))
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: production
+          tag: production
+    YAML
   end
 
   it "returns a checkpoint and ordered deltas reconstructed from durable facts" do
@@ -192,20 +195,30 @@ RSpec.describe SdlcPipeline::History do
   end
 
   it "keeps historical reconstruction query count constant for busy repositories" do
-    100.times do |index|
-      job = Factories.job_record(repository: repository, user: user, state: "running", issue_number: 500 + index)
+    measure = lambda do
+      tables = []
+      callback = lambda do |*, data|
+        next if data[:cached] || data[:name] == "SCHEMA"
+
+        table = data[:sql][/\bFROM ["`]?(jobs|state_transitions|job_deployment_stage_statuses)\b/i, 1]
+        tables << table if table
+      end
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        described_class.new(repository: repository, user: user, filter: filter, from: (now - 1.day).iso8601, to: now.iso8601, now: now).call
+      end
+      tables.tally
+    end
+
+    create_job = lambda do |index|
+      job = Factories.job_record(repository:, user:, state: "running", issue_number: 500 + index)
       job.update_columns(created_at: now - 2.days)
     end
-    queries = []
-    callback = ->(_name, _start, _finish, _id, data) { queries << data[:sql] if data[:sql].match?(/\ASELECT/i) && data[:name] != "SCHEMA" }
+    create_job.call(0)
+    baseline = measure.call
+    (1...100).each { |index| create_job.call(index) }
 
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.new(repository: repository, user: user, filter: filter, from: (now - 1.day).iso8601, to: now.iso8601, now: now).call
-    end
-
-    expect(queries.grep(/FROM ["`]?jobs/i).length).to eq(1)
-    expect(queries.grep(/FROM ["`]?state_transitions/i).length).to eq(1)
-    expect(queries.grep(/FROM ["`]?job_deployment_stage_statuses/i).length).to be <= 1
+    expect(baseline).to have_key("jobs")
+    expect(measure.call).to eq(baseline)
   end
 
   it "clamps reversed and future range boundaries" do

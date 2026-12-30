@@ -28,6 +28,7 @@ RSpec.describe "LiteralEdit model conformance" do
     # Panel ownership is covered by chat_tool_set_spec. This exhaustive edit
     # oracle reuses one known-owned panel, so avoid repeating that database
     # lookup for every one of its 12,560 literal-edit cases.
+    allow(Mockups::EditPreviewFileTool).to receive(:find_open_panel).and_call_original
     allow(Mockups::EditPreviewFileTool).to receive(:find_open_panel).with(chat_session, panel.id.to_s).and_return(panel)
   end
 
@@ -76,7 +77,12 @@ RSpec.describe "LiteralEdit model conformance" do
   end
 
   it "covers every file, old_string, new_string and mode in the model's domain" do
-    expect(cases.size).to eq(40 * (2 + 12 * 13 * 2))
+    alphabet = [ "a", "\\", "0" ]
+    strings = (0..3).flat_map { |n| alphabet.repeated_permutation(n).map(&:join) }
+    replacements = strings.select { |text| text.size <= 2 }
+    edits = [ [ "", "" ] ] + replacements.reject(&:empty?).product(replacements)
+    inputs = strings.product(edits, [ true, false ]).map { |content, edit, mode| [ content, *edit, mode ] }
+    expect(cases.map { |c| c.values_at("content", "old_string", "new_string", "replace_all") }.tally).to eq(inputs.tally)
     expect(cases.map { |c| c["result"] }.tally.keys).to contain_exactly("empty_old", "not_found", "ambiguous", "written")
   end
 

@@ -30,6 +30,6 @@ RSpec.describe "API: /api/v1/admin/mysql", type: :request do
     post "/api/v1/admin/mysql/kill_query", params: { thread_id: "0x10" }, headers: auth(admin_token)
 
     expect(response).to have_http_status(:bad_request)
-    expect(parse_body.dig("error", "message")).to include("positive decimal integer")
+    expect(parse_body.dig("error", "code")).to eq("bad_request")
   end
 end

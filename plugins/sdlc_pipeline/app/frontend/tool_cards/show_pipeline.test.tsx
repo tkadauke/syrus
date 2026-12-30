@@ -18,6 +18,9 @@ describe("show_pipeline tool card", () => {
     expect(listener).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Open pipeline" }))
     expect(listener).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ chat_session_id: 8, path: "/repositories/7/plugin/sdlc-pipeline?q=kept" }) })
+    )
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("http://localhost:3000/repositories/7/plugin/sdlc-pipeline?q=kept")
     window.removeEventListener("syrus:tool-presentation", listener)

@@ -47,8 +47,8 @@ RSpec.describe ReviewPlanning::Plan do
 
   describe ".for_job" do
     it "resolves through RepoDefaultBranchSyrusYml.for_job" do
-      job = instance_double(Job)
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(loaded(note: "GitHub client unavailable"))
+      job = Factories.job
+      stub_repository_content_failure(job.repository, RepositoryContent::Unavailable.new("GitHub client unavailable"))
 
       result = described_class.for_job(job)
 

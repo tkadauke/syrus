@@ -201,7 +201,8 @@ describe("Theming Tools tool cards", () => {
 
     expect(screen.getByText("deleted")).toBeInTheDocument()
     expect(screen.getByText("Sunset Console")).toBeInTheDocument()
-    expect(screen.getByText("THEME-12").closest("a")).toBeNull()
+    expect(screen.getByText("THEME-12")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /THEME-12/ })).not.toBeInTheDocument()
     expect(screen.getByText("Fallback active theme")).toBeInTheDocument()
     expect(screen.getByText("Terracotta")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "THEME-1" })).toHaveAttribute("href", "/design_system?theme_id=1")

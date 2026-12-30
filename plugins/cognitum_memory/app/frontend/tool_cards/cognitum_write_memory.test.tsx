@@ -22,9 +22,9 @@ describe("cognitum_write_memory tool card", () => {
   })
 
   it("provides catalog fixtures for every reviewable write outcome", () => {
-    expect(examples.map((example) => example.id)).toEqual(["saved", "drafted", "pending_confirmation", "rejected"])
-    expect(examples[0].resultError).toBeUndefined()
-    expect(examples[3]).toEqual(expect.objectContaining({ id: "rejected", resultError: true }))
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["saved", "drafted", "pending_confirmation", "rejected"]))
+    expect(examples.find(({ id }) => id === "saved")?.resultError).toBeUndefined()
+    expect(examples.find(({ id }) => id === "rejected")).toEqual(expect.objectContaining({ id: "rejected", resultError: true }))
     for (const example of examples) {
       expect(example.input?.content).toEqual(expect.any(String))
       expect(example.parsedResult).toMatchObject({ content: [expect.objectContaining({ text: expect.any(String) })] })

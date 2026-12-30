@@ -6,21 +6,12 @@ import { describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import type { MysqlSnapshot } from "../api/adminMysql"
 import { AdminMysql } from "./AdminMysql"
-import * as useConfirmModule from "@app/hooks/useConfirm"
-
-function mockUseConfirm(confirmed: boolean) {
-  const mockConfirm = vi.fn<ReturnType<typeof useConfirmModule.useConfirm>["confirm"]>().mockResolvedValue(confirmed)
-  vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
-  return mockConfirm
-}
 
 describe("AdminMysql", () => {
   it("keeps the statement digests and slow SQL panels shrinkable so their tables scroll instead of overflowing the page", async () => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(mysqlPayload())))
 
     renderRoute(<AdminMysql />)
-
-    await waitFor(() => expect(screen.queryByText("Loading MySQL state...")).not.toBeInTheDocument())
 
     const digestsHeading = await screen.findByRole("heading", { name: "Statement digests" })
     const slowSqlHeading = await screen.findByRole("heading", { name: "Recent slow SQL" })
@@ -59,8 +50,6 @@ describe("AdminMysql", () => {
     )
 
     renderRoute(<AdminMysql />)
-
-    await waitFor(() => expect(screen.queryByText("Loading MySQL state...")).not.toBeInTheDocument())
 
     const toggle = await screen.findByLabelText("Hide idle threads (8)")
     expect(toggle).toBeChecked()
@@ -127,7 +116,6 @@ describe("AdminMysql", () => {
   })
 
   it("opens the shared confirm dialog before killing the current query", async () => {
-    const mockConfirm = mockUseConfirm(true)
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/admin/mysql/kill_query" && init?.method === "POST") {
@@ -157,16 +145,21 @@ describe("AdminMysql", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Kill query" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true })))
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/mysql/kill_query",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ thread_id: 2 })
-        })
-      )
-    })
+    const dialog = await screen.findByRole("dialog", { name: /Kill current query for MySQL thread 2/ })
+    const killRequests = () => fetchSpy.mock.calls.filter(([path]) => String(path).endsWith("/kill_query"))
+    expect(killRequests()).toHaveLength(0)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(killRequests()).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole("button", { name: "Kill query" }))
+    const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" })
+    expect(confirm).toHaveClass("bg-danger")
+    fireEvent.click(confirm)
+    expect(await screen.findByText("Killed query for thread 2.")).toBeInTheDocument()
+    expect(killRequests()).toHaveLength(1)
+    const [, request] = killRequests()[0]
+    expect(request?.method).toBe("POST")
+    expect(JSON.parse(String(request?.body))).toMatchObject({ thread_id: 2 })
   })
 })
 

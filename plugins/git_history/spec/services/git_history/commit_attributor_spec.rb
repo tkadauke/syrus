@@ -25,7 +25,7 @@ RSpec.describe GitHistory::CommitAttributor do
 
   it "classifies a commit matching an external_pr Job's landed_sha as external_pr, not syrus_landed" do
     sha = "b" * 40
-    job = Job.create!(
+    job = Factories.job(
       user: viewer, repository: repository,
       kind: "external_pr", state: "implemented",
       issue_number: nil, external_pr_number: 77, external_pr_author: "octocat",

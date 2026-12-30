@@ -107,8 +107,7 @@ RSpec.describe "API: /api/v1/app/profiles", type: :request do
 
   it "loads directory counts with a constant number of aggregate queries" do
     viewer = Factories.user
-    teammates = Array.new(4) { |index| Factories.user(email_address: "teammate#{index}@example.com") }
-    teammate = teammates.first
+    teammate = Factories.user(email_address: "teammate@example.com")
     repository = Factories.repository(user: teammate, owner: "acme", name: "active")
     Factories.repository(user: teammate, owner: "acme", name: "archived", archived_at: Time.current)
     Factories.epic(user: teammate, repository: repository, title: "Active epic")
@@ -117,7 +116,16 @@ RSpec.describe "API: /api/v1/app/profiles", type: :request do
     Factories.job_record(user: teammate, repository: repository, issue_number: 2, state: "closed", closure_reason: "no_changes")
     sign_in_as(viewer)
 
-    queries = capture_sql { get "/api/v1/app/profiles" }
+    aggregate_counts = lambda do
+      queries = capture_sql { get "/api/v1/app/profiles" }
+      expect(response).to have_http_status(:ok)
+      queries.grep(/\bSELECT\b.*\bCOUNT\(/i).filter_map do |sql|
+        sql[/\bFROM [`"]?(repositories|epics|jobs)\b/i, 1]
+      end.tally
+    end
+    baseline = aggregate_counts.call
+    teammates = Array.new(8) { Factories.user }
+    scaled = aggregate_counts.call
 
     expect(response).to have_http_status(:ok)
     expect(parse_body.fetch("profiles").find { |profile| profile.fetch("id") == teammate.id }.fetch("counts")).to eq(
@@ -127,10 +135,8 @@ RSpec.describe "API: /api/v1/app/profiles", type: :request do
       "open_jobs" => 1
     )
 
-    count_queries = queries.grep(/\bSELECT\b.*\bCOUNT\(/i)
-    expect(count_queries.grep(/\bFROM [`"]?repositories[`"]?/i).size).to eq(1)
-    expect(count_queries.grep(/\bFROM [`"]?epics[`"]?/i).size).to eq(1)
-    expect(count_queries.grep(/\bFROM [`"]?jobs[`"]?/i).size).to eq(2)
+    expect(parse_body.fetch("profiles").pluck("id")).to include(*teammates.map(&:id))
+    expect(scaled).to eq(baseline)
   end
 
   it "shows a teammate profile with safe owned work summaries" do
