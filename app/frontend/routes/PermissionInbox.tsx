@@ -46,7 +46,11 @@ export function PermissionInboxRoute() {
       </header>
       <FilterBar filter={filterTree} filterSchema={fields} pathname={inboxPath} search={location.search} />
       {query.isError ? <PanelMessage tone="error">{t("approval_inbox.load_error")}</PanelMessage> : null}
-      {resolved != null ? <p role="status" className="text-sm text-text-secondary">{t("settings:approval_inbox.resolved", { count: resolved })}</p> : null}
+      {resolved != null ? (
+        <p role="status" className="text-sm text-text-secondary">
+          {t("settings:approval_inbox.resolved", { count: resolved })}
+        </p>
+      ) : null}
       <RequestSection onResolved={setResolved} requests={pending} title={t("approval_inbox.pending_title")} />
       <RequestSection requests={completed} title={t("approval_inbox.history_title")} />
       {!query.isLoading && !requests.length ? <PanelMessage>{t("approval_inbox.empty")}</PanelMessage> : null}
@@ -83,7 +87,12 @@ function RequestSection({ requests, title, onResolved }: { requests: PermissionR
   const batchDuration = durations.includes(duration) ? duration : durations[0]
   const batch = useMutation({
     onMutate: () => onResolved?.(null),
-    mutationFn: (decision: "approved" | "denied") => batchDecidePermissionRequests(selectedRequests.map(({ id }) => id), decision, decision === "approved" ? batchDuration : undefined),
+    mutationFn: (decision: "approved" | "denied") =>
+      batchDecidePermissionRequests(
+        selectedRequests.map(({ id }) => id),
+        decision,
+        decision === "approved" ? batchDuration : undefined
+      ),
     onSuccess: () => {
       setSelected([])
       void queryClient.invalidateQueries({ queryKey: ["permission_requests"] })

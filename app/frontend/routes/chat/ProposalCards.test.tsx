@@ -672,7 +672,9 @@ describe("PendingActionCard", () => {
   })
 
   it("previews and confirms the adaptive permission through the smart decision endpoint", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ pending_actions: [], additional_resolved: 4, message: "Permission decision recorded." }))
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(jsonResponse({ pending_actions: [], additional_resolved: 4, message: "Permission decision recorded." }))
     const { client, onNotice } = renderCard(
       pendingAction({
         action: "coworker_tool_call",
