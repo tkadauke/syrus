@@ -1108,6 +1108,7 @@ export type CodingDiffPayload = {
 }
 
 export type ChatPayload = {
+  additional_resolved?: number
   message?: string | null
   chat_capabilities?: { mode_selection?: boolean }
   agent_appearance?: ChatAgentAppearance

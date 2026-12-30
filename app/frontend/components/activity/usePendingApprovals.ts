@@ -12,7 +12,9 @@ export function usePendingApprovals() {
     if (
       countSummary &&
       cardSummary &&
-      (countSummary.pending_count !== cardSummary.pending_count || countSummary.blocked_agent_count !== cardSummary.blocked_agent_count)
+      (countSummary.pending_count !== cardSummary.pending_count ||
+        countSummary.raw_pending_count !== cardSummary.raw_pending_count ||
+        countSummary.blocked_agent_count !== cardSummary.blocked_agent_count)
     ) {
       void query.refetch()
     }
