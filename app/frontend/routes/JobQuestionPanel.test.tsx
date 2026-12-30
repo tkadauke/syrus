@@ -50,11 +50,13 @@ describe("JobQuestionPanel", () => {
     expect(mutate).not.toHaveBeenCalled()
     expect(screen.getByText(/withdraws the unanswered question/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry as is" }))
-    expect(mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      method: "post",
-      path: "/api/v1/app/jobs/3/retry_implementation",
-      confirm: "Cancel this attempt, withdraw the question, and start a new implementation attempt?"
-    }))
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        method: "post",
+        path: "/api/v1/app/jobs/3/retry_implementation",
+        confirm: "Cancel this attempt, withdraw the question, and start a new implementation attempt?"
+      })
+    )
   })
 
   it("hides an already-cached question once the Job no longer has an open question", () => {

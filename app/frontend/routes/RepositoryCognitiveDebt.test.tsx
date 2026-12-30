@@ -107,7 +107,9 @@ describe("RepositoryCognitiveDebtRoute", () => {
 
   it("shows an error with a retry action when cognitive debt fails to load", async () => {
     let failed = true
-    renderRoute(async () => failed ? jsonResponse({ error: "Cognitive debt calculation failed." }, 500) : jsonResponse({ cognitive_debt: cognitiveDebtPayload() }))
+    renderRoute(async () =>
+      failed ? jsonResponse({ error: "Cognitive debt calculation failed." }, 500) : jsonResponse({ cognitive_debt: cognitiveDebtPayload() })
+    )
 
     expect(await screen.findByText("Request failed with 500")).toBeInTheDocument()
     failed = false

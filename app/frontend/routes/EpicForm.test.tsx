@@ -72,9 +72,7 @@ describe("EpicForm create buttons", () => {
   })
 
   it("submits a plain create without the start flag", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic })
-    )
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic }))
     renderForm("new")
 
     fireEvent.click(screen.getByRole("button", { name: "Create Epic" }))
@@ -86,9 +84,7 @@ describe("EpicForm create buttons", () => {
   })
 
   it("plain-creates on implicit form submission (Enter key) — never create-and-start", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic })
-    )
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Epic created.", redirect_to: "/epics/3", epic: formPayload().epic }))
     renderForm("new")
 
     expect(screen.getByRole("button", { name: "Create Epic" })).toHaveAttribute("type", "submit")
