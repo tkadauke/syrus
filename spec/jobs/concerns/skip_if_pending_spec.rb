@@ -9,31 +9,25 @@ class SkipIfPendingTestJob < ApplicationJob
 end
 
 RSpec.describe SkipIfPending do
-  # SolidQueue::Job's table lives on the queue DB which isn't loaded
-  # in this single-DB test setup (CLAUDE.md). Stub the constant with
-  # a bare class so referencing `.where(...)` doesn't trigger schema
-  # introspection against a table that doesn't exist.
-  let(:relation) { double("relation", exists?: false, limit: pending_jobs) }
-  let(:unfinished_relation) { double("unfinished relation") }
-  let(:where_chain) { double("where chain") }
-  let(:pending_jobs) { [] }
   before do
-    connection = double("connection", adapter_name: "SQLite")
-    fake_job_class = Class.new do
-      def self.where(*); end
-      def self.connection; end
-    end
-    stub_const("SolidQueue::Job", fake_job_class)
-    allow(SolidQueue::Job).to receive(:connection).and_return(connection)
-    allow(SolidQueue::Job).to receive(:where)
-      .with(class_name: "SkipIfPendingTestJob", finished_at: nil)
-      .and_return(unfinished_relation)
-    allow(unfinished_relation).to receive(:where).and_return(where_chain)
-    allow(where_chain).to receive(:missing).with(:failed_execution).and_return(relation)
+    ensure_solid_queue_test_tables!
+    ActiveJob::Base.queue_adapter.enqueued_jobs.clear
+  end
+
+  after { clear_solid_queue_test_tables! }
+
+  def pending_job(*args)
+    SolidQueue::Job.create!(class_name: SkipIfPendingTestJob.name, queue_name: "control_plane",
+      arguments: SkipIfPendingTestJob.new(*args).serialize)
+  end
+
+  def skips(mode)
+    tags = { job_class: SkipIfPendingTestJob.name, queue: "control_plane", mode: mode }
+    Syrus::Metrics.counter(:syrus_skip_if_pending_skips_total).samples.to_h.fetch(tags, 0)
   end
 
   it "excludes terminal failed executions from every job class's pending scope" do
-    expect(where_chain).to receive(:missing).with(:failed_execution).and_return(relation)
+    SolidQueue::FailedExecution.create!(job: pending_job, error: "worker died")
 
     expect { SkipIfPendingTestJob.perform_later }
       .to have_enqueued_job(SkipIfPendingTestJob)
@@ -46,17 +40,11 @@ RSpec.describe SkipIfPending do
     end
 
     it "skips enqueue when an unfinished instance already exists" do
-      allow(relation).to receive(:exists?).and_return(true)
-      expect(Syrus::Metrics.counter(:syrus_skip_if_pending_skips_total)).to receive(:increment).with(
-        tags: {
-          job_class: "SkipIfPendingTestJob",
-          queue: "control_plane",
-          mode: "class"
-        }
-      )
+      pending_job
 
       expect { SkipIfPendingTestJob.perform_later }
-        .not_to have_enqueued_job(SkipIfPendingTestJob)
+        .to change { skips("class") }.by(1)
+      expect(SkipIfPendingTestJob).not_to have_been_enqueued
     end
   end
 
@@ -67,81 +55,67 @@ RSpec.describe SkipIfPending do
     end
 
     it "skips enqueue when a pending job has the same positional args" do
-      allow(relation).to receive(:limit).with(1_000).and_return([
-        double("solid queue job", arguments: { "arguments" => [ 42 ] })
-      ])
-      expect(Syrus::Metrics.counter(:syrus_skip_if_pending_skips_total)).to receive(:increment).with(
-        tags: {
-          job_class: "SkipIfPendingTestJob",
-          queue: "control_plane",
-          mode: "arguments"
-        }
-      )
+      pending_job(42)
 
       expect { SkipIfPendingTestJob.perform_later(42) }
-        .not_to have_enqueued_job(SkipIfPendingTestJob)
+        .to change { skips("arguments") }.by(1)
+      expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(42)
     end
 
     it "does not skip enqueue when only different positional args are pending" do
-      allow(relation).to receive(:limit).with(1_000).and_return([
-        double("solid queue job", arguments: { "arguments" => [ 41 ] })
-      ])
+      pending_job(41)
 
       expect { SkipIfPendingTestJob.perform_later(42) }
         .to have_enqueued_job(SkipIfPendingTestJob).with(42)
     end
 
     it "batch-enqueues only argument lists that are not already pending" do
-      ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-      expect(relation).to receive(:limit).with(1_000).once.and_return([
-        double("solid queue job", arguments: { "arguments" => [ 41 ] }),
-        double("solid queue job", arguments: { "arguments" => [ 43 ] })
-      ])
-      expect(Syrus::Metrics.counter(:syrus_skip_if_pending_skips_total)).to receive(:increment).twice.with(
-        tags: {
-          job_class: "SkipIfPendingTestJob",
-          queue: "control_plane",
-          mode: "arguments"
-        }
-      )
+      pending = [ 41, 43 ]
+      pending.each { |id| pending_job(id) }
 
-      SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 41 ], [ 42 ], [ 43 ] ])
+      expect { SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 41 ], [ 42 ], [ 43 ] ]) }
+        .to change { skips("arguments") }.by(pending.size)
 
       expect(SkipIfPendingTestJob).to have_been_enqueued.with(42).once
-      expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(41)
-      expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(43)
+      pending.each { |id| expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(id) }
     end
 
     it "retries transient lock conflicts while batch-enqueueing" do
-      ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-      calls = 0
+      conflicts = SkipIfPending::BULK_ENQUEUE_LOCK_RETRY_ATTEMPTS
       allow(ActiveJob).to receive(:perform_all_later).and_wrap_original do |original, *jobs|
-        calls += 1
-        raise ActiveRecord::Deadlocked, "deadlock" if calls == 1
+        if conflicts.positive?
+          conflicts -= 1
+          raise ActiveRecord::Deadlocked
+        end
 
         original.call(*jobs)
       end
 
       SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 42 ] ])
 
-      expect(calls).to eq(2)
+      expect(conflicts).to be_zero, "expected recovery after the last permitted lock conflict"
       expect(SkipIfPendingTestJob).to have_been_enqueued.with(42).once
     end
 
     it "raises when batch-enqueue lock conflicts persist" do
-      allow(ActiveJob).to receive(:perform_all_later)
-        .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timed out")
+      conflict = ActiveRecord::LockWaitTimeout.new
+      remaining = SkipIfPending::BULK_ENQUEUE_LOCK_RETRY_ATTEMPTS + 1
+      allow(ActiveJob).to receive(:perform_all_later) do
+        raise "enqueue exceeded its lock retry budget" if remaining.zero?
+
+        remaining -= 1
+        raise conflict
+      end
 
       expect do
         SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 42 ] ])
-      end.to raise_error(ActiveRecord::LockWaitTimeout, "lock wait timed out")
+      end.to raise_error(ActiveRecord::LockWaitTimeout) { |error| expect(error).to equal(conflict) }
 
-      expect(ActiveJob).to have_received(:perform_all_later)
-        .exactly(SkipIfPending::BULK_ENQUEUE_LOCK_RETRY_ATTEMPTS + 1).times
+      expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(42)
     end
 
     it "bypasses the guard for keyword args" do
-      expect(relation).not_to receive(:limit)
+      pending_job(foo: "bar")
       expect { SkipIfPendingTestJob.perform_later(foo: "bar") }
         .to have_enqueued_job(SkipIfPendingTestJob)
     end

@@ -1,75 +1,71 @@
 require "rails_helper"
 
 RSpec.describe CloseEpicTrackingIssueJob do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let(:user) { Factories.user(github_token: "ghp_test") }
+  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   def epic(state: "done", issue_url: "https://github.com/acme/widgets/issues/4798")
-    Epic.create!(
-      user: user,
-      repository: repository,
-      title: "Surface doctrine",
-      description: "Epic: Surface doctrine",
-      state: state,
-      github_issue_url: issue_url
-    )
+    Factories.epic(repository: repository, state: state, github_issue_url: issue_url)
   end
 
-  def stub_client(issue_state:)
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:fetch_issue).and_return(Struct.new(:state).new(issue_state))
-    allow(client).to receive(:close_issue)
-    client
+  let(:issue_url) { "https://api.github.com/repos/#{repository.slug}/issues/4798" }
+  let(:json_headers) { { "Content-Type" => "application/json" } }
+
+  before do
+    stub_request(:patch, issue_url).to_return(body: { state: "closed" }.to_json, headers: json_headers)
+  end
+
+  def stub_issue(state)
+    stub_request(:get, issue_url).to_return(body: { state: state }.to_json, headers: json_headers)
   end
 
   it "closes the tracking issue of a done Epic" do
-    client = stub_client(issue_state: "open")
+    stub_issue("open")
     target = epic
 
     described_class.new.perform(target.id)
 
-    expect(client).to have_received(:close_issue).with(repository.slug, 4798)
+    expect(a_request(:patch, issue_url).with(body: hash_including("state" => "closed"))).to have_been_made
   end
 
   it "does nothing when the issue is already closed" do
-    client = stub_client(issue_state: "closed")
+    stub_issue("closed")
 
     described_class.new.perform(epic.id)
 
-    expect(client).not_to have_received(:close_issue)
+    expect(a_request(:patch, issue_url)).not_to have_been_made
   end
 
   it "does nothing for an Epic that is not done" do
-    client = stub_client(issue_state: "open")
+    stub_issue("open")
 
     described_class.new.perform(epic(state: "in_progress").id)
 
-    expect(client).not_to have_received(:close_issue)
+    expect(a_request(:patch, issue_url)).not_to have_been_made
   end
 
   it "does nothing for an Epic with no tracking issue" do
-    client = stub_client(issue_state: "open")
+    stub_issue("open")
 
     described_class.new.perform(epic(issue_url: nil).id)
 
-    expect(client).not_to have_received(:close_issue)
+    expect(a_request(:patch, issue_url)).not_to have_been_made
   end
 
   it "does nothing for a missing Epic" do
-    client = stub_client(issue_state: "open")
+    stub_issue("open")
 
     expect { described_class.new.perform(-1) }.not_to raise_error
-    expect(client).not_to have_received(:close_issue)
+    expect(a_request(:patch, issue_url)).not_to have_been_made
   end
 
   # A GitHub hiccup must never be able to fail an Epic's completion.
   it "swallows GitHub errors" do
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:fetch_issue).and_raise(StandardError, "boom")
+    failure = stub_request(:get, issue_url).to_return(status: 500)
 
     expect { described_class.new.perform(epic.id) }.not_to raise_error
+    expect(failure).to have_been_requested.at_least_once
+    expect(a_request(:patch, issue_url)).not_to have_been_made
   end
 
   describe "Epic#github_issue_number" do

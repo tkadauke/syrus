@@ -187,14 +187,15 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
     event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 11 },
       delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
     delivery = ChatDeterministicEventDelivery.new(event)
-    allow(chat.wakeups).to receive(:create!).and_raise(ActiveRecord::ConnectionFailed, "transient failure")
+    failure = ActiveRecord::ConnectionFailed.new("transient failure")
+    allow(chat.wakeups).to receive(:create!).and_raise(failure)
     allow(delivery).to receive(:record_delivery_failure!).and_wrap_original do |method, error|
       wakeup = ChatWakeup.create!(chat_session: chat, user: user, prompt: "Concurrent delivery", fire_at: Time.current)
       event.update!(delivery_state: "enqueued", chat_wakeup: wakeup)
       method.call(error)
     end
 
-    expect { delivery.enqueue! }.to raise_error(ActiveRecord::ConnectionFailed, "transient failure")
+    expect { delivery.enqueue! }.to raise_error(ActiveRecord::ConnectionFailed) { |error| expect(error).to equal(failure) }
     expect(event.reload).to have_attributes(delivery_state: "enqueued", delivery_error: nil)
 
     described_class.perform_now
@@ -205,10 +206,11 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
   it "records an uncontested enqueue failure for reconciliation" do
     event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 12 },
       delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
-    allow(chat.wakeups).to receive(:create!).and_raise(ActiveRecord::ConnectionFailed, "transient failure")
+    failure = ActiveRecord::ConnectionFailed.new("transient failure")
+    allow(chat.wakeups).to receive(:create!).and_raise(failure)
 
     expect { ChatDeterministicEventDelivery.enqueue!(event) }
-      .to raise_error(ActiveRecord::ConnectionFailed, "transient failure")
-    expect(event.reload).to have_attributes(delivery_state: "failed", delivery_error: "transient failure")
+      .to raise_error(ActiveRecord::ConnectionFailed) { |error| expect(error).to equal(failure) }
+    expect(event.reload).to have_attributes(delivery_state: "failed", delivery_error: failure.message)
   end
 end

@@ -1,5 +1,4 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe "landing failure handling" do
   let(:user) { Factories.user(github_token: "ghp_test") }
@@ -15,14 +14,9 @@ RSpec.describe "landing failure handling" do
     )
   end
 
-  def pr
-    OpenStruct.new(
-      merged: false,
-      state: "open",
-      mergeable_state: "blocked",
-      labels: [],
-      head: OpenStruct.new(sha: "abc")
-    )
+  def stub_github(path, response)
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/#{path}").with(query: hash_including({}))
+      .to_return(body: response.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   it "returns a failed landing Job to implemented with a reason" do
@@ -33,24 +27,20 @@ RSpec.describe "landing failure handling" do
     step = Step.create!(workflow: workflow, kind: "auto_merge", position: 0)
     run = step.runs.create!(job: job, trigger_kind: "auto_merge", agent_provider: workflow.agent_provider)
 
-    allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(pr)
-    allow_any_instance_of(GithubClient).to receive(:pr_reviews).and_return([
-      OpenStruct.new(
-        state: "APPROVED",
-        commit_id: "abc",
-        author_association: "MEMBER",
-        user: OpenStruct.new(login: "reviewer")
-      )
+    stub_github("pulls/7", merged: false, state: "open", mergeable_state: "blocked", labels: [], head: { sha: "abc" })
+    stub_github("pulls/7/reviews", [
+      { state: "APPROVED", commit_id: "abc", author_association: "MEMBER", user: { login: "reviewer" } }
     ])
-    allow_any_instance_of(GithubClient).to receive(:pr_issue_comments).and_return([])
-    allow_any_instance_of(GithubClient).to receive(:pr_commits).and_return([])
+    stub_github("issues/7/comments", [])
+    stub_github("pulls/7/commits", [])
 
     expect {
       RunJob.perform_now(run.id)
-    }.to raise_error(Steps::Base::StepFailed, /auto_merge/)
+    }.to raise_error(Steps::Base::StepFailed)
+    expect(step.reload).to be_failed
 
     expect(job.reload).to be_implemented
-    expect(job.landing_failure_reason).to include("auto_merge")
+    expect(job.landing_failure_reason).to include(step.kind)
     expect(job.approved_at).to be_nil
   end
 end
