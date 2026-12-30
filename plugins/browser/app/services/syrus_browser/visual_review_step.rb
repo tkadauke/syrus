@@ -255,6 +255,21 @@ module SyrusBrowser
         session = lifecycle.runtime_session
         { "id" => session.id, "provider" => session.provider_key, "name" => session.display_name }
       end)
+    rescue Syrus::Host::RuntimeWorkerUnavailable => e
+      stop_runtime_sessions!
+      # No worker can host the runtime at all, so no retry can succeed until an
+      # operator connects one. Treat it like preview infrastructure that is
+      # unavailable: skip an optional review with a warning, fail a required one.
+      failure = { "reason" => "runtime_worker_unavailable", "message" => e.message, "run_id" => run.id }
+      log("[visual_review] runtime unavailable: #{e.message}")
+      workflow.set_artifact!("visual_review_runtime_failure", failure)
+      record_skip!("Visual review runtime is unavailable: #{e.message}", skip_reason: failure["reason"])
+      skip_or_fail_unavailable_review!(
+        review_kind: "visual_review",
+        reason: failure["reason"],
+        message: "runtime unavailable: #{e.message}",
+        config_required: visual_review_config&.required == true
+      )
     rescue StandardError => e
       stop_runtime_sessions!
       failure = { "reason" => "runtime_session_start_failed", "message" => e.message, "run_id" => run.id }

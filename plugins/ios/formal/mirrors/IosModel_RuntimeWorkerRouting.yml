@@ -39,4 +39,4 @@ models:
     path: app/services/runtime_relay.rb
     owner: RuntimeRelay
     method: assign_relay_worker!
-    sha: d24d162a6e3a083e
+    sha: a0ea784551fdaef1

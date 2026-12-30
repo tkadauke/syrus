@@ -9,6 +9,7 @@ RSpec.describe "Syrus::Host agent-runtime facades" do
     AgentSessionStore: ::AgentProviders::SessionStore,
     ChatProviderBase: ::ChatProviders::Base,
     ChatProviderConfigurationError: ::ChatProviders::ConfigurationError,
+    RuntimeWorkerUnavailable: ::RuntimeRelay::NoCapableWorker,
     AgentTranscript: ::ClaudeTranscript,
     AgentEventAbbreviator: ::AgentEventAbbreviator,
     AgentSidecarEnvironment: ::AgentSidecarEnvironment,

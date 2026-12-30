@@ -66,6 +66,11 @@ module RuntimeRelay
     BootstrapLock.fetch!("runtime-relay-resource/#{worker_key}").with_lock(&block)
   end
 
+  # No connected relay daemon can host a provider's resource. This is missing
+  # infrastructure, not a resource that failed to start: retrying the step
+  # cannot help until an operator starts a daemon on a matching worker.
+  class NoCapableWorker < RuntimeSessionProviders::ConfigurationError; end
+
   class << self
     # The plugin-facing entry point: a handle on one worker's relay.
     def for_worker(worker_key) = WorkerRelay.new(worker_key)
@@ -94,7 +99,7 @@ module RuntimeRelay
 
       daemon = select_worker(requirement, prefer: runtime_session.relay_worker_key)
       unless daemon
-        raise RuntimeSessionProviders::ConfigurationError,
+        raise NoCapableWorker,
           "no connected runtime relay worker satisfies #{requirement.to_json} for #{provider_class.provider_key}; " \
           "start the relay daemon on a matching worker (rake runtime_relay:daemon)"
       end

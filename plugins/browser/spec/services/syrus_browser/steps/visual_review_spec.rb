@@ -159,6 +159,42 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     )
   end
 
+  describe "a runtime no connected worker can host" do
+    let(:no_worker) do
+      Syrus::Host::RuntimeWorkerUnavailable.new(
+        "no connected runtime relay worker satisfies {\"os\":\"macos\",\"runtime\":\"ios_simulator\"} for ios_simulator"
+      )
+    end
+
+    before do
+      lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: true)
+      allow(lifecycle).to receive(:start!).and_raise(no_worker)
+      allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: false) ])
+      allow(handler).to receive(:start_runtime_sessions!).and_call_original
+      allow(VisualReviewRuntimeSession).to receive(:new).and_return(lifecycle)
+    end
+
+    # Regression: a missing relay daemon failed an optional review as a
+    # retryable capture failure, so every retry of the Job failed the same way.
+    it "skips an optional review with a warning instead of failing it" do
+      expect { handler.send(:start_runtime_sessions!) }
+        .to raise_error(Steps::Base::StepSkipped, /runtime unavailable/)
+
+      expect(workflow.reload.artifact("visual_review_runtime_failure")).to include("reason" => "runtime_worker_unavailable")
+      expect(workflow.artifact("visual_review_iterations").sole).to include("verdict" => "skipped")
+      expect(workflow.workflow_warnings.sole).to have_attributes(kind: "review_execution_skipped")
+    end
+
+    it "fails a required review as unavailable" do
+      allow(handler).to receive(:visual_review_config).and_return(double(required: true))
+
+      expect { handler.send(:start_runtime_sessions!) }
+        .to raise_error(Steps::Base::StepFailed, /visual_review review could not execute: runtime unavailable/) { |error|
+          expect(error.problem.code).to eq("review_execution_unavailable")
+        }
+    end
+  end
+
   # Regression: a failed preview command surfaced only as "preview setup
   # failed: npm ci", without the command's output.
   it "keeps the failing preview command's output when runtime startup fails" do

@@ -106,6 +106,20 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         expect(response.content.first[:text]).to include("no connected runtime relay worker satisfies")
       end
     end
+
+    # Review steps tell missing relay infrastructure apart from a runtime that
+    # failed to start, so the error has its own class.
+    it "raises the no-capable-worker error when placing a session" do
+      connect_worker("linux-1", { "os" => [ "linux" ] })
+      session = RuntimeSession.create!(
+        repository: repository, provider_key: "stub", display_name: "Stub", workspace_ref: "/tmp/x",
+        capabilities: {}, state: "starting", metadata: {}
+      )
+
+      expect { RuntimeRelay.assign_relay_worker!(session, stub_runtime_provider_class, repository, {}) }
+        .to raise_error(RuntimeRelay::NoCapableWorker, /no connected runtime relay worker satisfies/)
+      expect(RuntimeRelay::NoCapableWorker.ancestors).to include(RuntimeSessionProviders::ConfigurationError)
+    end
   end
 
   it "auto-detects a provider when none is given" do
