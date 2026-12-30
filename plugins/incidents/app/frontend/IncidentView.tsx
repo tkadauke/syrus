@@ -214,7 +214,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
       <GroupChat key={record.display_id} reference={record.display_id} />
-      <Timeline planned={record.planned} reference={record.display_id} composer={composer} />
+      <Timeline planned={record.planned} merged={record.merged} reference={record.display_id} composer={composer} />
       <Decisions reference={record.display_id} />
       <Participants reference={record.display_id} repositories={record.repositories} />
     </article>
