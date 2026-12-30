@@ -72,11 +72,12 @@ describe("list_design_doc_sections tool card", () => {
     expect(screen.getByText("H2")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Copy start offset 20" }))
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("20")
     for (const section of screen.getAllByRole("listitem")) {
+      vi.mocked(navigator.clipboard.writeText).mockClear()
       fireEvent.click(within(section).getByRole("button", { name: "Copy end offset 42" }))
       expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("42")
     }
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("20")
   })
 
   it("wraps long headings, uses class-based nesting, and gives offset controls mobile touch targets", () => {
