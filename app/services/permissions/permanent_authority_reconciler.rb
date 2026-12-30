@@ -103,8 +103,8 @@ module Permissions
 
     def covered?(candidate, item, rules:)
       descriptor = Catalog.find!(
-        capability: "#{item.capability}@v#{item.capability_version}",
-        operation: "#{item.operation}@v#{item.operation_version}", from: @descriptors ||= Catalog.descriptors
+        capability: item.versioned_capability,
+        operation: item.versioned_operation, from: @descriptors ||= Catalog.descriptors
       )
       return false unless descriptor.requestable_roles.include?(candidate.runtime_role)
       if candidate.action == PermissionRequest::ACTION
