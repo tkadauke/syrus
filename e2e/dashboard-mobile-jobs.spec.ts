@@ -49,3 +49,35 @@ test("mobile progress follows the title column across viewport changes and expan
     await expect(row.getByRole("checkbox")).not.toBeChecked()
   }
 })
+
+test.describe("mobile dashboard tour", () => {
+  test.use({ hasTouch: true, viewport: { width: 402, height: 812 } })
+
+  test("the creation beacon leaves New and both view switches tappable", async ({ page }) => {
+    test.slow()
+    await signInAsDemo(page)
+    // A readiness warning would push the view switches away from the beacon.
+    await page.route("**/api/v1/app/setup", async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), readiness: { status: "ok", checks: [] } } })
+    })
+    // Keep view changes local to this browser.
+    await page.route("**/api/v1/app/dashboard/preferences", (route) => route.fulfill({ json: { v: 1 } }))
+    for (const width of [402, 360]) {
+      await page.setViewportSize({ width, height: 812 })
+      await page.goto("/dashboard/jobs?view=list")
+      const beacon = page.getByRole("button", { name: "Open the dialog" })
+      await expect(beacon).toBeVisible()
+      const create = page.getByRole("button", { name: "+ New", exact: true })
+      const list = page.getByRole("link", { name: "List", exact: true })
+      const kanban = page.getByRole("link", { name: "Kanban", exact: true })
+      await expect(list).toHaveAttribute("aria-current", "page")
+      await kanban.tap()
+      await expect(kanban).toHaveAttribute("aria-current", "page")
+      await list.tap()
+      await expect(list).toHaveAttribute("aria-current", "page")
+      await create.tap()
+      await expect(page.getByRole("dialog", { name: "Create" })).toBeVisible()
+    }
+  })
+})
