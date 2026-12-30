@@ -149,3 +149,52 @@ and at least one current link must be writable in scope. Expand the chat card to
 check the incident reference and title before approving. Follow the link
 to review the history you would share. Use `remove_repository` with the ID
 and a reason to detach a writable link. No tool can accept human responsibility or sign.
+
+## Coordinate a live response
+
+Open an incident to see the current level and peak, lead, affected repositories,
+impact or planned objective, and latest evidence. Use **Original report** for
+intake details. **Decisions** retains each response change with its author,
+time, rationale and source evidence.
+
+Choose **Update response** to record verified findings and work in progress.
+Keep suspected causes in **Hypotheses**. Set the next action and the local
+time of the next update. Check who can read the change. A concurrent edit
+requires you to reopen the form and review the latest version.
+
+For L1–L3, **Mark mitigated** records what reduced the impact and who is
+still affected. If conditions worsen, **Return to Active** records the
+intervention and renewed impact. Changing the level preserves the highest
+severity reached. New updates and attached evidence supersede pending
+resolution requests.
+
+From Active or Mitigated, choose **Resolve incident** and supply the end
+of impact, verification and remaining risks. Choose **Request confirmation**.
+Any current human responder can accept in Decisions or on the expanded
+chat request card. Until then the state stays unchanged, even when checks
+pass. To reopen a resolved or reviewed incident, describe the new impact
+and why it warrants reopening. Leave its start blank if unknown. Acceptance
+starts a separate interval and preserves earlier resolutions and reviews.
+The new interval needs its own resolution and review.
+
+For L4, choose **Start planned event** when work begins. Use **Complete
+planned event** to request human confirmation of the outcome and verification.
+Scheduled windows never advance the state automatically. Plans have no
+impact intervals. File a separate L1–L3 incident for real impact.
+
+### Agent response tools
+
+Use `update_incident` with `incident` and operation `status` to get the current
+`revision`. Writes require the responder role and write access to an affected
+repository within the agent’s scope. Coworkers need the participation grant
+and their own responder role. Send that revision, a rationale, source events
+as evidence, a proposal and an idempotency key. Reuse the key on retries.
+
+- `update_incident` accepts `update` with changed summary, hypotheses,
+  next_action, next_update, impact or level fields. Use `mitigate` or
+  `reactivate` with intervention and impact, or `activate` with an empty
+  proposal for a plan.
+- `request_incident_decision` accepts `resolve` with impact_ended_at,
+  verification and risks, `reopen` with impact and optional started_at,
+  or `complete` with outcome and verification. Use RFC 3339 timestamps.
+  Report a pending request as pending. Only a human can approve it.

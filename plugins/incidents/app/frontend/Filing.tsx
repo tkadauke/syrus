@@ -24,7 +24,7 @@ type Attachment = { incident_id: string; evidence: string }
 type Confirmation = { revision: string; display_id: string; title: string; readers: number }
 
 const times = ["detected_at", "started_at", "impact_ended_at", "window_start", "window_end"]
-function localTime(value: string) {
+export function localTime(value: string) {
   if (!value) return ""
   const date = new Date(value)
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)

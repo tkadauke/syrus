@@ -28,8 +28,8 @@ module Incidents
     after_save :reserve_slug, if: :saved_change_to_slug?
 
     def decision_state
-      last = DecisionEvent.where(result_incident_id: id, outcome: "accepted").order(:id).last
-      last ? last.decision_request.policy.resulting_state : "active"
+      last = DecisionEvent.where(result_incident_id: id, outcome: %w[accepted recorded]).order(:id).last
+      last ? last.decision_request.policy.resulting_state : (planned? ? "scheduled" : "active")
     end
 
     def display_id = "INC-#{id}"

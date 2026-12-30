@@ -8,7 +8,8 @@ module Incidents
     end
 
     def self.for(action)
-      { "file" => Filing, "attach_evidence" => Attachment, "resolve" => Resolution, "reopen" => Reopening,
+      { "update" => Update, "mitigate" => Mitigation, "reactivate" => Reactivation,
+        "activate" => Activation, "complete" => Completion, "file" => Filing, "attach_evidence" => Attachment, "resolve" => Resolution, "reopen" => Reopening,
         "sign_off" => Review, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
     end
 
@@ -59,7 +60,7 @@ module Incidents
     def validate!
       raise Decisions::Invalid unless incident && valid_states.include?(incident.decision_state)
       raise Decisions::Invalid unless proposal.keys.sort == fields.sort &&
-        proposal.values.all? { |value| value.is_a?(String) && value.present? }
+        proposal.values.all? { |value| value.is_a?(String) && value.present? && value.bytesize <= 60_000 }
     end
 
     def audience(ids = repository_ids)
@@ -72,11 +73,12 @@ module Incidents
     def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
     def requires_incident? = true
+    def direct? = false
     def proposable? = true
 
     def snapshot
       [ incident.attributes.except("created_at", "updated_at").sort,
-        incident.updated_at.utc.iso8601(6), incident.decision_state, audience ]
+        incident.updated_at.utc.iso8601(6), incident.decision_state, ResponseHistory.latest_id(incident), audience ]
     end
 
     # The accepted event itself records the transition and exact signed contents.
@@ -85,23 +87,113 @@ module Incidents
       incident
     end
 
-    class Resolution < DecisionPolicy
+    def response_revision(version = snapshot)
+      Digest::SHA256.hexdigest(JSON.generate(version))
+    end
+
+    def timestamp(field)
+      Time.zone.rfc3339(proposal.fetch(field))
+    rescue ArgumentError
+      raise Decisions::Invalid
+    end
+
+    class Direct < DecisionPolicy
+      def direct? = true
+      def proposable? = false
       def valid_states = %w[active]
+    end
+
+    class Update < Direct
+      FIELDS = %w[summary hypotheses next_action next_update].freeze
+      def valid_states = %w[scheduled active mitigated]
+      def fields = FIELDS + (incident.planned? ? [] : %w[level impact])
+      def audience_preview(_snapshot) = { "previous_level" => incident.level }
+
+      def validate!
+        raise Decisions::Invalid unless valid_states.include?(incident.decision_state) &&
+          (proposal.keys - fields).empty? && proposal.values.all? { |v| v.is_a?(String) && v.bytesize <= 16_000 }
+        raise Decisions::Invalid if proposal.key?("level") && !%w[L1 L2 L3].include?(proposal["level"])
+        raise Decisions::Invalid if proposal.key?("impact") && proposal["impact"].blank?
+        timestamp("next_update") if proposal["next_update"].present?
+      end
+
+      def apply!(user)
+        incident.assign_attributes(proposal.slice("impact", "level"))
+        incident.changed? ? incident.save! : incident.touch
+        nil
+      end
+    end
+
+    class Mitigation < Direct
+      def fields = %w[intervention impact]
+      def resulting_state = "mitigated"
+
+      def validate!
+        super
+        raise Decisions::Invalid if incident.planned?
+      end
+
+      def apply!(user)
+        incident.update!(impact: proposal.fetch("impact"))
+        incident
+      end
+    end
+
+    class Reactivation < Mitigation
+      def valid_states = %w[mitigated]
+      def resulting_state = "active"
+    end
+
+    class Activation < Direct
+      def valid_states = %w[scheduled]
+      def fields = []
+      def resulting_state = "active"
+
+      def validate!
+        super
+        raise Decisions::Invalid unless incident.planned?
+      end
+    end
+
+    class Completion < DecisionPolicy
+      def valid_states = %w[active]
+      def fields = %w[outcome verification]
+      def resulting_state = "completed"
+
+      def validate!
+        super
+        raise Decisions::Invalid unless incident.planned?
+      end
+    end
+
+    class Resolution < DecisionPolicy
+      def valid_states = %w[active mitigated]
       def fields = %w[verification risks impact_ended_at]
       def resulting_state = "resolved"
 
       def validate!
         super
-        raise Decisions::Invalid if Time.iso8601(proposal.fetch("impact_ended_at")) > Time.current
-      rescue ArgumentError
-        raise Decisions::Invalid
+        raise Decisions::Invalid if incident.planned?
+        finish = timestamp("impact_ended_at")
+        lower = ResponseHistory.lower_bound(incident)
+        raise Decisions::Invalid if finish.future? || (lower && finish < lower)
       end
     end
 
     class Reopening < DecisionPolicy
       def valid_states = %w[resolved reviewed]
-      def fields = %w[impact]
+      def fields = %w[impact] + proposal.keys.intersection(%w[started_at])
       def resulting_state = "active"
+
+      def validate!
+        super
+        raise Decisions::Invalid if incident.planned?
+        return unless proposal.key?("started_at")
+
+        start = timestamp("started_at")
+        lower = ResponseHistory.lower_bound(incident)
+        raise Decisions::Invalid if start.future? || (lower && start < lower)
+      end
 
       def apply!(user)
         incident.update!(impact: proposal.fetch("impact"))
@@ -256,12 +348,6 @@ module Incidents
       end
 
       private
-
-      def timestamp(key)
-        Time.zone.rfc3339(proposal.fetch(key))
-      rescue ArgumentError
-        raise Decisions::Invalid
-      end
 
       def build
         links = repositories.map { |repo| IncidentRepository.new(repository: repo) }
