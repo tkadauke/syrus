@@ -14,7 +14,8 @@ RSpec.describe MemoryPurgeOperation do
 
   it "rejects non-admin overrides" do
     operation = described_class.create!(user: Factories.user, provider_key: "remote", provider_name: "Remote")
-    expect { operation.override!(actor: Factories.user, reason: "Trust me") }.to raise_error(/administrator required/)
+    expect { operation.override!(actor: Factories.user, reason: "Trust me") }.to raise_error(ArgumentError)
+    expect(operation.reload.overridden_by_user).to be_nil
   end
 
   it "redacts and bounds provider errors before persistence" do

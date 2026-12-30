@@ -10,7 +10,7 @@ RSpec.describe PendingActionTransition, :ci_only do
   end
 
   it "serializes transition sequences for concurrent item decisions" do
-    user = User.create!(email_address: "pending-action-transition-race@example.com", password: "supersecret")
+    user = Factories.user(email_address: "pending-action-transition-race@example.com")
     request = ChatPendingAction.create!(
       request_kind: "authorization_request",
       user: user,
@@ -29,28 +29,17 @@ RSpec.describe PendingActionTransition, :ci_only do
       ).id
     end
 
-    errors = Queue.new
-    ready = Queue.new
-    start = Queue.new
-    threads = item_ids.map do |item_id|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          PendingActionItem.find(item_id).decide!("approved", principal: user, duration: "invocation")
-        rescue StandardError => error
-          errors << error
-        end
+    writers = item_ids.map do |item_id|
+      lambda do |barrier|
+        item = PendingActionItem.find(item_id)
+        barrier.wait(:both_items_loaded)
+        item.decide!("approved", principal: user, duration: "invocation")
       end
     end
-
-    threads.size.times { ready.pop }
-    threads.size.times { start << true }
-    threads.each(&:join)
-    raise errors.pop unless errors.empty?
+    run_concurrent_writers(writers, timeout: 60, barrier_timeout: 60)
 
     sequences = request.transitions.order(:sequence).pluck(:sequence)
     expect(sequences).to eq((1..sequences.size).to_a)
-    expect(request.transitions.where(event_type: "state_changed").count).to eq(2)
+    expect(request.transitions.where(event_type: "state_changed").pluck(:pending_action_item_id)).to match_array(item_ids)
   end
 end

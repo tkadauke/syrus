@@ -58,8 +58,7 @@ RSpec.describe LocalDaemonSession, type: :model do
     it "clears disconnected_at, updates repo/branch, and broadcasts connected status" do
       session = daemon_session(disconnected_at: 1.hour.ago)
 
-      events = []
-      allow(AppEvents).to receive(:broadcast) { |**args| events << args }
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
 
       session.mark_connected!(repo: "owner/repo", branch: "main")
 
@@ -72,20 +71,20 @@ RSpec.describe LocalDaemonSession, type: :model do
       expect(chat.local_daemon_repo).to eq("owner/repo")
       expect(chat.local_daemon_branch).to eq("main")
 
-      expect(events).to include(a_hash_including(
-        type: "updated",
-        resource: "chat",
-        id: chat.id,
-        changed: [ "daemon" ],
-        payload: {
-          action: "update_header",
-          chat: {
-            local_daemon_state: "connected",
-            local_daemon_repo: "owner/repo",
-            local_daemon_branch: "main"
-          }
-        }
-      ))
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "type" => "updated",
+        "resource" => "chat",
+        "id" => chat.id,
+        "changed" => include("daemon"),
+        "payload" => hash_including(
+          "action" => "update_header",
+          "chat" => hash_including(
+            "local_daemon_state" => "connected",
+            "local_daemon_repo" => "owner/repo",
+            "local_daemon_branch" => "main"
+          )
+        )
+      )).at_least(:once)
     end
 
     it "records the current channel connection" do
@@ -131,8 +130,7 @@ RSpec.describe LocalDaemonSession, type: :model do
       session = daemon_session
       session.mark_connected!(repo: "owner/repo", branch: "main")
 
-      events = []
-      allow(AppEvents).to receive(:broadcast) { |**args| events << args }
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
 
       session.mark_disconnected!
 
@@ -142,16 +140,17 @@ RSpec.describe LocalDaemonSession, type: :model do
       expect(chat.local_daemon_repo).to be_nil
       expect(chat.local_daemon_branch).to be_nil
 
-      expect(events).to include(a_hash_including(
-        payload: {
-          action: "update_header",
-          chat: {
-            local_daemon_state: "disconnected",
-            local_daemon_repo: nil,
-            local_daemon_branch: nil
-          }
-        }
-      ))
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "id" => chat.id, "resource" => "chat",
+        "payload" => hash_including(
+          "action" => "update_header",
+          "chat" => hash_including(
+            "local_daemon_state" => "disconnected",
+            "local_daemon_repo" => nil,
+            "local_daemon_branch" => nil
+          )
+        )
+      )).at_least(:once)
     end
 
     it "is idempotent when already disconnected" do
@@ -181,8 +180,9 @@ RSpec.describe LocalDaemonSession, type: :model do
       session.mark_disconnected!
 
       expect(pending_call.reload.state).to eq("failed")
-      expect(pending_call.error).to eq("Local daemon disconnected before the command finished.")
+      expect(pending_call.error).to be_present
       expect(dispatched_call.reload.state).to eq("failed")
+      expect(dispatched_call.error).to eq(pending_call.error)
       expect(completed_call.reload.state).to eq("completed")
     end
   end

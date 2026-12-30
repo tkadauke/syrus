@@ -101,47 +101,61 @@ RSpec.describe LocalToolCall, type: :model do
 
     it "is a no-op when the call has not been dispatched yet" do
       call = tool_call(state: "pending")
-      expect(ActionCable.server).not_to receive(:broadcast)
+      allow(ActionCable.server).to receive(:broadcast).and_call_original
 
       call.request_cancel!
+
+      expect(ActionCable.server).not_to have_received(:broadcast).with(
+        "local_daemon_session_#{session.id}_tool_calls", hash_including(tool_call_id: call.id)
+      )
     end
 
     it "is a no-op once the call has already completed" do
       call = tool_call(state: "completed")
-      expect(ActionCable.server).not_to receive(:broadcast)
+      allow(ActionCable.server).to receive(:broadcast).and_call_original
 
       call.request_cancel!
+
+      expect(ActionCable.server).not_to have_received(:broadcast).with(
+        "local_daemon_session_#{session.id}_tool_calls", hash_including(tool_call_id: call.id)
+      )
     end
   end
 
   describe "#wait_for_result" do
     it "returns result when the call completes before timeout" do
-      call = tool_call
-      Thread.new do
-        sleep 0.05
-        call.complete!(result: [{ "type" => "text", "text" => "hello" }])
+      call = tool_call(deadline_at: 1.minute.from_now)
+      daemon = described_class.find(call.id)
+      allow(call).to receive(:sleep) do
+        expect(daemon.reload.state).to eq("pending")
+        daemon.complete!(result: [{ "type" => "text", "text" => "hello" }])
       end
 
-      result = call.wait_for_result(timeout: 2.seconds)
+      result = call.wait_for_result(timeout: 1.minute)
       expect(result).to eq([{ "type" => "text", "text" => "hello" }])
     end
 
     it "returns nil when the call fails before timeout" do
-      call = tool_call
-      Thread.new do
-        sleep 0.05
-        call.fail!(error: "boom")
+      call = tool_call(deadline_at: 1.minute.from_now)
+      daemon = described_class.find(call.id)
+      allow(call).to receive(:sleep) do
+        expect(daemon.reload.state).to eq("pending")
+        daemon.fail!(error: "boom")
       end
 
-      result = call.wait_for_result(timeout: 2.seconds)
+      result = call.wait_for_result(timeout: 1.minute)
+      expect(call.state).to eq("failed")
       expect(result).to be_nil
     end
 
     it "raises TimedOut when the call does not complete within the timeout" do
       call = tool_call
-      expect {
-        call.wait_for_result(timeout: 0.15.seconds)
-      }.to raise_error(LocalToolCall::TimedOut)
+      allow(call).to receive(:sleep) { travel 2.seconds }
+      freeze_time do
+        started = Time.current
+        expect { call.wait_for_result(timeout: 1.second) }.to raise_error(LocalToolCall::TimedOut)
+        expect(call.reload.deadline_at).to eq(started + 1.second)
+      end
 
       expect(call.reload.state).to eq("timed_out")
       expect(call.completed_at).not_to be_nil

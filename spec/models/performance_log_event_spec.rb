@@ -129,11 +129,18 @@ RSpec.describe PerformanceLogEvent do
           "duration_ms" => 250 + index
         )
       end
-      allow(described_class).to receive(:insert_all!).and_call_original
+      inserts = []
+      capture = lambda do |event|
+        sql = event.payload[:sql]
+        inserts << sql if sql.match?(/INSERT .*performance_log_events/i)
+      end
 
-      described_class.persist_observability_events!(rows, batch_size: 1)
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        described_class.persist_observability_events!(rows, batch_size: 1)
+      end
 
-      expect(described_class).to have_received(:insert_all!).twice
+      expect(inserts.size).to eq(rows.size)
+      expect(inserts.join).not_to match(/ON CONFLICT|ON DUPLICATE KEY|INSERT (?:OR )?IGNORE/i)
       expect(described_class.order(:path).pluck(:path)).to eq([
         "/api/example/0",
         "/api/example/1"
@@ -154,7 +161,7 @@ RSpec.describe PerformanceLogEvent do
         ).except(:path)
       ], batch_size: 10)
 
-      expect(described_class.count).to eq(2)
+      expect(described_class.find_by!(event_name: PerformanceLogging::SLOW_REQUEST_EVENT).path).to eq("/api/with-path")
       expect(described_class.find_by(event_name: PerformanceLogging::SLOW_JOB_EVENT).path).to be_nil
     end
   end

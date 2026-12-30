@@ -29,15 +29,20 @@ RSpec.describe McpBridgeToken do
 
   describe "the bridge chat" do
     it "never runs a turn of Syrus's own chat agent" do
+      previous_runner = ChatTurnJob.agent_runner
       token, = described_class.issue!(user:, name: "laptop")
       chat = token.bridge_chat!
       message = chat.messages.create!(role: "system", content: { "text" => "Pending action confirmed" }, skip_turn_trigger: true)
-      allow(ChatTurnLifecycles).to receive(:for).and_call_original
+      runner = spy("chat agent runner")
+      ChatTurnJob.agent_runner = runner
 
-      ChatTurnJob.perform_now(chat.id, message.id)
+      expect { ChatTurnJob.perform_now(chat.id, message.id) }.not_to change { chat.messages.count }
 
-      expect(ChatTurnLifecycles).not_to have_received(:for)
+      expect(runner).not_to have_received(:call)
       expect(chat.reload.turn_in_flight).to be(false)
+      expect(chat.current_turn_message_id).to be_nil
+    ensure
+      ChatTurnJob.agent_runner = previous_runner
     end
   end
 end

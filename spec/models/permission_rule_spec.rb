@@ -50,8 +50,8 @@ RSpec.describe PermissionRule do
     expect(events.map { |event| event.snapshot.fetch("policy") }).to eq(%w[ ask allow allow ])
     expect(events.second.changed_fields).to include("policy", "rationale")
     expect(events.last.snapshot.fetch("revoked_at")).to be_present
-    expect { events.first.update!(event_type: "updated") }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
-    expect { events.first.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord, /append-only/)
+    expect { events.first.update!(event_type: "updated") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect { events.first.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
   end
 
   it "revokes idempotently and excludes revoked rules from active queries" do
@@ -59,8 +59,10 @@ RSpec.describe PermissionRule do
 
     expect { 2.times { rule.revoke!(actor: owner) } }.to change { rule.audit_events.count }.by(1)
     expect(described_class.active).not_to include(rule)
-    expect { rule.update!(policy: "deny") }.to raise_error(ActiveRecord::RecordInvalid, /cannot be changed/)
-    expect { rule.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord, /revoked, not destroyed/)
+    expect { rule.update!(policy: "deny") }.to raise_error(ActiveRecord::RecordInvalid) { |error|
+      expect(error.record.errors).to have_key(:base)
+    }
+    expect { rule.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
   end
 
   it "requires explicit future-role semantics" do

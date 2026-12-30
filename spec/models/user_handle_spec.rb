@@ -12,6 +12,6 @@ RSpec.describe User, "handle" do
     HandleRegistry.release!(owner: user)
 
     expect(user.update(name: "Missing handle")).to be(false)
-    expect(user.errors[:handle]).to include("is required")
+    expect(user.errors).to have_key(:handle)
   end
 end

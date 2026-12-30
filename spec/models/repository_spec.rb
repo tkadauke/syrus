@@ -171,7 +171,7 @@ RSpec.describe Repository do
     Repository.create!(user: owner, owner: "acme", name: "widgets")
     dup = Repository.new(user: owner, owner: "acme", name: "widgets")
     expect(dup).not_to be_valid
-    expect(dup.errors[:name]).to include("has already been registered for this GitHub owner")
+    expect(dup.errors.where(:name, :taken)).to be_present
   end
 
   it "rejects the same repo even under a different user — repos are globally unique by [owner, name]" do
@@ -179,7 +179,7 @@ RSpec.describe Repository do
     other = Factories.user
     twin = Repository.new(user: other, owner: "acme", name: "widgets")
     expect(twin).not_to be_valid
-    expect(twin.errors[:name]).to include("has already been registered for this GitHub owner")
+    expect(twin.errors.where(:name, :taken)).to be_present
   end
 
   it "allows the same owner to have different repo names" do
@@ -265,9 +265,7 @@ RSpec.describe Repository do
     end
 
     it "builds an authenticated_url from the user's GithubClient token" do
-      user = Factories.user
-      client = instance_double(GithubClient, access_token: "ghs_fresh")
-      allow(GithubClient).to receive(:for).with(repository: repo, user: user).and_return(client)
+      user = Factories.user(github_token: "ghs_fresh")
 
       expect(repo.authenticated_url(user: user)).to eq(
         "https://x-access-token:ghs_fresh@github.com/acme/widgets.git"
