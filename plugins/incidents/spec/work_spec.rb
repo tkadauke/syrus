@@ -30,6 +30,21 @@ RSpec.describe "Incident work", type: :request do
     response.parsed_body["id"]
   end
 
+  it "filters rejected URLs and accepted rationale before Rails logs link parameters" do
+    logged = []
+    capture = ->(event) { logged << event.payload.fetch(:params) }
+    ActiveSupport::Notifications.subscribed(capture, "start_processing.action_controller") do
+      link({ target_type: "url", target_ref: "https://logs.example/?access_token=syntheticUrl", relationship: "evidence" }, 404)
+      link(cause.merge(rationale: "Trace access_token=syntheticTrace"))
+    end
+
+    expect(logged.pluck("target_type")).to include("url", "job")
+    expect(logged.pluck("target_ref")).to all(eq("[FILTERED]"))
+    expect(logged.pluck("rationale").compact).to include("[FILTERED]")
+    expect(logged.to_json).not_to include("access_token")
+    expect(Incidents::WorkLink.sole.rationale).to match(/\ATrace access_token=\[redacted\]\z/i)
+  end
+
   it "keeps a single primary, distinct contributing and investigating work and attributed removals" do
     id = link(cause)
     expect(link(cause)).to eq(id)

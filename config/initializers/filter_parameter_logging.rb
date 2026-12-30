@@ -4,8 +4,8 @@
 # Use this to limit dissemination of sensitive information.
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
-  # Free-form posts can contain secrets before controller-level redaction.
-  /\Abody\z/i,
+  # Posts, link URLs and rationale can contain secrets before controller-level redaction.
+  /\A(?:body|target_ref|rationale)\z/i,
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
   :payload, :kubeconfig, :auth_json, :authorization, :code
 ]
