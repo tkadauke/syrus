@@ -11,8 +11,10 @@ RSpec.describe RebaseLoopGuard do
     )
   end
 
-  def client(base_sha)
-    instance_double(GithubClient, branch_head_sha: base_sha)
+  def client(base_sha, branch: "main")
+    stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/git/refs/heads/#{branch}")
+      .to_return(body: { object: { sha: base_sha } }.to_json, headers: { "Content-Type" => "application/json" })
+    GithubClient.new(user: job.user, access_token: "ghp_test")
   end
 
   def no_op_rebase(post_sha: "head", base_sha: "base")
@@ -81,10 +83,10 @@ RSpec.describe RebaseLoopGuard do
 
   it "fetches the live base branch named by the PR" do
     no_op_rebase(base_sha: "base")
-    github = client("base")
+    github = client("base", branch: "syrus/parent")
 
     expect(described_class.noop_rebase_for?(job: job, pr: pr(base_ref: "syrus/parent"), client: github)).to be true
-    expect(github).to have_received(:branch_head_sha).with(job.repository.slug, "syrus/parent")
+    expect(a_request(:get, "https://api.github.com/repos/#{job.repository.slug}/git/refs/heads/syrus/parent")).to have_been_made
   end
 
   it "matches an already-landed stack rebase against the unchanged PR head" do

@@ -4,11 +4,14 @@ RSpec.describe RestartWatcher do
   after { described_class.reset_for_tests! }
 
   describe ".tick" do
-    it "kills the process when the cache holds a timestamp newer than started_at" do
-      described_class.started_at
-      allow(Rails.cache).to receive(:read).with("syrus:restart_local").and_return(described_class.started_at + 1)
-      allow(described_class).to receive(:sleep)
+    before do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
       allow(Process).to receive(:kill)
+      allow(described_class).to receive(:sleep)
+    end
+
+    it "kills the process when the cache holds a timestamp newer than started_at" do
+      Rails.cache.write("syrus:restart_local", described_class.started_at + 1)
 
       expect(described_class.tick).to be(true)
 
@@ -16,34 +19,32 @@ RSpec.describe RestartWatcher do
     end
 
     it "does not kill the process when the cache is nil" do
-      described_class.started_at
-      allow(Rails.cache).to receive(:read).with("syrus:restart_local").and_return(nil)
-      expect(Process).not_to receive(:kill)
-
       expect(described_class.tick).to be(false)
+      expect(Process).not_to have_received(:kill)
     end
 
     it "does not kill the process when the cached timestamp predates started_at" do
-      described_class.started_at
-      allow(Rails.cache).to receive(:read).with("syrus:restart_local").and_return(described_class.started_at - 10)
-      expect(Process).not_to receive(:kill)
-
+      Rails.cache.write("syrus:restart_local", described_class.started_at - 10)
       expect(described_class.tick).to be(false)
+      expect(Process).not_to have_received(:kill)
     end
 
     it "logs a warning and does not raise when Rails.cache.read fails" do
       allow(Rails.cache).to receive(:read).and_raise(StandardError, "cache unavailable")
-      expect(Process).not_to receive(:kill)
-      expect(Rails.logger).to receive(:warn).with(/cache unavailable/)
+      allow(Rails.logger).to receive(:warn).and_call_original
 
-      expect { described_class.tick }.not_to raise_error
+      expect(described_class.tick).to be(false)
+      expect(Process).not_to have_received(:kill)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("cache unavailable"))
     end
 
     it "scopes the cache key to the current role" do
       allow(SyrusVersion).to receive(:role).and_return("worker")
-      expect(Rails.cache).to receive(:read).with("syrus:restart_worker").and_return(nil)
-
-      described_class.tick
+      Rails.cache.write("syrus:restart_local", described_class.started_at + 1)
+      expect(described_class.tick).to be(false)
+      Rails.cache.write("syrus:restart_worker", described_class.started_at + 1)
+      expect(described_class.tick).to be(true)
+      expect(Process).to have_received(:kill).with("TERM", Process.pid).once
     end
   end
 

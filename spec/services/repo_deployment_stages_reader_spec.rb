@@ -20,10 +20,6 @@ RSpec.describe RepoDeploymentStagesReader do
     described_class.clear_cache!
   end
 
-  def reads
-    FakeRepositoryContentProvider.calls.count { |call| call.first == :read }
-  end
-
   it "returns a disabled plan when .syrus.yml cannot be read" do
     stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("rate limited"))
 
@@ -52,19 +48,21 @@ RSpec.describe RepoDeploymentStagesReader do
     stub_repository_content(repository, files: { ".syrus.yml" => stages_yml })
 
     first = described_class.for_repository(repository)
+    stub_repository_content(repository, files: {})
     second = described_class.for_repository(repository)
 
     expect(first).to be_enabled
     expect(second.stages.first.name).to eq("staging")
-    expect(reads).to eq(1)
+    travel RepoDeploymentStagesReader::CACHE_TTL + 1.second do
+      expect(described_class.for_repository(repository)).not_to be_enabled
+    end
   end
 
   it "can bypass the process cache" do
     stub_repository_content(repository, files: { ".syrus.yml" => stages_yml })
 
-    described_class.for_repository(repository, cached: false)
-    described_class.for_repository(repository, cached: false)
-
-    expect(reads).to eq(2)
+    expect(described_class.for_repository(repository, cached: false)).to be_enabled
+    stub_repository_content(repository, files: {})
+    expect(described_class.for_repository(repository, cached: false)).not_to be_enabled
   end
 end

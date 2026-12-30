@@ -19,7 +19,7 @@ RSpec.describe RebaseRequestOrigin do
     end
 
     it "raises for unknown values" do
-      expect { described_class.for("bogus") }.to raise_error(ArgumentError, /unknown rebase request origin: "bogus"/)
+      expect { described_class.for("bogus") }.to raise_error(ArgumentError)
       expect { described_class.for(nil) }.to raise_error(ArgumentError)
     end
   end

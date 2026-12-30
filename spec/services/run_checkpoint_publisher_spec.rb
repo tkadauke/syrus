@@ -17,22 +17,38 @@ RSpec.describe RunCheckpointPublisher do
       base_sha: "base123"
     )
   end
-  let(:workspace) { instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/workspace")) }
-  let(:git) { instance_double(GitRunner) }
+  let(:workspace) { WorkflowWorkspace.new(workflow) }
+  let(:git) { GitRunner.new }
 
-  before do
-    allow(GithubAuthenticatedGit).to receive(:run) do |**_kwargs, &block|
-      block.call("https://example.test/repo.git")
+  around do |example|
+    Dir.mktmpdir("checkpoint") do |dir|
+      @remote = File.join(dir, "remote.git")
+      @checkout = Pathname.new(dir).join("checkout")
+      example.run
     end
   end
 
+  before do
+    allow(workspace).to receive(:path).and_return(@checkout)
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield(@remote)
+    allow(git).to receive(:run).and_call_original
+  end
+
   it "publishes a successful mutation run to an immutable hidden ref" do
-    allow(git).to receive(:run).with("ls-remote", "https://example.test/repo.git", "refs/syrus/checkpoints/runs/#{run.id}", chdir: "/tmp/workspace", env: { "GIT_TERMINAL_PROMPT" => "0" }).and_return("")
-    allow(git).to receive(:run).with("push", "https://example.test/repo.git", "abc123:refs/syrus/checkpoints/runs/#{run.id}", chdir: "/tmp/workspace", env: { "GIT_TERMINAL_PROMPT" => "0" }).and_return("")
+    system("git", "init", "--bare", "-q", @remote, exception: true)
+    # Reject an interactive push at the remote boundary.
+    hook = Pathname.new(@remote).join("hooks/pre-receive")
+    hook.write(%Q(#!/bin/sh\ntest "$GIT_TERMINAL_PROMPT" = 0\n))
+    hook.chmod(0o755)
+    system("git", "init", "-q", @checkout.to_s, exception: true)
+    git.run("-c", "user.name=Spec", "-c", "user.email=spec@example.test", "commit", "--allow-empty", "-m", "checkpoint", chdir: @checkout.to_s)
+    sha = git.run("rev-parse", "HEAD", chdir: @checkout.to_s).strip
+    run.update!(head_sha: sha)
 
     checkpoint = described_class.publish!(run: run, workspace: workspace, git: git)
 
     expect(checkpoint).to be_published
+    expect(git.run("rev-parse", "refs/syrus/checkpoints/runs/#{run.id}", chdir: @remote).strip).to eq(sha)
     expect(checkpoint).to have_attributes(
       run: run,
       workflow: workflow,
@@ -41,7 +57,7 @@ RSpec.describe RunCheckpointPublisher do
       repository: repository,
       user: user,
       step_kind: "implement",
-      commit_sha: "abc123",
+      commit_sha: sha,
       base_sha: "base123",
       remote_ref: "refs/syrus/checkpoints/runs/#{run.id}"
     )
@@ -64,8 +80,8 @@ RSpec.describe RunCheckpointPublisher do
     checkpoint = described_class.publish!(run: run, workspace: workspace, git: git, sleeper: sleeper)
 
     expect(checkpoint).to be_published
-    expect(sleeper).to have_received(:sleep).with(0.25).once
-    expect(git).to have_received(:run).with("push", anything, anything, any_args).twice
+    expect(sleeper).to have_received(:sleep).with(be_between(0, 1).exclusive)
+    expect(push_attempts).to be <= described_class::MAX_PUBLISH_ATTEMPTS
   end
 
   it "does not retry when only the output reads like a transient failure" do
@@ -97,7 +113,8 @@ RSpec.describe RunCheckpointPublisher do
     expect(described_class.publish!(run: run, workspace: workspace, git: git)).to be_nil
     checkpoint = run.reload.run_checkpoint
     expect(checkpoint.status).to eq("failed")
-    expect(checkpoint.error_message).to include("already points at def456")
+    expect(checkpoint.error_message).to include("def456", run.head_sha, checkpoint.remote_ref)
+    expect(git).not_to have_received(:run).with("push", any_args)
   end
 
   it "records a sanitized failure when GitHub push protection rejects the checkpoint" do

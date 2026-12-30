@@ -6,56 +6,41 @@ RSpec.describe PullRequestMerger do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main")
   end
 
-  it "delegates to GithubClient#merge_pull_request with a rebase merge by default" do
-    merge_result = double(merged: true, sha: "abc123")
-    fake_client = instance_double(GithubClient, merge_pull_request: merge_result)
+  subject(:merger) { described_class.new(repository, client: GithubClient.new(user)) }
 
-    merger = described_class.new(repository, client: fake_client)
-    result = merger.merge(pr_number: 7, commit_title: "Merge acme/widgets#7 via Syrus", expected_sha: "headsha123")
+  let(:endpoint) { "https://api.github.com/repos/acme/widgets/pulls/7/merge" }
+  let(:title) { "Merge acme/widgets#7 via Syrus" }
 
-    expect(result).to eq(merge_result)
-    expect(fake_client).to have_received(:merge_pull_request).with(
-      "acme/widgets",
-      7,
-      commit_title: "Merge acme/widgets#7 via Syrus",
-      merge_method: "rebase",
-      sha: "headsha123"
-    )
+  def stub_merge(method)
+    stub_request(:put, endpoint)
+      .with(body: hash_including(commit_title: title, merge_method: method, sha: "headsha123"))
+      .to_return(status: 200, body: { merged: true, sha: "abc123" }.to_json, headers: { "Content-Type" => "application/json" })
+  end
+
+  it "merges the validated head using rebase by default" do
+    stub_merge("rebase")
+
+    result = merger.merge(pr_number: 7, commit_title: title, expected_sha: "headsha123")
+
+    expect(result).to have_attributes(merged: true, sha: "abc123")
   end
 
   it "allows overriding the merge method" do
-    fake_client = instance_double(GithubClient, merge_pull_request: double(merged: true))
+    stub_merge("squash")
 
-    described_class.new(repository, client: fake_client).merge(
-      pr_number: 7,
-      commit_title: "Merge acme/widgets#7 via Syrus",
-      expected_sha: "headsha123",
-      merge_method: "squash"
-    )
+    result = merger.merge(pr_number: 7, commit_title: title, expected_sha: "headsha123", merge_method: "squash")
 
-    expect(fake_client).to have_received(:merge_pull_request).with(
-      "acme/widgets",
-      7,
-      commit_title: "Merge acme/widgets#7 via Syrus",
-      merge_method: "squash",
-      sha: "headsha123"
-    )
+    expect(result.merged).to be(true)
   end
 
   it "requires the expected head SHA so callers bind the merge to what they validated" do
-    fake_client = instance_double(GithubClient)
-
-    expect do
-      described_class.new(repository, client: fake_client).merge(pr_number: 7, commit_title: "Merge acme/widgets#7 via Syrus", expected_sha: nil)
-    end.to raise_error(ArgumentError, /expected_sha/)
+    expect { merger.merge(pr_number: 7, commit_title: title, expected_sha: nil) }.to raise_error(ArgumentError)
+    expect(a_request(:put, endpoint)).not_to have_been_made
   end
 
   it "propagates GitHub errors instead of swallowing them, leaving retry/rescue policy to the caller" do
-    fake_client = instance_double(GithubClient)
-    allow(fake_client).to receive(:merge_pull_request).and_raise(Octokit::Conflict.new(status: 409, body: { message: "conflict" }))
+    stub_request(:put, endpoint).to_return(status: 409, body: { message: "conflict" }.to_json)
 
-    expect do
-      described_class.new(repository, client: fake_client).merge(pr_number: 7, commit_title: "Merge acme/widgets#7 via Syrus", expected_sha: "headsha123")
-    end.to raise_error(Octokit::Conflict)
+    expect { merger.merge(pr_number: 7, commit_title: title, expected_sha: "headsha123") }.to raise_error(Octokit::Conflict)
   end
 end

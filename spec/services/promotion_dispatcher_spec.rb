@@ -5,19 +5,17 @@ RSpec.describe PromotionDispatcher do
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
 
   before do
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, promotion_source_branch: "develop", promotion_target_branch: "main")
-    )
-    # Same seam MaybeDeployJob/MainGraderWorkflowJob specs use: exercise the
-    # instantiate/dispatch wiring without depending on WorkUnits::Launcher's
-    # Scheduler gates (agent concurrency, provider availability, ...).
-    allow(StepDispatcher).to receive(:start_workflow)
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: develop
+    YAML
   end
 
   it "creates a synthetic direct anchor Job with no GitHub issue" do
-    described_class.call!(repository: repository)
-
-    job = Job.order(:id).last
+    job = described_class.call!(repository: repository).job
     expect(job.kind).to eq("direct")
     expect(job.issue_number).to be_nil
     expect(job.repository).to eq(repository)
@@ -26,33 +24,28 @@ RSpec.describe PromotionDispatcher do
   end
 
   it "dispatches a Workflows::Promotion workflow seeded with the resolved refs" do
-    described_class.call!(repository: repository)
+    workflow = described_class.call!(repository: repository)
 
-    job = Job.order(:id).last
-    workflow = job.workflows.last
     expect(workflow.trigger_kind).to eq("promotion")
     expect(workflow.artifact("promotion_source_branch")).to eq("develop")
     expect(workflow.artifact("promotion_target_branch")).to eq("main")
   end
 
-  it "starts the workflow via StepDispatcher" do
-    described_class.call!(repository: repository)
+  it "queues the first promotion run" do
+    workflow = described_class.call!(repository: repository)
 
-    job = Job.order(:id).last
-    workflow = job.workflows.last
-    expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(workflow.first_step.runs.sole).to be_queued
   end
 
   it "honors explicit source_branch/target_branch overrides instead of resolving from DeliveryPolicy" do
-    described_class.call!(repository: repository, source_branch: "release/1.0", target_branch: "main")
+    workflow = described_class.call!(repository: repository, source_branch: "release/1.0", target_branch: "main")
 
-    workflow = Job.order(:id).last.workflows.last
     expect(workflow.artifact("promotion_source_branch")).to eq("release/1.0")
   end
 
   it "defaults the anchor Job's user to the repository owner when no user is given" do
-    described_class.call!(repository: repository)
+    workflow = described_class.call!(repository: repository)
 
-    expect(Job.order(:id).last.user).to eq(repository.user)
+    expect(workflow.job.user).to eq(repository.user)
   end
 end

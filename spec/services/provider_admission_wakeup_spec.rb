@@ -78,7 +78,8 @@ RSpec.describe ProviderAdmissionWakeup do
         run_id: nil
       )
 
-      expect(attempt.reload.skipped_reason).to eq("provider circuit reopened; reconciler will retry immediately")
+      expect(attempt.reload.skipped_reason_code).to eq("provider_circuit_reopened")
+      expect(attempt.skipped_reason).to be_present
       expect(attempt.performed_at).to be_nil
     end
 
@@ -108,12 +109,11 @@ RSpec.describe ProviderAdmissionWakeup do
       )
       allow(ProviderCircuitBreaker).to receive(:call).and_return(closed_circuit)
 
-      expect(WorkUnits::Launcher).to receive(:start!).with(queued_workflow).once.and_call_original
-
       result = described_class.call(provider: "claude")
 
       expect(result.workflow_ids).to eq([ queued_workflow.id ])
       expect(queued_workflow.reload.artifact("start_blocked_reason")).to be_nil
+      expect(queued_workflow.work_unit.reload).not_to be_blocked
       expect(queued_workflow.first_step.runs.count).to eq(1)
     end
 
@@ -228,7 +228,8 @@ RSpec.describe ProviderAdmissionWakeup do
 
       expect(result.auto_retry_attempt_ids).to eq([ healthy.id ])
       expect(blocked.reload.skipped_reason).to be_nil
-      expect(healthy.reload.skipped_reason).to eq("provider circuit reopened; reconciler will retry immediately")
+      expect(healthy.reload.skipped_reason_code).to eq("provider_circuit_reopened")
+      expect(healthy.skipped_reason).to be_present
     end
 
     it "ignores already-performed or skipped attempts" do

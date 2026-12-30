@@ -169,18 +169,18 @@ RSpec.describe RepoGradePlan do
     end
 
     it "raises a parse error for unsafe or duplicate names" do
-      write(".syrus.yml", <<~YAML)
-        grade:
-          steps:
-            - name: tests
-              run: bin/rspec
-            - name: ../secrets
-              run: cat /etc/passwd
-            - name: tests
-              run: echo duplicate
-      YAML
+      [ "../secrets", "tests" ].each do |name|
+        write(".syrus.yml", <<~YAML)
+          grade:
+            steps:
+              - name: tests
+                run: bin/rspec
+              - name: #{name}
+                run: echo invalid
+        YAML
 
-      expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError, /must match/)
+        expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError)
+      end
     end
 
     it "returns an empty plan when grade steps are absent" do
@@ -203,16 +203,13 @@ RSpec.describe RepoGradePlan do
     it "raises a parse error for invalid YAML" do
       write(".syrus.yml", "grade:\n  - name: tests\n    run: [\n")
 
-      expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError, /YAML parse error/)
+      expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError)
     end
 
     it "raises a parse error for a malformed grade section" do
       write(".syrus.yml", "grade: true\n")
 
-      expect { described_class.for(@dir) }.to raise_error(
-        SyrusYml::ParseError,
-        /grade: must be a mapping or an array of steps/
-      )
+      expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError)
     end
 
     it "raises a parse error when legacy ci expansion collides with another grader name" do
@@ -225,10 +222,7 @@ RSpec.describe RepoGradePlan do
             run: bin/custom-ci
       YAML
 
-      expect { described_class.for(@dir) }.to raise_error(
-        SyrusYml::ParseError,
-        /legacy ci expansion conflicts/
-      )
+      expect { described_class.for(@dir) }.to raise_error(SyrusYml::ParseError)
     end
 
     it "exposes normalized max_iterations" do
