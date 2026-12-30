@@ -1237,6 +1237,52 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(spawned_process.agent).to eq(agent)
   end
 
+  describe "the workspace lock on a kernel that refuses flock" do
+    # Regression: macOS refused the shared workspace lock's unlock with
+    # ENOTSUP after the command had succeeded, and the raw Errno failed an
+    # implement step that had already committed its work.
+    let(:job) { Factories.job_record }
+    let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial", state: "running") }
+
+    def run_in_workflow
+      described_class.new(
+        env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir),
+        network: "grader", timeout: 5, kind: "grader", workflow: workflow
+      ).run
+    end
+
+    it "returns the command's result when the unlock is refused" do
+      lock_file = nil
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        if mode == File::LOCK_UN && original.receiver.path.end_with?("#{workflow.id}.lock")
+          lock_file = original.receiver
+          raise Errno::ENOTSUP
+        end
+
+        original.call(mode)
+      end
+
+      expect(run_in_workflow).to be_success
+      expect(lock_file).to be_closed
+    end
+
+    it "retries a refused shared lock and runs the command once it is granted" do
+      refusals = 0
+      allow_any_instance_of(ProcessRunner).to receive(:sleep)
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        if mode == File::LOCK_SH && original.receiver.path.end_with?("#{workflow.id}.lock") && refusals.zero?
+          refusals += 1
+          raise Errno::ENOTSUP
+        end
+
+        original.call(mode)
+      end
+
+      expect(run_in_workflow).to be_success
+      expect(refusals).to eq(1)
+    end
+  end
+
   it "keeps command span attribution distinct from spawned process attribution" do
     job = Factories.job_record
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")

@@ -919,17 +919,43 @@ class ProcessRunner
   # heartbeat/poll signal cleanup_for otherwise relies on). Shared so
   # multiple subprocesses can run concurrently in the same workspace
   # (e.g. a landing fanout's parallel grader Runs).
+  #
+  # A macOS worker's kernel now and then refuses flock on this file with
+  # ENOTSUP while nothing holds it, the same refusal the preparation lock
+  # retries. A refused acquire is retried; a refused unlock is ignored, since
+  # with_lock_file closes the file and closing releases the lock. Raising from
+  # the unlock failed a Step whose command had already succeeded -- an
+  # implement step lost a finished, committed agent turn that way.
   def with_workspace_lock
     return yield unless @workflow
 
     lock_path = WorkflowWorkspace.lock_path_for(@workflow)
     WorkflowWorkspace.with_lock_file(lock_path) do |lock_file|
-      lock_file.flock(File::LOCK_SH)
+      acquire_shared_workspace_lock!(lock_file, lock_path)
       begin
         yield
       ensure
-        lock_file.flock(File::LOCK_UN)
+        begin
+          lock_file.flock(File::LOCK_UN)
+        rescue *WorkflowWorkspace::REFUSED_LOCK_ERRORS => e
+          Rails.logger.warn("[ProcessRunner] unlocking #{lock_path}: #{e.message}")
+        end
       end
+    end
+  end
+
+  def acquire_shared_workspace_lock!(lock_file, lock_path)
+    attempt = 0
+    begin
+      attempt += 1
+      lock_file.flock(File::LOCK_SH)
+    rescue *WorkflowWorkspace::REFUSED_LOCK_ERRORS => e
+      if attempt >= WorkflowWorkspace::PREPARATION_LOCK_ATTEMPTS
+        raise WorkflowWorkspace::PreparationLockUnavailable.new(lock_path: lock_path, error: e)
+      end
+
+      sleep(WorkflowWorkspace::PREPARATION_LOCK_RETRY_DELAY)
+      retry
     end
   end
 
