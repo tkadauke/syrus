@@ -559,7 +559,7 @@ optional_attributes:
   - chat_sessions chat_model(varchar) coding_checkout_branch(varchar) coding_checkout_prepare_failure(TEXT) coding_checkout_prepare_finished_at(datetime(6)) coding_checkout_prepare_started_at(datetime(6)) coding_checkout_prepare_status(varchar) coding_relay_address(varchar) coding_relay_refresh_failure(TEXT) coding_relay_refresh_finished_at(datetime(6)) coding_relay_refresh_started_at(datetime(6)) coding_relay_refresh_status(varchar) coding_relay_token(varchar) daemon_branch(varchar) daemon_repo(varchar) daily_cost_date(date) deleted_at(datetime(6)) hidden_at(datetime(6)) last_message_at(datetime(6)) last_read_at(datetime(6)) local_daemon_branch(varchar) local_daemon_repo(varchar) origin_platform(varchar) pinned_context(TEXT) stop_requested_at(datetime(6)) suggested_next_step(varchar) title(varchar) workspace_path(varchar) workspace_storage_key(varchar)
   - chat_shell_commands exit_status(INTEGER) finished_at(datetime(6)) output(TEXT)
   - chat_turn_auto_retry_attempts exhausted_at(datetime(6)) performed_at(datetime(6)) skipped_reason(varchar)
-  - chat_wakeups metadata(json)
+  - chat_wakeups fire_retry_at(datetime(6)) metadata(json)
   - cognitive_engagement_events base_sha(varchar) commit_sha(varchar) confidence(decimal(4,3)) end_line(INTEGER) head_sha(varchar) path(varchar) start_line(INTEGER)
   - cognitive_review_notes acknowledged_at(datetime(6)) confidence(decimal(5,4)) discussion_started_at(datetime(6)) last_discussed_at(datetime(6)) new_end_line(INTEGER) new_start_line(INTEGER) old_end_line(INTEGER) old_start_line(INTEGER) summary(varchar)
   - command_spans duration_ms(INTEGER) exit_status(INTEGER) finished_at(datetime(6)) hostname(varchar(255)) resource_attribution(json)

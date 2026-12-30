@@ -88,6 +88,27 @@ RSpec.describe ChatWakeupFireJob do
     expect(chat_session.messages.count).to eq(1)
   end
 
+  it "keeps a single retry for a busy chat however many fire jobs arrive for its wakeup" do
+    wakeup = create_wakeup
+    chat_session.update!(turn_in_flight: true)
+
+    expect {
+      3.times { described_class.perform_now(wakeup.id) }
+    }.to have_enqueued_job(described_class).with(wakeup.id).exactly(:once)
+  end
+
+  it "schedules the next retry when the scheduled retry itself finds the chat still busy" do
+    wakeup = create_wakeup
+    chat_session.update!(turn_in_flight: true)
+    described_class.perform_now(wakeup.id)
+
+    travel ChatWakeup::RETRY_DELAY do
+      expect {
+        described_class.perform_now(wakeup.id)
+      }.to have_enqueued_job(described_class).with(wakeup.id).exactly(:once)
+    end
+  end
+
   it "resumes the intended chat exactly once when the fire job is retried" do
     other_chat = ChatSession.create!(user: user)
     wakeup = create_wakeup

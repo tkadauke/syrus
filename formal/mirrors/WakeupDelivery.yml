@@ -19,7 +19,10 @@ models:
       failed WakeupTurn terminalize by cancellation. Database unavailability,
       permanent worker starvation, and a chat which remains busy forever are
       outside the domain. Duplicate fire jobs are abstracted to one queued bit
-      because the row lock and pending scope make later executions no-ops.
+      because the row lock and pending scope make later executions no-ops, and
+      while the chat is busy the row's fire_retry_at keeps exactly one retry
+      scheduled: other fire jobs and the sweep stand down until that retry is
+      overdue by ChatWakeup::RETRY_LOST_AFTER (the model's lost-job recovery).
   mirrors:
   - path: app/models/chat_wakeup.rb
     owner: ChatWakeup
@@ -28,11 +31,11 @@ models:
   - path: app/jobs/chat_wakeup_sweep_job.rb
     owner: ChatWakeupSweepJob
     method: perform
-    sha: 1cef6bdf93dd603c
+    sha: ce285ad60b5a3bf1
   - path: app/jobs/chat_wakeup_fire_job.rb
     owner: ChatWakeupFireJob
     method: perform
-    sha: 976bfe3afd58e65b
+    sha: f7e9ac621e8e94da
   - path: app/services/mcp/tools/cancel_wakeup_tool.rb
     owner: CancelWakeupTool
     method: self.call
