@@ -42,11 +42,7 @@ function renderCard(kind: "job" | "epic" | "plugin", id: number, prefix?: string
     pluginPreviewComponent: kind === "plugin" && prefix === "DOC" ? ({ id }: { id: number }) => <p>Document preview {id}</p> : null,
     ...overrides
   })
-  const child = entry.linkable && entry.hrefTemplate ? (
-    <Link to={`/${(prefix ?? kind).toLowerCase()}s/${id}`}>{slug}</Link>
-  ) : (
-    <CopyableSlug slug={slug} />
-  )
+  const child = entry.linkable && entry.hrefTemplate ? <Link to={`/${(prefix ?? kind).toLowerCase()}s/${id}`}>{slug}</Link> : <CopyableSlug slug={slug} />
 
   return render(
     <QueryClientProvider client={qc}>
@@ -92,7 +88,9 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
     const link = screen.getByRole("link", { name: "JOB-1" })
 
     fireEvent.mouseEnter(link)
-    await act(async () => { vi.runOnlyPendingTimers() })
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
 
     expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })

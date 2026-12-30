@@ -123,12 +123,7 @@ describe("FilterBar", () => {
   it("applies chip editor value changes immediately", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -186,12 +181,7 @@ describe("FilterBar", () => {
   it("renders dark-mode classes on chips, menus, and editors", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -209,12 +199,7 @@ describe("FilterBar", () => {
   it("keeps a single chip's field, operator, and value on one line", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -333,7 +318,10 @@ describe("FilterBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
 
     expect(screen.getByText("Suggested")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "State is Closed" }).compareDocumentPosition(screen.getByRole("button", { name: "State list" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "State is Closed" }).compareDocumentPosition(screen.getByRole("button", { name: "State list" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     // No pinned free-text search suggestion until the operator has typed anything.
     expect(screen.queryByText(/^Search for /)).not.toBeInTheDocument()
 
@@ -352,12 +340,7 @@ describe("FilterBar", () => {
   it("keeps the pinned free-text search suggestion hidden below two typed characters", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [] }}
-          filterSchema={filterSchemaWithFreeTextSearch}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [] }} filterSchema={filterSchemaWithFreeTextSearch} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -401,12 +384,7 @@ describe("FilterBar", () => {
   it("applies the pinned free-text search suggestion using the flagged field's own operator", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [] }}
-          filterSchema={filterSchemaWithFreeTextSearch}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [] }} filterSchema={filterSchemaWithFreeTextSearch} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -437,16 +415,18 @@ describe("FilterBar", () => {
       expect(url.searchParams.get("q")).toBe("sy")
       expect(url.searchParams.has("active_q")).toBe(false)
 
-      return Promise.resolve(jsonResponse({
-        suggestions: [
-          {
-            id: "value-repository",
-            label: "Repository is tkadauke/syrus",
-            filter: { field: "repository_id", op: "is", value: 2 },
-            source: "value"
-          }
-        ]
-      }))
+      return Promise.resolve(
+        jsonResponse({
+          suggestions: [
+            {
+              id: "value-repository",
+              label: "Repository is tkadauke/syrus",
+              filter: { field: "repository_id", op: "is", value: 2 },
+              source: "value"
+            }
+          ]
+        })
+      )
     })
 
     render(
@@ -487,12 +467,7 @@ describe("FilterBar", () => {
   it("does not show a value placeholder for predicate filters", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "has_parent", op: "is_true", value: null }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "has_parent", op: "is_true", value: null }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -505,12 +480,7 @@ describe("FilterBar", () => {
   it("renders multi-value selections as compact removable tokens", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is_none_of", value: ["open"] }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is_none_of", value: ["open"] }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -546,12 +516,7 @@ describe("FilterBar", () => {
   it("buffers text filter value edits until blur", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "job_class", op: "contains", value: "Run" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "job_class", op: "contains", value: "Run" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -576,12 +541,7 @@ describe("FilterBar", () => {
   it("commits text filter value edits on Enter", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "job_class", op: "contains", value: "Run" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "job_class", op: "contains", value: "Run" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -674,7 +634,9 @@ describe("FilterBar", () => {
       </MemoryRouter>
     )
 
-    fireEvent.click(screen.getByRole("button", { name: `Created between ${localDateTimeLabel("2026-05-01T08:30:00Z")} - ${localDateTimeLabel("2026-05-02T17:45:00Z")}` }))
+    fireEvent.click(
+      screen.getByRole("button", { name: `Created between ${localDateTimeLabel("2026-05-01T08:30:00Z")} - ${localDateTimeLabel("2026-05-02T17:45:00Z")}` })
+    )
     const from = screen.getByLabelText("From") as HTMLInputElement
     const to = screen.getByLabelText("To") as HTMLInputElement
 
@@ -927,12 +889,7 @@ describe("FilterBar", () => {
   it("omits q= entirely when the last chip is removed with no SmartFolder selected", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -948,12 +905,7 @@ describe("FilterBar", () => {
   it("opens the filter menu before adding OR alternatives", async () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         <LocationProbe />
       </MemoryRouter>
     )
@@ -991,12 +943,7 @@ describe("FilterBar", () => {
   it("renders operators and unset placeholder using translation keys", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1006,12 +953,7 @@ describe("FilterBar", () => {
   it("renders translated bucket labels in the add-filter menu", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={null}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1024,12 +966,7 @@ describe("FilterBar", () => {
   it("closes an open chip editor with Escape or an outside click", () => {
     const { rerender } = render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1040,12 +977,7 @@ describe("FilterBar", () => {
 
     rerender(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
     fireEvent.click(screen.getByRole("button", { name: "State is Open" }))
@@ -1065,12 +997,7 @@ describe("FilterBar keyboard navigation", () => {
     it("highlights the first item on ArrowDown from the input, including a single-result menu", () => {
       render(
         <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-          <FilterBar
-            filter={null}
-            filterSchema={[filterSchema[1]]}
-            pathname="/dashboard/jobs"
-            search=""
-          />
+          <FilterBar filter={null} filterSchema={[filterSchema[1]]} pathname="/dashboard/jobs" search="" />
         </MemoryRouter>
       )
 
@@ -1083,12 +1010,7 @@ describe("FilterBar keyboard navigation", () => {
     it("highlights the last (bottommost) item on ArrowUp from the input", () => {
       render(
         <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-          <FilterBar
-            filter={null}
-            filterSchema={filterSchema}
-            pathname="/dashboard/jobs"
-            search=""
-          />
+          <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         </MemoryRouter>
       )
 
@@ -1134,12 +1056,7 @@ describe("FilterBar keyboard navigation", () => {
     it("resets the highlight when the query text changes", () => {
       render(
         <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-          <FilterBar
-            filter={null}
-            filterSchema={filterSchema}
-            pathname="/dashboard/jobs"
-            search=""
-          />
+          <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         </MemoryRouter>
       )
 
@@ -1157,12 +1074,7 @@ describe("FilterBar keyboard navigation", () => {
     it("no-ops on arrow keys when the filtered list is empty", () => {
       render(
         <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-          <FilterBar
-            filter={null}
-            filterSchema={filterSchema}
-            pathname="/dashboard/jobs"
-            search=""
-          />
+          <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
         </MemoryRouter>
       )
 
@@ -1221,7 +1133,11 @@ describe("FilterBar keyboard navigation", () => {
 
     it("highlights the last (bottommost) item on ArrowUp from the input", async () => {
       mockFkOptionsFetch({
-        a: [{ value: 1, label: "alpha" }, { value: 2, label: "bravo" }, { value: 3, label: "gamma" }]
+        a: [
+          { value: 1, label: "alpha" },
+          { value: 2, label: "bravo" },
+          { value: 3, label: "gamma" }
+        ]
       })
       const searchInput = renderTypeahead()
 
@@ -1286,12 +1202,7 @@ describe("FilterBar keyboard navigation", () => {
     function renderMulti() {
       render(
         <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-          <FilterBar
-            filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }}
-            filterSchema={filterSchema}
-            pathname="/dashboard/jobs"
-            search=""
-          />
+          <FilterBar filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
           <LocationProbe />
         </MemoryRouter>
       )
@@ -1364,12 +1275,7 @@ describe("FilterBar keyboard navigation", () => {
 
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={null}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1391,12 +1297,7 @@ describe("FilterBar German locale", () => {
 
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is", value: "open" }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is", value: "open" }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1408,12 +1309,7 @@ describe("FilterBar German locale", () => {
 
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={{ and: [{ field: "state", op: "is_none_of", value: [] }] }} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 
@@ -1457,12 +1353,7 @@ describe("FilterBar German locale", () => {
 
     render(
       <MemoryRouter initialEntries={["/dashboard/jobs"]}>
-        <FilterBar
-          filter={null}
-          filterSchema={filterSchema}
-          pathname="/dashboard/jobs"
-          search=""
-        />
+        <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
       </MemoryRouter>
     )
 

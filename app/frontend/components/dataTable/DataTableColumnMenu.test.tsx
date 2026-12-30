@@ -11,7 +11,7 @@ const OWNER: DataTableColumnDef<Row> = { key: "owner", label: "Owner", renderCel
 const UPDATED: DataTableColumnDef<Row> = { key: "updated_at", label: "Updated", renderCell: () => null }
 const ACTIONS: DataTableColumnDef<Row> = { key: "actions", label: "Actions", pin: "end", renderCell: () => null, required: true }
 
-const COLUMNS = [ SELECT, STATE, OWNER, UPDATED, ACTIONS ]
+const COLUMNS = [SELECT, STATE, OWNER, UPDATED, ACTIONS]
 
 function renderMenu(onChange = vi.fn(), overrides: Partial<Parameters<typeof DataTableColumnMenu>[0]> = {}) {
   render(
@@ -22,7 +22,7 @@ function renderMenu(onChange = vi.fn(), overrides: Partial<Parameters<typeof Dat
       moveDownLabel={(label) => `Move ${label} down`}
       moveUpLabel={(label) => `Move ${label} up`}
       onChange={onChange}
-      order={[ "state", "owner" ]}
+      order={["state", "owner"]}
       triggerAriaLabel="Columns"
       upLabel="Up"
       visibleLabel="Visible columns"
@@ -50,7 +50,7 @@ describe("DataTableColumnMenu", () => {
   })
 
   it("lists checked columns first in preference order, then unchecked columns", () => {
-    renderMenu(vi.fn(), { order: [ "owner", "state" ] })
+    renderMenu(vi.fn(), { order: ["owner", "state"] })
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
@@ -69,7 +69,7 @@ describe("DataTableColumnMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByLabelText("Updated"))
 
-    expect(onChange).toHaveBeenCalledWith([ "state", "owner", "updated_at" ])
+    expect(onChange).toHaveBeenCalledWith(["state", "owner", "updated_at"])
   })
 
   it("calls onChange with the column removed when unchecking a checked column", () => {
@@ -78,7 +78,7 @@ describe("DataTableColumnMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByLabelText("State"))
 
-    expect(onChange).toHaveBeenCalledWith([ "owner" ])
+    expect(onChange).toHaveBeenCalledWith(["owner"])
   })
 
   it("moves a checked column up via the keyboard-accessible button", () => {
@@ -87,7 +87,7 @@ describe("DataTableColumnMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     fireEvent.click(screen.getByLabelText("Move Owner up"))
 
-    expect(onChange).toHaveBeenCalledWith([ "owner", "state" ])
+    expect(onChange).toHaveBeenCalledWith(["owner", "state"])
   })
 
   it("disables move controls for unchecked columns", () => {
@@ -109,7 +109,7 @@ describe("DataTableColumnMenu", () => {
   })
 
   it("reorders live while dragging a checked row over another checked row, and commits once on drop", () => {
-    const onChange = renderMenu(vi.fn(), { order: [ "state", "owner" ] })
+    const onChange = renderMenu(vi.fn(), { order: ["state", "owner"] })
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
     const stateRow = screen.getByLabelText("State").closest("[draggable]")!
@@ -126,7 +126,7 @@ describe("DataTableColumnMenu", () => {
 
     fireEvent.drop(ownerRow, { dataTransfer: transfer })
     expect(onChange).toHaveBeenCalledTimes(1)
-    expect(onChange).toHaveBeenCalledWith([ "owner", "state" ])
+    expect(onChange).toHaveBeenCalledWith(["owner", "state"])
   })
 
   it("does not attach drag handlers to unchecked rows", () => {

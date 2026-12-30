@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import { SyrusTour } from "./SyrusTour"
 
 vi.mock("react-joyride", () => ({
-  Joyride: ({ styles }: { styles: { buttonPrimary: React.CSSProperties } }) => (
-    <button style={styles.buttonPrimary}>Next</button>
-  )
+  Joyride: ({ styles }: { styles: { buttonPrimary: React.CSSProperties } }) => <button style={styles.buttonPrimary}>Next</button>
 }))
 
 describe("SyrusTour", () => {

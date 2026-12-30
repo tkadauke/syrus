@@ -2989,10 +2989,12 @@ describe("performance markers", () => {
 
     flushPerformanceMarkerQueue()
     for (const file of files) {
-      expect(events).toContainEqual(expect.objectContaining({
-        name: "diff_review.parse_diff",
-        metadata: expect.objectContaining({ path: file.path })
-      }))
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          name: "diff_review.parse_diff",
+          metadata: expect.objectContaining({ path: file.path })
+        })
+      )
     }
     expect(events.find(({ name }) => name === "diff_review.viewport_render")?.metadata).toMatchObject({ total_files: files.length })
     expect(events.find(({ name }) => name === "diff_review.comment_threads_render")?.metadata).toMatchObject({ thread_count: 1 })
