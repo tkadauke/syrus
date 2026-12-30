@@ -522,8 +522,81 @@ fails. If a token response is lost or unreadable and Syrus cannot know whether
 the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
-| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
+| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Incidents, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
 | Data and admin tools | Admin MySQL, DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+
+Enable **Incidents** to browse shared records in the sidebar or on a
+repository. Readers of any affected repository can open an `INC-42` reference
+and preview its title and level. The page lists only repositories the reader
+can access. L1–L3 describe impact, while L4 describes planned work such as a
+migration or drill. The reference and previous readable addresses survive
+renames. Disabling the plugin preserves these records.
+
+Choose **File incident** from Incidents or a repository’s Incidents tab.
+Record impact and any known historical times, or choose an L4 migration
+or exercise and specify its window, success criteria, abort conditions and
+rollback plan. The filing operator becomes a responder and defaults to lead.
+Preview the evidence, audience and similar active incidents before filing.
+For a duplicate, select the evidence to share with an active match, check
+its reader count and choose **Attach evidence**. This closes the request
+without creating another incident or adding a responder.
+
+Chat agents, coworkers and workflows can propose, revise, withdraw and
+check drafts within their repository scope. Review the editable chat card
+or open **Filing requests** in Incidents. Both show the same decision.
+Unattended proposals wait for an operator, even after the session ends.
+Open **Filing history** for completed requests or **Older requests** for the next page.
+History links attached evidence to the incident only if you can read that incident.
+A signed-in operator with read and write access to all proposed repositories
+can file once or dismiss with a reason. On the incident page, human responders
+can confirm resolution, review sign-off or reopening. Sharing history with
+another repository also requires write access there. Each decision records
+the actor and evidence. For coworker requests, the card shows both the
+coworker ID and the owner’s user ID. A changed audience or incident requires fresh
+confirmation. Agents and bearer tokens cannot approve requests.
+A request to reopen an incident invalidates earlier pending review sign-offs.
+Check the new impact evidence before requesting another sign-off.
+
+The incident page keeps the lead, current and peak level, impact, findings,
+hypotheses, evidence and next steps together. Responders use **Update response**
+to revise the summary and schedule the next update. Decisions retains earlier
+versions and the reason for each change.
+
+Readers of any affected repository can see response updates and evidence.
+Syrus masks recognized credentials in response text, including token assignments
+and passwords in URLs. Remove sensitive details before sharing logs or links.
+
+Use **Mark mitigated** when an intervention reduces impact and **Return to Active**
+if it returns. You can request resolution from either state. Give the end time,
+verification and remaining risks. New impact invalidates pending resolution.
+Any current human responder can confirm on the incident or in an expanded chat
+card. Passing checks alone never resolve an incident. Reopening also needs human
+approval and starts a separate impact interval. Leave an unknown start blank.
+Earlier resolutions, signed reviews and peak severity remain in the history.
+
+L4 plans stay Scheduled until a responder starts them. Request completion with
+the outcome and verification for a human responder to confirm. File an actual
+outage separately so its impact times stay independent of the planned window.
+
+Choose **Subscribe** on an incident to see recent lead handovers, decision
+requests and outcomes under **Subscription updates** on the Incidents page.
+Unsubscribing or losing access removes those updates. Choose **Join as responder**
+to volunteer. Neither grants repository access. Responders can hand over
+the lead to another responder, including a coworker, with a recorded
+reason. A human must accept their own role. Keep at least one human
+responder with access. Coworkers need the separate **Participate in
+incidents** grant to join through chat. Workflow reviewers can inspect
+the response team but cannot change it. Agents need write access to an
+affected repository in scope to change participation and to the specific
+repository they request to add or remove.
+
+Under **Manage lead and repositories**, preview the reader counts before
+requesting a new repository. New readers can see earlier comments, reviews
+and uploads. A human responder with write access to that repository must
+confirm in **Decisions** or on the expanded chat card. Check the linked
+incident and its history before approving. If the audience changes, preview it again.
+Removing a repository immediately cuts off readers who relied on that
+link alone. The last repository cannot be removed.
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`

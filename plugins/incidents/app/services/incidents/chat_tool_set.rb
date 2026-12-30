@@ -1,0 +1,169 @@
+module Incidents
+  class ChatToolSet
+    include Syrus::Host::ChatMcpToolSet
+
+    FIELDS = (DecisionPolicy::Filing::DETAILS + %w[title impact objective level]).index_with { { type: "string" } }.merge(
+      "repository_ids" => { type: "array", items: { type: "integer" }, minItems: 1 },
+      "lead_user_id" => { type: "integer" }
+    ).freeze
+    INPUT = {
+      proposal: { type: "object", properties: FIELDS, required: %w[title level repository_ids], additionalProperties: false },
+      evidence: { type: "string" }, rationale: { type: "string" }, idempotency_key: { type: "string" }
+    }.freeze
+    PREVIEW = { preview_only: { type: "boolean", description: "Check for similar active incidents without creating a request." } }.freeze
+    ID = { proposal_id: { type: "integer" } }.freeze
+    PARTICIPANTS = "manage_incident_participants"
+    RESPONSE = {
+      "update_incident" => Participation::UPDATES + %w[status],
+      "request_incident_decision" => Participation::REQUESTS
+    }.freeze
+    RESPONSE_FIELDS = (DecisionPolicy::Update::FIELDS + %w[level impact intervention outcome verification risks started_at impact_ended_at])
+      .index_with { { type: "string" } }.freeze
+    PARTICIPANT_FIELDS = {
+      incident: { type: "string" }, operation: { type: "string", enum: Participation::OPERATIONS.keys + %w[status preview request_expansion] },
+      revision: { type: "string" }, evidence: { type: "string" }, idempotency_key: { type: "string" },
+      target: { type: "string" }, handover_id: { type: "integer" }, repository_id: { type: "integer" }, reason: { type: "string" }
+    }.freeze
+    OPERATIONS = {
+      "propose_incident" => [ :propose, INPUT.merge(PREVIEW), "First check matches with preview_only=true. Omit it to request human filing for attached repositories. Reuse the key on retries. Supply L1–L3 impact or L4 objective, migration/exercise template, RFC3339 window_start/window_end, abort_conditions, rollback_plan and success_criteria. Review similar active matches." ],
+      "revise_incident_proposal" => [ :revise, INPUT.merge(ID), "Replace your pending proposal with a complete new draft and a new retry key." ],
+      "withdraw_incident_proposal" => [ :withdraw, ID, "Withdraw your pending incident proposal without filing." ],
+      "incident_proposal_status" => [ :status, ID, "Read the shared decision for your incident proposal." ]
+    }.freeze
+
+    def self.available_for?(chat_session, tier:)
+      Incidents.enabled? && chat_session.present? && tier.to_sym == :deferred
+    end
+
+    def self.coworker_grants
+      [ grant(ProposalAgent::GRANT, "Propose incidents", "Submit incident drafts for human review.", OPERATIONS.keys),
+        grant(Participation::GRANT, "Participate in incidents", "Join as a coworker and manage incident response.", [ PARTICIPANTS, *RESPONSE.keys ]) ]
+    end
+
+    def self.grant(name, label, description, tools)
+      labels = {}
+      { name: name, label: label, description: description,
+        tools: tools, default_policy: "confirm", maximum_policy: "auto",
+        scope_options_callback: ->(user:) {
+          labels = Policy.new(user).repositories.order(:owner, :name).to_h { |repo| [ [ repo.id ], repo.slug ] }
+          labels.keys
+        },
+        # Stored scopes survive revocation. Only owner-scoped options can supply names.
+        scope_label_callback: ->(value) {
+          Array(value).map { |id| labels.fetch([ id ], "—") }.join(", ")
+        },
+        valid_scope_callback: ->(value, user:) {
+          ids = Array(value).map { |id| Integer(id, exception: false) }
+          ids.present? && ids.all? && Policy.new(user).repositories.where(id: ids).count == ids.size
+        } }
+    end
+
+    def self.tool_definitions(tier:)
+      participant_tool = {
+        name: PARTICIPANTS, capability: Participation::GRANT, coworker_safe: true,
+        description: "Use status for responders and lead. Changes require write access to an affected repository and any repository being added or removed. Only coworkers can join or leave through tools. Subscribe/unsubscribe for your user. Responders can handover with target key, latest handover_id (0 initially) and reason, or remove_repository with repository_id and reason. Use preview with repository_id then request_expansion with that repository_id, revision, reason, evidence and idempotency_key for human approval. New readers see prior comments, reviews and uploads.",
+        input_schema: { type: "object", properties: PARTICIPANT_FIELDS, required: %w[incident operation], additionalProperties: false },
+        capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{PARTICIPANTS}@v1")
+      }
+      response_tools = RESPONSE.map do |name, operations|
+        fields = INPUT.merge(incident: { type: "string" }, revision: { type: "string" },
+          operation: { type: "string", enum: operations },
+          proposal: { type: "object", properties: RESPONSE_FIELDS, additionalProperties: false })
+        { name: name, capability: Participation::GRANT, coworker_safe: true,
+          description: "First use update_incident status with just incident and operation. Writes need a responder, writable affected repository, current revision, rationale, source evidence, retry idempotency_key and proposal. Update patches summary, hypotheses, next_action, next_update (RFC3339), impact or L1-L3 level. Mitigate/reactivate require intervention and remaining impact. Activate a scheduled plan with {}. Request human approval only for resolve (verification, risks, impact_ended_at RFC3339), reopen (impact, optional started_at RFC3339) or complete (L4 outcome, verification).",
+          input_schema: { type: "object", properties: fields, required: %w[incident operation], additionalProperties: false },
+          capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
+      end
+      [ participant_tool, *response_tools ] + OPERATIONS.map do |name, (_, fields, description)|
+        { name: name, description: description, capability: ProposalAgent::GRANT, coworker_safe: true,
+          input_schema: { type: "object", properties: fields, required: (fields.keys - PREVIEW.keys).map(&:to_s), additionalProperties: false },
+          capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
+      end
+    end
+
+    def handle(name, params, server_context)
+      context = Syrus::Host::ToolContext.from_server_context(server_context)
+      if (operations = RESPONSE[name.to_s])
+        agent = ProposalAgent.new(context, grant_name: Participation::GRANT)
+        args = params.to_h.deep_symbolize_keys
+        team = Participation.new(args.delete(:incident), agent: agent)
+        raise Decisions::Invalid unless operations.include?(args[:operation])
+        return Syrus::Host::McpTools.success(team.response_status) if args == { operation: "status" }
+        raise Decisions::Invalid unless args.keys.sort == %i[evidence idempotency_key operation proposal rationale revision]
+
+        return Syrus::Host::McpTools.success(team.response!(**args))
+      end
+      if name.to_s == PARTICIPANTS
+        agent = ProposalAgent.new(context, grant_name: Participation::GRANT)
+        args = params.to_h.deep_symbolize_keys
+        team = Participation.new(args.delete(:incident), agent: agent)
+        operation = args.delete(:operation)
+        return Syrus::Host::McpTools.success(team.roster) if operation == "status" && args.empty?
+        return Syrus::Host::McpTools.success(team.preview(**args)) if operation == "preview" && args.keys == [ :repository_id ]
+
+        if operation == "request_expansion"
+          raise Decisions::Invalid unless args.keys.sort == %i[evidence idempotency_key reason repository_id revision]
+
+          return Syrus::Host::McpTools.success(team.request_expansion!(**args))
+        end
+
+        return Syrus::Host::McpTools.success(team.change!(operation, **args))
+      end
+
+      agent = ProposalAgent.new(context)
+      operation, fields = OPERATIONS.fetch(name.to_s)
+      args = params.to_h.deep_symbolize_keys
+      raise Decisions::Invalid unless (args.keys - fields.keys).empty? && (fields.keys - PREVIEW.keys - args.keys).empty?
+      if args.key?(:preview_only)
+        preview = args.delete(:preview_only)
+        raise Decisions::Invalid unless [ true, false ].include?(preview)
+        return preview_matches(agent, args.fetch(:proposal)) if preview
+      end
+
+      DecisionRequest.transaction do
+        row = send(operation, agent, **args)
+        current = row.filed_revision(agent.user, scope: agent.ids)
+        payload = { proposal_id: row.id, status: current.decision&.outcome || "pending",
+                    incident_id: current.decision&.result_incident_id }
+        payload[:matches] = Filing.matches(agent.user, row.policy.repository_ids, row.proposal["title"]) unless row.decision
+        Syrus::Host::McpTools.success(payload)
+      end
+    rescue Decisions::Forbidden, Decisions::Invalid, ActiveRecord::RecordNotFound, ActiveRecord::RecordInvalid, KeyError
+      Syrus::Host::McpTools.invalid(I18n.t("incidents.invalid"))
+    rescue Decisions::Conflict
+      Syrus::Host::McpTools.invalid(I18n.t("incidents.conflict"))
+    end
+
+    private
+
+    def preview_matches(agent, attributes)
+      raise Decisions::Invalid unless attributes.is_a?(Hash)
+
+      policy = DecisionPolicy::Filing.new(nil, attributes.stringify_keys)
+      policy.validate_shape!
+      agent.authorize!(policy)
+      policy.validate!
+      Syrus::Host::McpTools.success(matches: Filing.matches(agent.user, policy.repository_ids, policy.proposal.fetch("title")))
+    end
+
+    def propose(agent, idempotency_key:, proposal:, rationale:, evidence:, replaces: nil)
+      raise Decisions::Invalid unless idempotency_key.is_a?(String) && idempotency_key.present?
+
+      key = Digest::SHA256.hexdigest([ agent.actor, idempotency_key ].to_json)
+      Decisions.propose!(agent: agent, action: "file", proposal: proposal, rationale: rationale,
+        evidence: evidence, idempotency_key: key, replaces: replaces)
+    end
+
+    def revise(agent, proposal_id:, **args)
+      propose(agent, **args, replaces: agent.find!(proposal_id))
+    end
+
+    def withdraw(agent, proposal_id:)
+      agent.withdraw!(agent.find!(proposal_id))
+    end
+
+    def status(agent, proposal_id:)
+      agent.find!(proposal_id)
+    end
+  end
+end

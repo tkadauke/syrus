@@ -1470,11 +1470,13 @@ Supported members:
 
 Since: `0.1.16`
 
-Exposes the request-local authenticated user; assignment and other current attributes are not promised. Only the listed members are supported.
+Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). interactive_user returns a user only for a live browser session without an API identity. Only the listed members are supported.
 
 Supported members:
 
 - `api_user`
+- `delegated_repository_ids`
+- `interactive_user`
 - `user`
 
 ### `Syrus::Host::DataCleanup`
@@ -5237,6 +5239,9 @@ Exposes immutable authorization and request scope to tool handlers; construction
 
 Supported members:
 
+- `agent_actor`
+- `allowed_repository_ids`
+- `capability_scopes`
 - `chat?`
 - `chat_session`
 - `from_run`

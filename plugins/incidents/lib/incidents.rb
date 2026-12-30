@@ -1,0 +1,49 @@
+module Incidents
+  extend Syrus::Host::PluginApi
+
+  syrus_plugin "incidents" do
+    experimental false
+    requires_syrus nil
+    display_name "Incidents"
+    description "Review shared incidents, filing requests and human decisions across affected repositories."
+    long_description "Incidents gives each record a stable INC reference and a readable address. Readers of any affected repository can open the shared record. Disabling the plugin preserves records and their links."
+    homepage "https://github.com/tkadauke/syrus"
+    author "Thomas Kadauke"
+    icon_url "/plugin-icons/incidents.svg"
+    category "collaboration"
+    default_enabled false
+    disableable true
+    provides sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
+    slug_type prefix: "INC", display_label: "Incident", preview_available: true,
+              client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
+    toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
+    route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
+    route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
+    route :get, "/api/v1/app/incident_decisions/:id", to: "api/v1/app/incident_decisions#show"
+    route :post, "/api/v1/app/incident_decisions/preview", to: "api/v1/app/incident_decisions#preview"
+    route :post, "/api/v1/app/incident_decisions/preview_attachment", to: "api/v1/app/incident_decisions#preview_attachment"
+    route :post, "/api/v1/app/incident_decisions/attach", to: "api/v1/app/incident_decisions#attach"
+    route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
+    route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
+    route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
+    route :post, "/api/v1/app/incidents/:id/response", to: "api/v1/app/incident_decisions#respond"
+    route :get, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participants"
+    route :post, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participate"
+    route :get, "/api/v1/app/incidents", to: "api/v1/app/incidents#index"
+    route :get, "/api/v1/app/incidents/:id", to: "api/v1/app/incidents#show"
+    route :get, "/api/v1/app/incidents/:id/preview", to: "api/v1/app/incidents#preview"
+    route :get, "/api/v1/app/repositories/:repository_id/incidents", to: "api/v1/app/incidents#repository_index"
+    frontend routes: { "incidents/Incidents" => "app/frontend/routes/Incidents.tsx" },
+             repo_tabs: { "incidents/RepositoryIncidents" => "app/frontend/repo_tabs/RepositoryIncidents.tsx" },
+             slug_preview_cards: { "INC" => "app/frontend/slugPreviewCards/INC.IncidentPreviewCard.tsx" },
+             i18n: [ "app/frontend/i18n/locales/*/incidents.json" ]
+
+    always do |scope|
+      scope.effect("incident repositories") do
+        Syrus::Host::DataCleanup.register("Repository", "incidents.repository_links") do |repository|
+          Incidents::IncidentRepository.retire!(repository)
+        end
+      end
+    end
+  end
+end

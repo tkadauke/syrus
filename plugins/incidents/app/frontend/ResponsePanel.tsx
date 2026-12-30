@@ -1,0 +1,170 @@
+import { useState, type FormEvent } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { postJson } from "@app/api/client"
+import { Button } from "@app/components/Button"
+import { Card } from "@app/components/Card"
+import { Input } from "@app/components/Input"
+import { Select } from "@app/components/Select"
+import { Textarea } from "@app/components/Textarea"
+import { useT } from "@app/hooks/useT"
+import { localTime } from "./Filing"
+
+export type LiveResponse = {
+  state: string
+  peak_level: string
+  fields: Record<string, string>
+  intervals: { started_at?: string; impact_ended_at?: string }[]
+  revision: string
+  version: number
+  responding: boolean
+  readers: number
+  lead_user_id?: number
+  lead_coworker_id?: number
+}
+type RecordInfo = { display_id: string; level: string; planned: boolean; impact: string | null }
+
+const summary = ["summary", "hypotheses", "next_action", "next_update"]
+const forms: Record<string, string[]> = {
+  update: summary,
+  activate: [],
+  mitigate: ["intervention", "impact"],
+  reactivate: ["intervention", "impact"],
+  resolve: ["impact_ended_at", "verification", "risks"],
+  reopen: ["impact", "started_at"],
+  complete: ["outcome", "verification"]
+}
+const actions: Record<string, string[]> = {
+  scheduled: ["update", "activate"],
+  active: ["update", "mitigate", "resolve"],
+  mitigated: ["update", "reactivate", "resolve"],
+  resolved: ["reopen"],
+  reviewed: ["reopen"]
+}
+const times = ["next_update", "impact_ended_at", "started_at"]
+
+export function ResponsePanel({ record, live }: { record: RecordInfo; live: LiveResponse }) {
+  const { t } = useT("incidents")
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<{ operation: string; revision: string; key: string }>()
+  const operations = record.planned && live.state === "active" ? ["update", "complete"] : (actions[live.state] ?? [])
+  const operation = draft?.operation ?? ""
+  const fields = operation === "update" && !record.planned ? [...summary, "impact", "level"] : (forms[operation] ?? [])
+  const approval = ["resolve", "reopen", "complete"].includes(operation)
+  const change = useMutation({
+    mutationFn: (body: object) => postJson("/api/v1/app/incidents/" + record.display_id + "/response", body),
+    onSuccess: () => setDraft(undefined),
+    onSettled: () => Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
+  })
+  const defaults: Record<string, string> = { ...live.fields, impact: record.impact ?? "", level: record.level }
+  function inputValue(name: string) {
+    if (operation !== "update" || !fields.includes(name)) return ""
+    const value = defaults[name] ?? ""
+    return times.includes(name) ? localTime(value).replace(/:00$/, "") : value.replace(/\r\n?/g, "\n")
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!draft || draft.revision !== live.revision) return
+    const data = new FormData(event.currentTarget)
+    const proposal: Record<string, string> = {}
+    for (const name of fields) {
+      const raw = String(data.get(name) ?? "")
+      if (operation === "update" && raw === inputValue(name)) continue
+      const value = raw.trim()
+      if (!value && name === "started_at") continue
+      proposal[name] = times.includes(name) && value ? new Date(value).toISOString() : value
+    }
+    change.mutate({
+      operation,
+      proposal,
+      revision: draft.revision,
+      idempotency_key: draft.key,
+      evidence: data.get("evidence"),
+      rationale: data.get("rationale")
+    })
+  }
+  const format = (time?: string) => (time && Number.isFinite(Date.parse(time)) ? new Date(time).toLocaleString() : t("unknownTime"))
+  return (
+    <Card>
+      <div className="flex flex-wrap justify-between gap-2">
+        <h2 className="font-semibold">
+          {t(live.state)} · {t("peak", { level: live.peak_level })}
+        </h2>
+        <p>
+          {t("lead")} ·{" "}
+          {live.lead_coworker_id ? t("coworker", { user: live.lead_coworker_id }) : live.lead_user_id ? t("human", { user: live.lead_user_id }) : "—"}
+        </p>
+      </div>
+      <p className="mt-2 text-sm text-text-secondary">{t("responseVersion", { version: live.version })}</p>
+      <dl className="my-4 grid gap-3 sm:grid-cols-2">
+        {[...summary, "evidence", ...["intervention", "outcome", "verification", "risks"].filter((key) => live.fields[key])].map((key) => (
+          <div key={key} className="min-w-0">
+            <dt className="text-sm font-medium text-text-secondary">{t("fields." + key)}</dt>
+            <dd className="whitespace-pre-wrap">{key === "next_update" ? format(live.fields[key]) : live.fields[key] || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      {!!live.intervals.length && (
+        <div className="mb-4 text-sm">
+          <h3 className="font-medium">{t("intervals")}</h3>
+          {live.intervals.map((interval, i) => (
+            <p key={i}>
+              {format(interval.started_at)} – {interval.impact_ended_at ? format(interval.impact_ended_at) : t("ongoing")}
+            </p>
+          ))}
+        </div>
+      )}
+      {live.responding && !draft && (
+        <div className="flex flex-wrap gap-2">
+          {operations.map((action) => (
+            <Button
+              key={action}
+              variant="secondary"
+              onClick={() => {
+                change.reset()
+                setDraft({ operation: action, revision: live.revision, key: crypto.randomUUID() })
+              }}
+            >
+              {t(action)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {draft && (
+        <form onSubmit={submit} className="space-y-3">
+          <h3 className="font-semibold">{t(operation)}</h3>
+          <p className="text-sm">{t("shareEvidence", { count: live.readers })}</p>
+          {fields.some((name) => times.includes(name)) && <p className="text-sm">{t("responseTimes")}</p>}
+          <fieldset disabled={change.isPending || draft.revision !== live.revision || !live.responding} className="min-w-0 space-y-2">
+            {[...fields, "rationale", "evidence"].map((name) => {
+              const value = inputValue(name)
+              return (
+                <label className="block" key={name}>
+                  {t("fields." + name)}
+                  {name === "level" ? (
+                    <Select name={name} defaultValue={value}>
+                      {["L1", "L2", "L3"].map((level) => (
+                        <option key={level} value={level}>
+                          {level} · {t(level)}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : times.includes(name) ? (
+                    <Input name={name} type="datetime-local" step="1" required={name === "impact_ended_at"} defaultValue={value} />
+                  ) : (
+                    <Textarea name={name} rows={2} required={!summary.includes(name)} defaultValue={value} />
+                  )}
+                </label>
+              )
+            })}
+            <Button type="submit">{t(approval ? "request" : "saveResponse")}</Button>
+          </fieldset>
+          <Button variant="secondary" disabled={change.isPending} onClick={() => setDraft(undefined)}>
+            {t("cancel")}
+          </Button>
+          {(change.isError || draft.revision !== live.revision || !live.responding) && <p role="alert">{t("responseFailed")}</p>}
+        </form>
+      )}
+    </Card>
+  )
+}

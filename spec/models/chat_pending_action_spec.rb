@@ -28,6 +28,15 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(job.reload).to be_open
   end
 
+  it "keeps confirmation bound to the original chat user even for a repository peer" do
+    peer = Factories.user
+    RepositoryMembership.create!(user: peer, repository: repository, role: "write")
+    action = chat_session.pending_actions.create!(action: "pause_landing_queue", payload: {})
+
+    expect { action.enqueue_confirmation!(user: peer) }.to raise_error(ActiveRecord::RecordNotFound)
+    expect(action.reload).to be_pending
+  end
+
   it "does not let another user reject a pending action" do
     action = chat_session.pending_actions.create!(
       action: "pause_landing_queue",
