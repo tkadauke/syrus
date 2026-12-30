@@ -8,6 +8,13 @@ RSpec.describe AutoRetryJob do
   let(:step) { workflow.first_step }
   let(:run) { step.runs.first }
 
+  it "retires an already queued retry of a failed break-glass run without launching work" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update_columns(trigger_kind: "break_glass_repair")
+    expect { described_class.perform_now(attempt.id) }.not_to change(Workflow, :count)
+    expect(attempt.reload).to have_attributes(skipped_reason_code: "fresh_confirmation_required", performed_at: nil)
+  end
+
   it "defers a pending retry before stale evaluation while a repair owns the Job" do
     attempt = failed_attempt!(retry_kind: "failed_step")
     allow(BreakGlass::Fence).to receive(:synchronize).and_wrap_original do |original, ids, **options, &block|

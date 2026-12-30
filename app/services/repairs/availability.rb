@@ -198,11 +198,34 @@ module Repairs
       keys
     end
 
-    # These operations have payload-specific executor preconditions. Their
-    # availability entry deliberately remains broad so a missing/stale id is
-    # reported by the command that owns that distinction.
+    # Reconciliation checks its payload-specific preconditions at execution.
     def reconcile = available(:reconcile)
-    def break_glass = available(:break_glass)
+
+    # Drop spent rungs and skip infeasible repairs. A pending retry still
+    # owns the failure, even when its charge has advanced the cursor.
+    def break_glass
+      return hidden(:break_glass, :terminal_job) if job.closed?
+      return disabled(:break_glass, :active_work_lock) if WorkUnits::Ownership.active_for_job_kind?(job, Workflows::BreakGlassRepair.trigger_kind)
+      return available(:break_glass) unless workflow&.failed?
+      return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
+
+      run = workflow.runs.where(state: "failed").reorder(id: :desc).first
+      code = WorkEngine::RelaunchCircuit.problem(run) || workflow.problem_code
+      return available(:break_glass) if code.blank?
+
+      ladder = RepairLadder.scenario(code)
+      key = { job_id: job.id, agent_provider: run&.agent_provider.presence || workflow.agent_provider }
+      canonical = RepairLadderCursor.canonical_code(**key, problem_code: code)
+      cursor = RepairLadderCursor.find_by(**key, problem_code: canonical)
+      used = [ cursor&.rung_index.to_i, WorkEngine::RelaunchCircuit.new(workflow, code).used ].max
+      remaining = ladder.rungs.drop(used).take_while { |rung| !rung.break_glass? }
+      if workflow.auto_retry_attempts.pending.exists? || remaining.any? { |rung| public_send(rung.operation).available? }
+        return disabled(:break_glass, :earlier_repair_available)
+      end
+
+      Entry.new(operation: "break_glass", status: "available", reason_code: "terminal_rung",
+        message: I18n.t("repairs.availability.terminal_rung", code:, used:, history: ladder.operations.join(" → ")))
+    end
 
     def recheck_external = variant_entry(:recheck_external)
     def switch_provider = variant_entry(:switch_provider)
