@@ -92,10 +92,15 @@ describe("GithubSource UntaggedIssuesBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     view.unmount()
 
-    renderBanner(makeUntaggedIssues({ total: widgets + gadgets, repositories: [
-      { id: 1, slug: "tkadauke/widgets", count: widgets, issues_path: "/repositories/1/plugin/issues" },
-      { id: 2, slug: "tkadauke/gadgets", count: gadgets, issues_path: "/repositories/2/plugin/issues" }
-    ] }))
+    renderBanner(
+      makeUntaggedIssues({
+        total: widgets + gadgets,
+        repositories: [
+          { id: 1, slug: "tkadauke/widgets", count: widgets, issues_path: "/repositories/1/plugin/issues" },
+          { id: 2, slug: "tkadauke/gadgets", count: gadgets, issues_path: "/repositories/2/plugin/issues" }
+        ]
+      })
+    )
 
     expect(screen.getByRole("status")).toBeInTheDocument()
   })
