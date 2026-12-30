@@ -165,10 +165,20 @@ RSpec.describe "Shared invariant readers", type: :request do
       expect(response.parsed_body.fetch("status")).not_to eq("ok")
       post url, params: { name: "Changed", connection_id: profile.id }, as: :json
       expect(response).to have_http_status(:not_found)
-      patch "/api/v1/app/admin/mysql_connections/#{profile.id}", params: { mysql_connection: { allow_writes: true } }, as: :json
-      expect(response.status).to be_in([ 403, 404 ])
       expect(target.reload.name).to eq(name)
       expect(target.rules).to be_empty
+
+      management_url = "/api/v1/app/admin/mysql_connections/#{profile.id}"
+      rename = { mysql_connection: { engine:, label: "Renamed reader" } }
+      patch management_url, params: rename, as: :json
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body.dig("error", "code")).to eq("forbidden")
+      expect(Syrus::Host::DatabaseProfiles.find(profile.id, context:).label).to eq(name)
+
+      sign_in_as(admin)
+      patch management_url, params: rename, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(Syrus::Host::DatabaseProfiles.find(profile.id, context:).label).to eq("Renamed reader")
       expect(ids).to eq([ 1, 4, 6, 8 ])
     end
 
