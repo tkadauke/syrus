@@ -9,7 +9,14 @@ import { AdminOperationalLogs } from "./AdminOperationalLogs"
 
 describe("AdminOperationalLogs", () => {
   it("renders filters, log rows, and paginates", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(logsPayload()))
+    const firstPage = logsPayload({
+      filter_schema: [
+        { field: "since", label: "Since", bucket: "text", operators: ["is"] },
+        { field: "revision_scope", label: "Revision", bucket: "enum", operators: ["is"] },
+        { field: "per_page", label: "Per page", bucket: "enum", operators: ["is"] }
+      ]
+    })
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(firstPage))
 
     renderRoute(<AdminOperationalLogs />)
 
@@ -34,7 +41,12 @@ describe("AdminOperationalLogs", () => {
     expect(beforeTable).toBeEnabled()
     expect(nextButtons.some((button) => button.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_PRECEDING)).toBe(true)
     fireEvent.click(beforeTable!)
-    await expectLogRequest(fetchSpy.mock.calls, "since=1h&revision_scope=current&per_page=50&page=2")
+    const requests = await expectLogRequest(fetchSpy.mock.calls, "since=1h&revision_scope=current&per_page=50&page=2")
+    for (const request of requests) {
+      if (request.path === "/api/v1/app/admin/operational_logs" && request.params.page === "2") {
+        expect(request.params, "Pagination should reuse the first page’s filter schema").not.toHaveProperty("include_filter_schema")
+      }
+    }
   })
 
   it("sorts log rows through the shared event table headers", async () => {
@@ -159,7 +171,7 @@ describe("AdminOperationalLogs", () => {
 
 async function expectLogRequest(calls: Parameters<typeof fetch>[], search: string) {
   const expected = Object.fromEntries(new URLSearchParams(search))
-  await waitFor(() => {
+  return waitFor(() => {
     const requests = calls.map(([path, options]) => {
       const url = new URL(String(path), window.location.origin)
       return { path: url.pathname, params: Object.fromEntries(url.searchParams), credentials: options?.credentials }
@@ -167,6 +179,7 @@ async function expectLogRequest(calls: Parameters<typeof fetch>[], search: strin
     expect(requests).toContainEqual({
       path: "/api/v1/app/admin/operational_logs", params: expect.objectContaining(expected), credentials: "same-origin"
     })
+    return requests
   })
 }
 
