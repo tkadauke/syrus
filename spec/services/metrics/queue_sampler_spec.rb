@@ -52,13 +52,9 @@ RSpec.describe Metrics::QueueSampler do
   # The registry is process-global: reset so one example's gauges cannot be read
   # as another's, and restore afterwards so later specs -- including the catalog
   # drift guard -- do not see a registry stripped to this one class's metrics.
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }

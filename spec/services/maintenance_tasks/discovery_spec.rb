@@ -20,6 +20,13 @@ RSpec.describe MaintenanceTasks::Discovery do
     allow(MaintenanceTasks::Registry).to receive(:all).and_return([ definition ])
   end
 
+  def create_task(trigger: "detector", **attributes)
+    defaults = definition.build_task_attributes(
+      trigger_kind: trigger, trigger_key: definition.key, task_key: "#{trigger}:#{definition.key}"
+    )
+    MaintenanceTask.create!(defaults.merge(attributes))
+  end
+
   it "creates a pending task when a definition reports work" do
     described_class.call
 
@@ -30,38 +37,14 @@ RSpec.describe MaintenanceTasks::Discovery do
   end
 
   it "does not create a duplicate detector task when a migration already seeded the one-off" do
-    MaintenanceTask.create!(
-      definition_key: "stub_backfill",
-      task_key: "migration:stub_backfill",
-      state: "dismissed",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Stub backfill",
-      summary: "A stub backfill for discovery specs.",
-      trigger_kind: "migration",
-      trigger_key: "stub_backfill",
-      required_role: "admin",
-      total_units: 5
-    )
+    create_task(trigger: "migration", state: "dismissed")
 
     expect { described_class.call }.not_to change(MaintenanceTask, :count)
   end
 
   it "does not rerun detectors for tasks already running or deliberately dismissed" do
     %w[running dismissed].each do |state|
-      task = MaintenanceTask.create!(
-        definition_key: "stub_backfill",
-        task_key: "detector:stub_backfill",
-        state: state,
-        recurrence: "one_off",
-        category: "backfill",
-        title: "Stub backfill",
-        summary: "A stub backfill for discovery specs.",
-        trigger_kind: "detector",
-        trigger_key: "stub_backfill",
-        required_role: "admin",
-        total_units: 5
-      )
+      task = create_task(state: state)
       expect(definition).not_to receive(:pending?)
 
       described_class.call
@@ -72,18 +55,8 @@ RSpec.describe MaintenanceTasks::Discovery do
   end
 
   it "revives a completed detector task when work appears again" do
-    task = MaintenanceTask.create!(
-      definition_key: "stub_backfill",
-      task_key: "detector:stub_backfill",
+    task = create_task(
       state: "succeeded",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Stub backfill",
-      summary: "A stub backfill for discovery specs.",
-      trigger_kind: "detector",
-      trigger_key: "stub_backfill",
-      required_role: "admin",
-      total_units: 5,
       completed_units: 5,
       finished_at: 1.hour.ago,
       checkpoint: { "done" => true }
@@ -102,88 +75,44 @@ RSpec.describe MaintenanceTasks::Discovery do
   end
 
   it "recovers when a racing discovery call already revived the task before our create (RecordInvalid)" do
-    task = MaintenanceTask.create!(
-      definition_key: "stub_backfill",
-      task_key: "detector:stub_backfill",
-      state: "succeeded",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Stub backfill",
-      summary: "A stub backfill for discovery specs.",
-      trigger_kind: "detector",
-      trigger_key: "stub_backfill",
-      required_role: "admin",
-      total_units: 5,
-      completed_units: 5,
-      finished_at: 1.hour.ago,
-      checkpoint: { "done" => true }
-    )
+    task = nil
+    # A competing detector finishes between this detector's lookup and insert.
+    allow(definition).to receive(:pending?).and_wrap_original do |pending|
+      task ||= create_task(state: "succeeded", completed_units: 5, finished_at: 1.hour.ago, checkpoint: { "done" => true })
+      pending.call
+    end
 
-    discovery = described_class.new
-    # Simulate the race: our snapshot of "no task yet" is stale by the time we insert,
-    # so MaintenanceTask.create! hits the task_key uniqueness *validation* (RecordInvalid),
-    # not just the DB's unique index (RecordNotUnique).
-    allow(discovery).to receive(:existing_task_for).and_return(nil)
-
-    expect { discovery.call }.not_to raise_error
-    expect { discovery.call }.not_to change(MaintenanceTask, :count)
+    described_class.call
+    expect { described_class.call }.not_to change(MaintenanceTask, :count)
 
     expect(task.reload).to have_attributes(state: "pending", completed_units: 0, finished_at: nil)
     expect(task.events.last.message).to eq("5 rows need backfill.")
   end
 
   it "recovers when create! races past validation and hits the DB unique index (RecordNotUnique)" do
-    MaintenanceTask.create!(
-      definition_key: "stub_backfill",
-      task_key: "detector:stub_backfill",
-      state: "pending",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Stub backfill",
-      summary: "A stub backfill for discovery specs.",
-      trigger_kind: "detector",
-      trigger_key: "stub_backfill",
-      required_role: "admin",
-      total_units: 5
-    )
+    # Simulate a competing insert winning at the database boundary.
+    allow(MaintenanceTask).to receive(:create!).and_wrap_original do |insert, attributes|
+      insert.call(attributes.merge(state: "succeeded", completed_units: 5))
+      raise ActiveRecord::RecordNotUnique
+    end
 
-    discovery = described_class.new
-    allow(discovery).to receive(:existing_task_for).and_return(nil)
-    allow(MaintenanceTask).to receive(:create!).and_raise(
-      ActiveRecord::RecordNotUnique.new("Duplicate entry for task_key")
-    )
-
-    expect { discovery.call }.not_to raise_error
-    expect { discovery.call }.not_to change(MaintenanceTask, :count)
+    described_class.call
+    task = MaintenanceTask.find_by!(task_key: "detector:stub_backfill")
+    expect(task).to have_attributes(state: "pending", completed_units: 0)
+    expect { described_class.call }.not_to change(MaintenanceTask, :count)
   end
 
   it "re-raises validation errors unrelated to a duplicate task_key" do
-    task = MaintenanceTask.new(definition_key: "stub_backfill", task_key: "detector:stub_backfill")
-    task.valid?
-    task.errors.clear
-    task.errors.add(:title, :blank)
-    invalid_error = ActiveRecord::RecordInvalid.new(task)
+    allow(definition).to receive(:title).and_return(nil)
 
-    discovery = described_class.new
-    allow(discovery).to receive(:existing_task_for).and_return(nil)
-    allow(MaintenanceTask).to receive(:create!).and_raise(invalid_error)
-
-    expect { discovery.call }.to raise_error(ActiveRecord::RecordInvalid)
+    expect { described_class.call }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+      expect(error.record.errors.of_kind?(:title, :blank)).to be(true)
+    end
   end
 
   it "marks inactive pending tasks not needed when the definition no longer has work" do
-    task = MaintenanceTask.create!(
-      definition_key: "stub_backfill",
-      task_key: "detector:stub_backfill",
+    task = create_task(
       state: "failed",
-      recurrence: "one_off",
-      category: "backfill",
-      title: "Stub backfill",
-      summary: "A stub backfill for discovery specs.",
-      trigger_kind: "detector",
-      trigger_key: "stub_backfill",
-      required_role: "admin",
-      total_units: 5,
       completed_units: 4,
       failed_units: 1,
       current_step_key: "repository",
@@ -267,7 +196,7 @@ RSpec.describe MaintenanceTasks::Discovery do
     ChatMessage.create!(chat_session: deleted_session, role: "user", content: { "text" => "excluded repair" })
     deleted_session.soft_delete_by!(user)
     ChatMessageSearchIndex.insert(active_message)
-    ChatMessageSearchIndex.send(:write_metadata, ChatMessageSearchIndex::CONTENT_VERSION_KEY, ChatMessageSearchIndex::CONTENT_VERSION)
+    ChatMessageSearchIndex.finish_content_version!
     search_definition = MaintenanceTasks::Definitions::SearchDatabaseRebuild.new
     allow(MaintenanceTasks::Registry).to receive(:all).and_return([ search_definition ])
     task = MaintenanceTask.create!(

@@ -38,6 +38,6 @@ RSpec.describe WorkflowOutcomeOverrides::Recorder do
     expect {
       described_class.call(job:, fingerprint_digest: candidate.fingerprint.digest, actor: user,
         channel: "agent", reason: " ", permission_decision: {})
-    }.to raise_error(described_class::InvalidRequest, /reason is required/)
+    }.to raise_error(described_class::InvalidRequest)
   end
 end

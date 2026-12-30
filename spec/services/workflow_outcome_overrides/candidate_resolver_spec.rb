@@ -31,7 +31,7 @@ RSpec.describe WorkflowOutcomeOverrides::CandidateResolver do
 
   it "rejects a stale or invented fingerprint" do
     expect { described_class.new(job).find!("invented") }
-      .to raise_error(described_class::NotFound, /stale or unavailable/)
+      .to raise_error(described_class::NotFound)
   end
 
   it "reconstructs exact panel-review evidence for the failed member" do

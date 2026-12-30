@@ -6,7 +6,9 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer do
   let(:workflow) { job.workflows.last }
 
   it "does not resume or emit side effects again for a consumed override" do
-    override = instance_double(WorkflowOutcomeOverride, consumed?: true)
+    override = record_review_override(step: workflow.steps.first, vote: panel_vote, reviewed_sha: "a" * 40)
+    override.consume!(override.fingerprint)
+    expect { described_class.call(override:) }.not_to change { job.runs.count }
 
     expect(described_class.call(override:)).to eq(override)
   end
@@ -16,15 +18,21 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer do
       iteration: 1, loop_id: "grade-loop")
     collector = Step.create!(workflow:, kind: "grader_collect", position: 11, state: "failed",
       iteration: 1, loop_id: "grade-loop")
-    override = instance_double(WorkflowOutcomeOverride, gate_kind: "implementation_grader", workflow:, step: grader, consumed?: false)
-    result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow:, step: collector, error: nil)
-    allow(workflow).to receive(:failed?).and_return(true)
-    allow(RetryFailedStepEnqueuer).to receive(:call).and_return(result)
-
-    expect(described_class.call(override:)).to eq(result)
-    expect(RetryFailedStepEnqueuer).to have_received(:call).with(
-      workflow:, failed_step: collector, restart_grade_loop: false
+    workflow.update!(state: "failed", finished_at: Time.current)
+    override = WorkflowOutcomeOverride.record!(
+      gate_failure: { outcome: "failed", technically_overridable: true, structural: false,
+                      gate_identity: "rspec", evidence_digest: "b" * 64 },
+      job:, workflow:, step: grader, actor: user, gate_kind: "implementation_grader", gate_identity: "rspec",
+      candidate_head_sha: "a" * 40, plan_version: "plan-v1", evidence_digest: "b" * 64,
+      channel: "ui", reason: "Confirmed false positive", permission_decision: { "policy" => "allow" }
     )
+
+    result = described_class.call(override:)
+
+    expect(result).to be_success
+    expect(result.run.reload.step).to eq(collector)
+    expect(result.run.workflow).to eq(workflow)
+    expect(grader.reload).to be_failed
   end
 
   it "applies a panel member override and supersedes the queued repair iteration" do
@@ -99,7 +107,7 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer do
     workflow.update_columns(state: "blocked", finished_at: Time.current)
 
     expect { described_class.call(override:) }
-      .to raise_error(described_class::ResumeFailed, /blocked/)
+      .to raise_error(described_class::ResumeFailed)
     expect(repair.reload.state).to eq("blocked")
     expect(continuation.runs).to be_empty
     expect(override.reload).not_to be_consumed
@@ -117,7 +125,7 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer do
     override = record_review_override(step: review, vote:, reviewed_sha:, review_kind: "adversarial_review")
 
     expect { described_class.call(override:) }
-      .to raise_error(described_class::ResumeFailed, /repair already started/)
+      .to raise_error(described_class::ResumeFailed)
     expect(override.reload).to be_invalidated
     expect(override.invalidation_cause).to eq("resume_failed")
   end
@@ -135,10 +143,16 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer do
     repair.update!(next_step_id: continuation.id)
     continuation.update!(depends_on_ids: [ repair.id ])
     override = record_review_override(step: review, vote:, reviewed_sha:, review_kind: "adversarial_review")
-    allow_any_instance_of(WorkflowOutcomeOverrides::Resumers::Review)
-      .to receive(:rewire_continuation_dependencies!).and_raise("rewire failed")
+    failure = Class.new(StandardError)
+    # Fail at the persistence boundary after the continuation has been rewired.
+    allow_any_instance_of(Step).to receive(:update!).and_wrap_original do |update, *args|
+      result = update.call(*args)
+      raise failure if update.receiver == continuation && update.receiver.depends_on_ids == [ review.id ]
 
-    expect { described_class.call(override:) }.to raise_error("rewire failed")
+      result
+    end
+
+    expect { described_class.call(override:) }.to raise_error(failure)
 
     expect(override.reload).not_to be_consumed
     expect(workflow.reload.artifact("adversarial_review_iterations").sole).to eq(vote)

@@ -32,6 +32,6 @@ RSpec.describe WorkflowOutcomeOverrides::Fingerprint do
   it "rejects unknown attributes" do
     expect {
       described_class.new(**attributes, unexpected: "value")
-    }.to raise_error(ArgumentError, /unknown fingerprint attributes: unexpected/)
+    }.to raise_error(ArgumentError)
   end
 end

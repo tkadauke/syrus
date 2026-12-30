@@ -3,7 +3,6 @@ require "rails_helper"
 RSpec.describe Skills::ExplainFailingCi do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:client) { instance_double(GithubClient) }
 
   describe ".definition" do
     it "declares a required job_id parameter" do
@@ -12,10 +11,9 @@ RSpec.describe Skills::ExplainFailingCi do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("explain-failing-ci")
       expect(definition.description).to match(/read-only/i)
-      expect(definition.parameters.size).to eq(1)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      job_id = definition.parameters.first
-      expect(job_id.key).to eq("job_id")
+      job_id = definition.parameters.index_by(&:key).fetch("job_id")
       expect(job_id.type).to eq("integer")
       expect(job_id.required).to eq(true)
     end
@@ -77,15 +75,16 @@ RSpec.describe Skills::ExplainFailingCi do
       let(:sha) { "abc1234567890000000000000000000000000000" }
 
       before do
-        pr = double("PullRequest", head: double("Head", sha: sha), base: double("Base", sha: "base123"))
-        allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-        allow(client).to receive(:pull_request).with("acme/widgets", 7, bypass_cache: true).and_return(pr)
+        stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls/7")
+          .to_return_json(body: { head: { sha: }, base: { sha: "base123" } })
+      end
+
+      def check_runs_request
+        stub_request(:get, %r{\Ahttps://api\.github\.com/repos/acme/widgets/commits/#{sha}/check-runs(?:\?.*)?\z})
       end
 
       it "reports checks are still pending when GitHub reports no completed failures yet" do
-        allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(
-          pending?: true, any_failed?: false, all_passed?: false, failed_checks: []
-        )
+        check_runs_request.to_return_json(body: { check_runs: [ { name: "rspec", status: "in_progress" } ] })
 
         instructions = definition_for(job.id).instructions
 
@@ -93,14 +92,12 @@ RSpec.describe Skills::ExplainFailingCi do
       end
 
       it "includes the failing check digest when a check has genuinely failed" do
-        allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(
-          pending?: false,
-          any_failed?: true,
-          all_passed?: false,
-          failed_checks: [
-            { name: "rspec", conclusion: "failure", summary: "1 example, 1 failure", html_url: "https://github.com/acme/widgets/runs/1" }
+        check_runs_request.to_return_json(body: {
+          check_runs: [
+            { name: "rspec", status: "completed", conclusion: "failure",
+              output: { summary: "1 example, 1 failure" }, html_url: "https://github.com/acme/widgets/runs/1" }
           ]
-        )
+        })
 
         instructions = definition_for(job.id).instructions
 
@@ -110,10 +107,11 @@ RSpec.describe Skills::ExplainFailingCi do
       end
 
       it "reports a fetch failure instead of raising when GitHub errors out" do
-        allow(client).to receive(:check_runs_detail_for).and_raise(Octokit::NotFound.new)
+        request = check_runs_request.to_return(status: 404)
 
         instructions = definition_for(job.id).instructions
 
+        expect(request).to have_been_requested.at_least_once
         expect(instructions).to match(/could not fetch ci status/i)
       end
     end

@@ -8,9 +8,10 @@ RSpec.describe Filters::BaseFilter do
       include Filters::BaseFilter
 
       def self.build_tree_from_url_params(params)
+        return { "and" => [ chip("published", "is_true", nil) ] } if params[:published]
         return nil unless params[:state].present?
 
-        { "and" => [ { "field" => "state", "op" => "is", "value" => params[:state] } ] }
+        { "and" => [ chip("state", "is", params[:state]) ] }
       end
 
       def initialize(tree, user: nil)
@@ -86,47 +87,44 @@ RSpec.describe Filters::BaseFilter do
   end
 
   describe ".capped_count" do
-    # Simulates SQL's LIMIT: .limit(n) narrows what a later .pluck(:id) returns,
-    # so the double behaves like a real scope instead of always plucking every id.
-    def scope_returning(ids)
-      scope = instance_double(ActiveRecord::Relation)
-      limited = ids
-      allow(scope).to receive(:reselect).with(:id).and_return(scope)
-      allow(scope).to receive(:limit) { |n| limited = ids.first(n); scope }
-      allow(scope).to receive(:pluck).with(:id) { limited }
-      scope
+    def matching_jobs(count)
+      Job.where(id: Array.new(count) { Factories.job_record.id })
+    end
+
+    def rows_read(scope, **options)
+      rows = []
+      track = lambda do |*, payload|
+        rows << payload[:row_count] if payload[:name] != "SCHEMA" && payload[:sql].match?(/\bFROM [`"]?jobs\b/i)
+      end
+      ActiveSupport::Notifications.subscribed(track, "sql.active_record") do
+        Filters::BaseFilter.capped_count(scope, **options)
+      end
+      rows.sum
     end
 
     it "stops scanning at limit + 1 rows regardless of true match count" do
-      scope = scope_returning([ 1, 2, 3, 4, 5 ])
-
-      Filters::BaseFilter.capped_count(scope, limit: 2)
-
-      expect(scope).to have_received(:limit).with(3)
+      expect(rows_read(matching_jobs(5), limit: 2)).to eq(3)
     end
 
     it "defaults the scan window to SmartFolder::COUNT_CAP + 1" do
-      scope = scope_returning([])
-
-      Filters::BaseFilter.capped_count(scope)
-
-      expect(scope).to have_received(:limit).with(SmartFolder::COUNT_CAP + 1)
+      stub_const("SmartFolder::COUNT_CAP", 3)
+      expect(rows_read(matching_jobs(6))).to eq(SmartFolder::COUNT_CAP + 1)
     end
 
     it "returns the exact count when it is below the limit" do
-      scope = scope_returning([ 1, 2 ])
+      scope = matching_jobs(2)
 
       expect(Filters::BaseFilter.capped_count(scope, limit: 5)).to eq(2)
     end
 
     it "clamps the result at the limit when the true count meets it" do
-      scope = scope_returning([ 1, 2 ])
+      scope = matching_jobs(2)
 
       expect(Filters::BaseFilter.capped_count(scope, limit: 2)).to eq(2)
     end
 
     it "clamps the result at the limit when the true count exceeds it" do
-      scope = scope_returning([ 1, 2, 3 ])
+      scope = matching_jobs(3)
 
       expect(Filters::BaseFilter.capped_count(scope, limit: 2)).to eq(2)
     end
@@ -139,25 +137,25 @@ RSpec.describe Filters::BaseFilter do
     end
   end
 
-  describe ".merge_and (private)" do
+  describe ".from_params with a smart folder and query" do
     it "combines two flat trees into a single AND node" do
       left  = { "and" => [ chip("state", "is", "open") ] }
       right = { "and" => [ chip("kind", "is", "issue") ] }
-      result = concrete_filter_class.send(:merge_and, left, right)
-      expect(result["and"].length).to eq(2)
+      result = concrete_filter_class.from_params({ q: Filters::QueryParam.encode(right) }, smart_folder: SmartFolder.new(filter: left)).to_h
+      expect(result.fetch("and")).to match_array(left.fetch("and") + right.fetch("and"))
     end
 
     it "flattens nested AND-of-AND into a single level" do
       left  = { "and" => [ chip("state", "is", "open"), chip("kind", "is", "issue") ] }
       right = { "and" => [ chip("repository_id", "is", "42") ] }
-      result = concrete_filter_class.send(:merge_and, left, right)
-      expect(result["and"].length).to eq(3)
+      result = concrete_filter_class.from_params({ q: Filters::QueryParam.encode(right) }, smart_folder: SmartFolder.new(filter: left)).to_h
+      expect(result.fetch("and")).to match_array(left.fetch("and") + right.fetch("and"))
     end
 
     it "wraps a non-AND left node in the children array" do
       left  = chip("state", "is", "open")
       right = { "and" => [ chip("kind", "is", "issue") ] }
-      result = concrete_filter_class.send(:merge_and, left, right)
+      result = concrete_filter_class.from_params({ q: Filters::QueryParam.encode(right) }, smart_folder: SmartFolder.new(filter: left)).to_h
       expect(result["and"]).to include(left, chip("kind", "is", "issue"))
     end
   end
@@ -199,14 +197,14 @@ RSpec.describe Filters::BaseFilter do
     end
   end
 
-  describe ".chip (private)" do
+  describe ".build_tree_from_url_params" do
     it "builds a chip hash with field, op, and value" do
-      result = concrete_filter_class.send(:chip, "state", "is", "open")
+      result = concrete_filter_class.build_tree_from_url_params(state: "open").fetch("and").sole
       expect(result).to eq({ "field" => "state", "op" => "is", "value" => "open" })
     end
 
     it "omits the value key when value is nil" do
-      result = concrete_filter_class.send(:chip, "published", "is_true", nil)
+      result = concrete_filter_class.build_tree_from_url_params(published: true).fetch("and").sole
       expect(result).to eq({ "field" => "published", "op" => "is_true" })
       expect(result).not_to have_key("value")
     end

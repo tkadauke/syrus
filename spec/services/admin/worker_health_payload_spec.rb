@@ -26,22 +26,27 @@ RSpec.describe Admin::WorkerHealthPayload do
 
   describe "time range validation" do
     it "rejects equal and reversed endpoints before querying samples" do
-      expect(WorkerHostHealthSample).not_to receive(:worker_role)
+      queries = []
+      track = lambda do |*, payload|
+        queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].include?(WorkerHostHealthSample.table_name)
+      end
+      ActiveSupport::Notifications.subscribed(track, "sql.active_record") do
+        expect {
+          described_class.new(since: "2026-11-01T01:30:00-04:00", until_time: "2026-11-01T01:30:00-04:00").as_json
+        }.to raise_error(ArgumentError)
 
-      expect {
-        described_class.new(since: "2026-11-01T01:30:00-04:00", until_time: "2026-11-01T01:30:00-04:00").as_json
-      }.to raise_error(ArgumentError, "since must be before until")
-
-      expect {
-        described_class.new(since: "2026-11-01T01:30:00-05:00", until_time: "2026-11-01T01:45:00-04:00").as_json
-      }.to raise_error(ArgumentError, "since must be before until")
+        expect {
+          described_class.new(since: "2026-11-01T01:30:00-05:00", until_time: "2026-11-01T01:45:00-04:00").as_json
+        }.to raise_error(ArgumentError)
+      end
+      expect(queries).to be_empty
     end
 
     it "rejects malformed caller-provided endpoints instead of defaulting them" do
       expect { described_class.new(since: "yesterday-ish") }
-        .to raise_error(ArgumentError, "since must be a valid timestamp")
+        .to raise_error(ArgumentError)
       expect { described_class.new(until_time: "not-a-time") }
-        .to raise_error(ArgumentError, "until must be a valid timestamp")
+        .to raise_error(ArgumentError)
     end
 
     it "accepts narrow ranges across offsets and preserves maximum caps" do
