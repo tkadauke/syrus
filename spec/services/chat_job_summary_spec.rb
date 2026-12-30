@@ -104,10 +104,30 @@ RSpec.describe ChatJobSummary do
     Workflow.create!(job: landing, trigger_kind: "auto_merge", state: "running", started_at: 2.minutes.ago)
     Workflow.create!(job: repair, trigger_kind: "ci_failure", state: "queued")
 
+    landing_row = summary[:jobs].find { |row| row[:id] == landing.id }
+    expect(landing_row).to include(group: "ready", step: "auto_merge", work_status: include(effective_state: "landing"))
     expect(summary[:active_count]).to eq(1)
     expect(summary[:jobs].index_by { |row| row[:id] }.fetch(active.id)[:group]).to eq("running")
-    expect(summary[:jobs].index_by { |row| row[:id] }.fetch(landing.id)[:group]).to eq("ready")
     expect(summary[:jobs].pluck(:id)).not_to include(repair.id)
+  end
+
+  it "ignores stale workflows and pending retries on closed Jobs while counting their Epic outcomes" do
+    epic = Factories.epic(user:, repository:)
+    ready = Factories.job_record(user:, repository:, epic:, state: "approved")
+    merged = Factories.job_record(user:, repository:, epic:, issue_number: 43, state: "running")
+    cancelled = Factories.job_record(user:, repository:, epic:, issue_number: 44, state: "failed")
+    [ ready, merged, cancelled ].each { |job| proposal_for(job) }
+    Workflow.create!(job: merged, trigger_kind: "initial", state: "running")
+    failed = Workflow.create!(job: cancelled, trigger_kind: "initial", state: "failed")
+    AutoRetryAttempt.create!(job: cancelled, workflow: failed, agent_provider: "codex", failure_classification: "transient",
+      retry_kind: "retry_workflow", attempt_number: 1, scheduled_at: 5.minutes.from_now)
+    merged.update_columns(state: "closed", closure_reason: "pr_merged")
+    cancelled.update_columns(state: "closed", closure_reason: "cancelled")
+
+    result = summary
+    expect(result).to include(active_count: 0, outcome: "ready")
+    expect(result[:jobs].pluck(:id)).to eq([ ready.id ])
+    expect(result.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "merged" => 1, "closed" => 1 })
   end
 
   it "keeps a terminal failure running while an automatic retry is pending" do
@@ -170,8 +190,21 @@ RSpec.describe ChatJobSummary do
 
     expect(summary.dig(:epics, epic.id)).to include(
       total: 7,
-      state_counts: { "running" => 1, "merged" => 2, "implemented" => 2, "approved" => 1 }
+      state_counts: { "running" => 1, "merged" => 2, "no_change_needed" => 2, "landing" => 1, "closed" => 1 }
     )
+  end
+
+  it "keeps exhausted retries distinct from unrecognized closures and excludes inaccessible work" do
+    epic = Factories.epic(user:, repository:)
+    active = Factories.job_record(user:, repository:, epic:, state: "approved")
+    proposal_for(active)
+    Factories.job_record(user:, repository:, epic:, issue_number: 43, state: "closed", closure_reason: "repair_exhausted")
+    Factories.job_record(user:, repository:, epic:, issue_number: 44, state: "closed").update_column(:closure_reason, "unknown_reason")
+    hidden = Factories.job_record(user:, repository:, epic:, issue_number: 45, state: "failed")
+    proposal_for(hidden)
+    allow(Job).to receive(:visible_to).with(user).and_return(Job.where.not(id: hidden.id))
+    expect(summary[:jobs].pluck(:id)).to eq([ active.id ])
+    expect(summary.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "gave_up" => 1, "closed" => 1 })
   end
 
   it "marks shared Epic progress when a non-failed child needs attention" do

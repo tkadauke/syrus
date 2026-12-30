@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
+// Load the route during collection so Vite transforms don't consume the first render timeout.
+import "./JobDetail"
 import type { JobStep } from "../api/jobs"
 import { expectRunningPill, jobDetailPayload, jobTimelinePayload, jobWaterfallPayload } from "../test/app/jobPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"

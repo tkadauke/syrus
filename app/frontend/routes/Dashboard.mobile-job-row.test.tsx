@@ -136,14 +136,40 @@ function mockMobileViewport() {
 }
 
 describe("mobile jobs list row", () => {
-  it("truncates long titles instead of letting them widen the viewport", () => {
+  it.each([null, 4])("wraps long titles without widening the row (latest workflow %s)", (latestId) => {
     mockMobileViewport()
     const longTitle = "main_grader:e7e0e7b265416479972bc0775728b307ee4ba88e"
-    renderTable([mobileJobItem({ title: longTitle })])
+    renderTable([mobileJobItem({ title: longTitle, latest_workflow_id: latestId, latest_workflow_state: "succeeded" })])
 
     const title = screen.getByRole("link", { name: longTitle })
-    expect(title).toHaveClass("block", "min-w-0", "max-w-full", "truncate")
+    expect(title).not.toHaveClass("line-clamp-2")
+    expect(title).toHaveClass("min-w-0", "max-w-full")
+    expect(title.closest("article")).toHaveClass("[overflow-wrap:anywhere]")
     expect(title).toHaveAttribute("title", longTitle)
+  })
+
+  it("places an empty track below all metadata and attention cues without repeating the running badge", () => {
+    mockMobileViewport()
+    renderTable([
+      mobileJobItem({
+        summary_state: "running",
+        latest_workflow_id: 4,
+        latest_workflow_state: "running",
+        latest_workflow_trigger_kind: "initial",
+        latest_workflow_progress: { step: "prepare", completed: 0, total: 6 },
+        manual_paused: true
+      })
+    ])
+    const row = screen.getByRole("article")
+    const meter = screen.getByRole("progressbar", { name: "Prepare" })
+    expect(row.lastElementChild).toBe(meter)
+    expect(meter.previousElementSibling).toContainElement(screen.getByText("Manually paused"))
+    expect(meter).toHaveAttribute("aria-valuenow", "0")
+    expect(meter.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "0%" })
+    expect(row).not.toHaveTextContent(/Prepare|0\/6/)
+    expect(screen.getAllByText(/^running$/i)).toHaveLength(1)
+    expect(screen.getByText(/^initial$/i).closest(".dashboard-mobile-badges")).toContainElement(screen.getByText("owner/repo"))
+    expect(screen.getByText("JOB-3").closest("div")?.parentElement).toContainElement(row.querySelector("time"))
   })
 
   it("does not render the workflow count", () => {

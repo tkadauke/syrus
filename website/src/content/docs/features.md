@@ -233,6 +233,15 @@ and omit the target from the dependency list. This also keeps a restricted
 sibling’s CI status private. On desktop, the **Blocked reason** column
 appears when you open **Blocked** and disappears when you return to **Queued**.
 
+In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
+step and how many top-level steps are done. Skipped steps count as resolved.
+A grading loop counts once, even when it runs many graders or needs repairs.
+On desktop, the line below the bar shows the grader count or repair round.
+On mobile, only the bar appears below the Job details. Screen readers also
+announce the current step and counts.
+The bar advances when the loop resolves. An approved Job can still show a
+running Workflow while it lands.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one
@@ -1423,8 +1432,9 @@ first prompt, with the repository name as the fallback. The app sidebar groups
 recent chats by repository by default, with sidebar settings for grouping by date, status,
 mode, chat type, or chat agent when those distinctions are available; each
 group can be collapsed when the operator wants to fold that section away.
-Rows show spinners for associated Jobs doing implementation work and fresh
-failed or PR-ready outcomes; collapsed groups roll those states up. Opening a
+Rows show a clock for queued Jobs, a spinner for running Jobs, and status
+icons for fresh failures and review or approval results. Collapsed groups
+summarize those states. Opening a
 chat clears its outcome glyphs for that participant, while unread messages
 remain indicated by the bold title. Hover or keyboard-focus the indicator
 cluster for the per-Job and Epic breakdown plus goal, pending-action, and
@@ -1589,10 +1599,12 @@ individually or all at once, then send the selection to the backlog, start
 implementation, or reject it; Epic proposals can be implemented or rejected
 but cannot be routed to the backlog. Below that, confirmed
 proposals are grouped into their respective Epics (collapsible, with a
-done/total progress pill), with remaining standalone Jobs shown as a flat
-list. Each confirmed-Job card displays the Job state, the active workflow
-step or PR link, and a red blocker banner when operator action is required
-(awaiting review, landing failed, or a failed dependency). Clicking a card
+status icon and done/total count), with standalone Jobs listed separately.
+Each Job’s stripe and pill show the same status alongside its active step
+or PR link. Awaiting review is a warning. Failed dependencies and landing
+failures show an error with an explanation. A merged PR gets a check mark,
+while a cancelled Job stays neutral. During landing, only the stripe pulses.
+Reduced motion keeps the indicators still. Clicking a card
 navigates to the Job detail page. The feed updates in real time when any
 proposal or Job originating from this chat session changes. PDFs are passed
 to the agent without an inline preview.

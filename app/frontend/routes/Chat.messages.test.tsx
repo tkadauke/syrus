@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { App } from "./App"
+// Load the route during collection so Vite transforms don't consume the first render timeout.
+import "./Chat"
 import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload } from "../test/app/chatPayloads"
 import { setScrollMetrics, stubChatStreamSize } from "../test/app/viewport"
