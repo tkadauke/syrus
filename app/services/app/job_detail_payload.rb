@@ -384,7 +384,8 @@ module App
 
       latest_workflow = @job.latest_workflow
       display_state = summary_state(@job)
-      landing_work = active_work_units_for_job.any? { |unit| WorkDefinitions.landing_lock_kinds.include?(unit.kind) }
+      landing_units = active_work_units_for_job.select { |unit| WorkDefinitions.landing_lock_kinds.include?(unit.kind) }
+      landing_work = WorkUnitLock.landing_for(@job.repository_id).exists?(work_unit_id: landing_units.map(&:id)) if landing_units.any?
       {
         id: @job.id,
         entity_revision: @job.entity_revision,

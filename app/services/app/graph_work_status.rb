@@ -9,8 +9,10 @@ module App
                    "#{Job.latest_workflow_snapshot_sql('trigger_kind')} AS latest_workflow_trigger_kind").to_a
     end
 
-    def landing_ids(jobs, epic_ids)
-      jobs.where(epic_id: epic_ids, state: "landing").distinct.pluck(:epic_id).to_set
+    def landing_ids(scope, epic_ids)
+      members = jobs(scope.where(epic_id: epic_ids).where.not(state: "closed"))
+      statuses = WorkStatus.jobs_by_id(members)
+      members.filter_map { |job| job.epic_id if statuses.fetch(job.id)[:effective_state] == "landing" }.to_set
     end
   end
 end
