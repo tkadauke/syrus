@@ -23,7 +23,7 @@ module BreakGlass
       before, inverse = prepare(method, target, body)
       response = yield
       if response.success?
-        if (updates = inverse["restore_refs"])
+        if method == "POST" && (updates = inverse["restore_refs"])
           accepted = accepted_refs(response.body)
           updates.select! { |ref, _| accepted.include?(ref) }
           return response if updates.empty?
@@ -71,7 +71,11 @@ module BreakGlass
       end
       if method == "PATCH" && resource.start_with?("/git/refs/heads/")
         sha = snapshot(target.sub("/git/refs/", "/git/ref/")).fetch("object").fetch("sha")
-        return [ { "sha" => sha }, { "method" => method, "path" => target, "body" => { "sha" => sha, "force" => true } } ]
+        tip = JSON.parse(body)["sha"]
+        raise NoInverse unless tip.is_a?(String) && tip.match?(/\A\h{40}\z/)
+
+        ref = resource.delete_prefix("/git/")
+        return [ { "sha" => sha }, { "restore_refs" => { ref => { "sha" => sha, "expected" => tip } } } ]
       end
       raise NoInverse
     end

@@ -1,0 +1,83 @@
+/-!
+A single decision under the Job fence, after scope and lock checks.
+The six checks are observations of the graph. Inspection exceptions and
+previously recorded violations count as invalid. Journal ids are ordered
+by persistence. Inverse errors include refused conditional ref writes and
+database failures. The model assumes the hold commits and the graph stays
+fenced. It excludes queue delivery, process termination and other callbacks.
+-/
+namespace SyrusModel.BreakGlass
+
+structure Validation where
+  legalPairs : Bool
+  runningHoldsLocks : Bool
+  kernelClean : Bool
+  terminalCleanup : Bool
+  reviewHead : Bool
+  terminalJobIdle : Bool
+
+def Validation.valid (v : Validation) : Bool :=
+  v.legalPairs && v.runningHoldsLocks && v.kernelClean && v.terminalCleanup &&
+    v.reviewHead && v.terminalJobIdle
+
+inductive Outcome where
+  | reconcile
+  | held (attempted : List Nat) (complete : Bool)
+  deriving DecidableEq
+
+/-- Journal ids arrive in commit order. Remote refusals are recorded and
+    keep the Job held even when only part of the undo succeeded. -/
+def finish (v : Validation) (success : Bool) (journal failed : List Nat) : Outcome :=
+  if success && v.valid then .reconcile else .held journal.reverse failed.isEmpty
+
+theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal failed : List Nat) :
+    (finish v success journal failed = .reconcile ∧ success = true ∧ v.valid = true) ∨
+    (finish v success journal failed = .held journal.reverse failed.isEmpty ∧
+      (success = false ∨ v.valid = false)) := by
+  cases success <;> cases h : v.valid <;> simp [finish, h]
+
+/-- An entry's inverse is correct for the state immediately before the write.
+    This assumption holds for recorded column projections and successful
+    remote inverses. Refusals instead yield an incomplete held outcome. -/
+structure Effect (α : Type) where
+  write : α → α
+  undo : α → α
+
+def journalValid {α : Type} : List (Effect α) → α → Prop
+  | [], _ => True
+  | e :: es, s => e.undo (e.write s) = s ∧ journalValid es (e.write s)
+
+theorem reverse_replay_restores {α : Type} (journal : List (Effect α)) (initial : α)
+    (valid : journalValid journal initial) :
+    journal.reverse.foldl (fun s e => e.undo s)
+      (journal.foldl (fun s e => e.write s) initial) = initial := by
+  induction journal generalizing initial with
+  | nil => rfl
+  | cons e es ih =>
+    simp only [journalValid] at valid
+    simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    rw [ih _ valid.2, valid.1]
+
+/-- A typed failure uses the unspent prefix before break-glass. Without a
+    ladder the ordinary applicable repairs must still be checked. Explicit
+    reconfirmation after a held repair starts at the terminal decision. -/
+def alternatives (typed : Bool) (used : Nat) (ladder ordinary : List Bool) : List Bool :=
+  if typed then ladder.drop used else ordinary
+
+def offer (pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
+  !pending && !((alternatives typed used ladder ordinary).any id)
+
+def mayLaunch (confirmed pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
+  confirmed && offer pending typed used ladder ordinary
+
+theorem terminal_rung (pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) :
+    mayLaunch false pending typed used ladder ordinary = false ∧
+    (mayLaunch true pending typed used ladder ordinary = true →
+      pending = false ∧ ∀ b ∈ alternatives typed used ladder ordinary, b = false) := by
+  simp [mayLaunch, offer]
+
+theorem no_ladder_guard (pending : Bool) (used : Nat) (ladder ordinary : List Bool)
+    (available : true ∈ ordinary) : offer pending false used ladder ordinary = false := by
+  simp [offer, alternatives, available]
+
+end SyrusModel.BreakGlass

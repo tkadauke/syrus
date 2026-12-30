@@ -126,7 +126,7 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
 
   it "pins the failed workflow at confirmation request time without reading the worker filesystem" do
     repository.update!(installation: Factories.installation(user: admin, account_login: repository.owner), github_repository_id: 12_345)
-    failed = Workflow.create!(job:, trigger_kind: "initial", state: "failed", last_workspace_hostname: "remote")
+    failed = Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved", last_workspace_hostname: "remote")
     response = described_class.call(job_id: job.id, base: "failed_workflow_workspace", instructions: "Inspect.",
       reason: "Repair.", github_access: true, expected_outcomes: { pull_request: { state: "open" } },
       server_context: { chat_session: })
@@ -136,6 +136,8 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
   end
 
   it "creates a distinct risk confirmation for scoped break-glass access" do
+    # No failed Step remains to retry on this ladder.
+    Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved")
     installation = Factories.installation(user: admin, account_login: repository.owner)
     repository.update!(installation: installation, github_repository_id: 12_345)
 
