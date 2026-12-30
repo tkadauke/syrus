@@ -73,7 +73,7 @@ export function PermissionInboxRoute() {
   )
 }
 
-function RequestSection({ requests, title, onResolved }: { requests: PermissionRequest[]; title: string; onResolved?: (count: number) => void }) {
+function RequestSection({ requests, title, onResolved }: { requests: PermissionRequest[]; title: string; onResolved?: (count: number | null) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<number[]>([])
@@ -82,6 +82,7 @@ function RequestSection({ requests, title, onResolved }: { requests: PermissionR
   const [duration, setDuration] = useState("invocation")
   const batchDuration = durations.includes(duration) ? duration : durations[0]
   const batch = useMutation({
+    onMutate: () => onResolved?.(null),
     mutationFn: (decision: "approved" | "denied") => batchDecidePermissionRequests(selectedRequests.map(({ id }) => id), decision, decision === "approved" ? batchDuration : undefined),
     onSuccess: () => {
       setSelected([])
