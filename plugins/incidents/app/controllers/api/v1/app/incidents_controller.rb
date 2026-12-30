@@ -17,10 +17,23 @@ module Api
 
         def show
           incident = policy.find!(params[:id])
+          destination = policy.canonical_for(incident) if incident.merged_into_id
+          if destination && params[:source] != "1"
+            return render json: { redirect_to: destination.web_path }
+          end
+
+          human = Syrus::Host::Current.interactive_user
+          responding = human && ::Incidents::Responder.exists?(incident: incident, user_id: human.id)
+          sources = policy.scope.where(merged_into_id: incident.id).order(:id)
+          matches = if responding && !incident.planned? && !incident.merged_into_id
+            ::Incidents::Filing.matches(human, policy.repositories_for(incident).ids, incident.title, excluding: incident.id)
+          end
           repositories = policy.repositories_for(incident).order(:id).map { |repo| { id: repo.id, slug: repo.slug } }
           render json: { incident: summary(incident).merge(
+            merged: incident.merged_into_id.present?, canonical: destination && summary(destination),
+            sources: sources.map { |source| summary(source) }, matches: matches,
             response: ::Incidents::ResponseHistory.new(incident).payload.merge(
-              responding: ::Incidents::Responder.exists?(incident: incident, user_id: Syrus::Host::Current.interactive_user&.id)),
+              responding: !!responding && !incident.merged_into_id),
             intake: ::Incidents::SharedText.fields(incident.intake), lead_user_id: incident.lead_user_id,
             impact: ::Incidents::SharedText.redact(incident.impact), objective: ::Incidents::SharedText.redact(incident.objective),
             repositories: repositories
@@ -28,7 +41,8 @@ module Api
         end
 
         def preview
-          render json: { incident: summary(policy.find!(params[:id])) }
+          incident = policy.find!(params[:id])
+          render json: { incident: summary(policy.canonical_for(incident) || incident) }
         end
 
         private
@@ -45,7 +59,7 @@ module Api
         end
 
         def render_index(scope, updates: nil)
-          page = scope.order(id: :desc)
+          page = scope.canonical.order(id: :desc)
           cursor = params[:before].to_s
           page = page.where("id < ?", cursor.to_i) if cursor.match?(/\A[0-9]{1,18}\z/)
           rows = page.limit(PER_PAGE + 1).to_a

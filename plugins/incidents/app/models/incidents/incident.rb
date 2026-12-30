@@ -4,6 +4,8 @@ module Incidents
 
     SLUG_FORMAT = /\A(?!inc-\d+(?:-|\z))(?!\d+\z)[a-z0-9]+(?:-[a-z0-9]+)*\z/
 
+    scope :canonical, -> { where(merged_into_id: nil) }
+
     attr_readonly :id
     has_many :incident_repositories, inverse_of: :incident, dependent: :destroy do
       # Collection#clear uses delete_all, skipping the last-link destroy callback.

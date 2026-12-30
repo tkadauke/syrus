@@ -674,3 +674,52 @@ it("distinguishes failures of the same step in links and unlink controls", async
     expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 52)).toBe(true)
   )
 })
+
+it("previews the selected incident and audience difference before explicit merge confirmation", async () => {
+  const live = { state: "active", peak_level: "L2", version: 1, revision: "seen", readers: 3, responding: true, fields: {}, intervals: [] }
+  const target = { display_id: "INC-8", title: "Build queue", web_path: "/incidents/INC-8" }
+  const row = {
+    id: 9,
+    action: "merge",
+    revision: "both",
+    rationale: "Same outage",
+    evidence: "Probe",
+    requester: { user_id: 1, created_at: "2026-01-01T00:00:00Z" },
+    proposal: { canonical: target.display_id, canonical_title: target.title, different_audience: true },
+    can_decide: true
+  }
+  let requested = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/response")) {
+      requested = true
+      return jsonResponse({ request_id: 9 })
+    }
+    if (String(url).includes("incident_decisions")) return jsonResponse({ decisions: requested ? [row] : [] })
+    return jsonResponse({ incident: { ...incident, repositories: [], response: live, matches: [target] } })
+  })
+  visit(incident.web_path)
+  fireEvent.click(await screen.findByRole("button", { name: "Merge duplicate" }))
+  expect(screen.getByRole("link", { name: "INC-8 · Build queue" })).toHaveAttribute("href", target.web_path)
+  for (const [label, value] of Object.entries({ "Incident to keep": "INC-8", Rationale: "Same outage", Evidence: "Probe" })) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Request confirmation" }))
+  expect(await screen.findByText(/The audiences differ/)).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Confirm merge" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/9/decide"))
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ outcome: "accepted", revision: "both" })
+  })
+})
+
+it("replaces an old slug and keeps an explicit path back to the original history", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/old-name")) return jsonResponse({ redirect_to: incident.web_path })
+    return jsonResponse({
+      incident: { ...incident, repositories: [], sources: [{ display_id: "INC-3", title: "Earlier report", web_path: "/incidents/INC-3" }] }
+    })
+  })
+  visit("/incidents/old-name")
+  expect(await screen.findByRole("link", { name: /Earlier report/ })).toHaveAttribute("href", "/incidents/INC-3?source=1")
+})
