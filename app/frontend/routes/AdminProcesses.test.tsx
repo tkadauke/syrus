@@ -106,7 +106,8 @@ describe("AdminProcesses configurable columns", () => {
 
     const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
     const hiddenColumn = screen.getByRole("columnheader", { name: "Command" })
-    const remaining = screen.getAllByRole("columnheader")
+    const remaining = screen
+      .getAllByRole("columnheader")
       .filter((header) => header !== hiddenColumn)
       .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
@@ -138,9 +139,9 @@ describe("AdminProcesses configurable columns", () => {
         finished = true
         return jsonResponse({ error: { code: "already_finished", message: "Process already finished" } }, 409)
       }
-      return jsonResponse(finished
-        ? processesPayload({ processes: [processRow({ finished_at: "2026-05-30T11:06:00Z", exit_status: 0 })], running_total: 0 })
-        : processesPayload())
+      return jsonResponse(
+        finished ? processesPayload({ processes: [processRow({ finished_at: "2026-05-30T11:06:00Z", exit_status: 0 })], running_total: 0 }) : processesPayload()
+      )
     })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     render(
@@ -166,11 +167,19 @@ describe("AdminProcesses configurable columns", () => {
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(processesPayload({ processes: [processRow({ command })] })))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    render(<QueryClientProvider client={client}><MemoryRouter><AdminProcessesIndex /></MemoryRouter></QueryClientProvider>)
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminProcessesIndex />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
     await screen.findByText(command)
 
     command = "updated process command"
-    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync()
+    })
     expect(await screen.findByText(command)).toBeInTheDocument()
   })
 })

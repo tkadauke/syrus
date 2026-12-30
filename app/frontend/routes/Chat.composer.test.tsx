@@ -388,7 +388,8 @@ describe("App chat composer", () => {
     await waitFor(() => expect(stop).toBeDisabled())
 
     const subscriptionCalls = actionCable.createSubscription.mock.calls as unknown[][]
-    const appEventSubscription = subscriptionCalls.find(([params]) => (params as { channel?: string }).channel === "AppUserChannel")?.[1] as { received?: (event: unknown) => void } | undefined
+    const appEventSubscription = subscriptionCalls.find(([params]) => (params as { channel?: string }).channel === "AppUserChannel")?.[1] as
+      { received?: (event: unknown) => void } | undefined
     act(() => {
       appEventSubscription?.received?.({
         type: "chat.updated",
