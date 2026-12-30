@@ -45,9 +45,11 @@ RSpec.describe "BuildEgress model conformance" do
   end
 
   it "covers the complete categorical fixture domain" do
-    expect(cases.size).to eq(800)
-    expect(cases.map { |example| example["source_class"] }.uniq)
-      .to contain_exactly("os_mirror", "language_registry", "exact_domain", "repository_namespace", "internal_mirror")
+    expect_input_coverage(cases, flags: %w[host_matches port_matches allow_private],
+      source_class: %w[os_mirror language_registry exact_domain repository_namespace internal_mirror],
+      mirror: %w[none same other all optional], path: %w[absent safe_prefix safe_other unsafe])
+    resolutions = cases.map { |row| row.slice("addresses", "allow_private") }.uniq
+    expect_input_coverage(resolutions, flags: %w[allow_private], addresses: %w[empty public private never mixed])
   end
 
   cases.each_with_index do |example, index|

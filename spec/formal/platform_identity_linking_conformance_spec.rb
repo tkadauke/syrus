@@ -13,7 +13,7 @@ RSpec.describe "Platform identity linking model conformance" do
 
   it "covers freshness, platform binding, and every existing-owner state" do
     expect(fixture.mode).to eq("fixture")
-    expect(fixture.cases.size).to eq(12)
+    expect_input_coverage(fixture.cases, flags: %w[fresh_before matching_platform], owner_before: [ 0, 1, 2 ])
 
     fixture.cases.each_with_index do |example, index|
       user = Factories.user
@@ -41,8 +41,8 @@ RSpec.describe "Platform identity linking model conformance" do
       identity = PlatformIdentity.find_by(platform: "slack", external_id:)
 
       expect(result.outcome.to_s).to eq(example.fetch("outcome"))
-      expect(Rails.cache.exist?(PlatformIdentityLinking.send(:cache_key, Rails.application.message_verifier(:platform_linking).verify(token))))
-        .to eq(example.fetch("fresh_after"))
+      replay = PlatformIdentityLinking.consume(token:, platform: "slack", external_id: "replay-#{index}")
+      expect(replay.outcome).to eq(example.fetch("fresh_after") ? :linked : :invalid)
       actual_owner = identity&.user_id == user.id ? 1 : identity&.user_id == other.id ? 2 : 0
       expect(actual_owner).to eq(example.fetch("owner_after"))
     end
@@ -65,6 +65,7 @@ RSpec.describe "Platform identity linking model conformance" do
     # separate database connections.
     stale_identity = PlatformIdentity.new(platform: "slack", external_id:)
     allow(stale_identity).to receive(:valid?).and_return(true)
+    allow(PlatformIdentity).to receive(:find_or_initialize_by).and_call_original
     allow(PlatformIdentity).to receive(:find_or_initialize_by)
       .with(platform: "slack", external_id:)
       .and_return(stale_identity)

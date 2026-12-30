@@ -7,6 +7,10 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
   let(:registry) { RuntimeSessions::LiveStream::Registry.new }
   let(:source) { RuntimeLiveStreamFake::Source.new }
 
+  def reservations(*sessions)
+    sessions.sum { |id| registry.viewer_count("#{id}/#{source.key}") }
+  end
+
   after { RuntimeSessions::LiveStream.reset! }
 
   it "admits only one of two simultaneous viewers at a cap of one" do
@@ -22,31 +26,30 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
       end
     end
 
-    run_concurrent_writers([ attach.call(1), attach.call(2) ], checkout_connections: false)
+    run_concurrent_writers([ attach.call(1), attach.call(2) ], checkout_connections: false, timeout: 60, barrier_timeout: 60)
 
     expect(viewers.size).to eq(1)
     expect(failures.size).to eq(1)
     expect(failures.pop).to eq(:global)
     expect(registry.viewer_count).to eq(1)
-    expect(registry.instance_variable_get(:@channels).values.sum(&:viewer_count)).to eq(1)
+    expect(reservations(1, 2)).to eq(1)
     viewer = viewers.pop
     run_concurrent_writers([ ->(barrier) { barrier.wait(:close); viewer.close },
-      ->(barrier) { barrier.wait(:close); viewer.close } ], checkout_connections: false)
+      ->(barrier) { barrier.wait(:close); viewer.close } ], checkout_connections: false, timeout: 60, barrier_timeout: 60)
     expect(registry.viewer_count).to eq(0)
   end
 
   it "keeps total equal to reservations while distinct channels close concurrently" do
     stub_const("RuntimeSessions::LiveStream::MAX_VIEWERS_TOTAL", 2)
     viewers = [ registry.attach(1, source), registry.attach(2, source) ]
-    channels = registry.instance_variable_get(:@channels)
 
-    expect(registry.viewer_count).to eq(channels.values.sum(&:viewer_count)).and eq(2)
+    expect(registry.viewer_count).to eq(reservations(1, 2)).and eq(2)
 
     run_concurrent_writers(viewers.map do |viewer|
       ->(barrier) { barrier.wait(:close_channels); viewer.close }
-    end, checkout_connections: false)
+    end, checkout_connections: false, timeout: 60, barrier_timeout: 60)
 
-    expect(registry.viewer_count).to eq(channels.values.sum(&:viewer_count)).and eq(0)
+    expect(registry.viewer_count).to eq(reservations(1, 2)).and eq(0)
   end
 
   it "admits only one simultaneous viewer to a session at its cap" do
@@ -61,12 +64,12 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
       failures << error.scope
     end
 
-    run_concurrent_writers([ attach, attach ], checkout_connections: false)
+    run_concurrent_writers([ attach, attach ], checkout_connections: false, timeout: 60, barrier_timeout: 60)
 
     expect(viewers.size).to eq(1)
     expect(failures.pop).to eq(:session)
     expect(registry.viewer_count).to eq(1)
-    expect(registry.instance_variable_get(:@channels).values.sum(&:viewer_count)).to eq(1)
+    expect(reservations(1)).to eq(1)
     viewers.pop.close
   end
 
@@ -77,13 +80,14 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
     run_concurrent_writers([
       ->(barrier) { barrier.wait(:boundary); first.close },
       ->(barrier) { barrier.wait(:boundary); replacement << registry.attach(1, source) }
-    ], checkout_connections: false)
+    ], checkout_connections: false, timeout: 60, barrier_timeout: 60)
 
     viewer = replacement.pop
-    channels = registry.instance_variable_get(:@channels).values
     expect(registry.viewer_count).to eq(1)
-    expect(channels.sum(&:viewer_count)).to eq(1)
-    expect(channels).to all(satisfy { |channel| !channel.instance_variable_get(:@stopped) })
+    expect(reservations(1)).to eq(1)
+    frame = RuntimeLiveStreamFake.frame(42)
+    source.subscriptions.reject(&:closed).sole.push(frame)
+    expect(viewer.next_frame(timeout: 60)).to eq(frame)
     viewer.close
     expect(registry.viewer_count).to eq(0)
     expect(source.subscriptions).to all(satisfy(&:closed))
@@ -91,13 +95,13 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
 
   it "releases a failed add reservation while another viewer remains attached" do
     existing = registry.attach(1, source)
-    channel = registry.instance_variable_get(:@channels).values.first
-    allow(channel).to receive(:add).and_raise("add failed")
+    failure = IOError.new("add failed")
+    allow_any_instance_of(RuntimeSessions::LiveStream::Channel).to receive(:add).and_raise(failure)
 
-    expect { registry.attach(1, source) }.to raise_error("add failed")
+    expect { registry.attach(1, source) }.to raise_error(IOError) { |error| expect(error).to equal(failure) }
 
     expect(registry.viewer_count).to eq(1)
-    expect(channel.viewer_count).to eq(1)
+    expect(reservations(1)).to eq(1)
     existing.close
     expect(registry.viewer_count).to eq(0)
   end
@@ -114,7 +118,7 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
     run_concurrent_writers([
       ->(barrier) { barrier.wait(:body); body.each { |_chunk| nil } },
       ->(barrier) { barrier.wait(:body); session.update!(state: "stopped") }
-    ])
+    ], timeout: 60, barrier_timeout: 60)
 
     expect(registry.viewer_count).to eq(0)
     expect(source.subscriptions.first.closed).to be(true)

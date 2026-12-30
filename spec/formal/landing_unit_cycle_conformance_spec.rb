@@ -24,12 +24,22 @@ RSpec.describe "LandingUnitCycle model conformance" do
   def build_jobs(epic_numbers)
     epics = epic_numbers.uniq.reject(&:zero?).to_h { |number| [ number, Factories.epic(user:, repository:) ] }
     epic_numbers.each_with_index.map do |number, index|
-      Job.create!(user:, repository:, issue_number: 100 + index, epic: epics[number])
+      Factories.job_record(user:, repository:, issue_number: 100 + index, epic: epics[number])
     end
   end
 
   it "samples both answers, with dependencies in, across and outside Epics" do
-    expect(cases.size).to eq(205)
+    placements = cases.map do |row|
+      from, to = row.fetch("new_dependency").map { |index| row.fetch("epics").fetch(index) }
+      if from.zero? || to.zero?
+        :outside
+      elsif from == to
+        :within
+      else
+        :across
+      end
+    end
+    expect(placements).to include(:within, :across, :outside)
     expect(cases.count { |c| c.fetch("rejected") }).to be > 30
     expect(cases.count { |c| !c.fetch("rejected") }).to be > 30
   end

@@ -69,7 +69,24 @@ RSpec.describe "WorkflowSuccess model conformance", :ci_only do
   end
 
   it "covers every reduced Step list and publication short-circuit" do
-    expect(cases.size).to eq(122)
+    variants = cases.flat_map { |row| row.fetch("steps") }.uniq
+    expect(variants.pluck("state")).to include(*%w[succeeded failed cancelled skipped other])
+    expect(variants.select { |step| step.fetch("state") == "failed" }).to include(
+      include("advances_on_failure" => false, "handled_by_try_branch" => false, "terminal_superseded" => false),
+      include("advances_on_failure" => true, "barrier" => false),
+      include("barrier" => true, "terminal_superseded" => false),
+      include("barrier_superseded" => true)
+    )
+    # The default empty workflow belongs to both the Step and publication sweeps.
+    baseline = { "live_descendants" => false, "may_succeed" => true, "publication" => "no_kinds", "steps" => [] }
+    expected = sequences_of(variants, 0..2).map { |steps| baseline.merge("steps" => steps) }
+    expected.concat([ false, true ].product([ false, true ]).filter_map do |live, allowed|
+      baseline.merge("live_descendants" => live, "may_succeed" => allowed) if live || !allowed
+    end)
+    %w[no_kinds no_step succeeded own_closure existing_pr infrastructure preflight missing].each do |publication|
+      expected << baseline.merge("publication" => publication)
+    end
+    expect(cases.map { |row| row.slice(*baseline.keys) }).to match_array(expected)
     expect(cases).to include(include("steps" => include(include(
       "barrier" => true,
       "barrier_superseded" => false,
@@ -83,9 +100,6 @@ RSpec.describe "WorkflowSuccess model conformance", :ci_only do
       "advances_on_failure" => true,
       "state" => "skipped"
     ))))
-    expect(cases.map { |example| example.fetch("publication") }.uniq).to contain_exactly(
-      "no_kinds", "no_step", "succeeded", "own_closure", "existing_pr", "infrastructure", "preflight", "missing"
-    )
   end
 
   cases.each_with_index do |example, number|

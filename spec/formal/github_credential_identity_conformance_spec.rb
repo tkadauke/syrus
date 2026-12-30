@@ -9,7 +9,7 @@ RSpec.describe "GitHub credential identity model conformance" do
   cases = FormalConformance.cases("github_credential_identity")
 
   it "covers every reachable selection input" do
-    expect(cases.length).to eq(32)
+    expect_input_coverage(cases, flags: %w[appActive appSucceeds ownerPat], mode: %w[app pat], operation: %w[api authorship])
     expect(cases).to include(include("mode" => "pat", "ownerPat" => false))
   end
 

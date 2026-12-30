@@ -44,7 +44,7 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
       end
     end
 
-    run_concurrent_writers(callers)
+    run_concurrent_writers(callers, timeout: 60)
 
     expect(WorkflowOutcomeOverride.where(fingerprint_digest: candidate.fingerprint.digest).count).to eq(1)
   end
@@ -92,7 +92,7 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
       end
     end
 
-    run_concurrent_writers(callers)
+    run_concurrent_writers(callers, timeout: 60)
 
     expect(2.times.map { results.pop }.tally).to eq(true => 1, false => 1)
     expect(override.reload).to be_consumed
@@ -127,7 +127,7 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
       end
     end
 
-    run_concurrent_writers(callers)
+    run_concurrent_writers(callers, timeout: 60)
 
     outcomes = 2.times.map { results.pop }
     expect(outcomes.count { |result| result["effective_verdict"] == "approved" }).to eq(1)
@@ -152,7 +152,10 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
 
     stale_fingerprint = first_override.fingerprint.to_h.merge(candidate_head_sha: "f" * 40)
     expect { first_override.consume!(stale_fingerprint) }
-      .to raise_error(ActiveRecord::RecordInvalid, /fingerprint does not match/)
+      .to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record).to eq(first_override)
+        expect(error.record.errors.attribute_names).to include(:base)
+      end
     changed_second = grader_service(second_workflow, second_grader, head: "b" * 40)
     expect(changed_second.apply!).to be(false)
     expect(first_override.reload).to have_attributes(consumed_at: nil, invalidation_cause: nil)

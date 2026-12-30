@@ -15,7 +15,7 @@ RSpec.describe "QueueExecution model conformance" do
   let(:reconciler) { WorkEngine::Reconciler.new(source: "conformance") }
 
   it "covers every combination of the execution flags" do
-    expect(cases.size).to eq(2**(flags.size + 1))
+    expect_input_coverage(cases, flags: flags + [ "old" ])
   end
 
   cases.each do |example|

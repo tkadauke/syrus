@@ -78,7 +78,13 @@ RSpec.describe "Workflow workspace checkout-source model conformance" do
   end
 
   it "covers every modeled precedence and unavailable case" do
-    expect(cases.size).to eq(11)
+    by_requirement = cases.group_by { |row| row.fetch("requirement") }
+    expect_input_coverage(by_requirement.fetch("fresh"), flags: %w[workspace_present])
+    expect_input_coverage(by_requirement.fetch("follow_up"), flags: %w[published_available], published_required: [ true ])
+    expect_input_coverage(by_requirement.fetch("checkpoint"), checkpoint_present: [ true ], durable_available: [ true ])
+    expect_input_coverage(by_requirement.fetch("integration"), flags: %w[checkpoint_present required_available],
+      required_declared: [ true ], published_available: [ true ])
+    expect_input_coverage(by_requirement.fetch("recovery"), flags: %w[durable_available], prior_mutation: [ true ])
   end
 
   cases.each_with_index do |example, index|

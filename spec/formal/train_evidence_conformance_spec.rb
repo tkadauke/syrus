@@ -20,7 +20,8 @@ RSpec.describe "TrainEvidence model conformance" do
   end
 
   it "covers every combination of the evidence inputs" do
-    expect(cases.size).to eq(2 * 3 * 2 * 2 * 2)
+    expect_input_coverage(cases, flags: %w[patch_equivalent rebased_into_integration recent_build recorded],
+      ancestry: %w[ancestor not_ancestor indeterminate])
   end
 
   cases.each do |example|

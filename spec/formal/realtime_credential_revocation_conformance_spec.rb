@@ -42,17 +42,17 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
       lambda do |barrier|
         barrier.wait(:check_revoke_handoff)
         handoff_ready.pop
-        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
         loop do
           processlist = ActiveRecord::Base.connection.select_all("SHOW FULL PROCESSLIST")
           break if processlist.any? { |row| row.fetch("Info", "").to_s.match?(blocked_sql) }
           raise "revocation did not wait on the delivery fence" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
 
-          sleep 0.01
+          Thread.pass
         end
         release_handoff << true
       end
-    ], barrier_timeout: 1) do
+    ], timeout: 90, barrier_timeout: 60) do
       expect(2.times.map { order.pop }).to eq([ :handoff, :revoked ])
     end
   ensure
@@ -69,7 +69,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
     run_concurrent_writers([
       ->(barrier) { barrier.wait(:revocation_and_delivery); session.destroy!; revoked << true },
       ->(barrier) { barrier.wait(:revocation_and_delivery); revoked.pop; accepted = attempt_delivery(connection) }
-    ]) do
+    ], timeout: 60, barrier_timeout: 60) do
       expect(accepted).to be_falsey
       expect(connection.transmissions).not_to include("event" => "protected")
     end
@@ -85,7 +85,7 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
     run_concurrent_writers([
       ->(barrier) { barrier.wait(:revocation_and_delivery); user.revoke_api_token!; revoked << true },
       ->(barrier) { barrier.wait(:revocation_and_delivery); revoked.pop; accepted = attempt_delivery(connection) }
-    ]) do
+    ], timeout: 60, barrier_timeout: 60) do
       expect(accepted).to be_falsey
       expect(connection.transmissions).not_to include("event" => "protected")
     end

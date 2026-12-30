@@ -121,8 +121,9 @@ RSpec.describe "StepReopen model conformance" do
   end
 
   it "covers every input the fixture enumerates" do
-    expect(cases.size).to eq(324)
-    expect(cases.map { |c| c["cause"] }.uniq).to contain_exactly("terminal_workflow_cleanup", "manual_grade_loop_restart", "other")
+    expect_input_coverage(cases, flags: %w[barrier superseded], runs: %w[none failed_only succeeded],
+      cause: %w[terminal_workflow_cleanup manual_grade_loop_restart other],
+      state: %w[cancelled failed succeeded], workflow: %w[running queued cancelled])
   end
 
   it "builds a barrier exactly when the candidate is a retry-until barrier" do

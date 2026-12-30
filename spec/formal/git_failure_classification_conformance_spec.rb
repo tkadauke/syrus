@@ -15,7 +15,8 @@ RSpec.describe "GitFailureClassification model conformance" do
   end
 
   it "covers every combination of the modeled inputs" do
-    expect(cases.size).to eq(192)
+    expect_input_coverage(cases, flags: %w[ref_present remote_ahead], command: %w[read push], exit: %w[one die],
+      endpoint: %w[unreachable server_error denied other], listing: %w[reachable missing failed])
   end
 
   cases.each do |example|
