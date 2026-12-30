@@ -25,6 +25,7 @@ RSpec.describe Permissions::PluginContributions do
     available = manifest(name: "available_example", enabled: false,
       provides: { mcp_tool_set: tool_provider })
     allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ installed, available ])
+    allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).and_call_original
     allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).with(tool_provider).and_return(
       [ { name: "read_example", capability_descriptor: descriptor } ]
     )

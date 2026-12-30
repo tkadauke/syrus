@@ -51,18 +51,16 @@ RSpec.describe Prompts::CiFailure do
   end
 
   it "includes Epic context before the failing checks when supplied" do
-    epic = instance_double(
-      Epic,
-      slug: "EPIC-70",
+    epic = Factories.epic(
       title: "Syrus CLI and test planning",
       description: "Keep repairs aligned with the current child Job."
     )
 
     out = build(epic: epic).to_s
 
-    expect(out).to include("EPIC-70: Syrus CLI and test planning")
+    expect(out).to include("#{epic.slug}: Syrus CLI and test planning")
     expect(out).to include("Do not implement the entire Epic")
-    expect(out.index("EPIC-70")).to be < out.index("# Failing checks")
+    expect(out.index(epic.slug)).to be < out.index("# Failing checks")
   end
 
   it "shows '(no summary provided)' when GitHub omits a summary" do
@@ -229,12 +227,12 @@ RSpec.describe Prompts::CiFailure do
     expect(out.index("Target context:")).to be < out.index("Structured error context:")
   end
 
-  describe "#value" do
-    it "returns a legitimate false value instead of falling through to the string-key fallback" do
-      out = build.send(:value, { required: false }, :required)
+  it "preserves false check values over conflicting string keys" do
+    check = checks.first.merge(summary: false, "summary" => "stale summary")
+    out = build(failed_checks: [ check ]).to_s
 
-      expect(out).to eq(false)
-    end
+    expect(out).to include("GitHub summary:\nfalse")
+    expect(out).not_to include("stale summary")
   end
 
   describe "injected_context" do

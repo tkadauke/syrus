@@ -29,7 +29,11 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
   it "rejects missing descriptors with an actionable provider and tool diagnostic" do
     validator = described_class.new([ registration("read_example", descriptor: nil) ])
 
-    expect { validator.validate! }.to raise_error(described_class::ValidationError, /ExamplePlugin chat tool "read_example" has no explicit capability_descriptor/)
+    expect(validator.findings).to include(have_attributes(
+      code: :missing_descriptor,
+      registrations: include(have_attributes(source: "ExamplePlugin", surface: :chat, tool_name: "read_example"))
+    ))
+    expect { validator.validate! }.to raise_error(described_class::ValidationError)
   end
 
   # Regression: `ungated` used to be a registry flag no gate shared with the
@@ -51,7 +55,7 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
 
     finding = described_class.new([ registration("write_example", descriptor: unclassified) ]).findings.sole
     expect(finding.code).to eq(:unclassified_consequence)
-    expect(finding.message).to include("write_example", "no barrier effect")
+    expect(finding.registrations).to include(have_attributes(tool_name: "write_example", descriptor: unclassified))
   end
 
   it "accepts an operation whose barrier effect classifies it" do
@@ -110,7 +114,7 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     ]
 
     finding = described_class.new(registrations).findings.find { |candidate| candidate.code == :conflicting_identifier }
-    expect(finding.message).to include("legacy.data@v1", "example.data@v1", "other.data@v1")
+    expect(finding.registrations).to match_array(registrations)
   end
 
   it "rejects an alias that claims another descriptor's canonical identifier" do
@@ -145,7 +149,7 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     ]
 
     finding = described_class.new(registrations).findings.find { |candidate| candidate.code == :conflicting_descriptor }
-    expect(finding.message).to include("example.data/read@v1", "ExamplePlugin", "OtherPlugin")
+    expect(finding.registrations).to match_array(registrations)
   end
 
   it "treats eligible roles and defaults as part of the operation contract" do
@@ -187,7 +191,8 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     allow(Syrus::Plugin::Toolkit).to receive(:chat_tool_sets).and_return([])
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([])
     allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([])
-    expect(Syrus::PluginRegistry).to receive(:all_tool_definitions).with(provider).and_return([
+    allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).and_call_original
+    allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).with(provider).and_return([
       { name: "read_plugin_data", capability_descriptor: plugin_descriptor }
     ])
 
@@ -205,11 +210,14 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     allow(Syrus::Plugin::Toolkit).to receive(:workflow_tool_sets).and_return([ provider ])
     allow(Syrus::Plugin::Toolkit).to receive(:chat_tool_sets).and_return([])
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([])
+    allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).and_call_original
     allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).with(provider).and_return([{ name: "read_plugin_data" }])
 
     finding = described_class.for_application.findings.find { |candidate| candidate.code == :missing_descriptor }
 
-    expect(finding.message).to include('UnratchetedToolSet mcp_tool_set tool "read_plugin_data"')
+    expect(finding.registrations).to include(have_attributes(
+      source: "UnratchetedToolSet", surface: :mcp_tool_set, tool_name: "read_plugin_data"
+    ))
   end
 
   it "rejects a malformed explicit plugin descriptor" do
@@ -218,6 +226,7 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     allow(Syrus::Plugin::Toolkit).to receive(:workflow_tool_sets).and_return([ provider ])
     allow(Syrus::Plugin::Toolkit).to receive(:chat_tool_sets).and_return([])
     allow(Syrus::Plugin::Toolkit).to receive(:permission_providers).and_return([])
+    allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).and_call_original
     allow(Syrus::PluginRegistry).to receive(:all_tool_definitions).with(provider).and_return([
       { name: "read_plugin_data", capability_descriptor: { capability: "unversioned" } }
     ])

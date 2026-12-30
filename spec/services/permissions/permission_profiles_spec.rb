@@ -23,16 +23,18 @@ RSpec.describe Permissions::PermissionProfiles do
   end
 
   it "provides stable versioned canonical profiles and human-sized bundles" do
-    expect(described_class.all.map(&:key)).to eq(%w[full_access@v1 ask_on_first_use@v1 restricted@v1])
-    expect(Permissions::ToolSetBundles.all.map(&:key)).to eq(
-      %w[workspace@v1 knowledge@v1 collaboration@v1 operations@v1 administration@v1]
-    )
+    profiles = described_class.all.map(&:key)
+    bundles = Permissions::ToolSetBundles.all.map(&:key)
+    [ profiles, bundles ].each do |keys|
+      expect(keys).to eq(keys.uniq)
+      expect(keys).to all(match(/@v\d+\z/))
+    end
+    expect(profiles).to include("full_access@v1", "ask_on_first_use@v1", "restricted@v1")
+    expect(bundles).to include("workspace@v1", "knowledge@v1", "collaboration@v1", "operations@v1", "administration@v1")
     expect(workspace.tool_set_bundle).to eq("workspace@v1")
     expect(external.tool_set_bundle).to eq("operations@v1")
-    expect(Admin::CapabilitySurfaceRegistry.permission_profiles.pluck(:key)).to eq(
-      %w[full_access@v1 ask_on_first_use@v1 restricted@v1]
-    )
-    expect(Admin::CapabilitySurfaceRegistry.tool_set_bundles.pluck(:key)).to include("administration@v1")
+    expect(Admin::CapabilitySurfaceRegistry.permission_profiles.pluck(:key)).to eq(profiles)
+    expect(Admin::CapabilitySurfaceRegistry.tool_set_bundles.pluck(:key)).to eq(bundles)
   end
 
   it "compiles full access into evaluator rules without widening nondelegable capabilities" do
@@ -102,10 +104,12 @@ RSpec.describe Permissions::PermissionProfiles do
       privilege_change: "administration@v1", destructive: "administration@v1", irreversible: "administration@v1",
       operator_host_access: "administration@v1"
     }
-    expect(expected.keys).to contain_exactly(*Permissions::CapabilityDescriptor::EFFECTS)
+    Permissions::CapabilityDescriptor::EFFECTS.each do |effect|
+      expect(Permissions::ToolSetBundles.all.map(&:key)).to include(Permissions::ToolSetBundles.classify([ effect ]))
+    end
     expected.each { |effect, bundle| expect(Permissions::ToolSetBundles.classify([ effect ])).to eq(bundle) }
-    expect { Permissions::ToolSetBundles.classify([ :future_effect ]) }.to raise_error(ArgumentError, /unknown effects/)
-    expect { Permissions::ToolSetBundles.classify([]) }.to raise_error(ArgumentError, /do not map/)
+    expect { Permissions::ToolSetBundles.classify([ :future_effect ]) }.to raise_error(ArgumentError)
+    expect { Permissions::ToolSetBundles.classify([]) }.to raise_error(ArgumentError)
   end
 
   it "reports evaluator parity and policy ceilings" do

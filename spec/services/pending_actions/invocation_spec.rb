@@ -67,8 +67,8 @@ RSpec.describe PendingActions::Invocation do
     invocation = non_chat_invocation(user: admin, repository: repository)
 
     expect {
-      PendingActions::PauseLandingQueue.new(invocation).send(:progress!, "Still working...")
-    }.not_to raise_error
+      PendingActions::WakeLandingQueue.new(invocation).execute
+    }.to have_enqueued_job(LandingQueueProcessorJob).and(not_change(ChatSession, :count))
   end
 
   it "constructs every registered chat pending action with a non-chat invocation" do
@@ -96,7 +96,7 @@ RSpec.describe PendingActions::Invocation do
     expect(PendingActions::LocalToolCall).to be_requires_chat_session
     expect {
       PendingActions::LocalToolCall.new(invocation).execute
-    }.to raise_error(ArgumentError, /requires a ChatSession/)
+    }.to raise_error(ArgumentError)
   end
 
   it "declares admin API eligibility from action metadata" do

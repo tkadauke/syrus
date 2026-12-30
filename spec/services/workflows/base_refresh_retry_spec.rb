@@ -9,11 +9,13 @@ RSpec.describe Workflows::BaseRefreshRetry do
       RebaseTarget::BASE_BRANCH_ARTIFACT => "main", RebaseTarget::BASE_SHA_ARTIFACT => "base-sha"
     })
     workflow.update!(state: "running")
-    allow(WorkflowWorkspace).to receive(:cleanup_for)
+    workflow.steps.update_all(state: "succeeded")
+    workspace = WorkflowWorkspace.path_for(workflow)
+    workspace.mkpath
 
     workflow.succeed!
 
-    expect(WorkflowWorkspace).to have_received(:cleanup_for).with(workflow)
+    expect(workspace).not_to exist
     expect(workflow.reload.artifact("base_refresh_outcome")).to include("status" => "succeeded")
   end
 
