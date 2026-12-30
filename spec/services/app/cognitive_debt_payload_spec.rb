@@ -18,7 +18,15 @@ RSpec.describe App::CognitiveDebtPayload do
     )
   end
 
-  describe "#latest_diff_version_time_by_path" do
+  def review(path, at:)
+    CognitiveEngagementEvent.create!(
+      repository:, user:, path:, occurred_at: at, anchor_kind: "range", start_line: 1, end_line: 1,
+      source_type: "diff_review_comment", engagement_kind: "reviewed", evidence_type: "Spec",
+      evidence_key: SecureRandom.uuid, weight: 0.8
+    )
+  end
+
+  describe ".for" do
     # Regression: this used `ORDER BY created_at DESC` while plucking
     # `files_snapshot`, so MySQL sorted every row in the repository carrying a
     # ~25KB JSON blob. At production scale that was ~91MB of sort payload and
@@ -31,33 +39,38 @@ RSpec.describe App::CognitiveDebtPayload do
       diff_version(path: "app/a.rb", created_at: recent)
       diff_version(path: "app/b.rb", created_at: old)
 
-      times = described_class.new(repository: repository).send(:latest_diff_version_time_by_path)
+      %w[app/a.rb app/b.rb].each { |path| review(path, at: old) }
+      files = described_class.for(repository:).fetch(:files).index_by { |row| row.fetch(:key) }
+      expect(files.fetch("app/a.rb")).to include(stale_count: 1)
+      expect(files.fetch("app/b.rb")).to include(covered_count: 1)
 
-      expect(times["app/a.rb"]).to be_within(1.second).of(recent)
-      expect(times["app/b.rb"]).to be_within(1.second).of(old)
+      review("app/a.rb", at: recent)
+      expect(described_class.for(repository:).fetch(:files)).to all(include(covered_count: 1))
     end
 
     it "issues no sorted query over the snapshot column" do
       diff_version(path: "app/a.rb", created_at: 1.day.ago)
-      sorted = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        sql = payload[:sql].to_s
-        sorted << sql if sql.include?("files_snapshot") && sql.include?("ORDER BY") && sql.include?("created_at")
+      review("app/a.rb", at: 2.days.ago)
+      queries = []
+      capture = ->(*, event) { queries << event[:sql] if event[:sql].include?("files_snapshot") }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect(described_class.for(repository:).fetch(:files).sole).to include(stale_count: 1)
       end
 
-      described_class.new(repository: repository).send(:latest_diff_version_time_by_path)
-
-      ActiveSupport::Notifications.unsubscribe(subscriber)
-      expect(sorted).to be_empty
+      expect(queries).not_to include(match(/ORDER BY .*created_at/i))
     end
 
     it "spans more rows than a single batch" do
       stub_const("App::CognitiveDebtPayload::DIFF_VERSION_BATCH_SIZE", 2)
-      5.times { |i| diff_version(path: "app/f#{i}.rb", created_at: (10 - i).days.ago) }
+      paths = 5.times.map { |i| "app/f#{i}.rb" }
+      paths.each_with_index do |path, i|
+        diff_version(path:, created_at: (10 - i).days.ago)
+        review(path, at: 2.days.ago)
+      end
 
-      times = described_class.new(repository: repository).send(:latest_diff_version_time_by_path)
-
-      expect(times.keys).to match_array((0..4).map { |i| "app/f#{i}.rb" })
+      files = described_class.for(repository:).fetch(:files)
+      expect(files.pluck(:key)).to match_array(paths)
+      expect(files).to all(include(covered_count: 1))
     end
   end
   describe ".cached / .refresh!" do
@@ -73,10 +86,8 @@ RSpec.describe App::CognitiveDebtPayload do
 
     it "serves a second call from cache without recomputing" do
       diff_version(path: "app/a.rb", created_at: 1.day.ago)
-      described_class.cached(repository: repository)
-
-      expect(described_class).not_to receive(:new)
-      described_class.cached(repository: repository)
+      first = described_class.cached(repository: repository)
+      travel(1.minute) { expect(described_class.cached(repository: repository)).to eq(first) }
     end
 
     # The key must NOT rotate per diff review version: an active repository
@@ -95,8 +106,7 @@ RSpec.describe App::CognitiveDebtPayload do
       diff_version(path: "app/a.rb", created_at: 1.day.ago)
       refreshed = described_class.refresh!(repository: repository)
 
-      expect(described_class).not_to receive(:new)
-      expect(described_class.cached(repository: repository)).to eq(refreshed)
+      travel(1.minute) { expect(described_class.cached(repository: repository)).to eq(refreshed) }
     end
   end
 end
