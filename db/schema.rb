@@ -2286,6 +2286,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["owner_type", "owner_id"], name: "index_handles_on_owner_type_and_owner_id", unique: true
   end
 
+  create_table "incident_chat_links", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "group_id", null: false
+    t.string "actor_kind", null: false
+    t.bigint "user_id", null: false
+    t.bigint "chat_session_id"
+    t.bigint "run_id"
+    t.bigint "coworker_id"
+    t.string "request_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["group_id"], name: "index_incident_chat_links_on_group_id"
+    t.index ["incident_id"], name: "index_incident_chat_links_on_incident_id", unique: true
+  end
+
   create_table "incident_coworker_responders", force: :cascade do |t|
     t.integer "incident_id", null: false
     t.bigint "user_id", null: false
@@ -2417,8 +2432,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.boolean "highlighted", default: false, null: false
     t.boolean "suggested", default: false, null: false
     t.integer "lock_version", default: 0, null: false
+    t.string "promotion_revision"
     t.index ["incident_id", "occurred_at", "id"], name: "idx_on_incident_id_occurred_at_id_c918f8d12f"
     t.index ["incident_id", "parent_id", "id"], name: "idx_on_incident_id_parent_id_id_61f825b219"
+    t.index ["promotion_revision"], name: "index_incident_timeline_entries_on_promotion_revision", unique: true
   end
 
   create_table "incidents", force: :cascade do |t|

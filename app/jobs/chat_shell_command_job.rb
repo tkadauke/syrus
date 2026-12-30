@@ -71,10 +71,11 @@ class ChatShellCommandJob < ApplicationJob
           "chat_shell_command_id" => @command_record.id,
           "internal_prompt" => Prompts::ChatShellCommandResult.new(chat_shell_command: @command_record).to_s
         },
+        skip_turn_trigger: !chat_session.should_trigger_agent?(""),
         sender_user_id: @command_record.user_id
       )
     end
 
-    ChatTurnJob.perform_later(chat_session.id, message.id)
+    ChatTurnJob.perform_later(chat_session.id, message.id) unless message.skip_turn_trigger
   end
 end
