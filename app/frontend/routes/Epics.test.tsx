@@ -287,8 +287,9 @@ describe("App Epics", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Dependencies" }))
     expect(await screen.findByRole("heading", { name: "Dependencies" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Deliver marble" })).toHaveAttribute("href", "/app-shell/epics/6")
-    expect(screen.getByText("Done")).toBeInTheDocument()
+    const dependency = screen.getByRole("link", { name: "Deliver marble" })
+    expect(dependency).toHaveAttribute("href", "/app-shell/epics/6")
+    expect(within(dependency.closest("li")!).getByText("Done")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Polish search UI" })).toHaveAttribute("href", "/app-shell/epics/8")
 
     fireEvent.click(screen.getByRole("button", { name: "Remove dependency on Deliver marble" }))
