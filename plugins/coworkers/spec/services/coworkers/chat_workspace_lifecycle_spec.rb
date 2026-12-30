@@ -5,6 +5,7 @@ require "tmpdir"
 RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
   let(:owner) { Factories.user }
   let(:repository) { Factories.repository(user: owner) }
+  let(:workflow) { Factories.job(user: owner, repository:).latest_workflow }
   let(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url)
   end
@@ -97,7 +98,7 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     service = lifecycle(session)
     service.prepare!
 
-    tools = Mcp::Sidecar.send(:plugin_tools_for, session, tier: :essential, policy: :coworker)
+    tools = Mcp::Sidecar.chat_tools(session, tier: :essential)
     tool = tools.find do |candidate|
       McpToolRegistry.tool_name_for(candidate) == "write_coworker_file"
     end
@@ -121,7 +122,7 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     service = lifecycle(mention_link.chat_session)
     service.prepare!
 
-    tools = Mcp::Sidecar.send(:plugin_tools_for, mention_link.chat_session, tier: :essential, policy: :coworker)
+    tools = Mcp::Sidecar.chat_tools(mention_link.chat_session, tier: :essential)
     tool = tools.find { |candidate| McpToolRegistry.tool_name_for(candidate) == "write_coworker_file" }
     expect(tool).to be_present
     expect(tool.call(path: "mention-notes.md", content: "Delegated safely\n",
@@ -241,13 +242,14 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
       stdin_data: index_info)
     raise stderr unless status.success?
 
-    expect(service.send(:unmerged_files, path)).to eq([ "SOUL.md" ])
-    versions = service.send(:conflict_versions, path, [ "SOUL.md" ])
-    markers = service.send(:conflict_markers, path, [ "SOUL.md" ])
-
-    expect(versions.fetch("SOUL.md")).to include("source unavailable")
-    expect(versions.fetch("SOUL.md")).not_to include("host credential material")
-    expect(markers).to eq([ "SOUL.md" ])
+    expect(service.finalize!).to eq(:conflict)
+    conflict = Coworkers::WorkspaceConflict.find_by!(chat_session: session)
+    expect(conflict.files).to eq([ "SOUL.md" ])
+    expect(conflict.versions.fetch("SOUL.md")).to include("source unavailable")
+    expect(conflict.versions.to_json).not_to include(outside.read)
+    expect(service.finalize!).to eq(:conflict)
+    expect(conflict.reload.state).to eq("failed")
+    expect(link).to be_symlink
   end
 
   it "does not reuse a notified failed record for an unrelated conflict" do
@@ -257,9 +259,18 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
       files: [ "SOUL.md" ], versions: { "SOUL.md" => "old conflict" }, state: "failed",
       notified_at: Time.current, expires_at: 1.minute.ago)
 
-    match = lifecycle(session).send(:terminal_conflict, files: [ "USER.md" ], source_branch: branch)
+    service = lifecycle(session)
+    path = service.prepare!
+    write(path, "USER.md", "<<<<<<< HEAD\nnew conflict\n")
+    blob = run_git("rev-parse", "HEAD:SOUL.md", chdir: path).strip
+    _, stderr, status = Open3.capture3("git", "update-index", "--index-info", chdir: path.to_s,
+      stdin_data: "100644 #{blob} 2\tUSER.md\n100644 #{blob} 3\tUSER.md\n")
+    raise stderr unless status.success?
 
-    expect(match).to be_nil
+    expect(service.finalize!).to eq(:conflict)
+    expect(session.messages.sole.content.fetch("coworker_workspace_conflict")).to include("files" => [ "USER.md" ])
+    expect(Coworkers::WorkspaceConflict.where(chat_session: session).pluck(:files))
+      .to contain_exactly([ "SOUL.md" ], [ "USER.md" ])
   end
 
   it "keeps a diff-check validation failure private and accepts a corrected retry" do
@@ -299,14 +310,14 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     outcome = nil
     expect do
       outcome = lifecycle(session).finalize_background!(
-        path: background_path, workflow: instance_double(Workflow, id: 47)
+        path: background_path, workflow:
       )
     end.to have_enqueued_job(Coworkers::WorkspaceConflictTimeoutJob)
 
     expect(outcome).to eq(:pending_resolution)
     expect(session.messages).to be_empty
     conflict = Coworkers::WorkspaceConflict.active.find_by!(chat_session: session)
-    expect(conflict).to have_attributes(source_branch: "coworkers/run/#{coworker.id}-47", files: [ "SOUL.md" ])
+    expect(conflict).to have_attributes(source_branch: "coworkers/run/#{coworker.id}-#{workflow.id}", files: [ "SOUL.md" ])
     expect(conflict.recovery_ref).to match(/\A[0-9a-f]{40}\z/)
     expect(background_path.join("SOUL.md").read).to include("<<<<<<<", "role: foreground", "role: background")
     preserved = run_git("show", "#{conflict.recovery_ref}:SOUL.md", chdir: @remote)
@@ -345,15 +356,17 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
 
   it "replaces a lost timeout when a pending conflict is recorded again" do
     session = chat
+    path = @root.join("background")
+    run_git("clone", "--branch", "coworkers/maya", @remote.to_s, path.to_s)
+    write(path, "SOUL.md", "role: background\n")
+    advance_home("SOUL.md", "role: foreground\n")
     conflict = Coworkers::WorkspaceConflict.create!(chat_session: session, repository:,
-      source_branch: "coworkers/run/#{coworker.id}-99", files: [ "SOUL.md" ],
+      source_branch: "coworkers/run/#{coworker.id}-#{workflow.id}", files: [ "SOUL.md" ],
       versions: { "SOUL.md" => "both sides" }, expires_at: 10.minutes.from_now)
     original_expiry = conflict.expires_at
 
     expect do
-      lifecycle(session).send(:record_conflict!, files: [ "SOUL.md" ],
-        versions: { "SOUL.md" => "updated sides" }, detail: "still conflicted",
-        source_branch: conflict.source_branch)
+      expect(lifecycle(session).finalize_background!(path:, workflow:)).to eq(:pending_resolution)
     end.to have_enqueued_job(Coworkers::WorkspaceConflictTimeoutJob).with(conflict.id).at(original_expiry)
 
     expect(conflict.reload).to have_attributes(state: "pending", expires_at: original_expiry)
@@ -369,7 +382,7 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     FileUtils.rm(background_path.join("memory/daily.md"))
 
     outcome = lifecycle(session).finalize_background!(
-      path: background_path, workflow: instance_double(Workflow, id: 49)
+      path: background_path, workflow:
     )
 
     expect(outcome).to eq(:merged)
@@ -380,7 +393,7 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     expect { home_file("memory/daily.md") }.to raise_error(Errno::ENOENT)
     expect(run_git("log", "-1", "--format=%an <%ae>", "coworkers/maya", chdir: @remote).strip)
       .to eq("Maya (@maya) <maya@coworkers.syrus.invalid>")
-    expect(run_git("ls-remote", "--heads", @remote.to_s, "refs/heads/coworkers/run/#{coworker.id}-49")).to be_empty
+    expect(run_git("ls-remote", "--heads", @remote.to_s, "refs/heads/coworkers/run/#{coworker.id}-#{workflow.id}")).to be_empty
   end
 
   it "merges an agent-authored background commit without requiring more workspace edits" do
@@ -392,30 +405,32 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     run_git("-c", "user.name=Agent", "-c", "user.email=agent@example.test", "commit", "-m", "legacy commit", chdir: background_path)
 
     outcome = lifecycle(session).finalize_background!(
-      path: background_path, workflow: instance_double(Workflow, id: 50)
+      path: background_path, workflow:
     )
 
     expect(outcome).to eq(:merged)
     expect(home_file("memory/committed.md")).to eq("legacy agent commit\n")
   end
 
-  it "bounds each background Git operation below the shared Git timeout" do
+  it "bounds background publication pushes below the shared Git timeout" do
     session = chat
     background_path = @root.join("bounded-background")
     run_git("clone", "--branch", "coworkers/maya", @remote.to_s, background_path.to_s)
     git = GitRunner.new
-    allow(git).to receive(:run).and_call_original
+    pushes = []
+    allow(git).to receive(:run).and_wrap_original do |original, *args, **options|
+      pushes << options if args.first == "push" && args.any? { |arg| arg.start_with?("HEAD:") }
+      original.call(*args, **options)
+    end
 
     outcome = described_class.new(session, git:, remote_url: @remote.to_s, repository:).finalize_background!(
-      path: background_path, workflow: instance_double(Workflow, id: 48)
+      path: background_path, workflow:
     )
 
     expect(outcome).to eq(:merged)
-    expect(git).to have_received(:run).with(
-      "push", "--porcelain", @remote.to_s, "HEAD:refs/heads/coworkers/run/#{coworker.id}-48",
-      chdir: background_path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" },
-      timeout: described_class::BACKGROUND_GIT_TIMEOUT
-    )
+    expect(pushes).to include(include(chdir: background_path.to_s))
+    expect(pushes).to all(include(timeout: described_class::BACKGROUND_GIT_TIMEOUT,
+      env: hash_including("GIT_TERMINAL_PROMPT" => "0")))
   end
 
   it "re-clones a missing local checkout from the durable chat branch" do

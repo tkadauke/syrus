@@ -23,7 +23,9 @@ RSpec.describe Coworkers::ConflictResolver, :allow_host_execution do
     git("checkout", "main")
     write("notes.md", "a\nHOME\nc\n")
     git("commit", "-am", "home")
-    expect { git("merge", "--no-edit", "source") }.to raise_error(/CONFLICT|exit/)
+    _, _, status = Open3.capture3("git", "merge", "--no-edit", "source", chdir: @dir.to_s)
+    expect(status.exitstatus).to eq(1)
+    expect(git("diff", "--name-only", "--diff-filter=U").lines.map(&:strip)).to include("notes.md")
   end
 
   after do
@@ -151,9 +153,17 @@ RSpec.describe Coworkers::ConflictResolver, :allow_host_execution do
   end
 
   it "reads stage versions and reports a missing stage" do
-    expect(resolver.send(:stage, @dir, 2, "notes.md")).to include("HOME")
-    expect(resolver.send(:stage, @dir, 3, "notes.md")).to include("SOURCE")
-    expect(resolver.send(:stage, @dir, 1, "missing.md")).to eq("(absent in this version)")
+    prompts = []
+    described_class.agent = lambda do |workspace_path:, prompt:|
+      prompts << prompt
+      Pathname(workspace_path).join("notes.md").write("HOME and SOURCE\n")
+      ok
+    end
+
+    resolver.call(dir: @dir, files: %w[notes.md missing.md])
+
+    expect(prompts.first).to match(/Persistent home branch.*?HOME.*?Incoming branch.*?SOURCE/m)
+    expect(prompts.first).to match(/missing\.md.*?Merge base version:.*?absent in this version/m)
   end
 
   describe "#available?" do
@@ -163,17 +173,20 @@ RSpec.describe Coworkers::ConflictResolver, :allow_host_execution do
     end
 
     it "is false without an agent provider" do
-      user = instance_double(User, agent_provider: nil)
+      user = Factories.user
+      allow(user).to receive(:agent_provider).and_return(nil)
       expect(described_class.new(coworker:, user:)).not_to be_available
     end
 
     it "is false when the provider is not configured" do
-      user = instance_double(User, agent_provider: "claude", agent_provider_configured?: false)
+      user = Factories.user(agent_provider: "claude")
+      allow(user).to receive(:agent_provider_configured?).and_return(false)
       expect(described_class.new(coworker:, user:)).not_to be_available
     end
 
     it "is true when the provider is configured" do
-      user = instance_double(User, agent_provider: "claude", agent_provider_configured?: true)
+      user = Factories.user(agent_provider: "claude")
+      allow(user).to receive(:agent_provider_configured?).and_return(true)
       expect(described_class.new(coworker:, user:)).to be_available
     end
   end

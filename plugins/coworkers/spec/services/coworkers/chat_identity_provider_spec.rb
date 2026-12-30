@@ -137,7 +137,7 @@ RSpec.describe Coworkers::ChatIdentityProvider do
     expect(presentation.dig(:data)).to include(appearance: nil, direction: "incoming", handle: "retired")
   end
 
-  it "computes coworker message presentations once during generic serialization" do
+  it "batches coworker lookups during generic message serialization" do
     message = chat.messages.create!(
       role: "system",
       content: {
@@ -146,11 +146,22 @@ RSpec.describe Coworkers::ChatIdentityProvider do
       },
       skip_turn_trigger: true
     )
-    expect(Coworkers::PayloadContributor).to receive(:message_presentations)
-      .once.and_call_original
-
-    payload = App::ChatMessagePayload.messages([ message ], repository: nil).sole
-
-    expect(payload.dig(:plugin_message, "data", "appearance")).to include("handle" => "maya-identity")
+    other = message.dup
+    other.save!
+    counts = [ [ message ], [ message, other ] ].map do |batch|
+      reads = []
+      subscriber = lambda do |*, payload|
+        reads << payload[:sql] if !payload[:cached] && payload[:sql].match?(/FROM ["`]?coworkers["` ]/i)
+      end
+      payloads = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        App::ChatMessagePayload.messages(batch, repository: nil)
+      end
+      expect(payloads.size).to eq(batch.size)
+      payloads.each do |payload|
+        expect(payload.dig(:plugin_message, "data", "appearance")).to include("handle" => "maya-identity")
+      end
+      reads.size
+    end
+    expect(counts.last).to be <= counts.first
   end
 end

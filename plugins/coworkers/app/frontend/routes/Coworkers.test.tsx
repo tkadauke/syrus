@@ -266,7 +266,8 @@ it("shows environment source, distinct build and publication state, safe history
 
   expect(await screen.findByRole("heading", { name: "Environment source" })).toBeInTheDocument()
   expect(screen.getByText("Custom environments are disabled")).toBeInTheDocument()
-  expect(screen.getAllByText("succeeded")).toHaveLength(2)
+  expect(screen.getAllByRole("definition")).toContainEqual(expect.objectContaining({ textContent: "succeeded" }))
+  expect(within(screen.getByRole("table")).getByRole("cell", { name: "succeeded" })).toBeVisible()
   expect(screen.getByText("Build succeeded; awaiting publication")).toBeInTheDocument()
   expect(screen.queryByText("Eligible for rollback")).not.toBeInTheDocument()
   expect(screen.getByRole("table").parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
@@ -563,7 +564,8 @@ it("renders Job-centered activity with linked attempts and a bounded failure rea
   expect(screen.getByRole("link", { name: "WF-9" })).toBeInTheDocument()
   const runLink = screen.getByRole("link", { name: "RUN-11" })
   expect(runLink).toBeInTheDocument()
-  expect(runLink.closest("li")).toHaveTextContent("RUN-11 · failed · 1m 0s · 3 tool calls · $1.50")
+  const attempt = screen.getAllByRole("listitem").find((item) => item.contains(runLink) && item.textContent?.startsWith("RUN-11"))
+  expect(attempt).toHaveTextContent("RUN-11 · failed · 1m 0s · 3 tool calls · $1.50")
 })
 
 function activityJob(id: number): CoworkerActivityPayload["jobs"][number] {
@@ -719,15 +721,21 @@ it("edits ordinary profile fields while keeping the workspace remote read-only",
 it("confirms grant escalation and refreshes the live tool surface", async () => {
   const confirm = vi.fn(() => true)
   vi.stubGlobal("confirm", confirm)
-  const fetchSpy = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === "PATCH") return jsonResponse(detailPayload)
+  let updated = false
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PATCH") updated = true
+    if (updated && String(input).endsWith("/capabilities")) {
+      return jsonResponse({ grants: [...detailPayload.coworker.grants, { capability: "workspace.shell", approval_policy: "confirm", constraints: {} }] })
+    }
     return jsonResponse(detailPayload)
   })
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers/7")
   await screen.findByRole("heading", { name: "Maya" })
   fireEvent.click(screen.getByRole("button", { name: "Capabilities" }))
-  fireEvent.change(await screen.findByRole("combobox", { name: "Approval policy for workspace.shell" }), { target: { value: "confirm" } })
+  const policy = await screen.findByRole("combobox", { name: "Approval policy for workspace.shell" })
+  expect(policy).toHaveValue("off")
+  fireEvent.change(policy, { target: { value: "confirm" } })
 
   expect(confirm).toHaveBeenCalledOnce()
   await waitFor(() =>
@@ -736,7 +744,7 @@ it("confirms grant escalation and refreshes the live tool surface", async () => 
       expect.objectContaining({ method: "PATCH", body: expect.stringContaining('"confirmed":true') })
     )
   )
-  await waitFor(() => expect(fetchSpy.mock.calls.filter(([input]) => String(input) === "/api/v1/app/coworkers/7/capabilities")).toHaveLength(2))
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Approval policy for workspace.shell" })).toHaveValue("confirm"))
 })
 
 it("preserves a scoped grant when changing its policy and allows disabling it", async () => {
@@ -1030,9 +1038,11 @@ it("shows pending approvals with the originating run and tool input and allows r
 
   fireEvent.click(screen.getByRole("button", { name: "Approvals" }))
   expect(await screen.findByText("Propose job")).toBeInTheDocument()
-  expect(screen.getAllByText("Maya")).toHaveLength(2)
-  expect(screen.getByText("Originating run 44")).toBeInTheDocument()
-  expect(screen.getAllByText(/Investigate/)).toHaveLength(2)
+  const approval = within(screen.getByRole("article"))
+  expect(approval.getByText("Maya")).toBeVisible()
+  expect(approval.getByText("Originating run 44")).toBeVisible()
+  expect(approval.getByRole("definition")).toHaveTextContent("Investigate")
+  expect(approval.getAllByText(/Investigate/).some((item) => !approval.getByRole("definition").contains(item))).toBe(true)
   fireEvent.click(screen.getByRole("button", { name: "Reject" }))
 
   await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/coworkers/7/approvals/91/reject", expect.objectContaining({ method: "POST" })))
@@ -1063,12 +1073,12 @@ it("redirects old profile and memory links into scoped Workspace views", async (
     })
   )
   const profile = renderRoute("/coworkers/7?tab=profile")
-  expect(await screen.findByRole("button", { name: "Workspace" })).toHaveClass("font-semibold")
+  expect(await screen.findByRole("tree", { name: "Workspace files" })).toBeVisible()
   await waitFor(() => expect(requests.some((path) => path.includes("path=SOUL.md"))).toBe(true))
   profile.unmount()
 
   renderRoute("/coworkers/7?tab=memory")
-  expect(await screen.findByRole("button", { name: "Workspace" })).toHaveClass("font-semibold")
+  expect(await screen.findByRole("tree", { name: "Workspace files" })).toBeVisible()
   await waitFor(() => expect(requests.some((path) => path.includes("path_prefix=memory"))).toBe(true))
   expect(screen.queryByRole("button", { name: "Profile" })).not.toBeInTheDocument()
 })
@@ -1112,8 +1122,8 @@ it("navigates the accessible workspace tree, scopes paths, and renders breadcrum
   expect(projects).toHaveAttribute("aria-expanded", "false")
   fireEvent.keyDown(projects, { key: "ArrowRight" })
   expect(projects).toHaveAttribute("aria-expanded", "true")
-  expect(projects.closest("li")?.querySelector("[role=group]")).toContainElement(screen.getByRole("treeitem", { name: "▸ deep" }))
-  const deep = screen.getByRole("treeitem", { name: "▸ deep" })
+  const deep = within(screen.getByRole("tree")).getByRole("treeitem", { name: "▸ deep" })
+  expect(within(screen.getByRole("tree")).getAllByRole("group").some((group) => group.contains(deep))).toBe(true)
   fireEvent.click(deep)
   const note = screen.getByRole("treeitem", { name: "note.md" })
   fireEvent.keyDown(deep, { key: "ArrowRight" })
@@ -1200,10 +1210,10 @@ it("highlights workspace matches, paginates, and warns about bounded results", a
       return jsonResponse(detailPayload)
     })
   )
-  const view = renderRoute("/coworkers/7?tab=workspace&search=needle")
+  renderRoute("/coworkers/7?tab=workspace&search=needle")
 
   expect(await screen.findByText("Some results may be missing because repository content or history exceeded a safe search bound.")).toBeInTheDocument()
-  expect(view.container.querySelector("mark")).toHaveTextContent("needle")
+  expect(screen.getByRole("mark")).toHaveTextContent("needle")
   expect(screen.getByText("Showing 1–100 of 101")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Next" }))
   await waitFor(() => expect(requests.some((request) => request.includes("cursor=MTAw"))).toBe(true))
@@ -1361,8 +1371,8 @@ it("lists and manages schedules on the coworker page", async () => {
   const standard = encoded.replace(/-/g, "+").replace(/_/g, "/")
   const decoded = JSON.parse(decodeURIComponent(escape(atob(standard.padEnd(Math.ceil(standard.length / 4) * 4, "=")))))
   expect(decoded).toEqual({ and: [{ field: "scheduled_task_id", op: "is", value: "31" }] })
-  const firedRow = screen.getByText("Completed one-shot").closest("li")
-  expect(firedRow).not.toBeNull()
+  const firedRow = screen.getAllByRole("listitem").find((item) => within(item).queryByText("Completed one-shot"))
+  expect(firedRow).toBeDefined()
   expect(within(firedRow!).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument()
   expect(within(firedRow!).queryByRole("button", { name: "Run now" })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Run now" }))
@@ -1440,7 +1450,7 @@ it("renders the built-in Syrus card as informational with a Start a chat action"
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers")
   const card = await screen.findByTestId("built-in-syrus-card")
-  expect(card.closest("a")).toBeNull()
+  expect(screen.queryByRole("link", { name: /@syrus/i })).not.toBeInTheDocument()
   expect(within(card).queryByRole("link")).toBeNull()
   expect(within(card).getByText("Syrus")).toBeInTheDocument()
   expect(within(card).getByText("@syrus")).toBeInTheDocument()

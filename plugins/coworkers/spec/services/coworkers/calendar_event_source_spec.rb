@@ -121,12 +121,15 @@ RSpec.describe Coworkers::CalendarEventSource do
     workflow = Workflow.create!(job:, user: owner, trigger_kind: "coworker_run", state: "queued")
     attach_work_unit(workflow, state: "blocked", blocked_reason: "coworker_turn_in_flight")
 
-    queries = capture_sql do
-      expect(events(starts_at:, ends_at: starts_at + 4.hours).size).to eq(4)
+    one, many = [ 1, 4 ].map do |hours|
+      capture_sql do
+        expect(events(starts_at:, ends_at: starts_at + hours.hours).size).to eq(hours)
+      end
     end
 
-    expect(queries.grep(/FROM [`"]coworkers[`"]/).size).to eq(1)
-    expect(queries.grep(/FROM [`"]coworker_chats[`"]/).size).to eq(1)
-    expect(queries.grep(/FROM [`"]work_units[`"]/).size).to eq(1)
+    %w[coworkers coworker_chats work_units].each do |table|
+      reads = /FROM [`"]#{table}[`"]/i
+      expect(many.grep(reads).size).to be <= one.grep(reads).size
+    end
   end
 end

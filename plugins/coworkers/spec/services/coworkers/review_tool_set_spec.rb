@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe Coworkers::ReviewToolSet do
   it "exposes only the narrow memory capability to coworker review Runs" do
     repository = Factories.repository
-    allowed = instance_double(McpToolContext, repository:, role: AgentRole::WORKFLOW_COWORKER_REVIEWER)
-    denied = instance_double(McpToolContext, repository:, role: AgentRole::WORKFLOW_IMPLEMENT)
+    allowed = McpToolContext.new(surface: :workflow, user: repository.user, repository:, role: AgentRole::WORKFLOW_COWORKER_REVIEWER)
+    denied = McpToolContext.new(surface: :workflow, user: repository.user, repository:, role: AgentRole::WORKFLOW_IMPLEMENT)
     allow(Coworkers).to receive(:enabled?).and_return(true)
 
     expect(described_class.tool_definitions(context: allowed)).to contain_exactly(
@@ -15,7 +15,8 @@ RSpec.describe Coworkers::ReviewToolSet do
   end
 
   it "limits the memory tool to reviewer Runs while allowing manual Runs to submit verdicts" do
-    manual = instance_double(McpToolContext, repository: Factories.repository, role: AgentRole::WORKFLOW_MANUAL)
+    repository = Factories.repository
+    manual = McpToolContext.new(surface: :workflow, user: repository.user, repository:, role: AgentRole::WORKFLOW_MANUAL)
     allow(Coworkers).to receive(:enabled?).and_return(true)
 
     expect(described_class.tool_definitions(context: manual).map { |d| d[:name] }).to eq(%w[submit_coworker_review])

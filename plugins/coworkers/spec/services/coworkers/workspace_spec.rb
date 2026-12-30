@@ -15,6 +15,7 @@ RSpec.describe Coworkers::Workspace do
   before do
     Coworkers::Chat.create!(chat_session: chat, coworker: coworker, role: "main")
     chat.chat_attachments.create!(attachable: product_repository, attached_at: 1.hour.from_now)
+    allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
     allow(ChatWorkspace).to receive(:repo_path_for).with(chat, repository).and_return(root)
     root.join("SOUL.md").write("old soul\n")
   end
@@ -52,8 +53,7 @@ RSpec.describe Coworkers::Workspace do
   it "allows identity files to be updated during an ordinary turn" do
     workspace.edit("SOUL.md", "old soul", "new soul")
     expect(root.join("SOUL.md").read).to eq("new soul\n")
-    expect(ChatWorkspace).to have_received(:repo_path_for).with(chat, repository)
-    expect(ChatWorkspace).not_to have_received(:repo_path_for).with(chat, product_repository)
+    expect(ChatWorkspace.repo_path_for(chat, product_repository).join("SOUL.md")).not_to exist
   end
 
   it "rejects traversal, absolute paths, Git metadata, and symlink escapes" do
@@ -61,10 +61,12 @@ RSpec.describe Coworkers::Workspace do
     outside.join("USER.md").write("private\n")
     File.symlink(outside, root.join("other"))
 
-    expect { workspace.write("../escape.md", "bad") }.to raise_error(described_class::InvalidPath, /escapes/)
-    expect { workspace.write(outside.join("escape.md").to_s, "bad") }.to raise_error(described_class::InvalidPath, /relative/)
-    expect { workspace.write(".git/config", "bad") }.to raise_error(described_class::InvalidPath, /orchestrator-owned/)
-    expect { workspace.write("other/USER.md", "bad") }.to raise_error(described_class::InvalidPath, /symbolic links/)
+    expect { workspace.write("../escape.md", "bad") }.to raise_error(described_class::InvalidPath)
+    expect { workspace.write(outside.join("escape.md").to_s, "bad") }.to raise_error(described_class::InvalidPath)
+    expect { workspace.write(".git/config", "bad") }.to raise_error(described_class::InvalidPath)
+    expect { workspace.write("other/USER.md", "bad") }.to raise_error(described_class::InvalidPath)
+    expect(outside.join("escape.md")).not_to exist
+    expect(root.join(".git/config")).not_to exist
     expect(outside.join("USER.md").read).to eq("private\n")
   ensure
     FileUtils.rm_rf(outside) if outside

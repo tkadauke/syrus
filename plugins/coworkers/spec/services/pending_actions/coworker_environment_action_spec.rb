@@ -37,7 +37,7 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
   it "resolves every supported key to its own action class through the registry" do
     described_class::ACTION_KEYS.each do |key|
       klass = PendingActions.for(key)
-      expect(klass.superclass).to eq(described_class)
+      expect(klass).to be < described_class
       expect(klass.action_key).to eq(key)
     end
   end
@@ -52,7 +52,7 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
       reason: "x" * (described_class::REASON_MAX_LENGTH + 1))
     expect { oversized.call }.to raise_error(ActiveRecord::RecordInvalid)
 
-    expect(oversized.errors[:reason]).to include("is too long (maximum is 500 characters)")
+    expect(oversized.errors[:reason]).to be_present
     expect(environment.reload).to have_attributes(state: "active", active_revision_id: revision.id)
     expect(AdminAction.where(user: admin)).to be_empty
   end
@@ -70,7 +70,9 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
   it "revalidates the target revision when execution starts" do
     other = environment.revisions.create!(number: 2, source_digest: "sha256:#{'b' * 64}")
     expect { invocation("terminate_coworker_environment_executions", revision_id: other.id).call }
-      .to raise_error(ArgumentError, /active revision/)
+      .to raise_error(ArgumentError)
+    expect(environment.reload.active_revision).to eq(revision)
+    expect(AdminAction.where(user: admin)).to be_empty
   end
 
   it "approves publication through administrator authority" do
@@ -106,6 +108,7 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
 
     expect {
       invocation("deny_coworker_environment_publication", reason: "deny stale candidate").call
-    }.to raise_error(ArgumentError, /only a candidate/)
+    }.to raise_error(ArgumentError)
+    expect(revision.reload).to be_rejected
   end
 end

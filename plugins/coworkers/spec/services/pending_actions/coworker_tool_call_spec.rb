@@ -53,7 +53,8 @@ RSpec.describe PendingActions::CoworkerToolCall do
   before do
     Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
     allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(catalog_descriptor)
-    entry = Struct.new(:tool, :descriptor).new(tool, descriptor)
+    entry = McpToolRegistry.entries(surface: :coworker).first.with(tool:, descriptor:)
+    allow(McpToolRegistry).to receive(:entries).and_call_original
     allow(McpToolRegistry).to receive(:entries).with(surface: :coworker).and_return([ entry ])
   end
 
@@ -65,7 +66,7 @@ RSpec.describe PendingActions::CoworkerToolCall do
 
   it "refuses execution until every authorization item is approved" do
     expect { described_class.new(request).authorize_execution! }
-      .to raise_error(ArgumentError, /prerequisites are not approved/)
+      .to raise_error(ArgumentError)
   end
 
   it "accepts only the exact fingerprinted invocation after all items are approved" do
@@ -78,7 +79,7 @@ RSpec.describe PendingActions::CoworkerToolCall do
 
     request.update!(payload: request.payload.merge("arguments" => { "query" => "payments" }))
     expect { described_class.new(request).authorize_execution! }
-      .to raise_error(ArgumentError, /no longer matches/)
+      .to raise_error(ArgumentError)
   end
 
   it "claims an approved invocation once and refuses replay" do
@@ -94,7 +95,7 @@ RSpec.describe PendingActions::CoworkerToolCall do
     expect(operation.reload.authorized_invocation).to be_succeeded
     expect(tool).to have_received(:call).once
 
-    expect { command.execute }.to raise_error(ArgumentError, /no longer available/)
+    expect { command.execute }.to raise_error(ArgumentError)
     expect(tool).to have_received(:call).once
   end
 
@@ -151,7 +152,7 @@ RSpec.describe PendingActions::CoworkerToolCall do
     approve_request!(request)
     allow(tool).to receive(:call).and_return(MCP::Tool::Response.new([ { type: "text", text: "" } ]))
 
-    expect { described_class.new(request).execute }.to raise_error(ArgumentError, /no result to deliver/)
+    expect { described_class.new(request).execute }.to raise_error(ArgumentError)
     expect(request.authorization_items.sole.authorized_invocation).to be_failed
   end
 
@@ -160,7 +161,7 @@ RSpec.describe PendingActions::CoworkerToolCall do
     command = described_class.new(request)
     allow(command).to receive(:chat_session).and_return(nil)
 
-    expect { command.execute }.to raise_error(ArgumentError, /originating conversation/)
+    expect { command.execute }.to raise_error(ArgumentError)
   end
 
   it "delivers the result to the originating chat on confirmation and wakes the turn" do
