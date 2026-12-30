@@ -30,6 +30,12 @@ module Incidents
       mutate do
         raise Decisions::Invalid if link_id && follow_up_id
 
+        if disposition == "attach"
+          raise Decisions::Invalid if link_id || replacement_job_id || owner_user_id || due_on || rationale
+
+          next attach_filed(follow_up_id)
+        end
+
         link, target = preventive_link(link_id) if link_id
         prior = withdrawn(follow_up_id) if follow_up_id
         if replacement_job_id
@@ -50,6 +56,21 @@ module Incidents
     end
 
     private
+
+    def attach_filed(id)
+      raise Decisions::Invalid unless id.is_a?(Integer)
+      raise Decisions::Conflict if @incident.merged_into_id
+
+      item = items.where(work_link_id: nil, repository_id: @scope.repositories.select(:id)).find(id)
+      proposal = Syrus::Host::ChatProposalRecord.where(id: item.chat_proposal_id, kind: "job",
+        repository_id: item.repository_id, state: "confirmed").lock.take!
+      raise Decisions::Invalid unless proposal.filed_at && proposal.job_id
+
+      target = targets.resolve("job", proposal.job_id.to_s)
+      raise ActiveRecord::RecordNotFound unless target && target[:repository_id] == item.repository_id
+
+      { link_id: FollowUpFiling.link!(item, proposal.job_id, @actor).id }
+    end
 
     def withdrawn(id)
       raise Decisions::Invalid unless id.is_a?(Integer)
