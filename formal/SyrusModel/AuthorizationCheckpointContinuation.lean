@@ -3,9 +3,15 @@
 
 This models one Run authorization checkpoint after the provider has yielded.
 The coordinator's locked decision and dispatch attempt is one event: successful
-dispatch installs the continuation and leaves the checkpoint `resuming`; failed
-dispatch restores the old prompt and leaves it `resumeFailed`. Competing RunJob
-deliveries then serialize their claim through the checkpoint row lock.
+dispatch stages the response on its checkpoint and leaves it `resuming`; failed
+dispatch leaves the Run prompt untouched and the checkpoint `resumeFailed`. Competing RunJob
+deliveries serialize through the Run and checkpoint row locks. Claim installs
+the prompt and marks the checkpoint resumed in one transaction. This is the
+projection onto one checkpoint of a claim over all ready rows. Each row has
+its own response. Other rows cannot change its eligibility or response.
+The model abstracts the rendering and ordering of prompt text, checked by
+the worker integration spec. It assumes dispatch failure precedes any claim
+for the row, and excludes legacy queued prompts without staged responses.
 
 The proof covers every finite schedule of decision/dispatch attempts, RunJob
 claims, and orphan-classifier observations. It assumes database row-lock
@@ -48,13 +54,13 @@ def step (s : State) : Event → State
   | .decideAndDispatch success =>
     if retryable s.checkpoint then
       if success then
-        { s with checkpoint := .resuming, promptRewritten := true, dispatches := s.dispatches + 1 }
+        { s with checkpoint := .resuming, promptRewritten := false, dispatches := s.dispatches + 1 }
       else
         { s with checkpoint := .resumeFailed, promptRewritten := false }
     else s
   | .claim =>
     if s.checkpoint = .resuming then
-      { s with checkpoint := .resumed, resumes := 1 }
+      { s with checkpoint := .resumed, promptRewritten := true, resumes := s.resumes + 1 }
     else s
   | .classifyOrphan => s
 
@@ -64,6 +70,8 @@ def run : State → List Event → State
 
 def Safe (s : State) : Prop :=
   s.resumes ≤ 1 ∧
+    (s.checkpoint ≠ .resumed → s.resumes = 0) ∧
+    (s.promptRewritten = true ↔ s.checkpoint = .resumed) ∧
     (s.checkpoint = .resumed → s.resumes = 1) ∧
     (s.checkpoint = .resumeFailed → s.promptRewritten = false)
 
@@ -85,7 +93,7 @@ theorem every_schedule_resumes_at_most_once (events : List Event) :
     let final := run initial events
     final.resumes ≤ 1 ∧ (final.checkpoint = .resumed → final.resumes = 1) :=
   ⟨(run_safe initial events initial_safe).1,
-    (run_safe initial events initial_safe).2.1⟩
+    (run_safe initial events initial_safe).2.2.2.1⟩
 
 /-- Every unresolved checkpoint state is exempt from orphan classification. -/
 theorem unresolved_checkpoint_is_never_orphaned (checkpoint : Checkpoint)
