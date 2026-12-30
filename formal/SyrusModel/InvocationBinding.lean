@@ -34,6 +34,10 @@ family-wide lease drops the operation from the binding altogether
 (`family_wide_crosses_operations`): it is an operator's explicit choice of
 breadth.
 
+Reserved chat and Job leases are outside this approve-once model. The
+reservation path cannot accept an invocation-duration lease. LeaseScope
+models its coverage check separately.
+
 The decision itself (`admits`) is checked against the Ruby by the
 `invocation_binding` fixture.
 -/
