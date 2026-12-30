@@ -38,14 +38,23 @@ RSpec.describe PendingActions::ReenqueueWork do
     )
   end
 
+  def expect_moot(action, code)
+    expect { action.confirm!(user: admin) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: code)
+  end
+
   it "requires the acting user to be an admin" do
     Factories.user(admin: true) # the DB's first-ever user is auto-promoted to admin; seed one so `member` below isn't it
     member = Factories.user
     member_repository = Factories.repository(user: member)
     job = Factories.job_record(state: "running", repository: member_repository, user: member)
-    action = pending_action_for(member, member_repository, "job_id" => job.id)
+    run = build_run(job, build_workflow(job))
+    action = pending_action_for(member, member_repository, "job_id" => job.id, "run_id" => run.id)
 
-    expect { action.confirm!(user: member) }.to raise_error(ArgumentError)
+    expect {
+      expect { action.confirm!(user: member) }.to raise_error(ArgumentError)
+    }.not_to have_enqueued_job(RunJob)
+    expect(action.reload).to have_attributes(state: "failed", execution_error_code: ArgumentError.name)
   end
 
   it "requires job_id and a reason" do
@@ -75,9 +84,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       job = build_job
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "run_id" => 999_999)
 
-      expect { action.confirm!(user: admin) }
-        .to raise_error(PendingActions::PreconditionMoot)
-      expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: "run_not_found")
+      expect_moot(action, "run_not_found")
     end
 
     it "raises when the specified Run is not queued" do
@@ -86,7 +93,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       run = build_run(job, workflow, state: "running")
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "run_id" => run.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
+      expect_moot(action, "run_not_queued")
     end
 
     it "raises when the Run's Workflow is not active" do
@@ -95,7 +102,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       run = build_run(job, workflow, state: "queued")
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "run_id" => run.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
+      expect_moot(action, "inactive_workflow")
     end
   end
 
@@ -118,7 +125,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       job = build_job(state: "approved")
       action = pending_action_for(admin, admin_repository, "job_id" => job.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
+      expect_moot(action, "no_queued_run")
     end
   end
 
@@ -157,7 +164,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       workflow.first_step.update_columns(state: "succeeded")
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "workflow_id" => workflow.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
+      expect_moot(action, "workflow_already_started")
     end
 
     it "raises when the Workflow is running but has no queued Run to re-enqueue" do
@@ -166,7 +173,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       build_run(job, workflow, state: "running")
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "workflow_id" => workflow.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError)
+      expect_moot(action, "no_queued_run")
     end
 
     it "raises when the workflow_id is not active runtime work for the Job" do
@@ -175,9 +182,7 @@ RSpec.describe PendingActions::ReenqueueWork do
       other_workflow = build_workflow(other_job)
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "workflow_id" => other_workflow.id)
 
-      expect { action.confirm!(user: admin) }
-        .to raise_error(PendingActions::PreconditionMoot)
-      expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: "inactive_workflow")
+      expect_moot(action, "inactive_workflow")
     end
   end
 end
