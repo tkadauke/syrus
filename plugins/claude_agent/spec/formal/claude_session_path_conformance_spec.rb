@@ -62,9 +62,15 @@ RSpec.describe "Claude session path model conformance" do
     ids = cases.map { |example| example.fetch("session_id") }
     alphabet = "aZ0_-./* \\é".chars
     short_ids = (0..2).flat_map { |length| alphabet.repeated_permutation(length).map(&:join) }
-    expect(short_ids - ids).to be_empty
-    expect(ids).to include("../a", "../../a", "a/../b", "a\\b", "[a]", "{a,b}", "a\n", "a\u0000b",
-                           "ａ", "a\u200bb", "%2e%2e", "a.jsonl", "S-captured", "A_B-c_9", "a" * 240, "a" * 239 + ".")
+    adversarial_ids = [
+      "...", "./a", "../a", "../../a", "a/..", "a/../b", "a/b", "/a", "a/", "a\\b",
+      "a?", "[a]", "{a,b}", "a b", " a", "a\n", "\na", "a\t", "a\r", "a\u0000b",
+      "aé", "ａ", "a\u200bb", "%2e%2e", "~", "~/a", "-a", "_a", ".a", "a.", "a-", "a_",
+      "a.jsonl", "S-captured", "11111111-2222-4333-8444-555555555555",
+      "019e7a3c-5d2f-7b10-9c4e-2f1a6b8d0e93", "A_B-c_9", "a" * 200, "a" * 240, "a" * 239 + "."
+    ]
+    missing = (short_ids | adversarial_ids) - ids
+    expect(missing).to be_empty, "Claude session path fixture is missing required ids #{missing.inspect}"
     cases.each do |example|
       id = example.fetch("session_id")
       expect(example.fetch("accepted")).to eq(id.match?(/\A[A-Za-z0-9_-]+\z/)), "unexpected model verdict for #{id.inspect}"
