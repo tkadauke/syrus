@@ -585,6 +585,19 @@ discussion, edit your caption or redact the entry if authorized. Redacting
 the source removes the file, preview and caption history. New readers can
 see earlier uploads. Downloads and previews require current incident access.
 
+Open **Group chat** to link a group you belong to or create an empty one
+with another incident reader. Manage members in the chat. Linking copies
+no history and grants no access. Members who can read the incident can
+open it from the chat’s **Incidents** tab. With two or more people in a
+group, mention the agent to request a turn.
+
+Choose **Select evidence** to preview one message or screenshot. Check the
+author, source, content and number of readers outside the chat. **Confirm
+and share** publishes a separate copy to the timeline and adds a shared
+screenshot to **Media**. Future readers can see the copy even if the
+original disappears. If access or the audience changes, preview again.
+You can keep working on the incident if the chat becomes unavailable.
+
 In a summary update, enter `timeline:42` as evidence to link to entry 42.
 Authors can edit their posts. A human responder with write access to an
 affected repository can redact a post and its earlier versions. Check the

@@ -153,7 +153,15 @@ module ChatSessionLifecycle
     chat_session.active_messages.where(role: "user").order(:created_at, :id).first
   end
 
+  def create_discussion_message(chat_session, text)
+    mentions = chat_session.resolve_mentions(text)
+    chat_session.messages.create!(role: "user", content: { "text" => text }, mentions: mentions,
+      sender_user_id: Current.user.id, skip_turn_trigger: !chat_session.should_trigger_agent?(mentions))
+  end
+
   def enqueue_chat_turn(chat_session, user_message)
+    return if user_message.role == "user" && user_message.skip_turn_trigger
+
     ActiveRecord.after_all_transactions_commit do
       ChatSessions::Creator.enqueue_turn(chat_session, user_message)
     end

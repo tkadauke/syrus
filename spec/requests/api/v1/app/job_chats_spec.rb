@@ -35,6 +35,18 @@ RSpec.describe "App API job chats", type: :request do
   context "as the job's creator" do
     before { sign_in_as(user) }
 
+    it "records an unmentioned group discussion without starting a turn" do
+      chat = ChatSession.create!(user: user, repository: repo, conversation_kind: "group")
+      chat.chat_participants.create!(user: Factories.user, role: "member")
+      job.chat_attachments.create!(chat_session: chat)
+      post path(job), params: { message: "Checking" }, as: :json
+      expect(chat.messages.sole.content["text"]).to include("Checking")
+      expect(chat.reload).not_to be_turn_in_flight
+      expect(ChatTurnJob).not_to have_been_enqueued
+      post path(job), params: { message: "Help @syrus" }, as: :json
+      expect(ChatTurnJob).to have_been_enqueued
+    end
+
     it "starts a new chat and permanently attaches the job to it" do
       expect {
         post path(job), as: :json

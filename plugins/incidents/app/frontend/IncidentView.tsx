@@ -1,3 +1,4 @@
+import { GroupChat } from "./GroupChat"
 import { Timeline, useTimelineComposer } from "./Timeline"
 import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
 import { Participants } from "./Participants"
@@ -166,6 +167,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
         </dl>
         {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       </details>
+      <GroupChat key={record.display_id} reference={record.display_id} />
       <Timeline reference={record.display_id} composer={composer} />
       <Decisions reference={record.display_id} />
       <Participants reference={record.display_id} repositories={record.repositories} />
