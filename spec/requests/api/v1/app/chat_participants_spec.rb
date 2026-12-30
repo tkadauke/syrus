@@ -9,6 +9,14 @@ RSpec.describe "App API chat participants", type: :request do
   def participants_path(chat_session) = "/api/v1/app/chats/#{chat_session.id}/participants"
   def participant_path(chat_session, target_user) = "/api/v1/app/chats/#{chat_session.id}/participants/#{target_user.id}"
 
+  def expect_participant_updates(chat, recipients)
+    recipients.each do |recipient|
+      expect(AppUserChannel).to have_received(:broadcast_to).with(
+        recipient, hash_including("resource" => "chat", "id" => chat.id, "changed" => include("participants"))
+      ).at_least(:once)
+    end
+  end
+
   def group_chat(owner:, members: [])
     chat = ChatSession.create!(user: owner, conversation_kind: "group")
     members.each { |member| chat.chat_participants.create!(user: member, role: "member") }
@@ -20,13 +28,13 @@ RSpec.describe "App API chat participants", type: :request do
       sign_in_as(user)
       chat = group_chat(owner: user, members: [ other_user ])
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: user, resource: "chat", changed: [ "participants" ]))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: other_user, resource: "chat", changed: [ "participants" ]))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: third_user, resource: "chat", changed: [ "participants" ]))
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
 
       expect {
         post participants_path(chat), params: { user_id: third_user.id }
       }.to change(chat.chat_participants, :count).by(1)
+
+      expect_participant_updates(chat, [ user, other_user, third_user ])
 
       expect(response).to have_http_status(:created)
       expect(chat.chat_participants.find_by(user: third_user).role).to eq("member")
@@ -98,12 +106,13 @@ RSpec.describe "App API chat participants", type: :request do
       sign_in_as(user)
       chat = group_chat(owner: user, members: [ other_user ])
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: user, resource: "chat", changed: [ "participants" ]))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: other_user, resource: "chat", changed: [ "participants" ]))
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
 
       expect {
         delete participant_path(chat, other_user)
       }.to change(chat.chat_participants, :count).by(-1)
+
+      expect_participant_updates(chat, [ user, other_user ])
 
       expect(response).to have_http_status(:ok)
       expect(chat.chat_participants.reload.pluck(:user_id)).to contain_exactly(user.id)

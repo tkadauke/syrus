@@ -11,6 +11,15 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
     JSON.parse(response.body)
   end
 
+  def expect_goal_prompt(message, action:)
+    event = chat.scoped_events.find(message.content.fetch("chat_scoped_event_id"))
+    expect(event.payload.dig("work_state", "action")).to eq(action)
+    expect(event.payload.dig("goal", "id")).to eq(message.content.fetch("chat_goal_id"))
+    expect(message.content.fetch("internal_prompt")).to include(event.payload.dig("goal", "prompt"))
+    expect(message.content.fetch("text")).to be_present
+    expect(message.content.fetch("text")).not_to include(event.payload.dig("goal", "prompt"))
+  end
+
   def enable_coding_mode!(enabled: true)
     Feature.find_or_create_by!(slug: "coding_mode") { |feature| feature.category = "Labs"; feature.name = "Coding Mode" }.update!(enabled: enabled)
   end
@@ -42,8 +51,7 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
     expect(active_goal["mode_snapshot"]).to include("mode" => "planning", "repository_id" => repository.id)
     message = chat.reload.messages.last
     expect(message).to have_attributes(role: "system")
-    expect(message.content["text"]).to eq("Goal continuation started.")
-    expect(message.content["internal_prompt"]).to include("Begin work immediately under the newly active goal.")
+    expect_goal_prompt(message, action: "start")
     expect(message.content).to include(
       "source" => "goal_continuation",
       "goal_continuation" => true,
@@ -59,6 +67,7 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
       "role" => "system",
       "text" => "Goal continuation started."
     )
+    expect(transcript_message.dig("content", "internal_prompt")).to eq(message.content.fetch("internal_prompt"))
     expect(transcript_message.dig("content", "internal_prompt")).to include("Begin work immediately under the newly active goal.")
     expect(transcript_message["text"]).not_to include("Event:")
 
@@ -80,8 +89,7 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
     expect(parse_body.dig("active_goal", "prompt")).to eq("plan the billing launch")
     message = chat.reload.messages.last
     expect(message).to have_attributes(role: "system")
-    expect(message.content["text"]).to eq("Goal continuation started.")
-    expect(message.content["internal_prompt"]).to include("Begin work immediately under the newly active goal.")
+    expect_goal_prompt(message, action: "start")
     expect(message.content).to include(
       "source" => "goal_continuation",
       "chat_goal_id" => chat.active_goal.id
@@ -186,8 +194,7 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
     expect(goal.reload).to be_active
     message = chat.messages.last
     expect(message).to have_attributes(role: "system")
-    expect(message.content["text"]).to eq("Goal continuation started.")
-    expect(message.content["internal_prompt"]).to include("Begin work immediately under the newly active goal.")
+    expect_goal_prompt(message, action: "start")
     expect(message.content).to include(
       "source" => "goal_continuation",
       "chat_goal_id" => goal.id
@@ -235,7 +242,7 @@ RSpec.describe "API: /api/v1/app/chats/:id/goal", type: :request do
     expect(message).to have_attributes(role: "system")
     expect(message.content).to include("source" => "goal_continuation")
     expect(message.content["text"]).to eq("Goal resumed. Continuing...")
-    expect(message.content["internal_prompt"]).to include('"action": "resume"')
+    expect_goal_prompt(message, action: "resume")
     expect(ChatTurnJob).to have_been_enqueued.with(chat.id, chat.messages.last.id)
 
     post "/api/v1/app/chats/#{chat.id}/goal/stop", params: { reason: "operator_stopped" }

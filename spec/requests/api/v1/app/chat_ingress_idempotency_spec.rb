@@ -10,16 +10,21 @@ RSpec.describe "Chat ingress idempotency", type: :request do
   it "replays a successful message send without repeating its effects" do
     key = SecureRandom.uuid
     params = { client_idempotency_key: key, chat_message: { text: "Only once" } }
-    allow(ChatSessions::Creator).to receive(:enqueue_turn).and_wrap_original do |original, *args|
-      expect(ChatIngressReceipt.find_by!(sender_user: user, idempotency_key: key).response_status).to eq(200)
-      original.call(*args)
+    receipt_statuses = []
+    on_enqueue = lambda do |event|
+      next unless event.payload[:job].is_a?(ChatTurnJob)
+
+      receipt_statuses << ChatIngressReceipt.find_by(sender_user: user, idempotency_key: key)&.response_status
     end
 
     expect {
-      post "/api/v1/app/chats/#{chat.id}/message", params: params
+      ActiveSupport::Notifications.subscribed(on_enqueue, "enqueue.active_job") do
+        post "/api/v1/app/chats/#{chat.id}/message", params: params
+      end
     }.to change(ChatMessage, :count).by(1)
       .and change(ChatIngressReceipt, :count).by(1)
       .and have_enqueued_job(ChatTurnJob).once
+    expect(receipt_statuses).to eq([ 200 ])
     first_body = response.parsed_body
 
     expect {
@@ -51,19 +56,19 @@ RSpec.describe "Chat ingress idempotency", type: :request do
   it "releases the key after an unsuccessful response so the send can be retried" do
     key = SecureRandom.uuid
     params = { client_idempotency_key: key, chat_message: { text: "Retry this" } }
-    attempts = 0
-    allow_any_instance_of(ChatSession).to receive(:resolve_mentions).and_wrap_original do |original, *args|
-      attempts += 1
-      raise ActiveRecord::RecordInvalid.new(chat) if attempts == 1
-
-      original.call(*args)
-    end
+    attachment = chat.chat_file_attachments.build(name: "notes.txt")
+    attachment.file.attach(io: StringIO.new("note"), filename: "notes.txt", content_type: "text/plain")
+    attachment.save!
+    params[:chat_message][:attachments] = [ { id: attachment.id } ]
+    # The same request becomes valid after the attachment limit is restored.
+    stub_const("ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES", 3)
 
     post "/api/v1/app/chats/#{chat.id}/message", params: params
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(ChatIngressReceipt.find_by(idempotency_key: key)).to be_nil
     expect(chat.messages.where(client_idempotency_key: key)).to be_empty
+    stub_const("ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES", 4)
 
     post "/api/v1/app/chats/#{chat.id}/message", params: params
 
@@ -101,13 +106,14 @@ RSpec.describe "Chat ingress idempotency", type: :request do
 
     expect { post "/api/v1/app/chats", params: params }.to change(ChatSession, :count).by(1)
     original_id = response.parsed_body.dig("chat", "id")
-    enqueued_job_count = enqueued_jobs.size
+    expect(ChatTurnJob).to have_been_enqueued.once
 
     expect {
       post "/api/v1/app/chats", params: params
     }.not_to change(ChatSession, :count)
     expect(response.parsed_body.dig("chat", "id")).to eq(original_id)
-    expect(enqueued_jobs.size).to eq(enqueued_job_count)
+    expect(ChatTurnJob).to have_been_enqueued.once
+    expect(ChatTitleJob).to have_been_enqueued.once
   end
 
   it "replays a handled goal command without handling it twice" do

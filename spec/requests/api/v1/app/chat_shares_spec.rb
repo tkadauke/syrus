@@ -26,11 +26,13 @@ RSpec.describe "API: chat shares", type: :request do
     get "/api/v1/app/chats/#{chat.id}"
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.dig("chat", "read_only")).to be(true)
-    expect(response.parsed_body.fetch("messages").to_s).to include("live history", "notes.txt")
+    expect(response.parsed_body.fetch("messages")).to include(include(
+      "text" => "live history", "attachments" => include(include("id" => attachment.id, "name" => "notes.txt"))
+    ))
 
     get "/api/v1/app/chats"
     shared_group = response.parsed_body.fetch("groups").find { |group| group.fetch("key") == "shared-with-me" }
-    expect(shared_group.fetch("label")).to eq("Shared with me")
+    expect(shared_group.fetch("label")).to eq(I18n.t("api.chats.groups.shared_with_me"))
     expect(shared_group.fetch("chats").first).to include("id" => chat.id)
     expect(shared_group.fetch("chats").first).not_to have_key("read_only")
 
@@ -40,9 +42,10 @@ RSpec.describe "API: chat shares", type: :request do
     get "/api/v1/app/chats/search/messages", params: { chat_session_id: chat.id, q: "live" }
     expect(response).to have_http_status(:ok)
 
-    post "/api/v1/app/chats/#{chat.id}/message", params: { chat_message: { message: "no" } }
+    expect {
+      post "/api/v1/app/chats/#{chat.id}/message", params: { chat_message: { text: "no" } }
+    }.not_to change { chat.messages.count }
     expect(response).to have_http_status(:forbidden)
-    expect(chat.messages.count).to eq(1)
 
     share.destroy!
     get "/api/v1/app/chats/#{chat.id}"

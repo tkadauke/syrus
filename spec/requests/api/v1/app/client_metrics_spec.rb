@@ -3,13 +3,9 @@ require "rails_helper"
 RSpec.describe "API: /api/v1/app/client_metrics", type: :request do
   let(:user) { Factories.user }
 
-  around do |example|
-    original_registry = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     ClientMetrics.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original_registry)
   end
 
   def samples(metric)
