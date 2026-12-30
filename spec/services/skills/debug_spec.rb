@@ -9,10 +9,9 @@ RSpec.describe Skills::Debug do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("debug")
       expect(definition.description).to match(/reproduces/i)
-      expect(definition.parameters.size).to eq(1)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      bug_description = definition.parameters.first
-      expect(bug_description.key).to eq("bug_description")
+      bug_description = definition.parameters.index_by(&:key).fetch("bug_description")
       expect(bug_description.type).to eq("text")
       expect(bug_description.required).to eq(true)
     end

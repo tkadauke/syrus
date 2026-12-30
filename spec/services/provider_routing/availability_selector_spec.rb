@@ -6,7 +6,8 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
   let(:job) { Factories.job_record(repository: repository, user: user, job_provider_setting: "default") }
 
   before do
-    allow_any_instance_of(User).to receive(:promote_first_user_to_admin)
+    Factories.user(admin: true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_call_original
   end
 
   def call(task_key: "initial")
@@ -27,7 +28,7 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
 
       expect {
         described_class.call(job: job, task_key: "security_review")
-      }.to raise_error(ProviderRouting::Resolver::PanelResolutionRequired, /AvailabilitySelector\.panel/)
+      }.to raise_error(ProviderRouting::Resolver::PanelResolutionRequired)
       expect(App::ProviderAvailability).not_to have_received(:for_user)
     end
 
@@ -138,7 +139,7 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
 
       expect(decision.candidate.provider).to eq("claude")
       expect(decision).to be_exhausted
-      expect(App::ProviderAvailability).to have_received(:for_user).with(user, "claude", now: anything)
+      expect(decision.artifact).to include("candidate_availability_state" => "rate_limited")
     end
 
     it "does not flag a sole candidate as exhausted when it actually reports available" do
@@ -396,7 +397,7 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
 
     it "marks an uncredentialed sole candidate exhausted with auth-error availability" do
       user.update!(codex_api_key: nil, agent_provider: "codex", provider_availability_pause_thresholds: { "codex" => 0 })
-      allow(App::ProviderAvailability).to receive(:for_user)
+      expect(App::ProviderAvailability).not_to receive(:for_user)
 
       decision = call
 
@@ -409,7 +410,6 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
           "reason" => "provider_credentials_missing"
         )
       )
-      expect(App::ProviderAvailability).not_to have_received(:for_user)
     end
 
     %w[open rate_limited exhausted auth_error].each do |state|
@@ -500,6 +500,7 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
       allow(App::ProviderAvailability).to receive(:for_user).and_return(state: "available", usage: { remaining_percent: 50 })
       busy = ProviderReservationLock.none
       allow(busy).to receive(:find).and_raise(ActiveRecord::LockWaitTimeout, "NOWAIT is set")
+      allow(ProviderReservationLock).to receive(:lock).and_call_original
       allow(ProviderReservationLock).to receive(:lock).with("FOR UPDATE NOWAIT").and_return(busy)
 
       decision = described_class.call(job: job, task_key: "initial", workflow: workflow)

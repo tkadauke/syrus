@@ -23,7 +23,14 @@ RSpec.describe Invariants::ProvedUnreachable do
 
   it "declares its rolling sighting window, unlike the state-checking invariants" do
     expect(described_class.sighting_window).to eq(24.hours)
-    expect(Invariants.registry.reject { |invariant| invariant == described_class }.map(&:sighting_window).uniq).to eq([ nil ])
+    expect(Invariants::Base.sighting_window).to be_nil
+    expect(Invariants::ZombieWorkflows.sighting_window).to be_nil
+    expect(Invariants::WaitCycles.sighting_window).to be_nil
+    Invariants.registry.each do |invariant|
+      next unless invariant.sighting_window
+
+      expect(invariant.sighting_window).to be_positive, "#{invariant.key} must declare a positive sighting window"
+    end
   end
 
   it "reports a proved-unreachable kind seen inside the window as a critical violation" do

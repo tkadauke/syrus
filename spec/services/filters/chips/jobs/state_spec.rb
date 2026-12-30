@@ -5,10 +5,7 @@ RSpec.describe Filters::Chips::Jobs::State do
   let(:repository) { Factories.repository(user: user) }
 
   def job_in(state)
-    job = Factories.job_record(user: user, repository: repository,
-                                issue_number: rand(1..100_000), state: state)
-    job.update_column(:state, state) # in case the AASM machinery normalizes
-    job
+    Factories.job_record(user:, repository:, issue_number: repository.jobs.count + 1, state:)
   end
 
   def apply(value, op: :is, scope: Job.all)
@@ -19,7 +16,7 @@ RSpec.describe Filters::Chips::Jobs::State do
     queries = []
     callback = lambda do |_name, _started, _finished, _id, payload|
       sql = payload[:sql].squish
-      queries << sql if sql.start_with?("SELECT") && sql.include?('"jobs"')
+      queries << sql if sql.start_with?("SELECT") && sql.match?(/\bFROM [`"]?jobs\b/i)
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
@@ -107,18 +104,22 @@ RSpec.describe Filters::Chips::Jobs::State do
     it "uses a scoped subquery instead of plucking matching ids globally" do
       visible = job_in("queued")
       hidden_repository = Factories.repository(user: user)
-      hidden = Factories.job_record(user: user, repository: hidden_repository,
-                                    issue_number: rand(1..100_000), state: "queued")
+      Factories.job_record(user:, repository: hidden_repository, issue_number: 1, state: "queued")
 
       scope = Job.where(repository_id: repository.id)
-      queries = job_selects do
-        expect(apply("open", scope: scope).to_a).to contain_exactly(visible)
+      count_queries = lambda do |expected|
+        queries = job_selects do
+          expect(apply("open", scope: scope).to_a).to match_array(expected)
+        end
+        expect(queries).not_to be_empty
+        expect(queries).to all(match(/\brepository_id\b/i))
+        expect(queries).to include(match(/\bIN\s*\(SELECT\b.*\brepository_id\b/i))
+        queries.size
       end
 
-      expect(queries.size).to eq(1)
-      expect(queries.first).to match(/\bIN \(SELECT\b/)
-      expect(queries.first).to include(%("jobs"."repository_id"))
-      expect(queries.first).not_to include(hidden.id.to_s)
+      one = count_queries.call([ visible ])
+      others = Array.new(5) { job_in("queued") }
+      expect(count_queries.call([ visible, *others ])).to eq(one)
     end
   end
 end

@@ -3,8 +3,9 @@ require "rails_helper"
 RSpec.describe Admin::CapabilitySurfaceRegistry do
   StubMcpEntry = Data.define(:capability, :tool_name, :surface, :mutation, :admin_only, :descriptor)
 
+  before(:context) { described_class.new(mcp_entries: []).capabilities }
+
   around do |example|
-    described_class.new.send(:load_pending_action_classes)
     original_registry = PendingActions::REGISTRY.dup
     example.run
   ensure

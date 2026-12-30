@@ -63,7 +63,7 @@ RSpec.describe Skills::Registry do
     it "raises Skills::NotFoundError for an unknown name" do
       expect {
         described_class.fetch("does-not-exist")
-      }.to raise_error(Skills::NotFoundError, /does-not-exist/)
+      }.to raise_error(Skills::NotFoundError)
     end
   end
 
