@@ -9,7 +9,7 @@ module Incidents
 
     # Only advertise the tab. Fetch its contents with the viewer's session.
     def self.workspace_tabs
-      [ { id: "incidents.linked", label: "Incidents", label_key: "incidents:title",
+      [ { id: "incidents.linked", label: I18n.t("incidents.title"), label_key: "incidents:title",
           component: "incidents/LinkedIncidents", order: 25 } ]
     end
   end
