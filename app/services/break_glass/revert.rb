@@ -29,7 +29,7 @@ module BreakGlass
     end
 
     def call
-      effects = BreakGlassEffect.where(run_id: @workflow.runs.select(:id)).order(id: :desc).preload(:subject)
+      effects = BreakGlassEffect.where(run_id: @workflow.runs.select(:id)).reorder(id: :desc).preload(:subject)
       effects.filter_map do |effect|
         if effect.inverse.key?("restore_refs") || effect.tool == "github"
           @github.call(effect.inverse)
