@@ -171,16 +171,17 @@ RSpec.describe K8sCluster::KubeconfigParser do
   end
 
   describe "unsupported auth" do
+    # The cluster form shows these diagnostics directly. Both cases share the generic ParseError type.
     it "raises a clear error for exec-based credential plugins" do
       yaml = kubeconfig(user_attrs: { "exec" => { "command" => "aws-iam-authenticator" } })
 
-      expect { described_class.parse(yaml) }.to raise_error(described_class::ParseError)
+      expect { described_class.parse(yaml) }.to raise_error(described_class::ParseError, /exec-based credential plugin/)
     end
 
     it "raises a clear error for file-referenced credentials" do
       yaml = kubeconfig(user_attrs: { "client-certificate" => "/home/user/.kube/cert.pem", "client-key" => "/home/user/.kube/key.pem" })
 
-      expect { described_class.parse(yaml) }.to raise_error(described_class::ParseError)
+      expect { described_class.parse(yaml) }.to raise_error(described_class::ParseError, /external files/)
     end
 
     it "raises when the user has no recognizable credentials" do
