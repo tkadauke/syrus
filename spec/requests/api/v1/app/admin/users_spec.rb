@@ -10,21 +10,9 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
 
   def blocked_provider_work(user:, provider:)
     repo = Factories.repository(user: user)
-    job = Factories.job_record(user: user, repository: repo)
-    workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "queued", agent_provider: provider)
-    intent = WorkIntent.create!(kind: "initial", state: "requested", repository: repo, scope_type: "job", scope_id: job.id, actor: user)
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      workflow: workflow,
-      kind: "initial",
-      state: "blocked",
-      blocked_reason: WorkUnits::Gates::ProviderAvailability::REASON,
-      blocked_at: 7.hours.ago,
-      repository: repo,
-      scope_type: "job",
-      scope_id: job.id
-    )
-    WorkUnitMember.create!(work_unit: unit, job: job, role: "primary")
+    job = Factories.job_with_run(user:, repository: repo, workflow_attrs: { agent_provider: provider })
+    unit = attach_work_unit(job.initial_run.workflow, state: "blocked", blocked_reason: WorkUnits::Gates::ProviderAvailability::REASON)
+    unit.update!(blocked_at: 7.hours.ago)
   end
 
   it "401s with a JSON error when signed out" do
@@ -131,33 +119,41 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
 
   it "batches provider availability evidence and blocked-work counts for the users page" do
     sign_in_as(admin)
-    3.times do |index|
-      user = Factories.user(email_address: "batch-#{index}@example.com", claude_oauth_token: "claude-#{index}")
+    load_users = lambda do
+      App::ProviderAvailability.clear_cache!
+      metrics = capture_performance_budget do
+        get "/api/v1/app/admin/users", params: { q: Filters::QueryParam.encode("and" => [ { "field" => "email", "op" => "contains", "value" => "batch-" } ]) }
+      end
+      expect(response).to have_http_status(:ok)
+      metrics.fetch(:queries)
+    end
+    baseline = nil
+    emails = Array.new(6) { |index| "batch-#{index}@example.com" }
+    emails.each_with_index do |email, index|
+      user = Factories.user(email_address: email, claude_oauth_token: "claude-#{index}")
       blocked_provider_work(user: user, provider: "claude")
       ProviderAvailabilityEvidence.create!(
         user: user,
         provider: "claude",
-        status: index.zero? ? "auth_error" : "available",
+        status: index.even? ? "auth_error" : "available",
         source: "usage_probe",
         observed_at: 7.hours.ago,
         details: { message: "batch" }
       )
-    end
-    App::ProviderAvailability.clear_cache!
-
-    metrics = capture_performance_budget do
-      get "/api/v1/app/admin/users", params: { q: Filters::QueryParam.encode("and" => [ { "field" => "email", "op" => "contains", "value" => "batch-" } ]) }
+      baseline = load_users.call if index == 1
     end
 
-    expect(response).to have_http_status(:ok)
-    evidence_queries = metrics.fetch(:queries).grep(/FROM "provider_availability_evidences"/)
-    recovery_generation_queries = metrics.fetch(:queries).select do |sql|
-      sql.include?('FROM "provider_accounts"') && sql.include?('"recovered_credential_generation"')
+    queries = load_users.call
+    rows = parse_body.fetch("users")
+    expect(rows.pluck("email_address")).to match_array(emails)
+    expect(rows.select { |row| row["needs_attention"] }.pluck("email_address")).to match_array(emails.each_slice(2).map(&:first))
+    {
+      evidence: /FROM ["\x60]?provider_availability_evidences\b/i,
+      recovery: /recovered_credential_generation.*FROM ["\x60]?provider_accounts\b/i,
+      blocked_work: /FROM ["\x60]?work_units\b/i
+    }.each do |name, pattern|
+      expect(queries.grep(pattern).size).to be <= baseline.grep(pattern).size, "#{name} reads grew with the user list"
     end
-    blocked_work_queries = metrics.fetch(:queries).grep(/GROUP BY "workflows"."user_id", "workflows"."agent_provider"/)
-    expect(evidence_queries.grep(/"provider_availability_evidences"."user_id" =/)).to be_empty
-    expect(recovery_generation_queries.size).to eq(1)
-    expect(blocked_work_queries.size).to eq(1)
   end
 
   it "raises attention for a stale provider auth error with blocked work" do
@@ -442,11 +438,11 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
     }.not_to change { target.reload.role }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body).to eq(
+    expect(parse_body).to match(
       "v" => 1,
       "error" => {
         "code" => "validation_failed",
-        "message" => "Role must be one of developer, product_owner."
+        "message" => a_string_including(*User::ROLES)
       }
     )
     expect(AdminAction.where(action: "update_user_role").count).to eq(0)

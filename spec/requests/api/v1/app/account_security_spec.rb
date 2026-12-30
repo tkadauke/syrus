@@ -10,8 +10,13 @@ RSpec.describe "API: /api/v1/app/account_security", type: :request do
   it "reports the available confirmation methods" do
     user.passkeys.create!(external_id: "security-key", public_key: "public-key")
     user.sign_in_identities.create!(provider: "example", subject: "subject-1")
-    provider = class_double("ExampleProvider", provider_key: "example", display_name: "Example")
-    allow(SignInProviders).to receive(:find).with("example").and_return(provider)
+    provider = Class.new do
+      def self.provider_key = "example"
+      def self.display_name = "Example"
+      def self.available? = true
+    end
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
+    allow(Syrus::PluginRegistry).to receive(:providers_for).with(:sign_in_provider).and_return([ provider ])
     sign_in_as(user)
 
     get "/api/v1/app/account_security"
