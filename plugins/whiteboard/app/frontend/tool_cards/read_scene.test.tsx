@@ -46,16 +46,18 @@ describe("read_scene tool card", () => {
     expect(screen.getByRole("dialog", { name: "Whiteboard snapshot" })).toBeInTheDocument()
   })
 
-  it("bounds thumbnail rendering for large scenes", async () => {
+  it.each([500, 700])("preserves the first 500 elements in a %i-element thumbnail", async (size) => {
     const convert = vi.mocked(convertToExcalidrawElements)
     convert.mockClear()
-    const elements = Array.from({ length: 700 }, (_, index) => ({ id: String(index), type: "rectangle" }))
+    const elements = Array.from({ length: size }, (_, index) => ({ id: String(index), type: "rectangle" }))
     render(<>{readSceneToolCard.renderExpanded(context({ parsedResult: { elements, appState: {}, files: {}, version: 1 } }))}</>)
     await screen.findByRole("img", { name: "Scene preview" })
     expect(convert.mock.calls).not.toHaveLength(0)
     for (const [preview] of convert.mock.calls) {
-      expect(preview?.length).toBeGreaterThan(0)
       expect(preview?.length).toBeLessThanOrEqual(500)
+      expect(preview?.map((element) => element.id), "The thumbnail must preserve the visible layers in order").toEqual(
+        elements.slice(0, 500).map((element) => element.id)
+      )
     }
   })
 
