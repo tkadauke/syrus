@@ -1,9 +1,7 @@
 require "rails_helper"
-require "tmpdir"
-require "fileutils"
 
 RSpec.describe App::DeliveryTracksPayload do
-  include AppRepositoryConfig
+  include_context "delivery repositories"
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }

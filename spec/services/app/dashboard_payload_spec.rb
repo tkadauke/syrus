@@ -2,6 +2,7 @@ require "rails_helper"
 
 RSpec.describe App::DashboardPayload, :ci_only do
   include AppRepositoryConfig
+  include_context "delivery repositories"
 
   let(:user) { Factories.user(admin: true) }
   let(:repo) { Factories.repository(user: user) }
