@@ -434,13 +434,23 @@ module Ruby
     # paths (minus the serial paths), assigned longest-first to the lightest
     # shard. A file's weight is its recorded runtime from the suite-wide
     # profile when one was materialized (one snapshot per round, identical for
-    # every shard); files without history are weighted by size, scaled to
-    # seconds by the profiled files' runtime per byte. Without a profile the
-    # split is by file size alone. Balancing by size left shards between six
+    # every shard). A file without history is estimated at the mean runtime of
+    # the profiled files under its nearest directory that has any, or, with
+    # none, by size at the profiled files' runtime per byte. Without a profile
+    # the split is by file size alone.
+    #
+    # The estimate matters most for a long spec just split into parts: the
+    # parts are small files with no history, and weighed by size they were
+    # near-weightless, so the longest-first fill dealt them all to the same
+    # lightest shard. Within the shard parallel_rspec's runtime grouping then
+    # gave every file missing from its per-process log the same token runtime
+    # and piled them onto one process again. So the shard also records its
+    # files' weights in that log where it has none (a file new to the suite,
+    # or one the partition moved here from another shard). Balancing by size left shards between six
     # and seventeen minutes apart, and the round waits for the slowest.
     def shard_files_command(index, count, excluded)
       script = Base64.strict_encode64(<<~'RUBY')
-        index, count, profile = Integer(ARGV.shift), Integer(ARGV.shift), ARGV.shift
+        index, count, profile, process_log = Integer(ARGV.shift), Integer(ARGV.shift), ARGV.shift, ARGV.shift
         paths, excluded = ARGV.join("\0").split("\0--\0", 2).map { |part| part.to_s.split("\0") }
         excluded = Array(excluded).map { |path| path.delete_prefix("./") }
         files = Array(paths).flat_map do |path|
@@ -461,7 +471,26 @@ module Ruby
         profiled = files.select { |file| runtimes.key?(file) }
         profiled_bytes = profiled.sum { |file| File.size(file) }
         rate = profiled_bytes.positive? ? profiled.sum { |file| runtimes[file] } / profiled_bytes : nil
-        weight = ->(file) { runtimes.fetch(file) { rate ? File.size(file) * rate : File.size(file).to_f } }
+        directories = {}
+        profiled.each do |file|
+          directory = file
+          until directory == File.dirname(directory)
+            directory = File.dirname(directory)
+            totals = (directories[directory] ||= [ 0.0, 0 ])
+            totals[0] += runtimes[file]
+            totals[1] += 1
+          end
+        end
+        estimate = lambda do |file|
+          directory = file
+          until directory == File.dirname(directory)
+            directory = File.dirname(directory)
+            totals = directories[directory]
+            return totals[0] / totals[1] if totals
+          end
+          rate ? File.size(file) * rate : File.size(file).to_f
+        end
+        weight = ->(file) { runtimes.fetch(file) { estimate.call(file) } }
         loads = Array.new(count, 0.0)
         buckets = Array.new(count) { [] }
         files.sort_by { |file| [ -weight.call(file), file ] }.each do |file|
@@ -469,11 +498,18 @@ module Ruby
           buckets[target] << file
           loads[target] += weight.call(file)
         end
-        puts buckets.fetch(index - 1).sort.join(" ")
+        shard = buckets.fetch(index - 1).sort
+        if !process_log.empty? && File.file?(process_log) && runtimes.any?
+          logged = File.foreach(process_log).map { |line| line.strip.rpartition(":").first.delete_prefix("./") }.to_set
+          missing = shard.reject { |file| logged.include?(file) }
+          File.open(process_log, "a") { |log| missing.each { |file| log.puts("#{file}:#{weight.call(file).round(3)}") } } if missing.any?
+        end
+        puts shard.join(" ")
       RUBY
-      args = Shellwords.join([ index.to_s, count.to_s, shard_runtime_profile_path, *rspec_paths, "--", *excluded ])
+      process_log = parallel_runtime_grouping? ? parallel_runtime_log("ci") : ""
+      args = Shellwords.join([ index.to_s, count.to_s, shard_runtime_profile_path, process_log, *rspec_paths, "--", *excluded ])
       <<~BASH.squish
-        #{SHARD_FILES_VARIABLE}="$(ruby -rbase64 -e 'eval(Base64.strict_decode64(ARGV.shift))' #{script} #{args})" ||
+        #{SHARD_FILES_VARIABLE}="$(ruby -rbase64 -rset -e 'eval(Base64.strict_decode64(ARGV.shift))' #{script} #{args})" ||
         { echo "[rspec] could not compute shard #{index}/#{count}'s spec files"; exit 1; };
         echo "[rspec] shard #{index}/#{count}: $(echo $#{SHARD_FILES_VARIABLE} | wc -w | tr -d ' ') spec file(s)";
       BASH

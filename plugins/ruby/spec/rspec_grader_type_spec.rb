@@ -31,6 +31,11 @@ RSpec.describe Ruby::RspecGraderType do
       File.write(File.join(bin_dir, "parallel_rspec"), <<~BASH)
         #!/usr/bin/env bash
         printf '%s\n' "$*" > parallel_rspec_args.txt
+        previous=""
+        for arg in "$@"; do
+          if [ "$previous" = "--runtime-log" ] && [ -f "$arg" ]; then cp "$arg" parallel_rspec_runtime_log.txt; fi
+          previous="$arg"
+        done
         exit "${FAKE_PARALLEL_RSPEC_STATUS:-0}"
       BASH
       File.write(File.join(bin_dir, "rspec"), <<~BASH)
@@ -52,7 +57,9 @@ RSpec.describe Ruby::RspecGraderType do
       yield dir if block_given?
       stdout, stderr, status = Open3.capture3(env, "bash", "-c", command, chdir: dir)
       parallel_args = File.exist?(File.join(dir, "parallel_rspec_args.txt")) ? File.read(File.join(dir, "parallel_rspec_args.txt")) : ""
-      [ stdout, stderr, status, parallel_args ]
+      # The per-process runtime log as parallel_rspec read it, when it was given one.
+      runtime_log = File.exist?(File.join(dir, "parallel_rspec_runtime_log.txt")) ? File.read(File.join(dir, "parallel_rspec_runtime_log.txt")) : nil
+      [ stdout, stderr, status, parallel_args, runtime_log ]
     end
   end
 
@@ -108,13 +115,13 @@ RSpec.describe Ruby::RspecGraderType do
   # on one worker while the rest of the fan-out had finished. Shards split it
   # into disjoint slices that run on different workers at once.
   describe "CI grader shards" do
-    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil)
+    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil, group_by: nil)
       described_class.grade_steps(
         config: {
           "tags" => { "ci" => { "include" => [ "ci_only" ] } },
           "parallel_rspec" => {
             "enabled" => true, "rspec_modes" => [ "ci" ], "exec_args" => "bin/rspec-worker",
-            "serial_paths" => serial_paths, "shards" => shards, "serial_shard" => serial_shard
+            "serial_paths" => serial_paths, "shards" => shards, "serial_shard" => serial_shard, "group_by" => group_by
           }.compact
         },
         default_failures: "strict"
@@ -203,12 +210,79 @@ RSpec.describe Ruby::RspecGraderType do
         expect(slices.map { |slice| (slice & %w[spec/jobs/e_spec.rb spec/jobs/f_spec.rb]).size }.max).to eq(1)
       end
 
-      it "weights a file missing from the profile by size at the profiled rate" do
+      it "still runs a file missing from the profile exactly once" do
         partial = runtimes.except("spec/requests/g_spec.rb")
         slices = sharded_steps.map { |step| files_run_with_profile(step, partial) }
 
         expect(slices.flatten).to include("spec/requests/g_spec.rb")
         expect(slices.flatten.uniq.size).to eq(slices.flatten.size)
+      end
+    end
+
+    # Regression: a long spec split into part files (so the shards could run
+    # it in parallel) gave the shard planner small files with no history.
+    # Weighed by size they were near-weightless, so the longest-first fill
+    # dealt every part to the same lightest shard, and inside it
+    # parallel_rspec gave each the same token runtime and piled them onto one
+    # process: the split file took as long as before.
+    describe "files without runtime history" do
+      let(:split_tree) do
+        {
+          "spec/formal/x_spec.rb" => 400, "spec/formal/y_spec.rb" => 400,
+          "spec/formal/z_conformance/part_1_spec.rb" => 10, "spec/formal/z_conformance/part_2_spec.rb" => 10,
+          "spec/formal/z_conformance/part_3_spec.rb" => 10, "spec/models/a_spec.rb" => 900, "spec/models/b_spec.rb" => 700,
+          "spec/jobs/e_spec.rb" => 280, "spec/jobs/f_spec.rb" => 120, "spec/migrations/serial_spec.rb" => 50
+        }
+      end
+      let(:profile) do
+        {
+          "spec/formal/x_spec.rb" => 300.0, "spec/formal/y_spec.rb" => 300.0, "spec/models/a_spec.rb" => 2.0,
+          "spec/models/b_spec.rb" => 2.0, "spec/jobs/e_spec.rb" => 40.0, "spec/jobs/f_spec.rb" => 45.0
+        }
+      end
+      let(:parts) { split_tree.keys.grep(%r{z_conformance/}) }
+
+      def write_logs(dir, step, process_log: nil)
+        write_specs(dir, split_tree)
+        shard_profile = File.join(dir, step.metadata.fetch("shard_runtime_profile_destination"))
+        FileUtils.mkdir_p(File.dirname(shard_profile))
+        File.write(shard_profile, profile.map { |file, seconds| "#{file}:#{seconds}" }.join("\n") + "\n")
+        return unless process_log
+
+        File.write(File.join(dir, step.metadata.fetch("runtime_profile_destination")), process_log.map { |file, seconds| "#{file}:#{seconds}" }.join("\n") + "\n")
+      end
+
+      it "estimates them from the profiled files in their directory, so a split spec's parts spread across shards" do
+        slices = sharded_steps.map do |step|
+          _out, err, status, parallel_args = run_generated_rspec_command(step.run, parallel_status: 0) { |dir| write_logs(dir, step) }
+          expect(status).to be_success, err
+          parallel_args.split.select { |arg| arg.end_with?("_spec.rb") }
+        end
+
+        expect(slices.map { |slice| (slice & parts).size }).to eq([ 1, 1, 1 ])
+        expect(slices.flatten).to match_array(split_tree.keys - [ "spec/migrations/serial_spec.rb" ])
+      end
+
+      it "records each shard's files that its per-process runtime log lacks, at the weights it split by" do
+        logged = profile.slice("spec/formal/x_spec.rb", "spec/formal/y_spec.rb", "spec/models/a_spec.rb")
+        shards = sharded_steps(group_by: "runtime").map do |step|
+          _out, err, status, parallel_args, runtime_log = run_generated_rspec_command(step.run, parallel_status: 0) do |dir|
+            write_logs(dir, step, process_log: logged)
+          end
+          expect(status).to be_success, err
+          [ parallel_args.split.select { |arg| arg.end_with?("_spec.rb") },
+            runtime_log.lines.to_h { |line| path, _, seconds = line.strip.rpartition(":"); [ path, seconds.to_f ] } ]
+        end
+
+        shards.each do |files, recorded|
+          expect(recorded.keys).to include(*files)
+          # What it already had is left as it was; a part is estimated at its
+          # directory's mean, a file new to this shard at its suite-wide runtime.
+          expect(recorded.slice(*logged.keys)).to eq(logged)
+          (files & parts).each { |part| expect(recorded.fetch(part)).to eq(300.0) }
+          (files & %w[spec/jobs/e_spec.rb spec/jobs/f_spec.rb]).each { |file| expect(recorded.fetch(file)).to eq(profile.fetch(file)) }
+        end
+        expect(shards.flat_map(&:first)).to include(*parts, "spec/jobs/e_spec.rb", "spec/jobs/f_spec.rb")
       end
     end
 

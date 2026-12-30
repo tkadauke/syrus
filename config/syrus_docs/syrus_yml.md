@@ -713,9 +713,15 @@ running on one. Each shard still uses `parallel_rspec` across its own worker's
 CPUs. Syrus splits the files by their recorded runtimes so the shards finish
 at about the same time: every shard of one grading round reads the same
 runtime profile, captured once for that round from recent test results, and
-computes the same split from it. Files with no recorded runtime are weighted by
-size, and without any runtime history the split is by file size alone. The
-`serial_paths` pass runs once, in the last
+computes the same split from it. A file with no recorded runtime (new, or
+just split out of a longer one) is estimated at the average recorded runtime
+of the files in its directory, or the nearest parent directory that has any,
+and the shard gives `parallel_rspec` the same estimate, so such files spread
+across shards and processes like the rest. Without any runtime history the
+split is by file size alone. A spec file always runs in one process, so a file
+that takes longer than a shard's share of work per process sets that shard's
+duration however the rest is split: split such a file into several smaller
+ones. The `serial_paths` pass runs once, in the last
 shard. Each shard is a required grader in its own right; any one failing fails
 the CI suite, and each shard supersedes the plain RSpec grader in landing the
 same way the unsharded CI grader does.
