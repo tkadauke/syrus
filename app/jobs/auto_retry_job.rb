@@ -42,6 +42,12 @@ class AutoRetryJob < ApplicationJob
   end
 
   def perform_unfenced(attempt)
+    if attempt.workflow && ManualAgenticRun.requires_fresh_confirmation?(attempt.workflow)
+      attempt.skip!(I18n.t("repairs.availability.fresh_confirmation_required"), reason_code: "fresh_confirmation_required")
+      WorkUnits::AutoRetryBackoff.clear!(attempt)
+      return
+    end
+
     if (skip = attempt.stale_pending_skip)
       attempt.skip_stale_pending!(skip.reason, reason_code: attempt.stale_pending_reason_code, disposition: skip.disposition)
       log(attempt, "auto-retry skipped: #{skip.reason}")

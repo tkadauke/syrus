@@ -1315,6 +1315,7 @@ de:
     unauthorized: "Ein gültiges MCP-Brücken-Token ist erforderlich."
     name_required: "Gib dem Token einen Namen."
   repairs:
+    invalid_state: "Die Notfallreparatur hat die Prüfung für %{violations} nicht bestanden."
     increase_budget: "Mit bis zu %{turns} Agentenschritten wiederholen (%{provider})"
     switch_provider: "Mit %{provider} wiederholen"
     recheck_external: "Zugangsdaten für %{provider} prüfen und einmal wiederholen"
@@ -1357,6 +1358,8 @@ de:
       existing_pull_request: "Ein Folgelauf ohne Änderungen kann einen bestehenden Pull Request nicht abschließen."
       no_change_evidence_missing: "Kein aktueller Fehler bestätigt fehlende Änderungen."
       already_paused: "Dieser Job ist bereits pausiert."
+      earlier_repair_available: "Versuche zuerst die verfügbare Reparatur, bevor du Notfallzugriff anforderst."
+      terminal_rung: "Letzte Reparatur für %{code} nach %{used} Versuchen. Reihenfolge der Reparaturen ist %{history}."
       fresh_confirmation_required: "Starte eine neue bestätigte Reparatur, um den GitHub-Zugriff erneut zu nutzen."
       execution_forbidden: "Du darfst die Ausführung dieses Jobs nicht verwalten."
       no_relaunch: "Kein Neustart steht an."

@@ -72,4 +72,11 @@ theorem skipped_prefix_spent (positions : List Nat) (position : Nat) :
   simp [historyUsed]
   omega
 
+/-- A dedicated repair never enters automatic rung selection, even if
+    its failed Run independently has a retryable classification. -/
+def automaticAllowed (freshConfirmation retryable : Bool) := !freshConfirmation && retryable
+
+theorem terminal_repair (retryable : Bool) : automaticAllowed true retryable = false := by
+  simp [automaticAllowed]
+
 end SyrusModel.RepairLadder

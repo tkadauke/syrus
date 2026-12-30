@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { APP_UPDATE_EVENT, resetAppUpdateForTests } from "./appUpdate"
-import { installChunkNavigationTracking, installStaleChunkRecovery, MAX_RELOADS_PER_REVISION, probeAsset } from "./staleChunkRecovery"
+import {
+  installChunkNavigationTracking,
+  installStaleChunkRecovery,
+  MAX_RELOADS_PER_REVISION,
+  probeAsset
+} from "./staleChunkRecovery"
 
 function setRevision(revision: string) {
   document.head.querySelector('meta[name="syrus-asset-revision"]')?.remove()
@@ -291,13 +296,7 @@ describe("probeAsset", () => {
   })
 
   it("reports a missing or unreachable chunk as not served", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(new Response("", { status: 404 }))
-        .mockRejectedValueOnce(new TypeError("offline"))
-    )
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("", { status: 404 })).mockRejectedValueOnce(new TypeError("offline")))
 
     await expect(probeAsset("/assets/spa-a.js")).resolves.toBe(false)
     await expect(probeAsset("/assets/spa-a.js")).resolves.toBe(false)

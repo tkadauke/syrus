@@ -595,6 +595,16 @@ theorem diagnose_reconcile_silent (w : World) (previous : List Issue) :
     changedIssues previous w.reconcile.diagnose = [] := by
   simp [changedIssues, diagnose_reconcile]
 
+/-- Validation observes the fixed point without applying reconciliation. -/
+def validationClean (w : World) : Bool := w.diagnose.isEmpty
+
+theorem validationClean_iff (w : World) :
+    w.validationClean = true ↔ w.diagnose = [] := by
+  simp [validationClean]
+
+theorem validationClean_reconcile (w : World) : w.reconcile.validationClean = true :=
+  (validationClean_iff _).mpr (diagnose_reconcile w)
+
 end World
 end Kernel
 end SyrusModel

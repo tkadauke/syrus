@@ -30,7 +30,7 @@ models:
   - path: app/services/work_engine/repair_planner.rb
     owner: Base
     method: ladder_plan
-    sha: 7a51c689cc914bbe
+    sha: 8d775b0385e6e3ba
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: initialize
