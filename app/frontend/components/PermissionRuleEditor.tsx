@@ -45,7 +45,7 @@ export function PermissionRuleEditor({
   headingLevel = 3
 }: {
   seed: RuleEditorSeed
-  onApplied: (result: { id: number; policy: DraftPolicy }) => void
+  onApplied: (result: { id: number; policy: DraftPolicy; additionalResolved?: number }) => void
   onCancel: () => void
   headingLevel?: 2 | 3
 }) {
@@ -114,8 +114,8 @@ export function PermissionRuleEditor({
     }
   })
   const apply = useMutation({
-    mutationFn: () => applyRuleDraft(fields, preview!.digest!, { replaceRuleId }),
-    onSuccess: ({ authority, permissions }) => {
+    mutationFn: () => applyRuleDraft(fields, preview!.digest!, { replaceRuleId, request: requestRef }),
+    onSuccess: ({ authority, permissions, additional_resolved }) => {
       // A new or replaced rule changes the Hub's rules, leases and audit history.
       queryClient.setQueryData<PermissionsPayload>(["permission_rules"], (current) =>
         current
@@ -130,7 +130,7 @@ export function PermissionRuleEditor({
           : current
       )
       void queryClient.invalidateQueries({ queryKey: ["permission_history"] })
-      onApplied({ id: authority.id, policy: fields.policy })
+      onApplied({ id: authority.id, policy: fields.policy, ...(additional_resolved != null ? { additionalResolved: additional_resolved } : {}) })
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
