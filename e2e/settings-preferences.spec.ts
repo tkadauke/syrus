@@ -66,11 +66,11 @@ test("edits settings, provider defaults, locale, and theme preferences", async (
       response.url().includes("/api/v1/app/credentials") && response.request().method() === "PATCH" && response.ok()
     )
     await page.getByLabel("Language").selectOption("de")
-    await page.locator("main form button[type='submit']").click()
+    await page.getByRole("main").getByRole("button", { name: /^(Save|Speichern)$/ }).click()
     await preferencesSaved
 
     await page.reload()
-    await expect(page.locator("main select").first()).toHaveValue("de")
+    await expect(page.getByLabel("Sprache")).toHaveValue("de")
     await expect(page.locator("html")).toHaveClass(/dark/)
     await expect(page.locator("html")).toHaveAttribute("data-theme", "ocean")
   } finally {
