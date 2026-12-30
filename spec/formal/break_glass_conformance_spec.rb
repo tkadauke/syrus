@@ -172,6 +172,10 @@ RSpec.describe "Break-glass state effect conformance" do
         metadata = %w[approved landing].include?(state) ? { approved_at: Time.current, approved_via: "operator" } : {}
         target.update_columns(state:, validity: "valid", **metadata)
       end
+      if name == "workflow_transition"
+        target.update_columns(state: "blocked") if %w[dismiss resume_for_execution_takeover].include?(field)
+        target.set_artifact!(Workflow::PENDING_JOB_CLOSURES_ARTIFACT, { owner.id.to_s => "not_needed" }) unless row.fetch("ready")
+      end
       target.work_unit_members.create!(job: other, role: "member") if owners.size > 1
       repair.delete_artifacts!("break_glass_state_mutations") unless row.fetch("confirmed")
       repair.work_unit.work_unit_locks.active.each(&:release!) unless row.fetch("authorized")
@@ -204,6 +208,11 @@ RSpec.describe "Break-glass state effect conformance" do
     end
   end
 
+  it "samples every registered Workflow event including those refused by the repair tool" do
+    samples = FormalConformance.cases("break_glass_effects").select { |row| row.fetch("tool") == "workflow_transition" }
+    expect(samples.pluck("field").uniq).to include(*Workflow.aasm.events.map { |event| event.name.to_s })
+  end
+
   it "matches the model's tool inventory, Job events, AASM samples and closed column set" do
     tools = BreakGlass::StateTools::TOOLS.index_by(&:tool_name)
     rows = FormalConformance.cases("break_glass_effects")
@@ -213,7 +222,7 @@ RSpec.describe "Break-glass state effect conformance" do
       allowed = cases.select { |row| row.fetch("entries") == 1 }.pluck("field")
       if tool == BreakGlass::StateTools::SetColumn
         expect(tool::COLUMNS.keys).to match_array(allowed)
-      elsif tool == BreakGlass::StateTools::JobTransition
+      elsif [ BreakGlass::StateTools::JobTransition, BreakGlass::StateTools::WorkflowTransition ].include?(tool)
         expect(tool.events).to match_array(allowed)
       elsif tool.respond_to?(:events)
         expect(tool.events & cases.pluck("field")).to match_array(allowed)

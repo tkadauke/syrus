@@ -45,7 +45,12 @@ theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal faile
     Values include null and assume lossless serialization and SQL writes.
     Break-glass transitions skip immediate workspace teardown because
     deletion has no row inverse. Ordinary cleanup, logging on cleanup errors,
-    later pruning and related-row callbacks are outside this row-level lemma. -/
+    later pruning and related-row callbacks are outside this row-level lemma.
+    For cancellation, the parent Job state is a separate column read under
+    the lineage lock. Its original value is included only when changed.
+    Owner, intent, lock, question and descendant rows use fixed projections.
+    Replay assumes their identities remain in scope. A missing row causes
+    an inverse error and rolls back that entry's savepoint. -/
 theorem transition_projection_restores {Column Value : Type} [DecidableEq Value]
     (before after : Column → Value) (fixed : Column → Bool) :
     (fun c => if fixed c || decide (before c ≠ after c) then before c else after c) = before := by

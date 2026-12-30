@@ -150,7 +150,35 @@ module BreakGlass
 
       def resolve(id) = job.workflows.find(id)
 
+      # Cancellation may lift an ordinary Workflow's outcome to its parent.
+      # The Job is already locked. Record only a state change made by this call.
+      def apply_and_snapshot!(before)
+        return super unless before.key?("cancellation")
+
+        prior = job.reload(lock: true).state
+        after = super
+        current = job.reload(lock: true).state
+        if prior != current
+          before["parent_state"] = prior
+          after["parent_state"] = current
+        end
+        after
+      end
+
+      def reversible_cancellation?
+        # Custom hooks can write outside the locked subtree, for example
+        # updating source comments. A process kill has no database inverse.
+        template = Workflows.for(trigger_kind: subject.trigger_kind)
+        template.respond_to?(:after_cancel) && template.method(:after_cancel).owner == Workflows::Base.singleton_class &&
+          subject.pending_job_closures_by_id.empty? && !subject.active_spawned_processes? &&
+          !subject.job_chat_feedbacks.pending.exists?
+      rescue ArgumentError
+        false
+      end
+
       def cancellation_snapshot
+        raise Refused.new(:ineligible) unless reversible_cancellation?
+
         # Base already locked the workflow subtree before the calling Run.
         projection(subject, :state, :finished_at).merge(ownership_snapshot(subject.work_unit)).merge(
           cancellation: subject.artifact("cancellation"),
@@ -225,12 +253,15 @@ module BreakGlass
 
     class WorkflowTransition < WorkflowTool
       include Transition
-      transition Workflow
+      # Failure, success, blocking and starting work can settle other
+      # intents, create locks or run hooks beyond the reversible subtree.
+      CANCELLATIONS = %w[cancel dismiss].freeze
+      transition Workflow, CANCELLATIONS + %w[resume_for_execution_takeover]
 
       private
 
       def snapshot
-        %w[cancel dismiss].include?(args[:event]) ? cancellation_snapshot : super
+        CANCELLATIONS.include?(args[:event]) ? cancellation_snapshot : super
       end
     end
 
