@@ -6,28 +6,31 @@ RSpec.describe SyrusCoverage::ScheduleTriggerJob do
   let(:source_job) { Factories.job(repository: repository) }
   let(:workflow) { source_job.workflows.last }
 
-  let(:plan) do
-    SyrusCoverage::Plan.new(
-      sources: [],
-      threshold: nil,
-      on_miss: "schedule",
-      hitmap_ttl_days: 7,
-      pr_comment: false,
-      schedule_prompt: "Add tests to improve coverage."
-    )
-  end
+  include ActiveSupport::Testing::TimeHelpers
+
+  let(:on_miss) { "schedule" }
+  let(:prompt) { "Add tests to improve coverage." }
+  let(:direct_jobs) { Job.where(kind: "direct", repository: repository) }
+  let(:workspace) { WorkflowWorkspace.path_for(workflow) }
 
   before do
-    workflow  # force eager creation of source_job and workflow before each example
-    allow(SyrusCoverage::Plan).to receive(:for).and_return(plan)
+    FileUtils.mkdir_p(workspace)
+    workspace.join(".syrus.yml").write(<<~YAML)
+      coverage:
+        sources: [{ artifact: coverage/lcov.info, format: lcov }]
+        on_miss: #{on_miss}
+        schedule_prompt: #{prompt}
+    YAML
   end
+
+  after { FileUtils.rm_rf(workspace) }
 
   it "creates a direct Job with the configured prompt and title" do
     expect {
       described_class.perform_now(workflow.id)
-    }.to change(Job, :count).by(1)
+    }.to change { direct_jobs.count }.by(1)
 
-    created = Job.where(kind: "direct", repository: repository).last
+    created = direct_jobs.sole
     expect(created.issue_title).to eq("Improve test coverage")
     expect(created.issue_body).to eq("Add tests to improve coverage.")
     expect(created.user).to eq(user)
@@ -36,37 +39,34 @@ RSpec.describe SyrusCoverage::ScheduleTriggerJob do
   it "tags the created Job with coverage-improvement" do
     described_class.perform_now(workflow.id)
 
-    created = Job.where(kind: "direct", repository: repository).last
+    created = direct_jobs.sole
     expect(created.tags.pluck(:name)).to include("coverage-improvement")
   end
 
   context "idempotency" do
     it "holds the repository lock across each duplicate check and creation" do
-      lock_held = false
-      lock_entries = 0
-
+      # SQLite cannot block a second writer on a row lock. Let another
+      # trigger win just before acquisition and observe what it publishes
+      # before releasing the lock to the waiting trigger.
+      competing = false
+      published = nil
       allow_any_instance_of(Repository).to receive(:with_lock).and_wrap_original do |original, *args, &block|
-        lock_entries += 1
+        next original.call(*args, &block) unless original.receiver == repository
+
+        unless competing
+          competing = true
+          described_class.perform_now(workflow.id)
+        end
         original.call(*args) do
-          lock_held = true
-          block.call
-        ensure
-          lock_held = false
+          block.call.tap do
+            published ||= direct_jobs.joins(:tags).where(tags: { name: "coverage-improvement" }).sole
+          end
         end
       end
 
-      allow_any_instance_of(described_class).to receive(:recent_coverage_job_exists?).and_wrap_original do |original, **args|
-        expect(lock_held).to be(true)
-        original.call(**args)
-      end
+      described_class.perform_now(workflow.id)
 
-      expect {
-        2.times { described_class.perform_now(workflow.id) }
-      }.to change { Job.where(kind: "direct", repository: repository).count }.by(1)
-
-      expect(lock_entries).to eq(2)
-      created = Job.where(kind: "direct", repository: repository).sole
-      expect(created.tags.pluck(:name)).to contain_exactly("coverage-improvement")
+      expect(direct_jobs.sole).to eq(published)
     end
 
     it "does not create a second Job within 24 hours when the first is still open" do
@@ -74,73 +74,54 @@ RSpec.describe SyrusCoverage::ScheduleTriggerJob do
 
       expect {
         described_class.perform_now(workflow.id)
-      }.not_to change(Job, :count)
+      }.not_to change { direct_jobs.count }
     end
 
     it "creates a new Job after the existing coverage-improvement Job closes" do
       described_class.perform_now(workflow.id)
-      Job.where(kind: "direct", repository: repository).last.update_columns(state: "closed", closure_reason: "no_changes", finished_at: Time.current)
+      direct_jobs.sole.close_with_reason!("no_changes")
 
       expect {
         described_class.perform_now(workflow.id)
-      }.to change(Job, :count).by(1)
+      }.to change { direct_jobs.count }.by(1)
     end
 
     it "creates a new Job when the previous coverage-improvement Job is older than 24 hours" do
-      described_class.perform_now(workflow.id)
-      Job.where(kind: "direct", repository: repository).last.update_columns(created_at: 25.hours.ago)
+      travel_to(25.hours.ago) { described_class.perform_now(workflow.id) }
 
       expect {
         described_class.perform_now(workflow.id)
-      }.to change(Job, :count).by(1)
+      }.to change { direct_jobs.count }.by(1)
     end
   end
 
   context "when schedule_prompt is blank" do
-    let(:plan) do
-      SyrusCoverage::Plan.new(
-        sources: [],
-        threshold: nil,
-        on_miss: "schedule",
-        hitmap_ttl_days: 7,
-        pr_comment: false,
-        schedule_prompt: nil
-      )
-    end
+    let(:prompt) { nil }
 
     it "does nothing" do
       expect {
         described_class.perform_now(workflow.id)
-      }.not_to change(Job, :count)
+      }.not_to change { direct_jobs.count }
     end
   end
 
   context "when on_miss is not schedule" do
-    let(:plan) do
-      SyrusCoverage::Plan.new(
-        sources: [],
-        threshold: nil,
-        on_miss: "warn",
-        hitmap_ttl_days: 7,
-        pr_comment: false,
-        schedule_prompt: "Add tests."
-      )
-    end
+    let(:on_miss) { "warn" }
 
     it "does nothing" do
       expect {
         described_class.perform_now(workflow.id)
-      }.not_to change(Job, :count)
+      }.not_to change { direct_jobs.count }
     end
   end
 
   context "when no coverage plan is found" do
-    before { allow(SyrusCoverage::Plan).to receive(:for).and_return(nil) }
+    before { workspace.join(".syrus.yml").delete }
 
     it "does nothing" do
       expect {
         described_class.perform_now(workflow.id)
-      }.not_to change(Job, :count)
+      }.not_to change { direct_jobs.count }
     end
   end
 
