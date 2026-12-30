@@ -74,14 +74,14 @@ RSpec.describe JavaScript::Ecosystem do
     end
   end
 
-  it "routes focused-test fields through the grader context" do
+  it "recognizes Vitest by command and names the focused report after the custom grader" do
     context = Syrus::Plugin::Context::GraderContext.new(
-      name: "vitest", command: "npx vitest run", failed_cases: [ { "file_path" => "src/a.test.ts" } ],
+      name: "unit", command: "npx vitest run", failed_cases: [ { "file_path" => "src/a.test.ts" } ],
       base_retry: { "strategy" => "plugin" }, project_path: "component", operation: :command
     )
     command = described_class.focused_tests(context)
     expect(command).to start_with("cd component &&")
-    expect(command).to include("npx vitest run", "--outputFile.junit=../.syrus/grade-output/vitest-junit.xml")
+    expect(command).to include("npx vitest run", "--outputFile.junit=../.syrus/grade-output/unit-junit.xml")
     expect(command).to end_with("src/a.test.ts")
   end
 end
