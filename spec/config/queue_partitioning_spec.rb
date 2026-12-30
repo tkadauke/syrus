@@ -188,21 +188,32 @@ RSpec.describe "queue partitioning" do
     RUN_POOL_CONFIGS.each do |path|
       it "sizes #{path}'s merge pool from the CPU budget on a large host" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
-        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY"))
+        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY", "JOB_CONCURRENCY"))
 
         expect(rendered_merge_threads(path)).to eq(16)
       end
 
       it "keeps at least five merge threads on a small host in #{path}" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(3)
-        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY"))
+        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY", "JOB_CONCURRENCY"))
 
         expect(rendered_merge_threads(path)).to eq(5)
       end
 
+      # Regression: the merge pool read the host's CPU budget while the run
+      # pool honored JOB_CONCURRENCY, so the thread-budget check that pins
+      # JOB_CONCURRENCY and DB_POOL failed on a large grader host and passed
+      # on a small one.
+      it "sizes #{path}'s merge pool from JOB_CONCURRENCY when it is set" do
+        allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
+        stub_const("ENV", ENV.to_h.except("MERGE_CONCURRENCY").merge("JOB_CONCURRENCY" => "6"))
+
+        expect(rendered_merge_threads(path)).to eq(6)
+      end
+
       it "still honors an explicit MERGE_CONCURRENCY override in #{path}" do
         allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
-        stub_const("ENV", ENV.to_h.merge("MERGE_CONCURRENCY" => "2"))
+        stub_const("ENV", ENV.to_h.except("JOB_CONCURRENCY").merge("MERGE_CONCURRENCY" => "2"))
 
         expect(rendered_merge_threads(path)).to eq(2)
       end

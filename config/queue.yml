@@ -22,8 +22,10 @@
     sat ready on `merges` beside a half-idle host and never reached
     RunHostAdmission's CPU and memory checks. Size it like the run pool, from
     the CPU budget admission rations against, but never below the old five so
-    a small host keeps its landing throughput. %>
-<% merge_threads = ENV.fetch("MERGE_CONCURRENCY") { [ 5, RunProcessParallelism.host_capacity ].max } %>
+    a small host keeps its landing throughput. It follows run_threads, so a
+    JOB_CONCURRENCY override sizes both pools and the database pool budget
+    (bin/check-thread-budget) sees one figure, not the host's CPU count. %>
+<% merge_threads = ENV.fetch("MERGE_CONCURRENCY") { [ 5, run_threads.to_i ].max } %>
 default: &default
   dispatchers:
     - polling_interval: 1
