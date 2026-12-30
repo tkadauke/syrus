@@ -4,8 +4,8 @@ import SyrusModel.PendingActionOnce
 # Multi-item authorization executes once, only after every item is approved
 
 This extends `PendingActionOnce` with the approval gate before its `start`
-event. An operator approves one item at a time; the permanent-authority
-reconciler atomically approves every still-pending item covered by its rule.
+event. An operator approves one item at a time; the reconciler approves the remaining
+items together when the remembered rule or live lease covers all of them.
 An execution attempt starts the existing pending-action protocol only when all
 items are approved.
 
@@ -56,6 +56,27 @@ def step (s : State) : Event → State
   | .downstream event =>
     if event = .start then s
     else { s with execution := PendingActionOnce.step s.execution event }
+
+/-- Coverage includes policy and prerequisite checks under the request lock.
+A lease also needs a live, matching execution context. -/
+inductive Authority where
+  | permanent
+  | scoped (live sameOrigin : Bool)
+
+def reconciliation (authority : Authority) (fullyCovered : Bool) (items : List Nat) : Event :=
+  let available := match authority with
+    | .permanent => true
+    | .scoped live sameOrigin => live && sameOrigin
+  .reconcile (if available && fullyCovered then items else [])
+
+theorem expired_or_foreign_lease_preserves_state (s : State) (live sameOrigin covered : Bool)
+    (items : List Nat) (h : (live && sameOrigin) = false) :
+    step s (reconciliation (.scoped live sameOrigin) covered items) = s := by
+  simp [reconciliation, h, step, approveCovered]
+
+theorem partial_coverage_preserves_state (s : State) (a : Authority) (items : List Nat) :
+    step s (reconciliation a false items) = s := by
+  simp [reconciliation, step, approveCovered]
 
 def run : State → List Event → State
   | s, [] => s

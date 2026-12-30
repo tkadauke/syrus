@@ -15,6 +15,16 @@
     "permissions": "Permissions"
   },
   "approval_inbox": {
+    "group": "{{count}} requests · {{origins}} origins",
+    "differences": "Argument differences",
+    "allow_all": "Allow all {{count}}",
+    "deny_all": "Deny all {{count}}",
+    "batch_changed": "Could not apply this batch. Review the refreshed requests.",
+    "estimate": "Estimated additional matches: {{count}}",
+    "estimating": "Checking other requests…",
+    "resolved": "Additional requests resolved: {{count}}",
+    "chat_scope": "Chat #{{id}}",
+    "job_scope": "Job #{{id}}",
     "title": "Approval inbox",
     "description": "Review operational permission requests from every agent and origin.",
     "drawer_title": "Needs your attention",

@@ -147,7 +147,10 @@ module PendingActions
     end
 
     def replay_server_context
-      return { chat_session: chat_session, agent_actor: action.subject } if payload["run_id"].blank?
+      if payload["run_id"].blank?
+        session = action.origin_type == "ChatSession" ? action.origin : chat_session
+        return { chat_session: session, agent_actor: action.subject }
+      end
 
       run = Run.find_by(id: payload["run_id"])
       raise ArgumentError, "originating run is no longer available" unless run
