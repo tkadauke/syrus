@@ -95,9 +95,11 @@ describe("ResourceDetailDrawer", () => {
     expect(await screen.findByText("Running")).toBeInTheDocument()
     expect(await screen.findByText(/kind: Pod/)).toBeInTheDocument()
     const requests = calls.map((url) => new URL(url, window.location.origin))
-    expect(requests.some(({ pathname, searchParams }) =>
-      pathname.endsWith("/pods") && searchParams.get("name") === "web-1" && searchParams.get("namespace") === "default"
-    )).toBe(true)
+    expect(
+      requests.some(
+        ({ pathname, searchParams }) => pathname.endsWith("/pods") && searchParams.get("name") === "web-1" && searchParams.get("namespace") === "default"
+      )
+    ).toBe(true)
     expect(screen.getByText("Namespace")).toBeInTheDocument()
     expect(screen.getByText("Read-only — values cannot be edited here.")).toBeInTheDocument()
     expect(await screen.findByText(/nodeName: node-1/)).toBeInTheDocument()
