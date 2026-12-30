@@ -96,11 +96,25 @@ describe("service worker fallback policy", () => {
       addAll: (requests: RequestInfo[]) => Promise.all(requests.map(store)),
       put: store
     }
-    const worker = loadWorker({ caches: { open: async () => cache } })
+    const worker = loadWorker({
+      caches: { open: async () => cache },
+      fetch: async () => new Response("Job page")
+    })
     worker.scope.skipWaiting = async () => {}
     const installation: Promise<unknown>[] = []
     worker.listeners.install({ waitUntil: (work: Promise<unknown>) => installation.push(work) })
     await Promise.all(installation)
+    expect(stored).toEqual(new Set([`${ORIGIN}/unavailable`]))
+
+    // Only browsers can construct a Request with navigation mode.
+    const request = new Request(`${ORIGIN}/jobs/42`)
+    Object.defineProperty(request, "mode", { value: "navigate" })
+    const background: Promise<unknown>[] = []
+    const respondWith = vi.fn<(response: Response | Promise<Response>) => void>()
+    worker.listeners.fetch({ request, respondWith, waitUntil: (work: Promise<unknown>) => background.push(work) })
+    const response = await respondWith.mock.calls[0][0]
+    expect(await response.text()).toBe("Job page")
+    await Promise.all(background)
 
     expect(stored).toEqual(new Set([`${ORIGIN}/unavailable`]))
   })
