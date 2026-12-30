@@ -34,9 +34,26 @@ RSpec.describe "LeaseGrant model conformance" do
   def other_repository = Factories.repository(user: Factories.user)
 
   it "covers every reachable candidate multiset of up to three and every combination of checks" do
-    expect(resolutions.size).to eq(650)
-    expect(checks.size).to eq(256)
-    expect(resolutions.map { |c| c["resolution"] }.tally.keys).to contain_exactly("found", "not_found", "ambiguous")
+    flags = [ true, false ]
+    candidates = %w[user repository team instance].product(flags, flags).reject { |scope, usable, _| scope == "instance" && !usable }
+    covered = resolutions.map do |example|
+      example.fetch("candidates").map { |candidate| candidate.values_at("scope", "usable", "live") }.tally
+    end.to_set
+    (0..3).each do |size|
+      candidates.repeated_combination(size) do |group|
+        # Only one active name can belong to the current user or the instance.
+        next if %w[user instance].any? { |scope| group.count([ scope, true, true ]) > 1 }
+
+        expect(covered).to include(group.tally), "Missing lease resolution case for #{group.inspect}"
+      end
+    end
+
+    fields = %w[usable not_revoked not_expired type_matches surface_allowed consumer_allowed target_allowed custom_allowed]
+    combinations = checks.map { |example| example.fetch("checks").fetch_values(*fields) }.to_set
+    flags.repeated_permutation(fields.size) do |values|
+      expect(combinations).to include(values), "Missing lease grant checks #{fields.zip(values).to_h}"
+    end
+    expect(resolutions.pluck("resolution")).to include("found", "not_found", "ambiguous")
   end
 
   describe "resolving a name" do

@@ -10,6 +10,7 @@ import type { CredentialStorePayload } from "../api/credentialStore"
 describe("CredentialStoreAdmin", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     window.localStorage.clear()
   })
 
@@ -122,7 +123,8 @@ describe("CredentialStoreAdmin", () => {
     fireEvent.change(hostInput, { target: { value: "bad host" } })
     expect(within(dialog).getByText("Enter a valid hostname or IP address.")).toBeInTheDocument()
     fireEvent.change(hostInput, { target: { value: "host.example" } })
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Add" })[0])
+    const hosts = within(dialog).getByRole("group", { name: "Allowed SSH hosts" })
+    fireEvent.click(within(hosts).getByRole("button", { name: "Add" }))
     fireEvent.click(within(dialog).getByRole("button", { name: "Create credential" }))
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credential_store/credentials", expect.objectContaining({ method: "POST" })))
     const body = requestCredential(fetchSpy, "/api/v1/app/credential_store/credentials", "POST")
@@ -326,7 +328,7 @@ describe("CredentialStoreAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
     fireEvent.click(within(screen.getByRole("dialog", { name: "Edit credential" })).getByRole("button", { name: "Cancel" }))
     expect(screen.queryByRole("dialog", { name: "Edit credential" })).not.toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true)
   })
 
   it("shows enabled plugin credential types and omits disabled plugin type names", async () => {
@@ -375,7 +377,7 @@ describe("CredentialStoreAdmin", () => {
 
     expect(await within(dialog).findByText("Safe metadata must be valid JSON.")).toBeInTheDocument()
     expect(within(dialog).getByText("Target constraints must be a JSON object.")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true)
   })
 
   it("clears stale save API errors when the credential modal is reopened", async () => {
@@ -568,7 +570,7 @@ async function credentialRowNames() {
   const table = await screen.findByRole("table")
   return within(table)
     .getAllByRole("row")
-    .slice(1)
+    .filter((row) => within(row).queryAllByRole("cell").length > 0)
     .map((row) => within(row).getByText(/token$/).textContent)
 }
 
@@ -595,22 +597,16 @@ function requestCredential(fetchSpy: { mock: { calls: Array<[unknown, RequestIni
 }
 
 function mockViewport(viewport: "desktop" | "mobile") {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => {
-      const matches = viewport === "mobile" ? query.includes("max-width") : query.includes("min-width")
-      return {
-        matches,
-        media: query,
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn()
-      }
-    })
-  })
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: viewport === "mobile" ? query.includes("max-width") : query.includes("min-width"),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn()
+  }))
 }
 
 function payload(

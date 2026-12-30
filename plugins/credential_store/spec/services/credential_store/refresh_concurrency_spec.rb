@@ -30,44 +30,35 @@ RSpec.describe "Credential Store refresh concurrency" do
   it "serializes concurrent refresh callbacks against the latest payload" do
     first_entered = Queue.new
     release_first = Queue.new
-    results = Queue.new
+    first = lambda do |_barrier|
+      CredentialStore::Broker.refresh_credential!(credential: @credential.id, plugin_name: "k8s_cluster", purpose: "refresh") do |payload|
+        first_entered << true
+        raise "second refresh never checked the lock" unless release_first.pop(timeout: 60)
 
-    first = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        CredentialStore::Broker.refresh_credential!(credential: @credential.id, plugin_name: "k8s_cluster", purpose: "refresh") do |payload|
-          first_entered << true
-          release_first.pop
-          (payload.to_i + 1).to_s
-        end
+        (payload.to_i + 1).to_s
       end
-    rescue StandardError => e
-      results << e
     end
-    first_entered.pop
+    second = lambda do |_barrier|
+      raise "first refresh never entered" unless first_entered.pop(timeout: 60)
 
-    second = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        CredentialStore::Broker.refresh_credential!(credential: @credential.id, plugin_name: "k8s_cluster", purpose: "refresh") do |payload|
-          (payload.to_i + 1).to_s
+      # NOWAIT reports contention immediately on MySQL (3572) and MariaDB (1205).
+      begin
+        CredentialStore::Credential.transaction do
+          CredentialStore::Credential.lock("FOR UPDATE NOWAIT").find(@credential.id)
         end
+        raise "first refresh did not hold the credential row lock"
+      rescue ActiveRecord::StatementInvalid => error
+        raise unless [ 3572, 1205 ].include?(error.cause.error_number)
+      ensure
+        release_first << true
       end
-    rescue StandardError => e
-      results << e
+      CredentialStore::Broker.refresh_credential!(credential: @credential.id, plugin_name: "k8s_cluster", purpose: "refresh") do |payload|
+        (payload.to_i + 1).to_s
+      end
     end
 
-    expect(second.join(0.1)).to be_nil
-    release_first << true
-    first.join
-    second.join
-
-    errors = []
-    errors << results.pop until results.empty?
-    expect(errors).to be_empty
+    run_concurrent_writers([ first, second ], timeout: 120)
     expect(@credential.reload.payload).to eq("2")
     expect(@credential.access_events.where(action: "refresh").count).to eq(2)
-  ensure
-    release_first << true if first&.alive?
-    first&.join
-    second&.join
   end
 end
