@@ -1,0 +1,132 @@
+models:
+- model: BreakGlassCompletion.lean
+  conformance:
+    mode: sampled
+    oracle: break_glass_completion
+    spec: spec/formal/break_glass_conformance_spec.rb
+    domain: >-
+      Compare ordinary approval and failed timeout ladders before and after
+      the cursor advances. Complete a real repair with two journal entries,
+      varying workflow success, stale ownership and provider refusal.
+      Assume accurate eligibility and graph observations under the fence.
+  mirrors:
+  - path: app/services/break_glass/completion.rb
+    owner: Completion
+    method: self.call
+    sha: 711f837e2ed18e71
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: initialize
+    sha: 640bee8f77c8a73e
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: call
+    sha: 693341c275a569d8
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: restore
+    sha: 26bc1923deb3e062
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: initialize
+    sha: a104a6bc3a2d92c5
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: call
+    sha: e5610a015ec0bf03
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: restore_ref
+    sha: c431f806e51e703c
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: client
+    sha: 941c51c1ff7c33a6
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: initialize
+    sha: 221ca75443ef0ae3
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: violations
+    sha: e2db020f50a15456
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: reviewed?
+    sha: d0f31304bc163616
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: active_work?
+    sha: 0f4098cac5a0963a
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: holds_runtime_locks?
+    sha: c54f00b069251ae5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: lock_keys_for_runtime
+    sha: 28ccb70071c33f69
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: complete_break_glass
+    sha: 280c8bf4178ef006
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: schedule_auto_retry!
+    sha: e5c0812cecbb10b5
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: break_glass
+    sha: c410e3ababe3f547
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: stale_descendants?
+    sha: fe2512de391ac17e
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: active_step_ids
+    sha: 6609d5e1b8446902
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: call
+    sha: 46e24e2829307955
+  - path: app/services/break_glass/github_write.rb
+    owner: GithubWrite
+    method: prepare
+    sha: 0d0cd2cbc7c02afe
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    constant: UPDATE_REFS
+    sha: 16b1bc2ddaca9a63
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    constant: UNCLASSIFIED_REPAIRS
+    sha: 33e19ba738d02123
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: restore_rows
+    sha: a643676212ac6491
+  - path: app/services/break_glass/state_tools.rb
+    owner: CancelStaleWork
+    method: snapshot
+    sha: adaf8520afff0094
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: cancellation_snapshot
+    sha: 1b1da4c48ffd213e
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTransition
+    method: snapshot
+    sha: f71e6981aaa8d7df
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: restore_columns
+    sha: 09f713375461755d
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: self.include_targets!
+    sha: bb4ad5219b5e1507
+  - path: app/services/lineage.rb
+    owner: Lineage
+    method: lock_all!
+    sha: d92b202a3af4c322
