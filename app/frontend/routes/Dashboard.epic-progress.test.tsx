@@ -82,7 +82,7 @@ describe("EpicsTable apparent landing status", () => {
         <EpicStatePill epic={epicItem({ landing: true })} />
       </I18nextProvider>
     )
-    expect(screen.getByText("landing")).toBeInTheDocument()
+    expect(screen.getByText(i18n.t("common:work_status.landing"))).toBeInTheDocument()
   })
 
   afterEach(() => {
