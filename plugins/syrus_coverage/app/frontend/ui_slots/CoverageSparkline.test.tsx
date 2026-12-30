@@ -13,7 +13,14 @@ function renderSparkline(repositoryId = 42) {
   )
   const result = render(view())
   async function waitForTrend(status: "success" | "error") {
-    await waitFor(() => expect(queryClient.getQueryCache().getAll().map((query) => query.state.status)).toContain(status))
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.state.status)
+      ).toContain(status)
+    )
     // Read the settled result even if React Query has batched its notification.
     result.rerender(view())
   }

@@ -113,7 +113,9 @@ describe("CoverageCard", () => {
 
     const rows = within(screen.getByRole("table")).getAllByRole("row", { name: /\.rb/ })
     expect(rows.map((row) => within(row).getByRole("cell", { name: /\.rb/ }).textContent)).toEqual([
-      "app/models/post.rb", "app/services/runner.rb", "app/models/user.rb"
+      "app/models/post.rb",
+      "app/services/runner.rb",
+      "app/models/user.rb"
     ])
   })
 
