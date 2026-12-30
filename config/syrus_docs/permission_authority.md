@@ -18,6 +18,8 @@ additional requests it resolved. A request for permission alone runs no tool.
 For scheduled work, a Job approval covers matching calls from that Job’s Runs.
 It does not carry over to the next scheduled Job. Workflow and repository
 denials still apply.
+When several calls from one Run are ready together, the agent receives each
+result or denial in one turn. Denied calls do not run.
 
 ## Agent essentials are never deniable
 

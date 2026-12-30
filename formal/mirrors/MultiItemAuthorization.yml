@@ -22,7 +22,7 @@ models:
   - path: app/services/permissions/authorization_decision.rb
     owner: AuthorizationDecision
     method: call
-    sha: f2bd29ef381b5188
+    sha: c4f94f545b99abdd
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: reconcile
