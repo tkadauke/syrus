@@ -73,13 +73,14 @@ describe("AdminGithubApiUsage", () => {
     await screen.findByText("By Operation")
     expect(screen.getAllByRole("button", { name: "Columns" }).length).toBeGreaterThanOrEqual(2)
 
-    const operationPanel = screen.getByText("By Operation").closest("section") as HTMLElement
+    const operationPanel = screen.getAllByRole("table").find((table) => within(table).queryByRole("row", { name: /issues.list/ }))
+    if (!operationPanel) throw new Error("Missing operation usage table")
     fireEvent.click(within(operationPanel).getByRole("button", { name: "Requests" }))
 
     await waitFor(() => {
-      const rows = within(operationPanel).getAllByRole("row")
-      expect(rows[1]).toHaveTextContent("pulls.get")
-      expect(rows[2]).toHaveTextContent("issues.list")
+      const rows = within(operationPanel).getAllByRole("row", { name: /pulls.get|issues.list/ })
+      expect(rows[0]).toHaveTextContent("pulls.get")
+      expect(rows[1]).toHaveTextContent("issues.list")
     })
   })
 
@@ -93,7 +94,7 @@ describe("AdminGithubApiUsage", () => {
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "168" } })
 
     await waitFor(() => {
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("hours=168"))).toBe(true)
+      expect(fetchSpy.mock.calls.some((call) => new URL(String(call[0]), "http://test.host").searchParams.get("hours") === "168")).toBe(true)
     })
   })
 

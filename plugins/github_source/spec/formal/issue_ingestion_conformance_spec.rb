@@ -1,10 +1,13 @@
 require "rails_helper"
 require "ostruct"
+require_relative "../support/github_polling"
 
 # The plugin fixture covers every interleaving of two polls that both snapshot
 # the issue before creation. Each Fiber runs a real plugin poll; resuming after
 # the snapshot exercises create_issue_job_once's locked live re-check.
 RSpec.describe "GitHub source IssueIngestion model conformance" do
+  include GithubPolling
+
   cases = FormalConformance.cases("issue_ingestion")
 
   let(:user) { Factories.user(github_token: "ghp_test_token") }
@@ -13,28 +16,25 @@ RSpec.describe "GitHub source IssueIngestion model conformance" do
   end
   let(:issue) do
     OpenStruct.new(
-      number: 42, state: "open", pull_request: nil, title: "Issue 42", body: "", updated_at: Time.current,
+      number: 42, state: "open", pull_request: nil, title: "Issue 42", body: "", updated_at: 1.minute.from_now,
       user: OpenStruct.new(login: "reporter"), labels: [ OpenStruct.new(name: "syrus") ]
     )
   end
 
   before do
     stub_no_workflow_judges
-    allow_any_instance_of(GithubClient).to receive(:list_all_issues).and_return([ issue ])
-    allow_any_instance_of(GithubClient).to receive(:linked_open_prs_for_issues).and_return({})
-    allow_any_instance_of(InputSources::Github).to receive(:latest_jobs_by_issue_number).and_wrap_original do |original, *args|
-      snapshot = original.call(*args)
-      Fiber.yield(:snapshot)
-      snapshot
-    end
+    stub_issues([ issue ])
+    # Even the sequential interleavings must reach the linked-PR lookup
+    # after reading prior jobs, so GitHub reports a newer issue timestamp.
+    stub_linked_prs { Fiber.yield(:snapshot) }
   end
 
   it "covers every valid two-poll interleaving" do
-    expect(cases.size).to eq(6)
-    expect(cases.map { |example| example["events"] }.uniq.size).to eq(6)
-    cases.each do |example|
-      expect(example["events"].map { |event| event["poll"] }.tally).to eq(0 => 2, 1 => 2)
+    schedules = [ 0, 0, 1, 1 ].permutation.uniq.map do |polls|
+      seen = Set.new
+      polls.map { |poll| { "poll" => poll, "event" => seen.add?(poll) ? "snapshot" : "create" } }
     end
+    expect(cases.map { |example| example.fetch("events") }).to match_array(schedules)
   end
 
   cases.each do |example|

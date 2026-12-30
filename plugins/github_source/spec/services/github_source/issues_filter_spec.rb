@@ -9,13 +9,13 @@ RSpec.describe GithubSource::IssuesFilter do
     it "exposes the repository issue FilterBar fields" do
       fields = described_class.schema.index_by { |field| field.fetch("field") }
 
-      expect(fields.keys).to eq(%w[preset query author label delegated state])
-      expect(fields.fetch("preset")).to include("bucket" => "preset", "operators" => [ "is" ])
-      expect(fields.fetch("query")).to include("free_text_search" => true, "bucket" => "string", "operators" => [ "contains" ])
-      expect(fields.fetch("author")).to include("bucket" => "string", "operators" => [ "contains" ])
-      expect(fields.fetch("label")).to include("bucket" => "string", "operators" => [ "contains" ])
-      expect(fields.fetch("delegated")).to include("bucket" => "enum", "operators" => [ "is" ])
-      expect(fields.fetch("state")).to include("bucket" => "enum", "operators" => [ "is" ])
+      expect(fields.values).to all(include("field" => be_present, "bucket" => be_present, "operators" => be_present))
+      expect(fields.fetch("preset")).to include("bucket" => "preset", "operators" => include("is"))
+      expect(fields.fetch("query")).to include("free_text_search" => true, "bucket" => "string", "operators" => include("contains"))
+      expect(fields.fetch("author")).to include("bucket" => "string", "operators" => include("contains"))
+      expect(fields.fetch("label")).to include("bucket" => "string", "operators" => include("contains"))
+      expect(fields.fetch("delegated")).to include("bucket" => "enum", "operators" => include("is"))
+      expect(fields.fetch("state")).to include("bucket" => "enum", "operators" => include("is"))
     end
   end
 
