@@ -621,7 +621,7 @@ module App
       job_ids = proposal.depends_on_job_ids.presence
       return [] if job_ids.blank?
 
-      job_records = cached_user_jobs(proposal.chat_session.user, job_ids)
+      job_records = cached_user_jobs(proposal.chat_session.user, job_ids, accessible: true)
       job_ids.filter_map { |id| job_records[id] }.map do |job|
         {
           slug: job.slug,
@@ -790,11 +790,12 @@ module App
       self.class.anchor_message_id(proposal)
     end
 
-    def cached_user_jobs(user, ids)
-      cache = @jobs_by_user_and_id[user.id] ||= {}
+    def cached_user_jobs(user, ids, accessible: false)
+      cache = @jobs_by_user_and_id[[ user.id, accessible ]] ||= {}
       missing_ids = ids.map(&:to_i).uniq - cache.keys
       if missing_ids.any?
-        cache.merge!(Job.visible_to(user, scope: user.jobs).where(id: missing_ids).index_by(&:id))
+        scope = accessible ? Job.visible_to(user) : Job.visible_to(user, scope: user.jobs)
+        cache.merge!(scope.where(id: missing_ids).index_by(&:id))
       end
       cache
     end
