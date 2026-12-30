@@ -1741,26 +1741,27 @@ RSpec.describe Steps::GraderCollect do
           position: 200 + index,
           iteration: 1,
           loop_id: loop_id,
-          state: "succeeded",
+          state: "failed",
           started_at: base_time + index.seconds,
           finished_at: base_time + index.seconds + 0.5.seconds,
-          details: { "name" => "grader-#{index}", "required" => true, "duration_s" => 0.5 }
+          details: { "name" => "grader-#{index}", "required" => false, "duration_s" => 0.5 }
         )
       end
       grader_steps.each do |grader_step|
-        grader_run = grader_step.runs.create!(
+        grader_run = Factories.run(
+          step: grader_step,
           job: job,
           trigger_kind: workflow.trigger_kind,
-          state: "succeeded",
+          state: "failed",
           created_at: base_time - 1.second,
           started_at: grader_step.started_at,
           finished_at: grader_step.finished_at
         )
         grader_run.create_run_failure_classification!(
-          classification: "grader_failure",
+          classification: "worker_died",
           confidence: 0.9,
-          retryable: false,
-          reason: "not used for passed rollout metrics",
+          retryable: true,
+          reason: "worker exited unexpectedly",
           classified_at: Time.current
         )
       end
@@ -1769,15 +1770,17 @@ RSpec.describe Steps::GraderCollect do
       expect(workflow.reload.artifact("iterations").first.map { |entry| entry.fetch("name") })
         .to match_array(grader_steps.map { |grader| grader.details.fetch("name") })
       expect(workflow.artifact("grader_loops").first).to include(
-        "grader_count" => batch_size, "queue_wait_max_s" => batch_size.to_f
+        "grader_count" => batch_size, "queue_wait_max_s" => batch_size.to_f, "infrastructure_failure_count" => batch_size
       )
       workflow.steps.where(kind: "grader").destroy_all
 
-      # Other collection work reads individual Runs. Measure the batch reads
-      # for rollout metrics, and guard against losing the batch altogether.
-      batches = selects_from(queries, "runs").grep(/step_id["`]?\s+IN\b/i)
-      expect(batches).not_to be_empty
-      [ batches.size, selects_from(queries, "run_failure_classifications").size ]
+      # Other collection work reads individual failures. Both rollout inputs
+      # must still be fetched in batches as the number of failures grows.
+      run_batches = selects_from(queries, "runs").grep(/step_id["`]?\s+IN\b/i)
+      classification_batches = selects_from(queries, "run_failure_classifications").grep(/run_id["`]?\s+IN\b/i)
+      expect(run_batches).not_to be_empty
+      expect(classification_batches).not_to be_empty, "expected batch loading of failed grader classifications"
+      [ run_batches.size, classification_batches.size ]
     end
 
     expect(query_counts.last).to eq(query_counts.first)
