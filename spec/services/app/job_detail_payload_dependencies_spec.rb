@@ -28,6 +28,13 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     queries
   end
 
+  def actions_without_config_refresh(job)
+    actions = nil
+    expect { actions = payload_for(job).fetch(:actions) }.not_to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob)
+    expect(FakeRepositoryContentProvider.calls).to be_empty
+    actions
+  end
+
   describe "dependencies" do
     it "serializes epic dependency targets" do
       job = Factories.job_record(user: user, repository: repo, state: "queued")
@@ -231,11 +238,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "does not read visual review config for jobs that cannot run visual actions" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      payload = payload_for(job)
-
-      expect(payload.dig(:actions, :can_run_visual_review)).to be(false)
-      expect(payload.dig(:actions, :can_run_visual_diff)).to be(false)
-      expect(FakeRepositoryContentProvider.calls).to be_empty
+      expect(actions_without_config_refresh(job)).to include(can_run_visual_review: false, can_run_visual_diff: false)
     end
 
     it "is false for an implemented job with an active run" do
@@ -255,13 +258,20 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       YAML
       job = Factories.job_record(user: user, repository: repo, state: "implemented")
 
-      actions = payload_for(job).fetch(:actions)
+      reads = []
+      capture = lambda do |*, event|
+        key = event[:key].to_s
+        reads << key if key.start_with?(RepoDefaultBranchSyrusYmlCache::NAMESPACE)
+      end
+      before = FakeRepositoryContentProvider.calls.dup
+      actions = ActiveSupport::Notifications.subscribed(capture, "cache_read.active_support") do
+        payload_for(job).fetch(:actions)
+      end
 
-      expect(actions).to include(
-        can_deploy: true,
-        can_run_visual_review: true
-      )
-      expect(FakeRepositoryContentProvider.calls.filter_map { |op, _, path| path if op == :read }).to eq([ SyrusYml::CONFIG_FILE ])
+      expect(actions).to include(can_deploy: true, can_run_visual_review: true)
+      expect(reads).not_to be_empty
+      expect(reads.tally.values).to all(be <= 1)
+      expect(FakeRepositoryContentProvider.calls).to eq(before)
     end
   end
 
@@ -312,15 +322,13 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "does not read deploy config for jobs that cannot deploy" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      expect(payload_for(job).dig(:actions, :can_deploy)).to be(false)
-      expect(FakeRepositoryContentProvider.calls).to be_empty
+      expect(actions_without_config_refresh(job).fetch(:can_deploy)).to be(false)
     end
 
     it "does not read preview config for jobs that cannot start previews" do
       job = Factories.job_record(user: user, repository: repo, state: "running")
 
-      expect(payload_for(job).dig(:actions, :can_start_preview)).to be(false)
-      expect(FakeRepositoryContentProvider.calls).to be_empty
+      expect(actions_without_config_refresh(job).fetch(:can_start_preview)).to be(false)
     end
 
     it "is true for a closed job that landed, when configured" do
