@@ -19,16 +19,14 @@ class FlushObservabilityEventsJob < ApplicationJob
 
   def prune_expired(model, index: nil)
     prune_expired_index(index, model::RETENTION.ago) if index
-    deleted = 0
-    MAX_DELETE_BATCHES.times do
-      ids = model.expired.reorder(nil).limit(DELETE_BATCH_SIZE).pluck(:id)
-      break if ids.empty?
 
-      batch_deleted = model.where(id: ids).delete_all
-      break if batch_deleted.zero?
-
-      deleted += batch_deleted
-    end
+    # The retention sweep can be pruning performance events concurrently.
+    # Claim each batch in the delete transaction so MySQL skips locked rows.
+    deleted = RetentionPruner.call(
+      scope: model.expired,
+      batch_size: DELETE_BATCH_SIZE,
+      max_batches: MAX_DELETE_BATCHES
+    )
     Rails.logger.info("[FlushObservabilityEventsJob] pruned #{deleted} #{model.name} rows") if deleted.positive?
     deleted
   end
