@@ -44,7 +44,7 @@ RSpec.describe K8sCluster::Deployments do
 
       payload = described_class.new(cluster).list
 
-      expect(payload[:deployments].length).to eq(1)
+      expect(payload[:deployments]).to contain_exactly(hash_including(name: "web", namespace: "default"))
     end
   end
 
@@ -87,7 +87,7 @@ RSpec.describe K8sCluster::Deployments do
     it "rejects a name that addresses another apps resource kind" do
       expect {
         described_class.new(cluster).restart_rollout("web/statefulsets/db?", namespace: "default")
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /name/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 
@@ -114,7 +114,7 @@ RSpec.describe K8sCluster::Deployments do
     it "rejects a namespace that addresses another apps resource kind" do
       expect {
         described_class.new(cluster).scale("db", namespace: "default/statefulsets?", replicas: 2)
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /namespace/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 end

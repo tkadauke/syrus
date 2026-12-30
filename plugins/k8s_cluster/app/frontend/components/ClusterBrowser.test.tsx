@@ -302,6 +302,13 @@ const DESCRIBE_ENVELOPES: Record<string, { key: ResourceKey; envelope: string; k
   "/pvcs": { key: "pvcs", envelope: "persistent_volume_claim", kind: "PersistentVolumeClaim" }
 }
 
+async function waitForNamespaceRequest(calls: string[], resource: string) {
+  await vi.waitFor(() => {
+    const requests = calls.map((url) => new URL(url, window.location.origin))
+    expect(requests.some(({ pathname, searchParams }) => pathname.endsWith(`/${resource}`) && searchParams.get("namespace") === "default")).toBe(true)
+  })
+}
+
 function setupFetchMock(
   overrides: Partial<Record<ResourceKey, unknown>> = {},
   errors: Partial<Record<ResourceKey, number>> = {},
@@ -425,45 +432,32 @@ describe("ClusterBrowser", () => {
     expect(button).toHaveAttribute("aria-haspopup", "listbox")
     fireEvent.click(button)
     expect(await screen.findByRole("listbox")).toBeInTheDocument()
-    expect(document.querySelector("select")).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
   })
 
-  describe("responsive gutter", () => {
-    it("restores margin on the header, tab nav, and overview headings while the surrounding Page.Root stays flush", async () => {
+  // The Playwright viewer spec measures the gutters and toolbar at phone widths.
+  describe("responsive shell", () => {
+    it("shows the cluster header, navigation and overview together", async () => {
       setupFetchMock()
       renderBrowserInResponsiveShell()
 
-      const heading = await screen.findByRole("heading", { name: "Browsing Staging" })
-      const header = heading.closest("header")
-      expect(header?.className).toContain("px-4 sm:px-0")
-
-      const dropdownButton = screen.getByRole("button", { name: "Cluster view" })
-      const nav = dropdownButton.closest("div.flex.shrink-0.flex-nowrap.items-center.gap-2")
-      expect(nav?.className).toContain("px-4 sm:px-0")
-      expect(within(nav as HTMLElement).getByRole("button", { name: "Back to clusters" })).toHaveClass("ml-auto")
-
-      expect(await screen.findByRole("heading", { name: "Resource usage" })).toHaveClass("px-4")
-
-      const overviewPane = (await screen.findByText("1")).closest("div.min-h-0.flex-1.overflow-y-auto")
-      expect(overviewPane?.className ?? "").not.toContain("px-4 sm:px-0")
+      const main = within(screen.getByRole("main", { name: "Kubernetes clusters" }))
+      expect(await main.findByRole("heading", { name: "Browsing Staging" })).toBeVisible()
+      expect(main.getByRole("button", { name: "Cluster view" })).toBeVisible()
+      expect(main.getByRole("button", { name: "Back to clusters" })).toBeVisible()
+      expect(await main.findByRole("heading", { name: "Resource usage" })).toBeVisible()
+      expect(await main.findByText("1/1 ready")).toBeVisible()
     })
 
-    it("keeps namespace-scoped toolbar controls compressible on mobile", async () => {
+    it("keeps navigation usable with the namespace picker open", async () => {
       setupFetchMock()
       renderBrowserInResponsiveShell()
-
       await switchTab("Workloads")
 
-      const clusterViewButton = screen.getByRole("button", { name: "Cluster view" })
-      const namespaceButton = await screen.findByRole("button", { name: "Namespace" })
-      const nav = clusterViewButton.closest("div.flex.shrink-0.flex-nowrap.items-center.gap-2")
-
-      expect(nav?.className).toContain("px-4 sm:px-0")
-      expect(clusterViewButton.closest("div.relative.inline-block")).toHaveClass("min-w-0", "max-w-full")
-      expect(namespaceButton.closest("div.relative.inline-block")).toHaveClass("min-w-0", "max-w-full")
-      expect(clusterViewButton).toHaveClass("max-w-full")
-      expect(namespaceButton).toHaveClass("max-w-full")
-      expect(within(nav as HTMLElement).getByRole("button", { name: "Back to clusters" })).toHaveClass("ml-auto", "shrink-0")
+      fireEvent.click(await screen.findByRole("button", { name: "Namespace", expanded: false }))
+      expect(await screen.findByRole("option", { name: "default" })).toBeVisible()
+      expect(screen.getByRole("button", { name: "Cluster view" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Back to clusters" })).toBeEnabled()
     })
   })
 
@@ -624,9 +618,9 @@ describe("ClusterBrowser", () => {
       await switchTab("Workloads")
       await screen.findByText("web-1")
 
-      const row = screen.getByText("web-1").closest("tr")
+      const row = screen.getByRole("row", { name: /web-1/ })
       expect(row).toBeInTheDocument()
-      expect(within(row as HTMLElement).getAllByText("-")).not.toHaveLength(0)
+      expect(within(row).getAllByText("-")).not.toHaveLength(0)
       expect(screen.queryByText("boom-overview")).not.toBeInTheDocument()
     })
 
@@ -682,9 +676,9 @@ describe("ClusterBrowser", () => {
       await switchTab("Workloads")
       await screen.findByText("web-1")
 
-      const row = screen.getByText("web-1").closest("tr")
+      const row = screen.getByRole("row", { name: /web-1/ })
       expect(row).toBeInTheDocument()
-      expect(within(row as HTMLElement).getAllByText("-")).not.toHaveLength(0)
+      expect(within(row).getAllByText("-")).not.toHaveLength(0)
       expect(screen.queryByText("boom-overview")).not.toBeInTheDocument()
     })
 
@@ -757,11 +751,11 @@ describe("ClusterBrowser", () => {
       fireEvent.click(await screen.findByRole("option", { name: "StatefulSets" }))
       await screen.findByText("db")
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Namespace" })[0])
+      fireEvent.click(screen.getByRole("button", { name: "Namespace", expanded: false }))
       fireEvent.click(await screen.findByRole("option", { name: "default" }))
 
       await screen.findByText("db")
-      expect(calls.some((url) => url.includes("/statefulsets?namespace=default"))).toBe(true)
+      await waitForNamespaceRequest(calls, "statefulsets")
     })
 
     it("shows the empty state when there are no pods", async () => {
@@ -786,11 +780,11 @@ describe("ClusterBrowser", () => {
       await switchTab("Workloads")
       await screen.findByText("web-1")
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Namespace" })[0])
+      fireEvent.click(screen.getByRole("button", { name: "Namespace", expanded: false }))
       fireEvent.click(await screen.findByRole("option", { name: "default" }))
 
       await screen.findByText("web-1")
-      expect(calls.some((url) => url.includes("/pods?namespace=default"))).toBe(true)
+      await waitForNamespaceRequest(calls, "pods")
     })
   })
 
@@ -901,11 +895,11 @@ describe("ClusterBrowser", () => {
       fireEvent.click(await screen.findByRole("option", { name: "Ingresses" }))
       await screen.findByText("web.example.com")
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Namespace" })[0])
+      fireEvent.click(screen.getByRole("button", { name: "Namespace", expanded: false }))
       fireEvent.click(await screen.findByRole("option", { name: "default" }))
 
       await screen.findByText("web.example.com")
-      expect(calls.some((url) => url.includes("/ingresses?namespace=default"))).toBe(true)
+      await waitForNamespaceRequest(calls, "ingresses")
     })
   })
 
@@ -919,7 +913,9 @@ describe("ClusterBrowser", () => {
       expect(screen.getByText("db-credentials")).toBeInTheDocument()
       expect(screen.getByText("Opaque")).toBeInTheDocument()
       expect(screen.getByText("Secret values are never displayed — names and metadata only.")).toBeInTheDocument()
-      expect(screen.getAllByRole("button", { name: "Show 2 keys" })).toHaveLength(2)
+      for (const name of [/app-settings/, /db-credentials/]) {
+        expect(within(screen.getByRole("row", { name })).getByRole("button", { name: "Show 2 keys" })).toBeInTheDocument()
+      }
     })
 
     it("expands a row to show its key names", async () => {
@@ -928,7 +924,7 @@ describe("ClusterBrowser", () => {
       await switchTab("Config")
       await screen.findByText("app-settings")
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Show 2 keys" })[0])
+      fireEvent.click(within(screen.getByRole("row", { name: /app-settings/ })).getByRole("button", { name: "Show 2 keys" }))
 
       expect(await screen.findByText("feature_flags, log_level")).toBeInTheDocument()
     })
@@ -963,12 +959,12 @@ describe("ClusterBrowser", () => {
       await switchTab("Config")
       await screen.findByText("app-settings")
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Namespace" })[0])
+      fireEvent.click(screen.getByRole("button", { name: "Namespace", expanded: false }))
       fireEvent.click(await screen.findByRole("option", { name: "default" }))
 
       await screen.findByText("app-settings")
-      expect(calls.some((url) => url.includes("/configmaps?namespace=default"))).toBe(true)
-      expect(calls.some((url) => url.includes("/secrets?namespace=default"))).toBe(true)
+      await waitForNamespaceRequest(calls, "configmaps")
+      await waitForNamespaceRequest(calls, "secrets")
     })
   })
 
@@ -1046,7 +1042,7 @@ describe("ClusterBrowser", () => {
       await switchTab("Events")
       await screen.findByText("Successfully assigned default/web-1 to node-1")
 
-      expect(document.querySelector(`[title="${GENERATED_AT}"]`)).toBeInTheDocument()
+      expect(within(screen.getByRole("row", { name: /Successfully assigned/ })).getByTitle(GENERATED_AT)).toBeVisible()
     })
 
     it("filters events and shows a capped-results notice when truncated", async () => {
@@ -1066,7 +1062,7 @@ describe("ClusterBrowser", () => {
       await switchTab("Events")
       await screen.findByText("Successfully assigned default/web-1 to node-1")
 
-      expect(document.querySelector(`[title="${GENERATED_AT}"]`)).toBeInTheDocument()
+      expect(within(screen.getByRole("row", { name: /Successfully assigned/ })).getByTitle(GENERATED_AT)).toBeVisible()
     })
 
     it("filters events and shows a capped-results notice when truncated", async () => {

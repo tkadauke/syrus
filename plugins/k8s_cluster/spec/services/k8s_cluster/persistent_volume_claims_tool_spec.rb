@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::PersistentVolumeClaimsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,32 +14,31 @@ RSpec.describe K8sCluster::PersistentVolumeClaimsTool do
   end
 
   it "lists PVCs" do
-    payload = { available: true, persistent_volume_claims: [] }
-    service = instance_double(K8sCluster::PersistentVolumeClaims, list: payload)
-    allow(K8sCluster::PersistentVolumeClaims).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/namespaces/default/persistentvolumeclaims", "example")
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("persistent_volume_claims")).to include(hash_including("name" => "example"))
   end
 
   it "describes a single PVC when name and namespace are given" do
-    payload = { available: true, persistent_volume_claim: { "metadata" => { "name" => "data" } } }
-    service = instance_double(K8sCluster::PersistentVolumeClaims, describe: payload)
-    allow(K8sCluster::PersistentVolumeClaims).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/persistentvolumeclaims/data", { metadata: { name: "data" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "data")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("data", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("persistent_volume_claim", "metadata", "name")).to eq("data")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "data")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -43,7 +46,6 @@ RSpec.describe K8sCluster::PersistentVolumeClaimsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

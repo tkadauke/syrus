@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::DaemonSetsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,32 +14,31 @@ RSpec.describe K8sCluster::DaemonSetsTool do
   end
 
   it "lists daemon sets" do
-    payload = { available: true, daemon_sets: [] }
-    service = instance_double(K8sCluster::DaemonSets, list: payload)
-    allow(K8sCluster::DaemonSets).to receive(:new).with(cluster).and_return(service)
+    stub_apps_discovery(cluster.api_server_url)
+    stub_resource_list("apis/apps/v1/namespaces/default/daemonsets", "example")
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("daemon_sets")).to include(hash_including("name" => "example"))
   end
 
   it "describes a single daemon set when name and namespace are given" do
-    payload = { available: true, daemon_set: { "metadata" => { "name" => "monitoring" } } }
-    service = instance_double(K8sCluster::DaemonSets, describe: payload)
-    allow(K8sCluster::DaemonSets).to receive(:new).with(cluster).and_return(service)
+    stub_apps_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/apis/apps/v1/namespaces/default/daemonsets/monitoring", { metadata: { name: "monitoring" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "monitoring")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("monitoring", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("daemon_set", "metadata", "name")).to eq("monitoring")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "monitoring")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -43,7 +46,6 @@ RSpec.describe K8sCluster::DaemonSetsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

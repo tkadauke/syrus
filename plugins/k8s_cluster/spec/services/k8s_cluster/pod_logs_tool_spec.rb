@@ -1,9 +1,15 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::PodLogsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
+
+  let(:log_url) { "#{cluster.api_server_url}/api/v1/namespaces/default/pods/web-1/log" }
 
   def call(cluster_id:, name: "web-1", namespace: "default", container: nil, tail_lines: nil, previous: false, timestamps: false)
     described_class.call(
@@ -19,24 +25,22 @@ RSpec.describe K8sCluster::PodLogsTool do
   end
 
   it "fetches the pod's log tail with the default tail_lines" do
-    payload = { available: true, log: "line one\n" }
-    service = instance_double(K8sCluster::Pods, logs: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_text("#{log_url}?limitBytes=65536&tailLines=200", "line one\n")
 
     response = call(cluster_id: cluster.id)
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:logs).with("web-1", namespace: "default", container: nil, tail_lines: 200, previous: false, timestamps: false)
+    expect(JSON.parse(response.content.first[:text]).fetch("log")).to eq("line one\n")
   end
 
   it "passes through container, tail_lines, previous, and timestamps" do
-    payload = { available: true, log: "sidecar logs\n" }
-    service = instance_double(K8sCluster::Pods, logs: payload)
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_text("#{log_url}?container=sidecar&limitBytes=65536&tailLines=50&previous=true&timestamps=true", "sidecar logs\n")
 
-    call(cluster_id: cluster.id, container: "sidecar", tail_lines: 50, previous: true, timestamps: true)
+    response = call(cluster_id: cluster.id, container: "sidecar", tail_lines: 50, previous: true, timestamps: true)
 
-    expect(service).to have_received(:logs).with("web-1", namespace: "default", container: "sidecar", tail_lines: 50, previous: true, timestamps: true)
+    expect(JSON.parse(response.content.first[:text]).fetch("log")).to eq("sidecar logs\n")
   end
 
   it "redacts coworker pod logs and audits the coworker identity" do
@@ -47,46 +51,39 @@ RSpec.describe K8sCluster::PodLogsTool do
     )
     K8sCluster::ClusterCredential.upsert!(cluster: cluster, kubeconfig: kubeconfig, user: owner)
     cluster.save!
-    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Gilfoyle", handle: "gilfoyle-logs",
-      workspace_repo: "https://github.com/example/workspace.git")
+    coworker = cluster_coworker(owner, "gilfoyle-logs")
     PluginRecord.find_by!(name: "k8s_cluster").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     coworker.permission_rules.update!(capability: "k8s.read", approval_policy: "confirm", scope: cluster.id, actor: coworker.owner_user)
-    coworker_chat = ChatSession.create!(user: owner)
-    coworker_chat.define_singleton_method(:coworker) { coworker }
-    service = instance_double(K8sCluster::Pods, logs: { available: true, log: "API_TOKEN=very-secret-token-value" })
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
-    allow(K8sCluster::AgenticAudit).to receive(:log!)
+    coworker_chat = Coworkers::CreateSideChat.call(coworker:, user: owner, repository: nil)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_text("#{log_url}?limitBytes=65536&tailLines=200", "API_TOKEN=very-secret-token-value")
 
-    response = described_class.call(server_context: { chat_session: coworker_chat }, cluster_id: cluster.id,
+    response = described_class.call(server_context: { chat_session: coworker_chat, agent_actor: coworker }, cluster_id: cluster.id,
       name: "web-1", namespace: "default")
 
     expect(response.content.first[:text]).to include(Syrus::Host::ToolPayloadRedactor::REDACTED)
     expect(response.content.first[:text]).not_to include("very-secret-token-value")
-    expect(K8sCluster::AgenticAudit).to have_received(:log!).with(hash_including(context: have_attributes(agent_actor: coworker)))
+    expect(audits).to include(hash_including(agent_actor_id: coworker.id, agent_actor_type: coworker.class.name, outcome: "success"))
   end
 
   it "audits the coworker identity when a cluster is outside the grant scope" do
     owner = Factories.user(admin: true)
     granted_cluster = Factories.kubernetes_cluster(agentic_access_enabled: true)
-    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Gilfoyle", handle: "gilfoyle-log-errors",
-      workspace_repo: "https://github.com/example/workspace.git")
+    coworker = cluster_coworker(owner, "gilfoyle-log-errors")
     PluginRecord.find_by!(name: "k8s_cluster").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     coworker.permission_rules.update!(capability: "k8s.read", approval_policy: "confirm", scope: granted_cluster.id, actor: coworker.owner_user)
-    coworker_chat = ChatSession.create!(user: owner)
-    coworker_chat.define_singleton_method(:coworker) { coworker }
-    allow(K8sCluster::AgenticAudit).to receive(:log!)
+    coworker_chat = Coworkers::CreateSideChat.call(coworker:, user: owner, repository: nil)
 
-    response = described_class.call(server_context: { chat_session: coworker_chat }, cluster_id: cluster.id,
+    response = described_class.call(server_context: { chat_session: coworker_chat, agent_actor: coworker }, cluster_id: cluster.id,
       name: "web-1", namespace: "default")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("outside the coworker grant scope")
-    expect(K8sCluster::AgenticAudit).to have_received(:log!).with(hash_including(
+    expect_tool_error(response, K8sCluster::AgenticAccess::ClusterNotFound)
+    expect(audits).to include(hash_including(
       cluster_id: cluster.id,
-      context: have_attributes(agent_actor: coworker),
-      error: an_instance_of(K8sCluster::AgenticAccess::ClusterNotFound)
+      agent_actor_id: coworker.id, agent_actor_type: coworker.class.name,
+      error: a_string_starting_with("K8sCluster::AgenticAccess::ClusterNotFound:")
     ))
   end
 
@@ -97,14 +94,12 @@ RSpec.describe K8sCluster::PodLogsTool do
   end
 
   it "returns an error response when the pod cannot be reached" do
-    service = instance_double(K8sCluster::Pods)
-    allow(service).to receive(:logs).and_raise(K8sCluster::ResourceService::Unavailable, "502")
-    allow(K8sCluster::Pods).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_request(:get, "#{log_url}?limitBytes=65536&tailLines=200").to_return(status: 502)
 
     response = call(cluster_id: cluster.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("502")
+    expect_tool_error(response, K8sCluster::ResourceService::Unavailable)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -112,7 +107,6 @@ RSpec.describe K8sCluster::PodLogsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end

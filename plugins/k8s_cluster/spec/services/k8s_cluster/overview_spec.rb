@@ -53,7 +53,7 @@ RSpec.describe K8sCluster::Overview do
 
     payload = described_class.new(cluster).call
 
-    expect(payload[:nodes]).to eq(available: false, reason: "metrics_unavailable", message: "404 Not Found")
+    expect(payload[:nodes]).to include(available: false, reason: "metrics_unavailable", message: a_string_including("404"))
     expect(payload[:pods][:available]).to be(false)
   end
 

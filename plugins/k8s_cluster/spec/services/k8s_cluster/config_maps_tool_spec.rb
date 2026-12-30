@@ -1,7 +1,11 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::ConfigMapsTool do
-  let(:chat_session) { ChatSession.create!(user: Factories.user(admin: true)) }
+  include KubeToolExamples
+
+  let!(:audits) { capture_cluster_audits }
+  let(:chat_session) { cluster_chat }
 
   let(:cluster) { Factories.kubernetes_cluster(agentic_access_enabled: true) }
 
@@ -10,32 +14,31 @@ RSpec.describe K8sCluster::ConfigMapsTool do
   end
 
   it "lists config maps" do
-    payload = { available: true, config_maps: [] }
-    service = instance_double(K8sCluster::ConfigMaps, list: payload)
-    allow(K8sCluster::ConfigMaps).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_resource_list("api/v1/namespaces/default/configmaps", "example")
 
     response = call(cluster_id: cluster.id, namespace: "default")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:list).with(namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.fetch("config_maps")).to include(hash_including("name" => "example"))
   end
 
   it "describes a single config map when name and namespace are given" do
-    payload = { available: true, config_map: { "metadata" => { "name" => "app-settings" } } }
-    service = instance_double(K8sCluster::ConfigMaps, describe: payload)
-    allow(K8sCluster::ConfigMaps).to receive(:new).with(cluster).and_return(service)
+    stub_core_discovery(cluster.api_server_url)
+    stub_kube_get("#{cluster.api_server_url}/api/v1/namespaces/default/configmaps/app-settings", { metadata: { name: "app-settings" } })
 
     response = call(cluster_id: cluster.id, namespace: "default", name: "app-settings")
 
     expect(response.error?).to be(false)
-    expect(service).to have_received(:describe).with("app-settings", namespace: "default")
+    payload = JSON.parse(response.content.first[:text])
+    expect(payload.dig("config_map", "metadata", "name")).to eq("app-settings")
   end
 
   it "refuses to describe without a namespace" do
     response = call(cluster_id: cluster.id, name: "app-settings")
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("namespace is required")
+    expect_tool_error(response, K8sCluster::AgenticToolResponse::MissingNamespace)
   end
 
   it "refuses when the cluster has agentic access disabled" do
@@ -43,7 +46,6 @@ RSpec.describe K8sCluster::ConfigMapsTool do
 
     response = call(cluster_id: disabled.id)
 
-    expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("Agentic access is disabled")
+    expect_tool_error(response, K8sCluster::AgenticAccess::AccessDisabled)
   end
 end
