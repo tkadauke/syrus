@@ -220,7 +220,9 @@ limit or loaded as one oversized recursive tree.
 In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
 step and how many top-level steps are done. Skipped steps count as resolved.
 A grading loop counts once, even when it runs many graders or needs repairs.
-The line below the bar shows the current round’s grader count or repair round.
+On desktop, the line below the bar shows the grader count or repair round.
+On mobile, only the bar appears below the Job details. Screen readers also
+announce the current step and counts.
 The bar advances when the loop resolves. An approved Job can still show a
 running Workflow while it lands.
 
