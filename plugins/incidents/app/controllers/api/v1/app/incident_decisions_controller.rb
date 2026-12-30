@@ -14,6 +14,21 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def timeline
+          entry = Integer(params[:entry_id], 10) if params[:entry_id]
+          render json: ::Incidents::Timeline.new(params[:id]).page(
+            before: params[:before], digest: params[:digest] == "1", entry_id: entry)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def publish
+          args = params.permit(:operation, :body, :parent_id, :entry_id, :version, :occurred_at, :reason).to_h
+          render json: ::Incidents::Timeline.new(params[:id]).publish!(**args.symbolize_keys)
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def respond
           team = ::Incidents::Participation.new(params[:id])
           args = params.permit(:operation, :rationale, :evidence, :revision, :idempotency_key, proposal: {}).to_h
