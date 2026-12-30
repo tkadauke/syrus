@@ -46,6 +46,7 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     first = failure
     sign_in_as(investigation_owner)
     second = incident_for(investigated_monitor(alert_policy: "alert_only"))
+    timeout = incident_for(monitor, outcome: "timeout")
     intake = "/api/v1/app/incident_decisions"
     draft = { from: "failure", ref: first.id.to_s, evidence: "Checks failed", rationale: "Investigate", idempotency_key: "failures",
       proposal: { title: "Slow site", level: "L2", impact: "Timeout", repository_ids: [ investigation_repository.id ] } }
@@ -59,6 +60,8 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     expect(response.status).to eq(200), response.body
     get "/api/v1/app/incident_backlinks", params: attrs
     expect(response.body).to include("Slow site")
+    post "#{incident}/work", params: attrs.merge(target_ref: timeout.id.to_s, relationship: "detected"), as: :json
+    expect(response.status).to eq(200), response.body
     [ first, second ].each { |row| 2.times { row.record_pass! } }
     reads = []
     capture = lambda do |event|
@@ -68,7 +71,9 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get "#{incident}/work" }
     expect(reads).to contain_exactly("monitors_incidents", "monitors_monitors", "monitors_targets")
     links = response.parsed_body.fetch("links").index_by { |row| row["target_ref"] }
-    expect(links.keys).to contain_exactly(first.id.to_s, second.id.to_s)
+    expect(links.keys).to contain_exactly(first.id.to_s, second.id.to_s, timeout.id.to_s)
+    expect(links[first.id.to_s]["target"]["title"]).to eq("##{first.id} · #{monitor.name} · health · assertion failed")
+    expect(links[timeout.id.to_s]["target"]["title"]).to eq("##{timeout.id} · #{monitor.name} · health · timed out")
     expect(links[first.id.to_s]["target"]).not_to have_key("recovered_at")
     expect(links[second.id.to_s]["target"]["recovered_at"]).to eq(second.closed_at.iso8601)
     get incident
