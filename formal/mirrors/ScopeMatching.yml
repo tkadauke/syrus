@@ -22,7 +22,12 @@ models:
     method: compare
     sha: 305f51787e8981f0
   conformance:
-    mode: pending
-    note: Pure predicates; a fixture over token lists for token_prefix? and over small
-      set-valued scopes (with a set-inclusion compare callback) for match_status's
-      scope part would compare tokenPrefix and scopeMatches.
+    mode: fixture
+    oracle: scope_matching
+    spec: spec/formal/scope_matching_conformance_spec.rb
+    domain: >-
+      Both directions between repository and workflow selectors, registered and
+      non-workflow runtime roles, independent rule and context role equality,
+      present or absent context repository, and missing, equal or foreign rule
+      repository bindings. Other selectors are absent and identifier, constraint
+      and resource guards are held open to isolate the cross-type rule decision.
