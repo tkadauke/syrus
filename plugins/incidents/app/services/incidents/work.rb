@@ -10,8 +10,12 @@ module Incidents
         return { incoming: self.class.backlinks(@scope, row.target_type, row.target_ref, excluding: @incident.id) }
       end
 
-      links = outgoing.filter_map do |row|
-        target = targets.resolve(row.target_type, row.target_ref)
+      rows = outgoing.to_a
+      resolved = rows.group_by(&:target_type).transform_values do |group|
+        targets.resolve_many(group.first.target_type, group.map(&:target_ref))
+      end
+      links = rows.filter_map do |row|
+        target = resolved.fetch(row.target_type)[row.target_ref]&.dup
         next unless target
 
         recovered = target.delete(:recovered_at)
@@ -43,7 +47,7 @@ module Incidents
           raise Decisions::Conflict unless existing.slice(*attrs.keys).symbolize_keys == attrs
           next { id: existing.id }
         end
-        raise Decisions::Conflict if relationship == "primary" && outgoing.exists?(relationship: "primary")
+        retire_deleted_primary! if relationship == "primary"
 
         row = outgoing.create!(**attrs, author: @actor, target_type: target_type, target_ref: target_ref,
           target_key: Digest::SHA256.hexdigest(target_ref), relationship: relationship)
@@ -66,13 +70,19 @@ module Incidents
     end
 
     def self.backlinks(scope, type, ref, excluding: nil)
+      backlinks_by_ref(scope, type, [ ref ], excluding: excluding).fetch(ref, [])
+    end
+
+    def self.backlinks_by_ref(scope, type, refs, excluding: nil)
       types = type == "job" ? %w[job deploy] : type
-      rows = WorkLink.for_target(types, ref).where(incident_id: scope.scope.select(:id)).includes(:incident)
+      rows = WorkLink.for_target(types, refs).where(incident_id: scope.scope.select(:id)).includes(:incident)
       rows = rows.where.not(incident_id: excluding) if excluding
-      rows.map do |row|
-        record = row.incident
-        attribution(row).merge(title: SharedText.redact(record.title), display_id: record.display_id, path: record.web_path + "?work=1")
-      end
+      rows.group_by(&:target_ref).transform_values { |group| group.map { |row| backlink(row) } }
+    end
+
+    def self.backlink(row)
+      record = row.incident
+      attribution(row).merge(title: SharedText.redact(record.title), display_id: record.display_id, path: record.web_path + "?work=1")
     end
 
     def self.attribution(row)
@@ -84,6 +94,17 @@ module Incidents
 
     def outgoing = WorkLink.active.where(incident: @incident)
     def targets = @targets ||= WorkTargets.new(@user, @scope, delegated: @agent.present?)
+
+    # Absence from the viewer's scope is insufficient. Only retire a deleted
+    # Job, under the incident lock and in the replacement's transaction.
+    def retire_deleted_primary!
+      primary = outgoing.find_by(relationship: "primary")
+      return unless primary
+
+      raise Decisions::Conflict if Syrus::Host::JobRecord.exists?(id: primary.target_ref)
+
+      primary.update!(removed_by: @actor, removed_at: Time.current)
+    end
 
     def mutate
       Incident.uncached do

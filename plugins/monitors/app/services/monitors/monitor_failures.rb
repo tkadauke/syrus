@@ -9,11 +9,16 @@ module Monitors
       @monitor = monitor
     end
 
-    def call
+    def call(failure_id: nil)
+      past = scope.closed.order(closed_at: :desc, id: :desc).limit(PAST_LIMIT).to_a
+      if failure_id.to_s.match?(/\A[1-9]\d{0,17}\z/) && past.none? { |row| row.id.to_s == failure_id.to_s }
+        linked = scope.closed.find_by(id: failure_id)
+        past << linked if linked
+      end
       {
         available: true,
         open: scope.opened.order(opened_at: :desc, id: :desc).map { |failure| self.class.entry(failure) },
-        past: scope.closed.order(closed_at: :desc, id: :desc).limit(PAST_LIMIT).map { |failure| self.class.entry(failure) }
+        past: past.map { |failure| self.class.entry(failure) }
       }
     end
 
