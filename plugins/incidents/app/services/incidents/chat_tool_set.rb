@@ -55,7 +55,7 @@ module Incidents
     def self.tool_definitions(tier:)
       participant_tool = {
         name: PARTICIPANTS, capability: Participation::GRANT, coworker_safe: true,
-        description: "Use status for responders and lead. Only coworkers can join or leave through tools. Subscribe/unsubscribe for your user. Responders can handover with target key, latest handover_id (0 initially) and reason, or remove_repository with repository_id and reason. Use preview with repository_id then request_expansion with that repository_id, revision, reason, evidence and idempotency_key for human approval. New readers see prior comments, reviews and uploads.",
+        description: "Use status for responders and lead. Changes require write access to an affected repository and any repository being added or removed. Only coworkers can join or leave through tools. Subscribe/unsubscribe for your user. Responders can handover with target key, latest handover_id (0 initially) and reason, or remove_repository with repository_id and reason. Use preview with repository_id then request_expansion with that repository_id, revision, reason, evidence and idempotency_key for human approval. New readers see prior comments, reviews and uploads.",
         input_schema: { type: "object", properties: PARTICIPANT_FIELDS, required: %w[incident operation], additionalProperties: false },
         capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{PARTICIPANTS}@v1")
       }
