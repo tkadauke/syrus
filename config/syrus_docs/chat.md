@@ -1050,14 +1050,18 @@ both the expected old value and the new value. Each successful operation
 records one journal entry under the confirming administrator's identity.
 
 Syrus offers break-glass access only when no earlier repair on the failure’s
-ladder can run. It checks again when you confirm. After the agent finishes,
-Syrus checks the Job’s state, ownership locks, cleanup and required reviews
-against the current commit. A valid repair triggers one reconciliation pass.
+ladder can run. Without a classified failure, ordinary options such as
+approval or a fresh attempt take precedence. Syrus checks again when you
+confirm. After the agent finishes, Syrus checks the Job’s state, ownership
+locks, cleanup and required reviews against the current commit.
+A valid repair triggers one reconciliation pass.
 If the repair fails or leaves invalid state, Syrus restores journaled changes
 in reverse order, attempts the recorded GitHub reversals and pauses the Job
 with `break_glass_invalid_state`. Check the Run log for failed checks and
-any reversal that needs manual attention. Another repair requires fresh
-confirmation. Syrus never retries a failed break-glass run automatically.
+any reversal that needs manual attention. If a GitHub ref has moved since
+the repair, Syrus leaves it alone and reports an incomplete reversal.
+Another repair requires fresh confirmation. Syrus never retries a failed
+break-glass run automatically.
 
 Syrus records who confirmed manual and break-glass runs. For break-glass
 writes, it also records how to undo each change. The GitHub broker supports

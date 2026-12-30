@@ -216,3 +216,39 @@ RSpec.describe "Break-glass state effect conformance" do
     end
   end
 end
+
+RSpec.describe "Break-glass terminal decision conformance" do
+  include_context "break-glass state tools"
+
+  FormalConformance.cases("break_glass_completion").each_with_index do |row, index|
+    it "compares offer and reverse replay with the oracle for sample #{index}" do
+      candidate = Factories.job_record(state: row.fetch("typed") ? "failed" : "implemented",
+        auto_merge_enabled: row.fetch("approval"))
+      candidate.repository.update!(auto_merge_enabled: false)
+      if row.fetch("typed")
+        workflow_for(candidate, "initial", "failed").update_columns(problem_code: "timeout")
+        RepairLadderCursor.create!(job: candidate, agent_provider: "claude", problem_code: "timeout", rung_index: row.fetch("used"))
+      end
+      expect(Repairs::Availability.new(candidate).break_glass.available?).to eq(row.fetch("offered"))
+
+      stale_unit(job) unless row.fetch("clean")
+      attempted = []
+      github = instance_double(BreakGlass::GithubInverse)
+      allow(BreakGlass::GithubInverse).to receive(:new).and_return(github)
+      allow(github).to receive(:call) do |inverse|
+        attempted << inverse.fetch("index")
+        raise BreakGlass::GithubInverse::RefChanged if row.fetch("refused") && attempted.last == 2
+      end
+      [ 1, 2 ].each do |id|
+        BreakGlassEffect.create!(run: caller_run, operator:, subject: job.repository, tool: "github",
+          before_value: {}, after_value: {}, inverse: { index: id })
+      end
+      caller_run.update_columns(state: "succeeded")
+      caller_run.step.update_columns(state: "succeeded")
+      row.fetch("success") ? repair.reload.succeed! : repair.reload.fail!
+      expect(attempted).to eq(row.fetch("attempted"))
+      expect(job.reload.manual_paused?).to eq(row.fetch("held"))
+      expect(repair.reload.problem_evidence.fetch("reverted")).to eq(row.fetch("reverted")) if row.fetch("held")
+    end
+  end
+end
