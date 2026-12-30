@@ -1,5 +1,33 @@
 # Bundled Data Invariants rules
 
+## Verify shared readers locally
+
+Use an isolated runner with the project bundle, Rails test database, MySQL 8
+server, PostgreSQL server tools, native client libraries and OpenSSL. Run as
+an unprivileged user from the repository root. Set `MYSQL_BASE` to the MySQL
+prefix containing `sbin/mysqld` and `PG_BIN` to the directory containing
+`initdb` if they differ from `/usr` and `pg_config --bindir`.
+
+```sh
+RAILS_ENV=test bin/rails db:test:prepare
+plugins/mysql_db_browser/spec/native-smoke plugins/data_invariants/spec/native_connections.rb
+bin/test-e2e --project=data_invariants
+```
+
+The first test command is the database CI step. It starts temporary loopback
+servers on ports 33316 and 55439 and removes their data on exit. Keep those
+ports free. The temporary MySQL root account has an empty password. Never
+supply existing server credentials. The fixture owner creates and repairs
+rows. Each invariant reader has SELECT on its fixture tables. The Job sink
+returns a test record without starting a Workflow.
+
+The browser test uses a separate seeded app and a reserved `.invalid` host.
+Its scoped user can submit a draft for validation. The native request tests
+exercise successful reads with the same grant. The ordinary RSpec shards
+check the bridge default, release manifests, schema coverage and removal of
+pack providers. To repeat those checks locally, run
+`bundle exec rspec spec/architecture/invariant_coverage_spec.rb plugins/data_invariants/spec/{release_coverage,plugin_packs,monitor_bridge}_spec.rb`.
+
 ## Upgrade external targets
 
 Run the schema migrations and retire workers using the previous code before

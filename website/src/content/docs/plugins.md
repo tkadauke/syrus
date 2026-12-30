@@ -1582,7 +1582,18 @@ under **Admin → Plugins**. External targets reference a saved connection ID.
 On upgrade, run the [external target migration](https://github.com/tkadauke/syrus/blob/main/plugins/data_invariants/README.md#upgrade-external-targets)
 as an administrator with access to the original credentials. Review the dry run
 and map any ambiguous IDs explicitly. Unbound targets cannot run. The dedicated
-Syrus target needs no migration.
+Syrus target needs no migration. To roll back an external binding, stop
+checks, preview rollback with the exact saved IDs, then apply it. The
+profiles and historical violations remain available. Restore the binding
+before resuming checks on this release.
+
+Use MySQL 8 with `max_execution_time` or PostgreSQL with a trusted server
+certificate. PostgreSQL readers need CONNECT to the database and USAGE on
+`public`. Review inherited privileges, including PUBLIC grants, and withhold
+schema creation and temporary table privileges. Test on representative rows
+before activation. Some MySQL clients cannot stream text results from
+prepared statements. An unavailable check leaves existing violations open.
+
 Use a dedicated login with SELECT access only to the required tables and
 no file or administrative privileges. MySQL reuses a MySQL DB Browser
 connection with a default database. PostgreSQL requires verified TLS and only

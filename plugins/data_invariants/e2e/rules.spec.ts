@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { signIn, signInAsDemo, NON_ADMIN_USER } from "../../../e2e/support/auth"
 
 test("the sidebar follows authorized deep links and drops disabled pages", async ({ page, browser }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const root = "/data_invariants"
   await signInAsDemo(page)
   await page.goto("/admin/plugins/data_invariants")
@@ -20,11 +20,33 @@ test("the sidebar follows authorized deep links and drops disabled pages", async
     await expect(page).toHaveURL(/\/data_invariants\/rules\/\d+$/)
     const path = new URL(page.url()).pathname
     await expect(page.getByRole("link", { name: "Data Invariants", exact: true })).toHaveClass(/(^| )text-brand( |$)/)
+    await page.getByRole("link", { name: "Database targets" }).click()
+    await page.getByRole("link", { name: /External inventory/ }).click()
+    await expect(page).toHaveURL(/\/data_invariants\/targets\/\d+$/)
+    const external = new URL(page.url()).pathname
+    const picker = page.getByRole("combobox", { name: "Saved connection ID" })
+    const inventory = picker.getByRole("option", { name: /Inventory reader/ })
+    await expect(inventory).toHaveCount(1)
+    await picker.selectOption({ label: await inventory.innerText() })
+    await expect(picker.locator("option:checked")).toContainText("Inventory reader")
+
     await signIn(reader, NON_ADMIN_USER)
     await reader.goto("/admin" + path)
     await expect(reader).toHaveURL(new RegExp(path + "$"))
     await expect(reader.getByText("Missing owners", { exact: true }).first()).toBeVisible()
     await expect(reader.getByRole("button", { name: "Save schedule" })).toHaveCount(0)
+    await reader.getByRole("link", { name: "Data Invariants", exact: true }).click()
+    await expect(reader).toHaveURL(/\/data_invariants$/)
+    await reader.getByRole("link", { name: "Database targets" }).click()
+    await reader.getByRole("link", { name: /External inventory/ }).click()
+    await expect(reader).toHaveURL(new RegExp(external + "$"))
+    await reader.goto(external)
+    await reader.getByLabel("Read-only SQL query").fill("DELETE FROM accounts")
+    await reader.getByRole("button", { name: "Test query" }).click()
+    await expect(reader.getByText(/Result · rejected/)).toBeVisible()
+    await expect(reader.getByRole("combobox", { name: "Saved connection ID" })).toHaveCount(0)
+    await expect(reader.getByRole("button", { name: "Save target" })).toHaveCount(0)
+    await expect(reader.getByRole("link", { name: "Manage connections in DB Browser" })).toHaveCount(0)
     expect((await reader.goto(root + "/checks"))?.status()).toBe(404)
     expect((await reader.request.get("/api/v1/app" + root + "/checks")).status()).toBe(404)
     await page.goto("/admin/plugins/data_invariants")
