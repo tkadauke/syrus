@@ -1018,6 +1018,8 @@ module Api
           ).call(decision: params.require(:decision))
 
           render json: chat_mutation_payload(chat_session, message: t("api.chats.messages.authorization_item_decided"), include: :pending_actions)
+        rescue Permissions::RequestResource::Changed => e
+          render_error("stale_permission_decision", e.message, status: :conflict)
         rescue ActiveRecord::RecordInvalid, ArgumentError => e
           message = e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence : e.message
           render_error("validation_failed", message, status: :unprocessable_content)
@@ -1033,7 +1035,7 @@ module Api
 
           render json: chat_mutation_payload(chat_session, message: t("api.chats.messages.authorization_item_decided"), include: :pending_actions)
             .merge(additional_resolved: result.additional_resolved)
-        rescue Permissions::SmartDecision::AlreadyDecided, Permissions::RuleDraft::Stale => e
+        rescue Permissions::RequestResource::Changed, Permissions::SmartDecision::AlreadyDecided, Permissions::RuleDraft::Stale => e
           render_error("stale_permission_decision", e.message, status: :conflict)
         rescue Permissions::RuleDraft::Invalid, ActiveRecord::RecordInvalid, ArgumentError => e
           message = e.respond_to?(:record) ? e.record.errors.full_messages.to_sentence : e.message

@@ -44,7 +44,7 @@ module Api
 
         def apply
           source = ChatPendingAction.where(user: Current.user, request_kind: "authorization_request").find(params[:request_id]) if params[:request_id].present?
-          rule = apply_draft!
+          rule = apply_draft!(source)
           resolved = source ? Permissions::PermanentAuthorityReconciler.call(rule:, source_request: source) : []
           render json: { additional_resolved: resolved.size, authority: serialize_authority(rule), permissions: Permissions::RulesPayload.new(Current.user).as_json }, status: :created
         rescue ActiveRecord::RecordNotFound
@@ -60,14 +60,27 @@ module Api
         # Editing replaces a rule: the new authority is applied against the
         # previewed state, then the old rule is revoked in the same transaction
         # so ownership, audit history and immediate revocation stay intact.
-        def apply_draft!
+        def apply_draft!(source)
           PermissionRule.transaction do
+            validate_source!(source) if source && (draft_params[:policy].presence || "allow") == "allow"
             rule = build_draft.apply!(digest: params[:digest], actor: Current.user)
             if params[:replace_rule_id].present?
               Permissions::Management.new(Current.user).revoke_rule!(params[:replace_rule_id], actor: Current.user)
             end
             rule
           end
+        end
+
+        def validate_source!(source)
+          source.lock!
+          item = source.authorization_items.lock.find(params.require(:item_id))
+          return unless source.payload["tool_name"].present? && item.kind == "operation"
+
+          descriptor = Permissions::Catalog.find!(capability: item.versioned_capability, operation: item.versioned_operation)
+          return if source.pending? && source.actionable? && item.actionable? &&
+            Permissions::RequestResource.current?(source, item, descriptor)
+
+          raise Permissions::RuleDraft::Stale, I18n.t("api.permission_rule_drafts.stale_preview")
         end
 
         def reject_invocation_context
