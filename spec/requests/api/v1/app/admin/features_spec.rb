@@ -232,15 +232,21 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
     )
   end
 
+  # A later probe could see a different worker. The response should report
+  # the same snapshot used for this request's decision.
+  def stub_changing_readiness(healthy:, message:)
+    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
+      { healthy:, checks: [ { key: "worker", healthy:, message: } ] },
+      { healthy: !healthy, checks: [ { key: "worker", healthy: !healthy, message: "changed" } ] }
+    )
+  end
+
   it "refuses to enable custom environments while a prerequisite is unhealthy" do
     sign_in_as(admin)
     allow(Features::SyncFromYaml).to receive(:declarations).and_return([
       { slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", description: nil, default_enabled: false }
     ])
-    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
-      healthy: false,
-      checks: [ { key: "worker", healthy: false, message: "No verified confined worker." } ]
-    )
+    stub_changing_readiness(healthy: false, message: "No verified confined worker.")
 
     patch "/api/v1/app/admin/features/coworker_custom_environments",
           params: { feature: { enabled: true } }
@@ -251,7 +257,6 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
       "readiness" => include("healthy" => false, "checks" => include(include("key" => "worker")))
     )
     expect(Feature.find_by!(slug: "coworker_custom_environments")).not_to be_enabled
-    expect(Features::CoworkerCustomEnvironmentsReadiness).to have_received(:call).once
   end
 
   it "reuses the enablement readiness result in the successful response" do
@@ -259,9 +264,7 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
     allow(Features::SyncFromYaml).to receive(:declarations).and_return([
       { slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", description: nil, default_enabled: false }
     ])
-    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
-      healthy: true, checks: [ { key: "worker", healthy: true, message: "ready" } ]
-    )
+    stub_changing_readiness(healthy: true, message: "ready")
 
     patch "/api/v1/app/admin/features/coworker_custom_environments",
           params: { feature: { enabled: true } }
@@ -271,7 +274,6 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
       "enabled" => true,
       "readiness" => include("healthy" => true, "checks" => include(include("key" => "worker")))
     )
-    expect(Features::CoworkerCustomEnvironmentsReadiness).to have_received(:call).once
   end
 
   it "allows disabling custom environments without gating on readiness" do
@@ -281,9 +283,7 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
     ])
     feature = Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", enabled: false)
     feature.update_column(:enabled, true)
-    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
-      healthy: false, checks: [ { key: "worker", healthy: false, message: "offline" } ]
-    )
+    stub_changing_readiness(healthy: false, message: "offline")
 
     patch "/api/v1/app/admin/features/coworker_custom_environments",
           params: { feature: { enabled: false } }
@@ -295,7 +295,6 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
       "enabled" => false,
       "readiness" => include("healthy" => false, "checks" => include(include("key" => "worker")))
     )
-    expect(Features::CoworkerCustomEnvironmentsReadiness).to have_received(:call).once
   end
 
   it "deduplicates features with the same slug declared multiple times" do

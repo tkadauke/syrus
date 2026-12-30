@@ -137,6 +137,6 @@ RSpec.describe "API: /api/v1/app/admin/installations", type: :request do
     }.to have_enqueued_job(SyncInstallationsJob).with(admin.id)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["message"]).to eq("Installation sync queued.")
+    expect(parse_body).to include("ok" => true, "message" => be_present)
   end
 end

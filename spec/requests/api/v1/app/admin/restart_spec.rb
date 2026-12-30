@@ -7,10 +7,7 @@ RSpec.describe "API: /api/v1/app/admin/restart", type: :request do
   let(:cache_backend) { ActiveSupport::Cache::MemoryStore.new }
 
   before do
-    # Test env's Rails.cache is :null_store; delegate to a real per-example
-    # MemoryStore so the poison-pill write/read is observable.
-    allow(Rails.cache).to receive(:write) { |*args, **kwargs| cache_backend.write(*args, **kwargs) }
-    allow(Rails.cache).to receive(:read) { |*args, **kwargs| cache_backend.read(*args, **kwargs) }
+    allow(Rails).to receive(:cache).and_return(cache_backend)
   end
 
   def parse_body
@@ -42,7 +39,7 @@ RSpec.describe "API: /api/v1/app/admin/restart", type: :request do
 
     expect(response).to have_http_status(:accepted)
     expect(parse_body).to include("initiated" => true, "component" => "web")
-    expect(AdminAction.last.params["source"]).to eq("app")
+    expect(AdminAction.find_by!(user: admin, action: "restart").params["source"]).to eq("app")
     expect(Rails.cache.read("syrus:restart_web")).to be_a(Float)
   end
 
