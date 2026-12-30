@@ -30,8 +30,12 @@ RSpec.describe Steps::LandingFix, :ci_only do
       { sha: "abcdef123456", subject: "Fix dashboard state" }
     ])
 
-    issue = Struct.new(:title, :body).new("Keep dashboard honest", "Run final checks after rebasing.")
-    allow_any_instance_of(GithubClient).to receive(:fetch_issue).and_return(issue)
+    stub_issue(job)
+  end
+
+  def stub_issue(subject_job)
+    stub_request(:get, "https://api.github.com/repos/#{subject_job.repository.slug}/issues/#{subject_job.issue_number}")
+      .to_return(body: { title: "Keep dashboard honest", body: "Run final checks after rebasing." }.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   it "builds and persists the landing fix prompt" do
@@ -294,6 +298,7 @@ RSpec.describe Steps::LandingFix, :ci_only do
       .with("ls-remote", "--heads", "https://push.example/repo.git", "refs/heads/#{train.integration_branch}", chdir: @ws_path.to_s)
       .and_return("pre_fix_sha\trefs/heads/#{train.integration_branch}\n")
 
+    stub_issue(member)
     merge_train_handler.call
 
     expect(git).to have_received(:run)
@@ -350,6 +355,7 @@ RSpec.describe Steps::LandingFix, :ci_only do
     end
 
     def repair_handler(repair_step, current_base:)
+      stub_issue(member)
       repair_run = repair_step.runs.order(:created_at).last ||
         repair_step.runs.create!(job: member, trigger_kind: "merge_train", agent_provider: train_workflow.agent_provider, iteration: repair_step.iteration)
       described_class.new(repair_run).tap do |repair|

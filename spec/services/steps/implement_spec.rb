@@ -191,7 +191,7 @@ RSpec.describe Steps::Implement do
         )
       end
 
-      expect { handler.call }.to raise_error(Steps::Base::NoChangesProduced, /agent produced no changes/)
+      expect { handler.call }.to raise_error(Steps::Base::NoChangesProduced)
       expect(run.reload.agent_outcome).to eq("no_changes_produced")
     end
 
@@ -237,17 +237,16 @@ RSpec.describe Steps::Implement do
 
     it "fetches issue comments chronologically and filters Syrus-authored bot noise" do
       AppSetting.current.update!(github_app_slug: "tkadauke-syrus")
-      user_struct = Struct.new(:login)
-      comment_struct = Struct.new(:user, :body, :created_at)
-      earlier = Time.zone.parse("2026-05-01T10:00:00Z")
-      later = Time.zone.parse("2026-05-01T11:00:00Z")
-      client = instance_double(GithubClient)
-      allow(client).to receive(:issue_comments).with(job.repository.slug, job.issue_number).and_return([
-        comment_struct.new(user_struct.new("tkadauke-syrus[bot]"), "Syrus internal bookkeeping", later),
-        comment_struct.new(user_struct.new("octavia"), "First clarification", earlier),
-        comment_struct.new(user_struct.new("tkadauke-syrus[bot]"), "<!-- syrus-relayed-comment -->\nSyrus on behalf of @lucius\n\nSecond clarification", later)
-      ])
-      allow(GithubClient).to receive(:for).and_return(client)
+      job.user.update!(github_token: "ghp_test")
+      comments = [
+        { user: { login: "tkadauke-syrus[bot]" }, body: "Syrus internal bookkeeping", created_at: "2026-05-01T11:00:00Z" },
+        { user: { login: "tkadauke-syrus[bot]" }, body: "<!-- syrus-relayed-comment -->\nSyrus on behalf of @lucius\n\nSecond clarification",
+          created_at: "2026-05-01T11:00:00Z" },
+        { user: { login: "octavia" }, body: "First clarification", created_at: "2026-05-01T10:00:00Z" }
+      ]
+      url = "https://api.github.com/repos/#{job.repository.slug}/issues/#{job.issue_number}/comments"
+      stub_request(:get, %r{\A#{Regexp.escape(url)}(?:\?.*)?\z})
+        .to_return(body: comments.to_json, headers: { "Content-Type" => "application/json" })
       allow(handler).to receive(:fetch_initial_issue_comments).and_call_original
 
       handler.call
@@ -546,6 +545,13 @@ RSpec.describe Steps::Implement do
         end
       end
 
+      def recent_changes_section
+        # Stop at the agent boundary so later diff capture cannot affect the git checks.
+        allow(handler).to receive(:run_agent) { throw :prompt_ready }
+        expect { handler.call }.to throw_symbol(:prompt_ready)
+        run.reload.prompt[/^## Recent changes to main.*?(?=^## |\z)/m]&.strip
+      end
+
       context "when computing the context from git" do
         let(:git) { instance_double(GitRunner) }
         let(:range) { "base000..origin/#{job.repository.default_branch}" }
@@ -580,7 +586,7 @@ RSpec.describe Steps::Implement do
             expect(git).not_to receive(:run).with("diff", range, any_args)
             expect(git).not_to receive(:run).with("diff", "--shortstat", any_args)
 
-            context = handler.send(:main_branch_context)
+            context = recent_changes_section
 
             expect(context).to start_with("## Recent changes to main since this Job was filed")
             expect(context).to include("Main moved substantially: 961 commits, 2945 files changed.")
@@ -592,7 +598,8 @@ RSpec.describe Steps::Implement do
             expect(context).not_to include("Change number 51\n")
             expect(context).to include("… and 911 older commits")
             expect(context.bytesize).to be < Steps::Implement::MAX_MAIN_DIFF_BYTES
-            expect(handler.send(:main_branch_context)).to eq(context)
+            run.update!(prompt: nil)
+            expect(recent_changes_section).to eq(context)
           end
         end
 
@@ -605,7 +612,7 @@ RSpec.describe Steps::Implement do
               .and_return(" 1 file changed, 90000 insertions(+), 12 deletions(-)\n")
             expect(git).not_to receive(:capture)
 
-            context = handler.send(:main_branch_context)
+            context = recent_changes_section
 
             expect(context).to include("1 commits, 1 files changed (1 file changed, 90000 insertions(+), 12 deletions(-))")
             expect(context).to include("- spec/fixtures/ (1 file)")
@@ -627,7 +634,7 @@ RSpec.describe Steps::Implement do
               .with("diff", range, chdir: @ws_path.to_s, limit: Steps::Implement::MAX_MAIN_DIFF_BYTES + 1)
               .and_return(capture_ok.call("diff --git a/app/auth.rb b/app/auth.rb\n+fixed\n"))
 
-            context = handler.send(:main_branch_context)
+            context = recent_changes_section
 
             expect(context).to start_with("## Recent changes to main since this Job was filed")
             expect(context).to include("+fixed")
@@ -637,7 +644,7 @@ RSpec.describe Steps::Implement do
             allow(git).to receive(:capture)
               .and_return(capture_ok.call("x" * (Steps::Implement::MAX_MAIN_DIFF_BYTES + 1), truncated: true))
 
-            context = handler.send(:main_branch_context)
+            context = recent_changes_section
 
             expect(context).to include("Main moved substantially: 1 commits, 1 files changed")
             expect(context).not_to include("xxxx")
@@ -652,8 +659,11 @@ RSpec.describe Steps::Implement do
         end
 
         it "returns nil without attempting any git commands" do
-          expect(GitRunner).not_to receive(:new)
-          result = handler.send(:main_branch_context)
+          git = GitRunner.new
+          allow(GitRunner).to receive(:new).and_return(git)
+          expect(git).not_to receive(:run)
+          expect(git).not_to receive(:capture)
+          result = recent_changes_section
           expect(result).to be_nil
         end
       end

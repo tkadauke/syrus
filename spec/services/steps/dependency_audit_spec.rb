@@ -90,8 +90,7 @@ RSpec.describe Steps::DependencyAudit do
     handler.call
 
     artifact = workflow.reload.artifact("dependency_audit")
-    expect(artifact["results"].size).to eq(1)
-    result = artifact["results"].first
+    result = artifact.fetch("results").sole
     expect(result["command"]).to eq("echo clean")
     expect(result["exit_status"]).to eq(0)
     expect(result["clean"]).to be(true)
@@ -106,7 +105,8 @@ RSpec.describe Steps::DependencyAudit do
     stub_changed_files("Gemfile.lock")
     register_provider(lockfiles: [ "Gemfile.lock" ], command: "some-audit-tool")
     fake_runner = instance_double(ProcessRunner, run: flagged_result)
-    allow(ProcessRunner).to receive(:new).and_return(fake_runner)
+    allow(ProcessRunner).to receive(:new).and_call_original
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "dependency_audit")).and_return(fake_runner)
 
     handler.call
 
@@ -126,8 +126,7 @@ RSpec.describe Steps::DependencyAudit do
     handler.call
 
     artifact = workflow.reload.artifact("dependency_audit")
-    expect(artifact["results"].size).to eq(1)
-    expect(artifact["results"].first["command"]).to eq("echo ruby")
+    expect(artifact.fetch("results").pluck("command")).to contain_exactly("echo ruby")
   end
 
   it "runs commands with workspace-local dependency env, mirroring Autofix" do
@@ -135,7 +134,8 @@ RSpec.describe Steps::DependencyAudit do
     register_provider(lockfiles: [ "Gemfile.lock" ], command: "bundle-audit check --update")
     captured_env = nil
     fake_runner = instance_double(ProcessRunner, run: success_result)
-    allow(ProcessRunner).to receive(:new) do |**kwargs|
+    allow(ProcessRunner).to receive(:new).and_call_original
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "dependency_audit")) do |**kwargs|
       captured_env = kwargs.fetch(:env)
       fake_runner
     end
