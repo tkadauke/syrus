@@ -148,7 +148,7 @@ function Review({ path, selection, close }: { path: string; selection: Selection
     <div className="space-y-3 rounded border border-border p-3">
       <p className="whitespace-pre-wrap break-words">{item.body}</p>
       {item.image && <img className="h-auto max-w-full" src={item.image} alt={t("previewEvidence")} />}
-      <p className="font-medium">{t("shareAudience", { destination: item.destination, readers: item.readers, outside: item.outside_chat })}</p>
+      <p className="font-medium">{t("shareAudience", { destination: item.destination, count: item.readers, outside: item.outside_chat })}</p>
       <Button disabled={promote.isPending} onClick={() => promote.mutate(item.revision)}>
         {t("confirmShare")}
       </Button>
