@@ -1,15 +1,9 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DashboardJobItem, DashboardPayload } from "../api/dashboard"
 import { DashboardTable } from "./Dashboard"
-
-// Covers the mobile jobs list row shape requested in the "Dashboard Jobs
-// detail on mobile" issue: no workflow count, no duplicated approval text,
-// the job kind sits on the same metadata line as the job slug, and the
-// timestamp reflects the latest workflow's start rather than the job's own
-// started_at/created_at.
 
 function mobileJobItem(overrides: Partial<DashboardJobItem> = {}): DashboardJobItem {
   return {
@@ -101,7 +95,10 @@ function renderTable(items: DashboardJobItem[]) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <DashboardTable payload={buildPayload(items)} prefix="" setupStatus={null} />
+        <Routes>
+          <Route path="/" element={<DashboardTable payload={buildPayload(items)} prefix="" setupStatus={null} />} />
+          <Route path="/jobs/3" element={<h1>Job detail</h1>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -162,13 +159,14 @@ describe("mobile jobs list row", () => {
     ])
     const row = screen.getByRole("article")
     const meter = screen.getByRole("progressbar", { name: "Prepare" })
-    expect(row.lastElementChild).toBe(meter)
-    expect(meter.previousElementSibling).toContainElement(screen.getByText("Manually paused"))
+    expect(meter.parentElement).toContainElement(within(row).getByRole("link", { name: "Job 3" }))
+    expect(meter.parentElement?.lastElementChild).toBe(meter)
+    expect(screen.getByText("Manually paused")).toBeVisible()
     expect(meter).toHaveAttribute("aria-valuenow", "0")
     expect(meter.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "0%" })
     expect(row).not.toHaveTextContent(/Prepare|0\/6/)
     expect(screen.getAllByText(/^running$/i)).toHaveLength(1)
-    expect(screen.getByText(/^initial$/i).closest(".dashboard-mobile-badges")).toContainElement(screen.getByText("owner/repo"))
+    expect(screen.getByText(/^initial$/i)).toBeVisible()
     expect(screen.getByText("JOB-3").closest("div")?.parentElement).toContainElement(row.querySelector("time"))
   })
 
@@ -193,16 +191,79 @@ describe("mobile jobs list row", () => {
     expect(screen.queryByText("Not approved")).not.toBeInTheDocument()
   })
 
-  it("renders the job kind on the same metadata line as the job slug", () => {
+  it("expands independently and keeps selection, navigation and copying separate", () => {
     mockMobileViewport()
-    renderTable([mobileJobItem({ kind: "direct" })])
+    renderTable([
+      mobileJobItem({
+        epic: { id: 8, number: 17, display_number: "EPIC-17", path: "/epics/8", jobs_count: 2, landed_jobs_count: 0 },
+        source_chat: { chat_id: 9, path: "/chats/9", label: "Chat", chat_title: null, proposal_id: 1, proposal_kind: "job", message_id: null },
+        total_cost_usd: 0.4913
+      }),
+      mobileJobItem({ id: 4, title: "Standalone", kind: "issue" })
+    ])
+    const first = screen.getByRole("button", { name: "Details for JOB-3" })
+    const second = screen.getByRole("button", { name: "Details for JOB-4" })
+    const checkbox = screen.getByRole("checkbox", { name: "Select Job 3" })
+    expect(screen.queryByText("EPIC-17")).toBeNull()
+    expect(screen.queryByText("Direct")).toBeNull()
+    expect(screen.getByRole("button", { name: "Copy JOB-3 to clipboard" })).toBeVisible()
+    fireEvent.click(checkbox)
+    expect(first).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(first)
+    expect(checkbox).toBeChecked()
+    expect(screen.getByRole("link", { name: "Job 3" })).toHaveAttribute("href", "/jobs/3")
+    expect(screen.getByRole("link", { name: "EPIC-17" })).toHaveAttribute("href", "/epics/8")
+    expect(screen.getByText("CHAT-9").closest("a")).toHaveAttribute("href", "/chats/9")
+    expect(screen.getByText("$0.4913")).toBeVisible()
+    expect(screen.getByText("Direct")).toBeVisible()
+    expect(second).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(second)
+    expect(first).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(first)
+    expect(screen.queryByText("EPIC-17")).toBeNull()
+    expect(screen.getByText("Issue")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }))
+    expect(checkbox).not.toBeChecked()
+    expect(second).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(screen.getByRole("link", { name: "Job 3" }))
+    expect(screen.getByRole("heading", { name: "Job detail" })).toBeVisible()
+  })
 
-    const slug = screen.getByText("JOB-3")
-    const kindLabel = screen.getByText("Direct")
-    const metadataLine = slug.closest("div")
+  it("keeps urgent, failed and waiting states visible before expansion", () => {
+    mockMobileViewport()
+    renderTable([
+      mobileJobItem({
+        priority: "urgent",
+        latest_workflow_id: 2,
+        latest_workflow_state: "failed",
+        summary_state: "landing",
+        has_open_agent_question: true,
+        provider_availability: {
+          provider: "codex",
+          label: "Codex",
+          model: null,
+          state: "auth_error",
+          open: false,
+          usage_exhausted: false,
+          retry_after: null,
+          reason: null,
+          message: "Check provider credentials"
+        }
+      })
+    ])
+    expect(screen.getByRole("img", { name: "Check provider credentials" })).toBeVisible()
+    for (const label of [/^urgent$/i, /^failed$/i, /^landing$/i, /Waiting for your answer/]) expect(screen.getByText(label)).toBeVisible()
+  })
 
-    expect(metadataLine).not.toBeNull()
-    expect(metadataLine?.contains(kindLabel)).toBe(true)
+  it("falls back to creation time and reveals the same exact time on expansion", () => {
+    mockMobileViewport()
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-31T10:17:00Z"))
+    renderTable([mobileJobItem({ latest_workflow_started_at: null, started_at: null })])
+    const age = screen.getByText("17m")
+    expect(age).toHaveAttribute("datetime", "2026-07-31T10:00:00Z")
+    expect(age).toHaveAccessibleName(age.title)
+    fireEvent.click(screen.getByRole("button", { name: "Details for JOB-3" }))
+    expect(screen.getByText(age.title)).toBeVisible()
   })
 
   it("uses the latest workflow's start time instead of the job's own started_at", () => {

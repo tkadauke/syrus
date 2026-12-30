@@ -245,6 +245,12 @@ announce the current step and counts.
 The bar advances when the loop resolves. An approved Job can still show a
 running Workflow while it lands.
 
+On mobile, use **+ New** to create a Job or Epic. Tap the folder name to
+change folders or edit filters. In the Jobs list, tap a title to open the Job
+or its chevron to see the Epic, source chat, cost and exact time when available.
+Several rows can stay open while you compare them. Checkboxes select Jobs for
+bulk actions. **Clear selection** leaves expanded details open.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one

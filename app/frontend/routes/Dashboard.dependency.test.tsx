@@ -337,8 +337,8 @@ describe("DashboardToolbar", () => {
   it("hides dependencies tab on mobile", () => {
     renderToolbar(buildToolbarPayload("list"), { isDesktop: false })
 
-    expect(screen.getByRole("link", { name: "list" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "kanban" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "List" })).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Kanban" })).toHaveAttribute("href", expect.stringContaining("view=kanban"))
     expect(screen.queryByRole("link", { name: "dependencies" })).not.toBeInTheDocument()
   })
 })

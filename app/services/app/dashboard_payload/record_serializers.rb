@@ -107,6 +107,8 @@ module App
           }
         }
 
+        payload[:has_open_agent_question] = @jobs_awaiting_answer.include?(job.id) if @jobs_awaiting_answer
+
         if job.deployment_stage_statuses.any?
           stages = deployment_stages_for(job.repository)
           payload[:latest_deployment_stage] = App::DeploymentStageSummary.for(job, stages: stages) if stages.any?
