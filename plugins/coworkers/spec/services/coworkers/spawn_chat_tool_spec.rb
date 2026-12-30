@@ -93,6 +93,8 @@ RSpec.describe Coworkers::SpawnChatTool do
     run_context = McpToolContext.new(surface: :run, role: AgentRole::COWORKER, user: owner, run:, chat_session: chat,
       granted_capabilities: [ "coworker.spawn_chat" ],
       agent_actor: coworker)
+    # Other catalog plugins build their own tool contexts while it resolves.
+    allow(McpToolContext).to receive(:from_server_context).and_call_original
     allow(McpToolContext).to receive(:from_server_context).with({ run: run }).and_return(run_context)
 
     response = described_class.call(prompt: "Follow up", server_context: { run: run })
@@ -121,6 +123,8 @@ RSpec.describe Coworkers::SpawnChatTool do
     tool_context = McpToolContext.from_server_context(context)
     actor = tool_context.agent_actor
     lock_held = false
+    # Other catalog plugins build their own tool contexts while it resolves.
+    allow(McpToolContext).to receive(:from_server_context).and_call_original
     allow(McpToolContext).to receive(:from_server_context).with(context).and_return(tool_context)
 
     allow(actor).to receive(:with_lock).and_wrap_original do |original, &block|
