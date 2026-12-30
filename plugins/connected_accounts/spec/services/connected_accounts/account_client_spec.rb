@@ -359,9 +359,16 @@ RSpec.describe ConnectedAccounts::AccountClient do
     allow(ConnectedAccounts::ProviderRegistry).to receive(:contributions).and_return([ [ "example_plugin", attributes ] ])
     ConnectedAccounts::ProviderRegistry.all
 
-    expect {
-      ConnectedAccounts::FakeProvider.with_system_access(identity: "provider.delivery", account:,
-        scopes: [ "mail.read" ], purpose: "bypass")
-    }.to raise_error(described_class::Denied)
+    invoke = lambda do |account_ref|
+      ConnectedAccounts::FakeProvider.with_system_access(identity: "provider.delivery", account: account_ref,
+        scopes: [ "mail.read" ], purpose: "bypass", target: { url: "https://api.example.com/messages" })
+    end
+    missing = nil
+    expect { invoke.call(-1) }.to raise_error(described_class::Denied) { |error| missing = error }
+    expect { invoke.call(account) }.to raise_error(described_class::Denied) { |error|
+      expect(error.message).to eq(missing.message)
+      expect(error.cause).to be_nil
+    }
+    expect(credential.access_events).to be_empty
   end
 end
