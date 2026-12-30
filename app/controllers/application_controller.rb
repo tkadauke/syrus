@@ -4,12 +4,25 @@ class ApplicationController < ActionController::Base
   # Only allow modern browsers supporting webp images, web push, badges, CSS nesting, and CSS :has.
   allow_browser versions: :modern
 
+  # A read request loads AppSetting.current from many unrelated places --
+  # alerts, feature flags, plugin slots, every smart-folder count. Each
+  # Rails.cache write clears Active Record's query cache, so without this a
+  # dashboard chrome request read the singleton row 27 times. Writes are left
+  # uncached so a request that changes settings never reads a stale copy.
+  prepend_around_action :cache_app_setting_for_reads
+
   before_action :compute_system_alerts
   after_action :set_syrus_revision_header
   around_action :switch_locale
   helper_method :current_user, :default_chat_path
 
   private
+
+  def cache_app_setting_for_reads(&action)
+    return action.call unless request.get? || request.head?
+
+    AppSetting.with_current_cache(&action)
+  end
 
   # Populate the layout's alert banner area. Computed every request
   # rather than cached — alert sources are cheap (column reads) and
