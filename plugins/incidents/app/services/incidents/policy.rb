@@ -33,14 +33,23 @@ module Incidents
 
     # Never follow a hidden hop, even when the last incident is readable.
     def canonical_for(incident)
-      seen = Set.new
-      while incident.merged_into_id
-        return unless seen.add?(incident.id)
+      return incident unless incident.merged_into_id
 
-        incident = scope.find_by(id: incident.merged_into_id)
-        return unless incident
-      end
-      incident
+      # Scope both terms. UNION discards repeated edges so a cycle terminates
+      # without producing a canonical row.
+      edges = scope.select(:id, :merged_into_id)
+      first = edges.where(id: incident.id)
+      hops = edges.joins("INNER JOIN merge_chain ON merge_chain.merged_into_id = incidents.id")
+      Incident.find_by_sql(<<~SQL).first
+        WITH RECURSIVE merge_chain AS (
+          #{first.to_sql}
+          UNION
+          #{hops.to_sql}
+        )
+        SELECT incidents.* FROM incidents
+        INNER JOIN merge_chain ON merge_chain.id = incidents.id
+        WHERE merge_chain.merged_into_id IS NULL
+      SQL
     end
 
     def repositories_for(incident)
