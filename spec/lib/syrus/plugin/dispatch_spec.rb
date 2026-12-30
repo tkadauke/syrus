@@ -114,10 +114,13 @@ RSpec.describe Syrus::Plugin::Dispatch do
     providers_for(collect_items: [ provider(:slow, slow) ])
 
     dispatch = -> { described_class.call(:dispatch_spec, :collect_items, context, timeout: 30) }
-    Syrus::PluginInvocation::DEFAULT_FAILURE_THRESHOLD.times { expect(dispatch.call).to eq([]) }
-    expect { expect(dispatch.call).to eq([]) }.not_to change { calls }
+    (Syrus::PluginInvocation::DEFAULT_FAILURE_THRESHOLD - 1).times { expect(dispatch.call).to eq([]) }
+    expect(health.circuits(plugin: "slow")).to be_empty, "Circuit opened before the failure threshold"
+
+    expect(dispatch.call).to eq([])
     expect(health.circuits(plugin: "slow").sole.state).to eq(:open)
     expect(health.failures(plugin: "slow").sole.exception_class).to eq("Timeout::Error")
+    expect { expect(dispatch.call).to eq([]) }.not_to change { calls }
   end
 
   it "passes deliberate validation errors through without recording a crash" do
