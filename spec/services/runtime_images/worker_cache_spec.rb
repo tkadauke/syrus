@@ -145,7 +145,7 @@ RSpec.describe RuntimeImages::WorkerCache do
   it "rechecks revocation immediately before handing an image to the launcher" do
     image = publish("a")
     # Revoke after admission, while the engine is fetching the image.
-    engine.on_pull = ->(_reference) { image.mark_revoked!(reason: "unsafe") }
+    engine.on_pull = ->(_reference) { RuntimeImage.find(image.id).mark_revoked!(reason: "unsafe") }
 
     expect { cache.acquire(image) { raise "launched" } }
       .to raise_error(RuntimeImages::WorkerCache::Revoked)

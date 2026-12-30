@@ -119,20 +119,42 @@ RSpec.describe RuntimeRelay::Daemon do
   end
 
   it "enforces the deadline on the daemon and on the caller" do
+    started = Queue.new
+    release = Queue.new
     cancelled_seen = Queue.new
     handlers["ios"] = lambda do |_m, _p, context|
-      sleep 0.02 until context.cancelled?
-      cancelled_seen << true
+      started << context
+      release.pop
+      cancelled_seen << context.cancelled?
     end
-    with_daemon(build) do
-      wait_until(timeout: 60) { transports.first&.link&.ready? }
-      pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
-      expect { RuntimeRelay.for_worker(key).call("ios", "slow", {}, deadline: 0.4) }.to raise_error(RuntimeRelay::DeadlineExceeded)
-      # The protocol deadline is under test. The queue timeout only guards against a hung handler.
-      # Cooperative deadline: the handler is told to stop, never interrupted.
-      expect(cancelled_seen.pop(timeout: 60)).to be(true)
-    ensure
-      pumper&.stop
+
+    # Hold the caller's wall clock still so only the daemon can expire the RPC.
+    freeze_time do
+      with_daemon(build) do
+        wait_until(timeout: 60) { transports.first&.link&.ready? }
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
+        pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
+        caller = Thread.new do
+          Thread.current.report_on_exception = false
+          RuntimeRelay.for_worker(key).call("ios", "slow", {}, deadline: 0.4)
+        end
+
+        context = started.pop(timeout: 60)
+        expect(context).to be_present, "daemon never started the handler"
+        expect(context.remaining).to be_within(0.001).of(0.4)
+        now += 0.5
+        Timeout.timeout(60, nil, "daemon did not report deadline expiry") do
+          expect { caller.value }.to raise_error(RuntimeRelay::DeadlineExceeded)
+        end
+        release << true
+        expect(cancelled_seen.pop(timeout: 60)).to be(true)
+      ensure
+        release << true
+        caller&.kill if caller&.alive?
+        pumper&.stop
+      end
     end
   end
 
