@@ -7,11 +7,11 @@
   "classifiers": [],
   "class": "a",
   "safety_or_liveness": "safety",
-  "producer": "RunQueueResolver, ManualAgenticRun::Budget and ProcessRunner",
+  "producer": "RunJob, RunQueueResolver, ManualAgenticRun::Budget and ProcessRunner",
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
   "status": "done",
-  "done_by": "BreakGlass.authenticated_requires_gh, ordinary_placement, broker_scoped, bounded, clean_return and exhaustion_persists",
-  "notes": "Decision properties only. Assume the registered repair role, standard placement, an otherwise compatible live candidate, and accurate environment reports. Budget checkpoints assume a nondecreasing clock and complete provider event counts for one Run. Provider exceptions, process termination latency, external effects and workflow progress are outside the proof. Conformance samples the actual resolver, stop callback and typed budget failures."
+  "done_by": "BreakGlass.authenticated_requires_gh, inline_authenticated_requires_local_gh, ordinary_placement, broker_scoped, bounded, clean_return and exhaustion_persists",
+  "notes": "Decision properties only. Assume the registered repair role, standard placement, an otherwise compatible live candidate, and accurate environment reports. Budget checkpoints assume a nondecreasing clock and complete provider event counts for one Run. Provider exceptions, process termination latency, external effects and workflow progress are outside the proof. Conformance samples queue and local eligibility with compatible storage, stop callback and typed budget failures."
 }

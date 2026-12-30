@@ -17,12 +17,13 @@ RSpec.describe "Break-glass worker and budget conformance" do
       failed = []
       failed << "gh" unless row.fetch("gh")
       failed << "git" unless row.fetch("healthy")
-      resolver = RunQueueResolver.new(workflow: workflow, step: candidate)
-      # The test database has no Solid Queue worker heartbeats.
-      allow(resolver).to receive(:live_worker_payloads).and_return([ {
-        hostname: "linux", queues: [ "runs" ], capabilities: { "os" => [ "linux" ] },
-        capability_diagnostics: { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => failed } }
-      } ])
+      diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => failed } }
+      capabilities = { "os" => [ "linux" ] }
+      allow(WorkerCapabilities).to receive(:current).and_return(capabilities:, diagnostics:)
+      worker = { hostname: SyrusVersion.hostname, queues: [ "runs" ], capabilities:, capability_diagnostics: diagnostics }
+      inventory = RunQueueResolver::WorkerInventory.new(payloads: [ worker ], gaps: WorkerEnvironmentGap::Inventory.new({}, {}))
+      resolver = RunQueueResolver.new(workflow:, step: candidate, inventory:)
+      expect(resolver.locally_satisfied?).to eq(row.fetch("eligible")), row.inspect
       decision = resolver.resolve
       expect(decision.queue_name.to_s).to eq("runs")
       expect(decision.requirements).to eq("os" => [ "linux" ])
@@ -38,9 +39,11 @@ RSpec.describe "Break-glass worker and budget conformance" do
       FormalConformance.cases("break_glass").uniq { |row| row.values_at("elapsed", "calls", "requested", "timedOut") }.each do |row|
         budget = ManualAgenticRun::Budget.new(started_at: row.fetch("elapsed").seconds.ago, calls: row.fetch("calls"))
         run.agent_budget = budget
-        runner = ProcessRunner.new(env: {}, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
+        backend = instance_double(Execution::Backend)
+        allow(backend).to receive(:run) { |request| request.stop_requested.call }
+        runner = ProcessRunner.new(backend:, env: {}, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
           network: "grader", timeout: 1, kind: "agent", run: run, stop_requested: -> { row.fetch("requested") })
-        expect(runner.instance_variable_get(:@stop_requested).call).to eq(row.fetch("stop"))
+        expect(runner.run).to eq(row.fetch("stop"))
         expect(budget.exhausted?).to eq(!row.fetch("remaining"))
         expect(failure_limit(budget, row.fetch("timedOut"))).to eq(row.fetch("failure"))
       end

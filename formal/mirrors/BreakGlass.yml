@@ -176,3 +176,15 @@ models:
     owner: RunQueueResolver
     method: environment_checks_block_queue?
     sha: 7145b33b2175aff6
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: inline_successor_executable_here?
+    sha: 783e19a4eef5c838
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: locally_satisfied?
+    sha: 2b315eb590330dcc
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: environment_failures_for
+    sha: d3e7fe42a027577c

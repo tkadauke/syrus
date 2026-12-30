@@ -34,14 +34,19 @@ RSpec.describe ManualAgenticRun::Budget do
   it "counts structured calls across invocations, stops the process and fails even on a clean exit" do
     JobLog.append!(run: run, kind: "tool_call", chunk: "earlier call")
     expect(adapter).to receive(:invoke) do |log_sink:, **|
-      runner = ProcessRunner.new(env: {}, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
-        network: "grader", timeout: 1, kind: "agent", run: run)
-      stop = runner.instance_variable_get(:@stop_requested)
       log_sink.call("tool_call", kind: "tool_result")
       98.times { log_sink.call("call", kind: "tool_call") }
-      expect(stop.call).to be(false)
-      log_sink.call("call", kind: :tool_call)
-      expect(stop.call).to be(true)
+      # The child must still be running at 99 calls. Its output triggers the last one.
+      lines = []
+      result = ProcessRunner.new(env: {}, command: [ RbConfig.ruby, "-e", "STDOUT.sync = true; puts 'call'; sleep" ],
+        mounts: ProcessRunner.probe_mounts, network: "agent", timeout: 5, kill_grace_seconds: 0,
+        kind: "agent", run:, on_output_line: ->(line) {
+          lines << line.chomp
+          log_sink.call(line, kind: :tool_call)
+        }).run
+      expect(lines).to eq([ "call" ])
+      expect(result).to be_stopped
+      expect(result).not_to be_timed_out
       double(timed_out: false)
     end
     expect { invoke }.to raise_error(Steps::Base::StepFailed) { |error|

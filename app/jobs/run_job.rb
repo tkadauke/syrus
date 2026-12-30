@@ -1631,8 +1631,8 @@ class RunJob < ApplicationJob
 
         queued.reenqueue!
         log(
-          "successor Run ##{queued.id} for #{cursor.kind} requires workflow storage " \
-            "#{queued.workflow&.worker_storage_key}; re-enqueued instead of running inline on #{WorkerStorageIdentity.queue_key}",
+          "successor Run ##{queued.id} for #{cursor.kind} cannot run inline on this worker " \
+            "(required storage: #{queued.workflow&.worker_storage_key}, local: #{WorkerStorageIdentity.queue_key}); re-enqueued",
           kind: "system"
         )
         return nil
@@ -1643,6 +1643,10 @@ class RunJob < ApplicationJob
   end
 
   def inline_successor_executable_here?(queued)
+    # Admission can succeed thanks to a different worker on the same queue.
+    # A successor may need tools its predecessor did not, such as gh after prepare.
+    return false unless RunQueueResolver.locally_satisfied?(run: queued)
+
     required_storage_key = queued.workflow&.worker_storage_key.presence
     return true if required_storage_key.blank?
 

@@ -10,7 +10,10 @@ minutes late -- and a driver yielding on SIGTERM left even its chosen successor
 
 The model: a driver step creates `held` Runs; the driver then picks at most one
 (`pick`) and may be shutting down. A Run is *owned* when it has a queue job or
-it is the Run this driver will run next.
+it is the Run this driver will run next. The pick abstracts all eligibility
+checks, including local capability and storage. A rejected successor is
+handed back immediately and removed from the held set, equivalent here to
+a held Run with no pick. BreakGlass models the local eligibility guard.
 -/
 
 namespace SyrusModel

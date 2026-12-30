@@ -5,9 +5,15 @@ The decision starts after Enqueuer validates the request and selects a workflow.
 Its validation, artifact writes, audit, manual chain construction, checkpoint
 publication, summary, push and GitHub outcome verification are tracked for
 drift because they carry the repair kind. Placement uses ordinary queues
-and capacity. Assume one otherwise eligible worker, a reported gh result
+and capacity. Evaluate one worker at a time, assuming compatible OS,
+a reported gh result
 and no repository-specific gh requirement. A GitHub grant requires gh on
-agentic steps only. The broker exposes wrappers only for a granted repair
+agentic steps only. For inline handoff, healthy combines all other local
+checks. Storage compatibility combines the existing alternatives (no storage
+key, matching local key, no resume queue or matching queue). The local
+decision is independent of other workers. Queue selection, storage discovery
+and subsequent scheduling are outside this per-worker safety property.
+The broker exposes wrappers only for a granted repair
 step. Process isolation and credential transport are outside the model.
 
 Elapsed time is whole seconds since the recorded start (or initialization
@@ -23,6 +29,14 @@ namespace SyrusModel.BreakGlass
 def needsGh (agentic granted : Bool) := agentic && granted
 
 def eligible (required gh healthy : Bool) := (!required || gh) && healthy
+
+def inlineEligible (required gh healthy storage : Bool) :=
+  eligible required gh healthy && storage
+
+theorem inline_authenticated_requires_local_gh (gh healthy storage : Bool)
+    (h : inlineEligible (needsGh true true) gh healthy storage) :
+    gh = true ∧ healthy = true ∧ storage = true := by
+  simpa [inlineEligible, eligible, needsGh, and_assoc] using h
 
 def brokerEnabled (repair granted : Bool) := repair && granted
 

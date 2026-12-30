@@ -50,8 +50,11 @@ RSpec.describe ManualAgenticRun::GithubAccess do
   end
 
   def workload_env(subject_run, env, kind: "agent")
-    ProcessRunner.new(env:, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
-      network: "agent", timeout: 1, kind:, run: subject_run).instance_variable_get(:@env)
+    keys = %w[PATH GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SYRUS_GITHUB_BROKER_TOKEN]
+    capture = ProcessRunner.new(env:, command: [ RbConfig.ruby, "-rjson", "-e", "puts JSON.generate(ENV.to_h.slice(*ARGV))", *keys ],
+      mounts: ProcessRunner.probe_mounts, network: "agent", timeout: 5, kind:, run: subject_run).capture
+    expect(capture).to be_success
+    JSON.parse(capture.stdout)
   end
 
   it "isolates cached logins and rejects concurrent and stale wrapper access" do

@@ -3062,6 +3062,28 @@ RSpec.describe RunJob, :ci_only do
       expect(workflow.reload).to be_running
     end
 
+    it "hands a break-glass repair to the queue when only the other worker passed gh" do
+      capabilities = { "os" => [ "linux" ] }
+      diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => [ "gh" ] } }
+      allow(WorkerCapabilities).to receive(:current).and_return(capabilities:, diagnostics:)
+      # The test database has no Solid Queue heartbeats. Both workers share storage.
+      local = { hostname: SyrusVersion.hostname, queues: [ "runs" ], capabilities:, capability_diagnostics: diagnostics }
+      other = local.merge(hostname: "other", capability_diagnostics: { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => [] } })
+      allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ local, other ])
+      target = Factories.job_record(user:, repository:, state: "implemented", issue_number: 42)
+      repair = ManualAgenticRun::Enqueuer.call(job: target, base: "fresh_checkout", push: false,
+        instructions: "Inspect labels", reason: "Verify remote state", github_access: true,
+        expected_outcomes: { labels: [ "ready" ] })
+
+      clear_enqueued_jobs
+      RunJob.perform_now(repair.run.id)
+
+      expect(repair.run.reload).to be_succeeded
+      successor = repair.workflow.steps.find_by!(kind: "break_glass_repair").runs.sole
+      expect(successor).to be_queued
+      expect(RunJob).to have_been_enqueued.with(successor.id)
+    end
+
     it "does not inline a mutable successor on a worker that lacks the workflow workspace" do
       repository.update!(distributed_workflow_dag_enabled: true)
       Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |feature|

@@ -16,7 +16,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: next_inline_run
-    sha: 3df1055886cd2878
+    sha: 625de6170d74b3a7
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: continue_inline_after_controlled_failure
