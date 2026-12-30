@@ -32,7 +32,9 @@ function HistoricalNote({ fetchVersion }: { fetchVersion: () => Promise<typeof h
 }
 
 describe("CognitiveReviewNotePanel query reconciliation", () => {
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
 
   it("keeps acknowledgement hidden after refreshing only this job's historical versions", async () => {
     let acknowledged = false
