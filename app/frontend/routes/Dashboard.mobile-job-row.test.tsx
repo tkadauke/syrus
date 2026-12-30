@@ -167,9 +167,27 @@ describe("mobile jobs list row", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "0")
     expect(meter.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "0%" })
     expect(row).not.toHaveTextContent(/Prepare|0\/6/)
+    expect(screen.getByText(/^paused$/i)).toBeInTheDocument()
     expect(screen.getAllByText(/^running$/i)).toHaveLength(1)
     expect(screen.getByText(/^initial$/i).closest(".dashboard-mobile-badges")).toContainElement(screen.getByText("owner/repo"))
     expect(screen.getByText("JOB-3").closest("div")?.parentElement).toContainElement(row.querySelector("time"))
+  })
+
+  it("shows running once when the resolved Job and latest Workflow agree despite a stale summary", () => {
+    mockMobileViewport()
+    renderTable([
+      mobileJobItem({
+        state: "running",
+        summary_state: "queued",
+        work_status: { state: "running", effective_state: "running", active_work: "running", outcome: null },
+        latest_workflow_id: 4,
+        latest_workflow_state: "running",
+        latest_workflow_trigger_kind: "initial"
+      })
+    ])
+
+    expect(screen.getAllByText(/^running$/i)).toHaveLength(1)
+    expect(screen.getByText(/^initial$/i)).toBeInTheDocument()
   })
 
   it("does not render the workflow count", () => {

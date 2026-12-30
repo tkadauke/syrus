@@ -67,7 +67,7 @@ RSpec.describe ChatJobStatusQuery do
     end
 
     it "uses closure evidence even when an old workflow is still running" do
-      reasons = { "pr_merged" => "merged", "external_pr_merged" => "merged", "cancelled" => "closed",
+      reasons = { "pr_merged" => "merged", "external_pr_merged" => "merged", "cancelled" => "cancelled",
                   "repair_exhausted" => "gave_up", "unknown_reason" => "closed" }
       expected = reasons.map do |reason, stage|
         _, job = confirmed_job_proposal(title: reason, state: "running")
