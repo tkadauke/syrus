@@ -74,7 +74,7 @@ RSpec.describe MaintenanceTasks::Discovery do
     expect(task.events.last.message).to eq("5 rows need backfill.")
   end
 
-  it "recovers when a racing discovery call already revived the task before our create (RecordInvalid)" do
+  it "revives a competing detector's completed task on the first discovery pass (RecordInvalid)" do
     task = nil
     # A competing detector finishes between this detector's lookup and insert.
     allow(definition).to receive(:pending?).and_wrap_original do |pending|
@@ -83,10 +83,11 @@ RSpec.describe MaintenanceTasks::Discovery do
     end
 
     described_class.call
-    expect { described_class.call }.not_to change(MaintenanceTask, :count)
 
-    expect(task.reload).to have_attributes(state: "pending", completed_units: 0, finished_at: nil)
+    expect(task.reload).to have_attributes(state: "pending", completed_units: 0, finished_at: nil, checkpoint: {})
     expect(task.events.last.message).to eq("5 rows need backfill.")
+
+    expect { described_class.call }.not_to change(MaintenanceTask, :count)
   end
 
   it "recovers when create! races past validation and hits the DB unique index (RecordNotUnique)" do
