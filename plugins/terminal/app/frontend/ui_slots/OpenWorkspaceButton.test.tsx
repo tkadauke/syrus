@@ -1,13 +1,13 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import OpenWorkspaceButton from "./OpenWorkspaceButton"
 
 function LocationProbe() {
   const location = useLocation()
-  return <div data-testid="location">{location.pathname}{location.search}</div>
+  return <output aria-label="Current URL">{location.pathname}{location.search}</output>
 }
 
 describe("OpenWorkspaceButton", () => {
@@ -34,14 +34,10 @@ describe("OpenWorkspaceButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open terminal in workspace" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/terminal_sessions",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ terminal_session: { workflow_id: 4, name: "WF-4 workspace" } })
-      })
-    ))
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/terminal?session=77"))
+    expect(await screen.findByText("/app-shell/terminal?session=77")).toBeVisible()
+    const request = fetchSpy.mock.calls.find(([url, init]) => String(url) === "/api/v1/app/terminal_sessions" && init?.method === "POST")
+    expect(request).toBeDefined()
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ terminal_session: { workflow_id: 4, name: "WF-4 workspace" } })
   })
 
   it("hides unavailable workflow actions", () => {
@@ -75,7 +71,7 @@ describe("OpenWorkspaceButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open terminal in workspace" }))
 
     expect(await screen.findByText("This workflow workspace is not present on this storage root.")).toBeInTheDocument()
-    expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/jobs/1")
+    expect(screen.getByRole("status", { name: "Current URL" })).toHaveTextContent("/app-shell/jobs/1")
   })
 
   it("renders nothing without a workflow" , () => {

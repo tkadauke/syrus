@@ -1,7 +1,7 @@
 import { jsonResponse } from "@app/testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import type { ReactElement } from "react"
 import { AppChromeV2 } from "@app/routes/AppChromeV2"
@@ -89,8 +89,12 @@ vi.mock("@xterm/addon-fit", () => ({
 describe("TerminalRoute", () => {
   let rectSpy: ReturnType<typeof vi.spyOn> | undefined
 
-  beforeEach(() => {
+  afterEach(async () => {
     rectSpy?.mockRestore()
+    await i18n.changeLanguage("en")
+  })
+
+  beforeEach(() => {
     rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       bottom: 400,
       height: 400,
@@ -141,16 +145,10 @@ describe("TerminalRoute", () => {
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
     fireEvent.click(await screen.findByRole("menuitem", { name: /WF-99 - Build terminal/ }))
 
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/terminal_sessions",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining('"candidate_key":"workflow:99"')
-        })
-      )
-    })
     expect(await screen.findByRole("tab", { name: "WF-100 - Follow-up" })).toBeInTheDocument()
+    const request = fetchSpy.mock.calls.find(([url, init]) => String(url) === "/api/v1/app/terminal_sessions" && init?.method === "POST")
+    expect(request).toBeDefined()
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ terminal_session: { candidate_key: "workflow:99" } })
   })
 
   it("does not offer session creation to non-admin users", async () => {
@@ -171,12 +169,14 @@ describe("TerminalRoute", () => {
     const fetchSpy = mockFetchBody(terminalSessionsPayload())
 
     renderTerminalRoute()
-    fireEvent.click(await screen.findByRole("button", { name: "+" }))
+    await screen.findByRole("tab", { name: "Scratch" })
+    expect(fetchSpy.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/app/terminal_sessions/workspaces")
+    fireEvent.click(screen.getByRole("button", { name: "+" }))
     await screen.findByRole("menuitem", { name: /WF-99 - Build terminal/ })
 
     const paths = fetchSpy.mock.calls.map(([input]) => String(input))
     expect(paths).toContain("/api/v1/app/terminal_sessions/workspaces")
-    expect(paths.indexOf("/api/v1/app/terminal_sessions")).toBeLessThan(paths.indexOf("/api/v1/app/terminal_sessions/workspaces"))
+    expect(paths).toContain("/api/v1/app/terminal_sessions")
   })
 
   it("groups the default workspace picker and limits each section to three choices", async () => {
@@ -232,6 +232,8 @@ describe("TerminalRoute", () => {
     expect(screen.getByText("Coding chats")).toBeInTheDocument()
     expect(screen.getByText("Workers")).toBeInTheDocument()
     expect(screen.getByRole("menuitem", { name: /WF-1 - Failed checkout/ })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /WF-2 - Running checkout/ })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /WF-3 - Approved checkout/ })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: /WF-4 - Search-only checkout/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: /WF-5 - Stale succeeded checkout/ })).not.toBeInTheDocument()
   })
@@ -275,6 +277,7 @@ describe("TerminalRoute", () => {
     renderTerminalRoute()
 
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
+    await screen.findByRole("menuitem", { name: /WF-1 - Failed checkout/ })
     fireEvent.change(screen.getByRole("searchbox", { name: "Search workspaces" }), { target: { value: "storage-b" } })
 
     expect(await screen.findByRole("menuitem", { name: /Scratch on beta/ })).toBeInTheDocument()
@@ -287,20 +290,20 @@ describe("TerminalRoute", () => {
     ["la", "Spatia operis quaerere", "Spatia operis, sermones, operarios quaerere", "Nulla spatia operis congruunt"]
   ])("resolves terminal picker keys in %s", async (locale, label, placeholder, emptyCopy) => {
     await i18n.changeLanguage(locale)
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(terminalSessionsPayload({ workspaces: [] })))
+    mockFetchBody(terminalSessionsPayload({ workspaces: [] }))
 
     renderTerminalRoute()
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
 
     expect(screen.getByRole("searchbox", { name: label })).toHaveAttribute("placeholder", placeholder)
     expect(screen.getByText(emptyCopy)).toBeInTheDocument()
-    await i18n.changeLanguage("en")
   })
 
   it("can find stale workflow candidates through search without showing them by default", async () => {
     mockFetchBody(
       terminalSessionsPayload({
         workspaces: [
+          workspace(),
           workspace({
             key: "workflow:5",
             id: 5,
@@ -317,6 +320,7 @@ describe("TerminalRoute", () => {
     renderTerminalRoute()
 
     fireEvent.click(await screen.findByRole("button", { name: "+" }))
+    await screen.findByRole("menuitem", { name: /WF-99 - Build terminal/ })
     expect(screen.queryByRole("menuitem", { name: /WF-5 - Stale succeeded checkout/ })).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search workspaces" }), { target: { value: "stale-only" } })
@@ -367,8 +371,8 @@ describe("TerminalRoute", () => {
     mixin.connected()
     expect(subscription.perform).toHaveBeenCalledWith("receive", { type: "resize", cols: 132, rows: 43 })
 
-    mixin.received({ type: "output", data: btoa("hello") })
-    expect(xtermMock.write).toHaveBeenCalledWith(Uint8Array.from([104, 101, 108, 108, 111]))
+    mixin.received({ type: "output", data: btoa("hello \xc3\xa9") })
+    expect(await screen.findByText("hello é")).toBeVisible()
 
     const onData = xtermMock.onData.mock.calls[0][0] as (data: string) => void
     onData("ls\n")
@@ -473,10 +477,10 @@ describe("TerminalRoute", () => {
     const mixin = (actionCable.createSubscription.mock.calls[0] as unknown as [unknown, { received(data: { type: string; data?: string }): void }])[1]
 
     mixin.received({ type: "replay", data: btoa("scrollback history") })
-    expect(xtermMock.write).toHaveBeenCalledWith(Uint8Array.from(Array.from("scrollback history", (c) => c.charCodeAt(0))))
+    expect(await screen.findByText("scrollback history")).toBeVisible()
 
     mixin.received({ type: "output", data: btoa("live output") })
-    expect(xtermMock.write).toHaveBeenCalledWith(Uint8Array.from(Array.from("live output", (c) => c.charCodeAt(0))))
+    expect(await screen.findByText("scrollback historylive output")).toBeVisible()
   })
 
   // Terminal reaches the sidebar as a sidebar_page now, and its badge through
@@ -513,15 +517,17 @@ describe("TerminalRoute", () => {
     )
 
     const primaryNav = await screen.findByRole("navigation", { name: "Primary" })
-    expect(await within(primaryNav).findByRole("link", { name: /Terminal/ })).toHaveAttribute("href", "/app-shell/terminal")
-    expect(await within(primaryNav).findByText("2")).toBeInTheDocument()
+    const terminal = await within(primaryNav).findByRole("link", { name: /Terminal/ })
+    expect(terminal).toHaveAttribute("href", "/app-shell/terminal")
+    expect(await within(terminal).findByText("2")).toBeVisible()
   })
 
   it("hides the sidebar Terminal badge when there are no running sessions", async () => {
+    let count = 1
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
       if (path.startsWith("/api/v1/app/sidebar_pages")) return Promise.resolve(jsonResponse({ pages: [sidebarPage] }))
-      if (path.startsWith("/api/v1/app/terminal_sessions/open_count")) return Promise.resolve(jsonResponse({ count: 0 }))
+      if (path.startsWith("/api/v1/app/terminal_sessions/open_count")) return Promise.resolve(jsonResponse({ count }))
       if (path.startsWith("/api/v1/app/chats")) return Promise.resolve(jsonResponse({ groups: [], chats: [], pagination: { total: 0 } }))
       return Promise.resolve(jsonResponse(bootstrapPayload({ feature_flags: { v2_ui: true } })))
     })
@@ -529,7 +535,7 @@ describe("TerminalRoute", () => {
     // A neutral route that isn't Terminal's own path and doesn't match any
     // primary nav item's own subnav (unlike "/repositories", which now has
     // a smart-folder subnav that would need its own fetch mock).
-    renderWithClient(
+    const { queryClient } = renderWithClient(
       <MemoryRouter initialEntries={["/app-shell/settings"]}>
         <AppChromeV2 initialBootstrap={bootstrapPayload({ feature_flags: { v2_ui: true } })}>
           <main>Dashboard</main>
@@ -538,8 +544,14 @@ describe("TerminalRoute", () => {
     )
 
     const primaryNav = await screen.findByRole("navigation", { name: "Primary" })
-    expect(await within(primaryNav).findByRole("link", { name: "Terminal" })).toBeInTheDocument()
-    expect(within(primaryNav).queryByText("0")).not.toBeInTheDocument()
+    const terminal = await within(primaryNav).findByRole("link", { name: /Terminal/ })
+    expect(await within(terminal).findByText("1")).toBeVisible()
+
+    count = 0
+    await queryClient.refetchQueries({ type: "active" })
+    await waitFor(() => expect(within(terminal).queryByText("1")).not.toBeInTheDocument())
+    expect(terminal).toHaveAccessibleName("Terminal")
+    expect(within(terminal).queryByText("0")).not.toBeInTheDocument()
   })
 })
 
@@ -556,7 +568,7 @@ function renderWithClient(ui: ReactElement, bootstrap?: BootstrapPayload) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   if (bootstrap) queryClient.setQueryData(["bootstrap"], bootstrap)
 
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  return { queryClient, ...render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>) }
 }
 
 // Mocked fetch answers every URL with this body, so it carries both the sessions and

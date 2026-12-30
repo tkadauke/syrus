@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../../../support/terminal_fixtures"
 
 RSpec.describe "App API terminal sessions", type: :request do
+  include TerminalFixtures
   include ActiveJob::TestHelper
 
   let(:user) { Factories.user }
@@ -23,36 +25,9 @@ RSpec.describe "App API terminal sessions", type: :request do
     FileUtils.mkdir_p(workflow_workspace_path(workflow))
   end
 
-  def live_worker_queue!(queue_name, hostname: "syrus-worker-1")
-    ensure_solid_queue_test_tables!
-    SolidQueue::Process.create!(
-      hostname: hostname,
-      kind: "worker",
-      last_heartbeat_at: Time.current,
-      metadata: { "queues" => [ queue_name, "chat", "runs" ] },
-      name: "#{hostname}:1",
-      pid: 123,
-      created_at: Time.current
-    )
-    InstanceVersion.create!(
-      hostname: hostname,
-      role: "worker",
-      version: "test",
-      started_at: Time.current,
-      last_heartbeat_at: Time.current,
-      data_root_path: "/syrus-data/#{hostname}"
-    )
-  end
-
   it "returns 404 for every endpoint when the terminal plugin is disabled" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: user)
     PluginRecord.find_by!(name: "terminal").update!(enabled: false)
 
     get "/api/v1/app/terminal_sessions"
@@ -73,13 +48,7 @@ RSpec.describe "App API terminal sessions", type: :request do
   end
 
   it "returns 401 for every endpoint when unauthenticated" do
-    session = Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: user)
 
     get "/api/v1/app/terminal_sessions"
     expect(response).to have_http_status(:unauthorized)
@@ -111,62 +80,37 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "lists current-user running sessions and structured terminal workspace candidates" do
     sign_in_as(user)
-    allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new("/tmp/workflows/#{workflow.id}"))
-    workflow.update_columns(state: "failed", worker_hostname: "worker-a", worker_storage_key: "storage-a")
+    workflow.update!(state: "failed", worker_hostname: "worker-a", worker_storage_key: "storage-a")
     live_worker_queue!("resume-storage-a", hostname: "worker-a")
-    older = Terminal::Session.create!(
-      user: user,
-      name: "Older",
-      working_directory: "/tmp/older",
-      auth_token: SecureRandom.hex(32),
-      started_at: 2.hours.ago
-    )
-    newer = Terminal::Session.create!(
-      user: user,
-      workflow: workflow,
-      name: "Newer",
-      working_directory: "/tmp/newer",
-      relay_address: "127.0.0.1:4000",
-      auth_token: SecureRandom.hex(32),
-      started_at: 1.hour.ago
-    )
-    Terminal::Session.create!(
-      user: user,
-      name: "Done",
-      working_directory: "/tmp/done",
-      auth_token: SecureRandom.hex(32),
-      started_at: 3.hours.ago,
-      finished_at: 1.hour.ago,
-      outcome: "exited"
-    )
-    Terminal::Session.create!(
-      user: other_user,
-      name: "Other",
-      working_directory: "/tmp/other",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    older = terminal_session(user: user, name: "Older", working_directory: "/tmp/older", started_at: 2.hours.ago)
+    newer = terminal_session(user: user, workflow: workflow, name: "Newer", working_directory: "/tmp/newer", relay_address: "127.0.0.1:4000", started_at: 1.hour.ago)
+    terminal_session(user: user, name: "Done", working_directory: "/tmp/done", started_at: 3.hours.ago, finished_at: 1.hour.ago, outcome: "exited")
+    terminal_session(user: other_user, name: "Other", working_directory: "/tmp/other")
 
     get "/api/v1/app/terminal_sessions"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["sessions"].map { |session| session["id"] }).to eq([ newer.id, older.id ])
-    expect(parse_body["sessions"].first).to include(
+    rows = parse_body.fetch("sessions")
+    ids = rows.pluck("id")
+    expect(ids).to match_array(Terminal::Session.where(user: user, finished_at: nil).ids)
+    expect(ids.index(newer.id)).to be < ids.index(older.id)
+    expect(rows.find { |row| row["id"] == newer.id }).to include(
       "name" => "Newer",
       "working_directory" => "/tmp/newer",
       "relay_address" => "127.0.0.1:4000",
       "workflow_id" => workflow.id
     )
-    expect(parse_body["sessions"].first).not_to have_key("auth_token")
+    rows.each { |row| expect(row).not_to have_key("auth_token") }
     expect(parse_body).not_to have_key("workspaces")
 
     get "/api/v1/app/terminal_sessions/workspaces"
     expect(response).to have_http_status(:ok)
 
-    expect(parse_body["workspaces"].first).to include(
+    candidate = parse_body["workspaces"].find { |row| row["kind"] == "workflow" && row["id"] == workflow.id }
+    expect(candidate).to include(
       "id" => workflow.id,
       "label" => "WF-#{workflow.id} - Build terminal UI",
-      "working_directory" => "/tmp/workflows/#{workflow.id}",
+      "working_directory" => workflow_workspace_path(workflow).to_s,
       "kind" => "workflow",
       "section" => "interesting_workflows",
       "section_title" => "Interesting workflows",
@@ -189,7 +133,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "answers an unchanged sessions poll with 304 and filters workspaces by query" do
     sign_in_as(user)
-    Terminal::Session.create!(user: user, name: "Shell", working_directory: "/tmp/shell", auth_token: SecureRandom.hex(32), started_at: Time.current)
+    terminal_session(user: user)
 
     get "/api/v1/app/terminal_sessions"
     etag = response.headers["ETag"]
@@ -205,8 +149,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "creates a workflow-scoped terminal session from a candidate and enqueues the relay job on its storage route" do
     sign_in_as(user)
-    allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new("/tmp/workflows/#{workflow.id}"))
-    workflow.update_columns(worker_hostname: "worker-a", worker_storage_key: "storage-a")
+    workflow.update!(worker_hostname: "worker-a", worker_storage_key: "storage-a")
     live_worker_queue!("resume-storage-a", hostname: "worker-a")
 
     expect {
@@ -218,7 +161,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     expect(response).to have_http_status(:created)
     expect(session.user).to eq(user)
     expect(session.workflow).to eq(workflow)
-    expect(session.working_directory).to eq("/tmp/workflows/#{workflow.id}")
+    expect(session.working_directory).to eq(workflow_workspace_path(workflow).to_s)
     expect(session.worker_hostname).to eq("worker-a")
     expect(session.worker_storage_key).to eq("storage-a")
     expect(session.queue_name).to eq("resume-storage-a")
@@ -227,7 +170,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     expect(parse_body["session"]).to include(
       "id" => session.id,
       "name" => "Workspace shell",
-      "working_directory" => "/tmp/workflows/#{workflow.id}",
+      "working_directory" => workflow_workspace_path(workflow).to_s,
       "workflow_id" => workflow.id,
       "worker_storage_key" => "storage-a",
       "queue_name" => "resume-storage-a"
@@ -256,10 +199,10 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "creates a chat workspace terminal from a candidate" do
     sign_in_as(user)
-    chat = ChatSession.create!(user: user, mode: "coding", repository: repo, title: "Fix terminal picker")
+    chat = coding_chat(user: user, repository: repo, title: "Fix terminal picker")
     chat_workspace_path = Rails.root.join("tmp", "spec-chat-workspaces", chat.id.to_s)
     FileUtils.mkdir_p(chat_workspace_path)
-    chat.update_columns(workspace_path: chat_workspace_path.to_s, coding_checkout_branch: "main")
+    chat.update!(workspace_path: chat_workspace_path.to_s, coding_checkout_branch: "main")
 
     expect {
       post "/api/v1/app/terminal_sessions", params: { terminal_session: { candidate_key: "chat:#{chat.id}" } }, as: :json
@@ -272,12 +215,14 @@ RSpec.describe "App API terminal sessions", type: :request do
     expect(session.name).to eq("Chat ##{chat.id} - Fix terminal picker")
     expect(session.working_directory).to eq(chat_workspace_path.to_s)
     expect(session.workspace_kind).to eq("chat")
+  ensure
+    FileUtils.rm_rf(chat_workspace_path) if chat_workspace_path
   end
 
   it "does not create a terminal session for an unmaterialized chat workspace candidate" do
     sign_in_as(user)
-    chat = ChatSession.create!(user: user, mode: "coding", repository: repo, title: "Unmaterialized chat")
-    chat.update_columns(workspace_path: Rails.root.join("tmp", "missing-chat-workspace-#{chat.id}").to_s)
+    chat = coding_chat(user: user, repository: repo, title: "Unmaterialized chat")
+    chat.update!(workspace_path: Rails.root.join("tmp", "missing-chat-workspace-#{chat.id}").to_s)
 
     expect {
       post "/api/v1/app/terminal_sessions", params: { terminal_session: { candidate_key: "chat:#{chat.id}" } }, as: :json
@@ -288,7 +233,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "does not create a terminal session from another user's chat candidate" do
     sign_in_as(user)
-    chat = ChatSession.create!(user: other_user, mode: "coding", repository: Factories.repository(user: other_user), title: "Other chat")
+    chat = coding_chat(user: other_user, repository: Factories.repository(user: other_user), title: "Other chat", workspace_path: Rails.root.to_s)
 
     expect {
       post "/api/v1/app/terminal_sessions", params: { terminal_session: { candidate_key: "chat:#{chat.id}" } }, as: :json
@@ -307,7 +252,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     }.not_to change { Terminal::Session.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("This workflow workspace has been cleaned up.")
+    expect(parse_body["error"]).to include("code" => "validation_failed", "message" => Terminal::WorkspaceAvailability::CLEANED_UP_REASON)
   end
 
   it "rejects a workflow-scoped terminal session when the local workspace path is missing" do
@@ -319,7 +264,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     }.not_to change { Terminal::Session.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("This workflow workspace is not present on this storage root.")
+    expect(parse_body["error"]).to include("code" => "validation_failed", "message" => Terminal::WorkspaceAvailability::MISSING_PATH_REASON)
   end
 
   it "rejects a workflow-scoped terminal session when the owning storage queue is dead" do
@@ -331,7 +276,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     }.not_to change { Terminal::Session.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("This workflow workspace is on a worker storage root that is not currently reachable.")
+    expect(parse_body["error"]).to include("code" => "validation_failed", "message" => Terminal::WorkspaceAvailability::DEAD_STORAGE_REASON)
   end
 
   it "rejects a workflow-scoped terminal session when the owning remote worker is dead" do
@@ -343,7 +288,7 @@ RSpec.describe "App API terminal sessions", type: :request do
     }.not_to change { Terminal::Session.count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("This workflow workspace is on a worker that is not currently reachable.")
+    expect(parse_body["error"]).to include("code" => "validation_failed", "message" => Terminal::WorkspaceAvailability::DEAD_WORKER_REASON)
   end
 
   it "routes a workflow-scoped terminal session to the live owning storage queue" do
@@ -378,30 +323,23 @@ RSpec.describe "App API terminal sessions", type: :request do
   end
 
   it "logs the open_count badge poll once as the terminal controller action" do
-    Feature.where(slug: "operational_log_indexing").delete_all
-    Feature.create!(slug: "operational_log_indexing", category: "Operations", name: "Operational log indexing", enabled: true)
+    feature = Feature.find_or_initialize_by(slug: "operational_log_indexing")
+    feature.update!(category: "Operations", name: "Operational log indexing", enabled: true)
     Feature.clear_enabled_cache!("operational_log_indexing")
     OperationalLogging.reset_instance_configuration_cache!
     Observability::EventSink.clear!(kind: :operational)
     Factories.repository(user: user, owner: "tkadauke", name: "syrus")
     sign_in_as(user)
-    Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    terminal_session(user: user)
 
     get "/api/v1/app/terminal_sessions/open_count"
     Observability::EventSink.flush!(kinds: [ :operational ])
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to eq("v" => ApiVersion::CURRENT, "count" => 1)
+    expect(parse_body).to include("v" => ApiVersion::CURRENT, "count" => 1)
     events = OperationalLogEvent.where(source: "action_controller").select do |event|
-      event.message.start_with?("GET /api/v1/app/terminal_sessions/open_count ")
+      event.context["method"] == "GET" && event.context["path"] == "/api/v1/app/terminal_sessions/open_count"
     end
-    expect(events.count).to eq(1)
     expect(events.sole.context).to include(
       "controller" => "Api::V1::App::TerminalSessionsController",
       "action" => "open_count"
@@ -414,14 +352,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "shows a session scoped to the current user" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: user,
-      workflow: workflow,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: user, workflow: workflow)
     expect(session.auth_token).to match(/\A\h{64}\z/)
 
     get "/api/v1/app/terminal_sessions/#{session.id}"
@@ -433,13 +364,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "does not show another user's session" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: other_user,
-      name: "Other",
-      working_directory: "/tmp/other",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: other_user, name: "Other", working_directory: "/tmp/other")
 
     get "/api/v1/app/terminal_sessions/#{session.id}"
 
@@ -448,13 +373,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "kills the current user's session" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: user)
 
     delete "/api/v1/app/terminal_sessions/#{session.id}", as: :json
 
@@ -466,13 +385,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "supports the legacy kill endpoint" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: user,
-      name: "Shell",
-      working_directory: "/tmp/shell",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: user)
 
     post "/api/v1/app/terminal_sessions/#{session.id}/kill", as: :json
 
@@ -483,13 +396,7 @@ RSpec.describe "App API terminal sessions", type: :request do
 
   it "does not kill another user's session" do
     sign_in_as(user)
-    session = Terminal::Session.create!(
-      user: other_user,
-      name: "Other",
-      working_directory: "/tmp/other",
-      auth_token: SecureRandom.hex(32),
-      started_at: Time.current
-    )
+    session = terminal_session(user: other_user, name: "Other", working_directory: "/tmp/other")
 
     delete "/api/v1/app/terminal_sessions/#{session.id}", as: :json
 

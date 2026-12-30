@@ -15,10 +15,10 @@ RSpec.describe Terminal::Session, type: :model do
     terminal_session = described_class.new
 
     expect(terminal_session).not_to be_valid
-    expect(terminal_session.errors[:user]).to include("must exist")
-    expect(terminal_session.errors[:name]).to include("can't be blank")
-    expect(terminal_session.errors[:working_directory]).to include("can't be blank")
-    expect(terminal_session.errors[:started_at]).to include("can't be blank")
+    expect(terminal_session.errors.of_kind?(:user, :blank)).to be(true)
+    expect(terminal_session.errors.of_kind?(:name, :blank)).to be(true)
+    expect(terminal_session.errors.of_kind?(:working_directory, :blank)).to be(true)
+    expect(terminal_session.errors.of_kind?(:started_at, :blank)).to be(true)
   end
 
   it "allows the supported terminal outcomes" do
@@ -33,7 +33,7 @@ RSpec.describe Terminal::Session, type: :model do
     terminal_session = described_class.new(base_attrs.merge(outcome: "timed_out"))
 
     expect(terminal_session).not_to be_valid
-    expect(terminal_session.errors[:outcome]).to include("is not included in the list")
+    expect(terminal_session.errors.of_kind?(:outcome, :inclusion)).to be(true)
   end
 
   it "can belong to a workflow" do
