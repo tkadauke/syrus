@@ -18,18 +18,22 @@ RSpec.describe Jobs::Timeline do
   end
 
   describe ".for" do
-    it "preloads feedback workflow artifacts in one query" do
-      3.times do |index|
-        Workflow.create!(
-          job: job,
-          trigger_kind: "pr_comment",
-          artifacts: { "pr_feedback_iteration" => index + 1 }
-        )
+    it "preloads feedback artifacts without adding queries per workflow" do
+      artifact_queries = lambda do |expected_ids|
+        events = nil
+        queries = capture_sql { events = described_class.for(job.reload) }
+        feedback = events.select { |event| event.source == "feedback" }
+        expect(feedback.map { |event| event.ref[:workflow_id] }).to match_array(expected_ids)
+        queries.grep(/FROM [`"]?workflow_artifact_values[`"]?/i)
+      end
+      first = job.workflows.create!(trigger_kind: "pr_comment", artifacts: { "pr_feedback_iteration" => 1 })
+      one = artifact_queries.call([ first.id ])
+
+      others = (2..6).map do |iteration|
+        job.workflows.create!(trigger_kind: "pr_comment", artifacts: { "pr_feedback_iteration" => iteration })
       end
 
-      queries = capture_sql { described_class.for(job) }
-
-      expect(queries.count { |sql| sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) }).to eq(1)
+      expect(artifact_queries.call([ first.id, *others.map(&:id) ]).size).to be <= one.size
     end
 
     it "returns chronologically-sorted events derived from StateTransition + record creation timestamps" do

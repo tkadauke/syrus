@@ -67,19 +67,25 @@ RSpec.describe Workflows::ValidationSupersession do
       later = workflow(state: "succeeded", created_at: 1.minute.ago)
       Step.create!(workflow: later, kind: validation_kind, position: 1, state: "succeeded")
 
-      # Exercises the inverse the hand-rolled preload has to set: if
-      # `step.workflow` re-queried here, this would emit extra statements.
-      statements = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        statements << payload[:sql] if payload[:sql].match?(/FROM [`"]?workflows[`"]?/i)
-      end
-      begin
-        described_class.successful_validation_workflow_after?(source)
-      ensure
-        ActiveSupport::Notifications.unsubscribe(subscriber)
+      queries = lambda do
+        statements = []
+        capture = lambda do |*, payload|
+          statements << payload[:sql] if payload[:sql].match?(/FROM [`"]?workflows[`"]?/i)
+        end
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          expect(described_class.successful_validation_workflow_after?(source)).to be(true)
+        end
+        statements
       end
 
-      expect(statements.size).to eq(1)
+      one = queries.call
+      5.times do
+        candidate = workflow(state: "succeeded", created_at: 2.minutes.ago)
+        candidate.steps.create!(kind: "prepare", position: 1, state: "succeeded")
+      end
+      many = queries.call
+      expect(many.size).to be <= one.size
+      expect(many.grep(/WHERE [`"]?workflows[`"]?\.[`"]?id[`"]? =/i)).to be_empty
     end
   end
 

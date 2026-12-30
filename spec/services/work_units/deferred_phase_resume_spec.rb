@@ -87,10 +87,6 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
     next_step = workflow.steps.order(:position).detect { |step| step.id != first_step.id }
     workflow.work_unit.block!(reason: "provider_availability", details: { "provider" => "codex" })
 
-    expect(WorkUnits::Scheduler).to receive(:evaluate!)
-      .with(workflow.work_unit, step: next_step)
-      .and_call_original
-
     result = described_class.call(workflow.id, next_step.id)
 
     expect(result).to be_started
@@ -338,7 +334,6 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "codex")
     workflow.work_unit.block!(reason: "provider_availability", details: { "provider" => "codex" })
 
-    expect(StepDispatcher).not_to receive(:resume_deferred_phase)
     allow(WorkUnits::Scheduler).to receive(:evaluate!).and_return(
       WorkUnits::GateResult.block(reason: "provider_availability", retry_at: retry_at, details: { "provider" => "codex" })
     )
@@ -349,6 +344,7 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
       expect(result.reason).to eq("provider_availability")
     }.to have_enqueued_job(WorkflowPhaseAdmissionJob).with(workflow.id)
 
+    expect(workflow.runs).to be_empty
     expect(workflow.work_unit.reload).to be_blocked
   end
 
@@ -357,10 +353,10 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "queued", agent_provider: "codex")
     Step.create!(workflow: workflow, kind: "prepare", position: 1)
 
-    expect(StepDispatcher).not_to receive(:resume_deferred_phase)
-
     result = described_class.call(workflow.id)
 
+    expect(workflow.reload).to be_queued
+    expect(workflow.runs).to be_empty
     expect(result.status).to eq("unowned")
     expect(result.run).to be_nil
   end
@@ -370,10 +366,10 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
     workflow = Workflow.create!(job: job, trigger_kind: "replay", state: "queued", agent_provider: "codex")
     Step.create!(workflow: workflow, kind: "prepare", position: 1)
 
-    expect(StepDispatcher).not_to receive(:resume_deferred_phase)
-
     result = described_class.call(workflow.id)
 
+    expect(workflow.reload).to be_queued
+    expect(workflow.runs).to be_empty
     expect(result.status).to eq("unowned")
     expect(result.run).to be_nil
   end

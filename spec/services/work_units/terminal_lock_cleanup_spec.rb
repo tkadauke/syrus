@@ -71,7 +71,8 @@ RSpec.describe WorkUnits::TerminalLockCleanup do
     run = step.runs.create!(job: job, user: admin, trigger_kind: "initial", agent_provider: "claude", state: "running")
 
     expect { described_class.call(work_unit: unit) }
-      .to raise_error(RepairEligibility::Ineligible, /active Runs: #{run.id}/)
+      .to raise_error(RepairEligibility::Ineligible)
+    expect(run.reload).to be_running
     expect(unit.reload).to be_blocked
     expect(unit.work_unit_locks.active).not_to be_empty
   end

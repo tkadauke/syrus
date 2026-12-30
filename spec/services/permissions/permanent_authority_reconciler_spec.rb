@@ -11,7 +11,6 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
 
   before do
     allow(Permissions::Catalog).to receive(:descriptors).and_return([ send_descriptor, delete_descriptor ])
-    allow(ChatPendingActionConfirmationJob).to receive(:perform_later)
   end
 
   def descriptor(operation)
@@ -54,17 +53,16 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     second = request("second")
     rule = permanent_rule(source)
 
-    reconciled = described_class.call(rule:, source_request: source)
-
-    expect(reconciled).to contain_exactly(first, second)
+    expect {
+      expect(described_class.call(rule:, source_request: source)).to contain_exactly(first, second)
+    }.to have_enqueued_job(ChatPendingActionConfirmationJob).with(first.id).once
+      .and have_enqueued_job(ChatPendingActionConfirmationJob).with(second.id).once
     expect([ first.reload.state, second.reload.state ]).to eq(%w[confirming confirming])
     expect(first.authorization_items.sole).to have_attributes(
       state: "approved", selected_duration: "permanent", resulting_authority: rule
     )
     expect(AuthorizedInvocation.where(authority: rule).count).to eq(2)
-    expect(PermissionRule.count).to eq(1)
-    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(first.id).once
-    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(second.id).once
+    expect(PermissionRule.for_owner(user).count).to eq(1)
 
     expect(described_class.call(rule:, source_request: source)).to be_empty
     expect(AuthorizedInvocation.where(authority: rule).count).to eq(2)
@@ -80,7 +78,9 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
       normalized_arguments: {}, invocation_fingerprint: "fingerprint-candidate-second", effects: [ "external_write" ],
       policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation permanent]
     )
-    allow_any_instance_of(Permissions::AuthorizationDecision).to receive(:permission_descriptor).and_return(send_descriptor)
+    allow(Mcp::ActorToolResolver).to receive(:resolve).and_call_original
+    allow(Mcp::ActorToolResolver).to receive(:resolve).with(hash_including(tool_name: "communication_chat_send"))
+      .and_return(Mcp::ActorToolResolver::Resolution.new(descriptor: send_descriptor))
     source.update!(state: "confirmed")
     draft = Permissions::RuleDraft.from_request_item(
       user:, request: candidate, item: operator_item, duration: "permanent", breadth: "tool"
@@ -90,12 +90,13 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
       decision: "approved", smart: { duration: "permanent", breadth: "tool", digest: draft.preview.digest }
     )
     rule = operator_item.reload.resulting_authority
-    expect(described_class.call(rule:, source_request: source)).to contain_exactly(candidate)
+    expect {
+      expect(described_class.call(rule:, source_request: source)).to contain_exactly(candidate)
+    }.to have_enqueued_job(ChatPendingActionConfirmationJob).with(candidate.id).once
 
     expect([ operator_item.reload.state, reconciler_item.reload.state ]).to eq(%w[approved approved])
     expect(candidate.reload).to be_confirming
     expect(AuthorizedInvocation.where(pending_action_item: candidate.authorization_items).count).to eq(2)
-    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(candidate.id).once
   end
 
   it "uses policy breadth and keeps different operations pending until a family grant covers them" do
@@ -144,7 +145,9 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     draft = Permissions::RuleDraft.from_request_item(
       user:, request: source, item: source.authorization_items.sole, duration: "permanent", breadth: "tool"
     )
-    allow_any_instance_of(Permissions::AuthorizationDecision).to receive(:permission_descriptor).and_return(send_descriptor)
+    allow(Mcp::ActorToolResolver).to receive(:resolve).and_call_original
+    allow(Mcp::ActorToolResolver).to receive(:resolve).with(hash_including(tool_name: "communication_chat_send"))
+      .and_return(Mcp::ActorToolResolver::Resolution.new(descriptor: send_descriptor))
     allow(AppEvents).to receive(:broadcast)
 
     Permissions::AuthorizationDecision.new(
@@ -152,8 +155,9 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     ).call(decision: "approved", smart: { duration: "permanent", breadth: "tool", digest: draft.preview.digest })
 
     expect(sibling.reload).to be_confirming
-    expect(PermissionRule.count).to eq(1)
-    expect(AuthorizedInvocation.count).to eq(2)
+    expect(PermissionRule.for_owner(user).count).to eq(1)
+    expect(AuthorizedInvocation.where(authority: source.authorization_items.sole.resulting_authority).pluck(:pending_action_item_id))
+      .to contain_exactly(source.authorization_items.sole.id, sibling.authorization_items.sole.id)
     expect(AppEvents).to have_received(:broadcast).with(
       hash_including(user:, resource: "chat", id: chat_session.id,
         changed: [ "pending_action_updated" ], payload: hash_including(pending_action_id: sibling.id, state: "confirming"))

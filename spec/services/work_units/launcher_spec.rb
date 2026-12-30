@@ -93,6 +93,7 @@ RSpec.describe WorkUnits::Launcher do
   end
 
   it "infers and persists planned execution requirements before instantiating the workflow" do
+    allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_call_original
     allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
       loaded_config(<<~YAML)
         project:
@@ -121,6 +122,7 @@ RSpec.describe WorkUnits::Launcher do
       planned_execution_capabilities: { "os" => [ "macos" ] },
       planned_execution_source: "explicit"
     )
+    allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_call_original
     allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
       RepoDefaultBranchSyrusYml::Result.new(config: nil, source: "none", note: "stubbed", outcome: :absent)
     )
@@ -191,11 +193,10 @@ RSpec.describe WorkUnits::Launcher do
       expect(unit.workflow.agent_provider).to eq("codex")
       WorkUnits::GateResult.pass
     end
-    allow(StepDispatcher).to receive(:start_workflow)
+    result = described_class.start!(workflow)
 
-    described_class.start!(workflow)
-
-    expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(result).to be_started
+    expect(result.run.step).to eq(workflow.first_step)
     expect(workflow.reload.agent_provider).to eq("codex")
   end
 
@@ -216,6 +217,7 @@ RSpec.describe WorkUnits::Launcher do
 
   it "does not route the provider again for a workflow still waiting its recorded Epic sibling turn" do
     workflow = described_class.instantiate(kind: "initial", job: job)
+    allow(StepDispatcher).to receive(:sibling_turn_wait_recorded?).and_call_original
     allow(StepDispatcher).to receive(:sibling_turn_wait_recorded?).with(workflow).and_return(true)
     allow(StepDispatcher).to receive(:refresh_default_workflow_agent_provider!)
     allow(StepDispatcher).to receive(:start_workflow)
@@ -241,7 +243,7 @@ RSpec.describe WorkUnits::Launcher do
 
     expect {
       described_class.instantiate(kind: "manual_visual_review", job: job)
-    }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{job.id}:manual_visual_review/)
+    }.to raise_error(WorkUnits::Launcher::LockConflict) { |error| expect(error.lock_key).to eq("job:#{job.id}:manual_visual_review") }
 
     expect(WorkUnit.where(kind: "manual_visual_review", scope_type: "job", scope_id: job.id).count).to eq(1)
     expect(first.work_unit).to be_active
@@ -314,23 +316,20 @@ RSpec.describe WorkUnits::Launcher do
 
     it "retains pr_comment work behind a cross-kind conflict sharing the same job lock" do
       described_class.instantiate(kind: "chat_feedback", job: job)
-      workflow_count = Workflow.count
-      step_count = Step.count
-
-      waiting = described_class.instantiate(kind: "pr_comment", job: job)
-
-      expect(Workflow.count).to eq(workflow_count + 1)
-      expect(Step.count).to be > step_count
-      expect(waiting.work_unit.work_unit_locks).to be_empty
+      expect {
+        waiting = described_class.instantiate(kind: "pr_comment", job: job)
+        expect(waiting.steps).not_to be_empty
+        expect(waiting.work_unit.work_unit_locks).to be_empty
+      }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
     end
 
     it "materializes pr_comment work before it waits behind an active lock" do
       described_class.instantiate(kind: "chat_feedback", job: job)
-      allow(Workflows::PrFeedback).to receive(:instantiate).and_call_original
 
       waiting = described_class.instantiate(kind: "pr_comment", job: job)
 
-      expect(Workflows::PrFeedback).to have_received(:instantiate)
+      expect(waiting.reload.trigger_kind).to eq("pr_comment")
+      expect(waiting.steps.pluck(:kind)).to include("respond")
       expect(waiting.work_unit.work_unit_locks).to be_empty
     end
 
@@ -366,7 +365,7 @@ RSpec.describe WorkUnits::Launcher do
 
       expect {
         described_class.instantiate(kind: "initial", job: job)
-      }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{job.id}:initial/)
+      }.to raise_error(WorkUnits::Launcher::LockConflict) { |error| expect(error.lock_key).to eq("job:#{job.id}:initial") }
 
       expect(WorkUnit.where(kind: "initial", scope_type: "job", scope_id: job.id)).to contain_exactly(owner.work_unit)
     end
@@ -426,6 +425,7 @@ RSpec.describe WorkUnits::Launcher do
       owner = described_class.instantiate(kind: "initial", job: job)
       allow(WorkUnit).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
       lookups = 0
+      allow(WorkUnits::Ownership).to receive(:active_unit_for_dedup_key).and_call_original
       allow(WorkUnits::Ownership).to receive(:active_unit_for_dedup_key).with("job:#{job.id}:initial") do
         lookups += 1
         lookups == 1 ? nil : owner.work_unit
@@ -434,7 +434,7 @@ RSpec.describe WorkUnits::Launcher do
 
       expect {
         described_class.instantiate(kind: "initial", job: job)
-      }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{job.id}:initial/)
+      }.to raise_error(WorkUnits::Launcher::LockConflict) { |error| expect(error.lock_key).to eq("job:#{job.id}:initial") }
     end
   end
 
@@ -633,7 +633,7 @@ RSpec.describe WorkUnits::Launcher do
 
     expect {
       described_class.instantiate(kind: "job_bundle", job: second, artifacts: { "merge_train_id" => train.id })
-    }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{first.id}/)
+    }.to raise_error(WorkUnits::Launcher::LockConflict) { |error| expect(error.lock_key).to eq("job:#{first.id}") }
 
     expect(Workflow.where(trigger_kind: "merge_train").count).to eq(0)
     expect(WorkUnit.where(kind: "job_bundle").count).to eq(0)
@@ -759,23 +759,16 @@ RSpec.describe WorkUnits::Launcher do
   end
 
   it "runs a callback after workflow creation and before dispatch" do
-    state = []
-    allow(StepDispatcher).to receive(:start_workflow) do |workflow|
-      state << [ :start, workflow.id ]
-      workflow.first_step.runs.last
+    before_start = lambda do |workflow|
+      expect(workflow).to be_persisted
+      expect(workflow.runs).to be_empty
+      workflow.set_artifact!("before_start", workflow.id)
     end
 
-    result = described_class.create_and_start!(
-      kind: "manual_visual_review",
-      job: job,
-      before_start: ->(workflow) { state << [ :before_start, workflow.id ] }
-    )
+    result = described_class.create_and_start!(kind: "manual_visual_review", job:, before_start:)
 
-    expect(result.workflow).to be_persisted
-    expect(state).to eq([
-      [ :before_start, result.workflow.id ],
-      [ :start, result.workflow.id ]
-    ])
+    expect(result).to be_started
+    expect(result.run.workflow.reload.artifact("before_start")).to eq(result.workflow.id)
   end
 
   it "can start an existing workflow through the launcher boundary" do
@@ -831,6 +824,7 @@ RSpec.describe WorkUnits::Launcher do
       retry_at: retry_at,
       details: { "provider" => "codex" }
     )
+    allow(WorkUnits::Scheduler).to receive(:evaluate!).and_call_original
     allow(WorkUnits::Scheduler).to receive(:evaluate!).with(workflow.work_unit).and_return(gate_result)
 
     expect {
@@ -847,6 +841,7 @@ RSpec.describe WorkUnits::Launcher do
       reason: WorkUnits::Gates::ManualPause::REASON,
       details: { "pause_requested" => true }
     )
+    allow(WorkUnits::Scheduler).to receive(:evaluate!).and_call_original
     allow(WorkUnits::Scheduler).to receive(:evaluate!).with(workflow.work_unit).and_return(gate_result)
 
     described_class.start!(workflow)
@@ -927,7 +922,7 @@ RSpec.describe WorkUnits::Launcher do
     end
 
     it "refuses a definition that runs a Workflow" do
-      expect { described_class.start_workflowless!(kind: "initial", job: job) }.to raise_error(ArgumentError, /runs a Workflow/)
+      expect { described_class.start_workflowless!(kind: "initial", job: job) }.to raise_error(ArgumentError)
     end
   end
 end

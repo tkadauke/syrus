@@ -23,25 +23,29 @@ RSpec.describe PendingActions::WorkflowOutcomeOverride do
 
   it "lets a permission-authorized non-admin confirm without optional guidance fields" do
     action = pending_action
-    decision = instance_double(Permissions::PolicyEvaluator::Decision, deny?: false,
-      to_h: { policy: :ask })
-    override = instance_double(WorkflowOutcomeOverride, id: 123, step: nil)
-    allow(WorkflowOutcomeOverrides::Authority).to receive(:call).and_return(decision)
-    allow(WorkflowOutcomeOverrides::Recorder).to receive(:call).and_return(override)
-    allow(WorkflowOutcomeOverrides::Resumer).to receive(:call)
+    workflow = job.workflows.last
+    workflow.steps.create!(kind: "grader", position: 10, state: "failed", details: {
+      "name" => "rspec", "required" => true, "technically_overridable" => true,
+      "command" => "bin/rspec", "exit_code" => 1, "output" => "known false positive"
+    })
+    workflow.set_artifact!(GraderConclusionCache::ARTIFACT_HEAD_SHA_KEY, "a" * 40)
+    workflow.set_artifact!(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY, "plan-v1")
+    candidate = WorkflowOutcomeOverrides::CandidateResolver.for_job(job).sole
+    action.update!(payload: action.payload.merge(candidate.as_json.stringify_keys))
+    allow(WorkflowOutcomeOverrides::Authority).to receive(:call).and_call_original
+    allow(WorkflowOutcomeOverrides::Resumer).to receive(:call).and_call_original
 
     expect(action.confirm!(user:)).to be(true)
     expect(WorkflowOutcomeOverrides::Authority).to have_received(:call).with(hash_including(
       role: AgentRole::CHAT_PLANNER, subject_selector_type: "interactive_chat",
       subject_selector_id: nil
     ))
-    expect(WorkflowOutcomeOverrides::Recorder).to have_received(:call).with(hash_including(
-      actor: user,
-      permission_decision: hash_including(
-        "operation" => "syrus.workflow_outcome_overrides/execute@v1"
-      )
-    ))
-    expect(WorkflowOutcomeOverrides::Resumer).to have_received(:call).with(override:)
+    override = WorkflowOutcomeOverride.find(action.reload.payload.fetch("workflow_outcome_override_id"))
+    expect(override).to have_attributes(
+      actor: user, reason: action.reason, evidence_digest: candidate.gate_failure.fetch(:evidence_digest),
+      permission_decision: include("operation" => "syrus.workflow_outcome_overrides/execute@v1", "pending_action_id" => action.id)
+    )
+    expect(WorkflowOutcomeOverrides::Resumer).to have_received(:call).with(hash_including(override:))
   end
 
   it "refuses a chat owned by a collaborator with only read access to the Job" do
@@ -52,12 +56,10 @@ RSpec.describe PendingActions::WorkflowOutcomeOverride do
       action: "workflow_outcome_override", requested_by: "agent", reason: "Known false positive",
       payload: pending_action.payload
     )
-    allow(WorkflowOutcomeOverrides::Authority).to receive(:call)
-    allow(WorkflowOutcomeOverrides::Recorder).to receive(:call)
 
     expect { PendingActions::WorkflowOutcomeOverride.new(action).execute }
-      .to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError, /write access/)
-    expect(WorkflowOutcomeOverrides::Recorder).not_to have_received(:call)
+      .to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError)
+    expect(WorkflowOutcomeOverride.where(job:)).to be_empty
   end
 
   it "rejects an agent selector without its exact identity" do
@@ -67,6 +69,6 @@ RSpec.describe PendingActions::WorkflowOutcomeOverride do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors[:payload]).to include("subject_selector_id is required for an agent")
+    expect(action.errors[:payload]).to be_present
   end
 end

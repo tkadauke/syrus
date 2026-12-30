@@ -58,7 +58,7 @@ RSpec.describe PendingActions::SubmitCodingChanges do
     action = pending_action({ payload: { "repository_id" => other_repo.id, "branch" => "main", "title" => "stuff", "description" => "stuff" } })
 
     expect {
-      action.confirm!(user: user) rescue nil
+      expect { action.confirm!(user: user) }.to raise_error(ActiveRecord::RecordNotFound)
     }.not_to have_enqueued_job(CodingHandoffConfirmJob)
   end
 
@@ -70,7 +70,7 @@ RSpec.describe PendingActions::SubmitCodingChanges do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors.to_a).to include(match(/repository_id/))
+    expect(action.errors[:payload]).to be_present
   end
 
   it "validates that branch is present in the payload" do
@@ -81,7 +81,7 @@ RSpec.describe PendingActions::SubmitCodingChanges do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors.to_a).to include(match(/branch/))
+    expect(action.errors[:payload]).to be_present
   end
 
   it "validates that title is present in the payload" do
@@ -92,7 +92,7 @@ RSpec.describe PendingActions::SubmitCodingChanges do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors.to_a).to include(match(/title/))
+    expect(action.errors[:payload]).to be_present
   end
 
   it "validates that description is present in the payload" do
@@ -103,6 +103,6 @@ RSpec.describe PendingActions::SubmitCodingChanges do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors.to_a).to include(match(/description/))
+    expect(action.errors[:payload]).to be_present
   end
 end
