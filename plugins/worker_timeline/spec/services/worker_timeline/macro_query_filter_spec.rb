@@ -10,7 +10,28 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
 
   def encode(tree) = Filters::QueryParam.encode(tree)
 
+  def filter_from_chips(chips)
+    described_class.from_params(ActionController::Parameters.new(q: encode("and" => chips)))
+  end
+
   describe ".schema" do
+    it "accepts every field and operator offered by the FilterBar" do
+      described_class.schema.each do |field|
+        name = field.fetch("field")
+        sample = field.dig("values", 0, "value") || (name == "hostname" ? "worker-x" : 1)
+        values = {
+          "is_one_of" => [ sample ],
+          "within_last" => { "n" => 1, "unit" => "hours" },
+          "between" => [ 2.hours.ago.iso8601, 1.hour.ago.iso8601 ]
+        }
+
+        field.fetch("operators").each do |op|
+          chip = { "field" => name, "op" => op, "value" => values.fetch(op, sample) }
+          expect(filter_from_chips([ chip ]).to_h).to eq("and" => [ chip ])
+        end
+      end
+    end
+
     it "describes repository_id/epic_id/hostname as fk fields, job_type/status as multi-select enums, and window as a date bucket" do
       fields = described_class.schema.index_by { |field| field.fetch("field") }
 
@@ -94,30 +115,29 @@ RSpec.describe WorkerTimeline::MacroQueryFilter do
     let(:workflow) { timeline_workflow(job:, started_at: 20.minutes.ago, created_at: 30.minutes.ago) }
 
     it "requires all workflow, host and time predicates to match" do
-      tree = {
-        "and" => [
-          { "field" => "repository_id", "op" => "is", "value" => job.repository_id },
-          { "field" => "epic_id", "op" => "is", "value" => epic.id },
-          { "field" => "hostname", "op" => "is", "value" => "worker-x" },
-          { "field" => "status", "op" => "is_one_of", "value" => %w[ running queued ] },
-          { "field" => "job_type", "op" => "is_one_of", "value" => %w[ user ] }
-        ]
-      }
-      tree["and"] << { "field" => "window", "op" => "within_last", "value" => { "n" => 1, "unit" => "hours" } }
-      filter = described_class.from_params(ActionController::Parameters.new(q: encode(tree)))
-
+      chips = [
+        { "field" => "repository_id", "op" => "is", "value" => job.repository_id },
+        { "field" => "epic_id", "op" => "is", "value" => epic.id },
+        { "field" => "hostname", "op" => "is", "value" => "worker-x" },
+        { "field" => "status", "op" => "is_one_of", "value" => %w[ running queued ] },
+        { "field" => "job_type", "op" => "is_one_of", "value" => %w[ user ] },
+        { "field" => "window", "op" => "within_last", "value" => { "n" => 1, "unit" => "hours" } }
+      ]
+      filter = filter_from_chips(chips)
       context = { source: :span, attribution: { hostname: "worker-x" } }
       expect(filter.matches_workflow?(workflow, **context)).to be(true)
 
       mismatches = {
         "repository_id" => job.repository_id + 1, "epic_id" => epic.id + 1, "hostname" => "worker-y",
-        "status" => [ "failed" ], "job_type" => [ "system" ], "window" => [ "2025-01-01", "2025-01-02" ]
+        "status" => [ "failed" ], "job_type" => [ "system" ], "window" => [ 2.hours.ago.iso8601, 1.hour.ago.iso8601 ]
       }
-      tree.fetch("and").each do |chip|
+      chips.each_with_index do |chip, index|
         field = chip.fetch("field")
         mismatch = chip.merge("value" => mismatches.fetch(field))
         mismatch["op"] = "between" if field == "window"
-        expect(described_class.new(mismatch).matches_workflow?(workflow, **context)).to be(false),
+        variant = chips.dup
+        variant[index] = mismatch
+        expect(filter_from_chips(variant).matches_workflow?(workflow, **context)).to be(false),
           "A mismatched #{field} predicate should exclude this workflow"
       end
     end
