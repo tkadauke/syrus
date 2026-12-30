@@ -2716,38 +2716,6 @@ RSpec.describe RunJob, :ci_only do
       }.not_to have_enqueued_job(RunJob)
     end
 
-    it "skips actor pacing when admission control is disabled" do
-      AppSetting.current.update!(workflow_admission_control_enabled: false)
-      allow(Admission::FairShare).to receive(:for)
-
-      expect {
-        expect(RunJob.new.send(:defer_for_actor_share?, queued_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
-      expect(Admission::FairShare).not_to have_received(:for)
-    end
-
-    it "does not defer a Job because the user has recorded Run and chat costs" do
-      AppSetting.current.update!(workflow_admission_control_enabled: true, max_concurrent_agent_runs: 3)
-      spent_run = agentic_run_for(other_job)
-      spent_run.update_columns(cost_usd: 1_000, finished_at: Time.current)
-      ChatSession.create!(
-        user: queued_run.user,
-        repository: repository,
-        cumulative_cost_usd: 1_000,
-        daily_cost_usd: 1_000,
-        daily_cost_date: Date.current
-      )
-      allow(Admission::FairShare).to receive(:for).and_return(
-        Admission::FairShare::Result.new(
-          over_share: false, active: 0, share: 3, contenders: 1, limit: 3
-        )
-      )
-
-      expect {
-        expect(RunJob.new.send(:defer_for_actor_share?, queued_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
-    end
-
     it "does not defer when running agent Runs are below the cap" do
       AppSetting.current.update!(max_concurrent_agent_runs: 2)
       running_agent_run!  # 1 running < 2
@@ -2773,9 +2741,12 @@ RSpec.describe RunJob, :ci_only do
     # asked right after a slot freed took it. A review that a stack of
     # approved Jobs waited on kept losing its slot to new implementations.
     describe "waiting order" do
-      def waiting_run!(since:, asked: Time.current)
+      # Waiters default to an older workflow than queued_run's, so these
+      # examples exercise the wait order among equally old work.
+      def waiting_run!(since:, asked: Time.current, started: 1.hour.ago)
         run = agentic_run_for(Factories.job(repository: repository))
         run.update_columns(agent_slot_waiting_since: since, agent_slot_deferred_at: asked)
+        run.workflow.update_columns(created_at: started)
         run
       end
 
@@ -2787,6 +2758,20 @@ RSpec.describe RunJob, :ci_only do
         clear_enqueued_jobs
         expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
         expect(RunJob.new.send(:defer_for_agent_concurrency?, waiter.id)).to be(false)
+      end
+
+      # Regression: ordered by wait alone, each workflow's next step went to
+      # the back of the line behind every newer workflow's steps, so dozens of
+      # in-flight Jobs advanced together and none of them finished.
+      it "lets an older workflow's next step go ahead of a newer workflow that has waited longer" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 2)
+        running_agent_run!
+        queued_run.workflow.update_columns(created_at: 2.hours.ago)
+        queued_run.update_columns(agent_slot_waiting_since: 1.minute.ago, agent_slot_deferred_at: Time.current)
+        newer = waiting_run!(since: 30.minutes.ago, started: 10.minutes.ago)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, newer.id)).to be(true)
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
       end
 
       it "records when a turned-away Run started waiting and keeps that place on later retries" do
@@ -2821,6 +2806,59 @@ RSpec.describe RunJob, :ci_only do
       end
     end
 
+    # The cap paces token spend, so it is counted per subscription: Runs on
+    # one subscription never wait for another's.
+    describe "per-subscription caps" do
+      def account!(label, max: nil)
+        user.provider_accounts.create!(
+          provider_key: job.agent_provider, authentication_kind: "oauth_token",
+          credential_payload: { "claude_oauth_token" => label }, label: label, max_concurrent_runs: max,
+          position: (user.provider_accounts.maximum(:position) || -1) + 1
+        )
+      end
+
+      def on_account(run, account)
+        run.update_columns(provider_account_id: account.id)
+        run
+      end
+
+      it "does not count another subscription's running Runs against this one" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        busy, idle = account!("busy"), account!("idle")
+        on_account(running_agent_run!, busy)
+        on_account(queued_run, idle)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      end
+
+      it "defers a Run whose own subscription is full" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        busy = account!("busy")
+        on_account(running_agent_run!, busy)
+        on_account(queued_run, busy)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
+      end
+
+      it "uses the subscription's own cap over the instance default" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        roomy = account!("roomy", max: 3)
+        on_account(running_agent_run!, roomy)
+        on_account(queued_run, roomy)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      end
+
+      it "treats a subscription cap of 0 as no cap" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        open_account = account!("open", max: 0)
+        on_account(running_agent_run!, open_account)
+        on_account(queued_run, open_account)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      end
+    end
+
     # Regression: the cap was checked only when a RunJob started, so agent
     # steps following one another inline ran without asking and the running
     # count reached twice the cap.
@@ -2844,6 +2882,7 @@ RSpec.describe RunJob, :ci_only do
         running_agent_run!
         other = agentic_run_for(Factories.job(repository: repository))
         other.update_columns(agent_slot_waiting_since: 1.minute.ago, agent_slot_deferred_at: Time.current)
+        other.workflow.update_columns(created_at: 1.hour.ago)
 
         expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(true)
       end
@@ -2888,7 +2927,6 @@ RSpec.describe RunJob, :ci_only do
       clear_enqueued_jobs
       expect {
         expect(RunJob.new.send(:defer_for_agent_concurrency?, landing_fix_run.id)).to be(false)
-        expect(RunJob.new.send(:defer_for_actor_share?, landing_fix_run.id)).to be(false)
       }.not_to have_enqueued_job(RunJob)
     end
 

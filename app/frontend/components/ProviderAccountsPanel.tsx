@@ -402,6 +402,20 @@ function ProviderAccountRow({
               defaultValue={account.proactive_pause_threshold ?? account.effective_proactive_pause_threshold}
             />
           </Form.Field>
+          <Form.Field>
+            <Form.Label>{t("provider_accounts.max_concurrent_runs")}</Form.Label>
+            <Form.Input
+              min="0"
+              onBlur={(event) =>
+                onUpdate({ max_concurrent_runs: event.target.value === "" ? null : Number(event.target.value) })
+              }
+              placeholder={String(account.effective_max_concurrent_runs)}
+              step="1"
+              type="number"
+              defaultValue={account.max_concurrent_runs ?? ""}
+            />
+            <Form.HelpText>{t("provider_accounts.max_concurrent_runs_hint")}</Form.HelpText>
+          </Form.Field>
         </div>
       ) : null}
     </Surface>

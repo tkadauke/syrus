@@ -95,7 +95,7 @@ describe("AdminSettings numeric fields", () => {
     })
 
     renderRoute()
-    const input = await screen.findByLabelText("Max concurrent agent runs (global)")
+    const input = await screen.findByLabelText("Default max concurrent agent runs per subscription")
     fireEvent.change(input, { target: { value: "" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 
@@ -165,7 +165,7 @@ describe("AdminSettings numeric fields", () => {
     })
 
     renderRoute()
-    const input = await screen.findByLabelText("Max concurrent agent runs (global)")
+    const input = await screen.findByLabelText("Default max concurrent agent runs per subscription")
     fireEvent.change(input, { target: { value: "0" } })
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
 

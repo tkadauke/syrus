@@ -224,14 +224,14 @@ example, written at pod start from what the node has left after every other
 pod's CPU requests, so one manifest sizes nodes of different sizes): with none
 of these, `RunProcessParallelism` deliberately assumes a small share rather
 than the node's core count, so an unlimited pod runs *fewer* threads, not
-more. `AppSetting.max_concurrent_agent_runs` (admin-configurable,
-`0` = unlimited) is a **cluster-wide** cap enforced by `RunJob`: if too many
-agent (`:runs`-queue) Runs are already executing across all pods, a new one is
-deferred and re-enqueued. Main-branch grader Runs are on `:runs` and are counted
-too; landing/merge Runs are not counted. Deferred Runs keep their place in line, so a freed
-slot goes to the Run that has waited longest rather than to newly arrived work,
-and an agent step that follows another in the same workflow waits for a slot
-too. See `AppSetting` reference.
+more. Each provider subscription has a cap on concurrent agent Runs (its own
+**Max concurrent agent runs**, or `AppSetting.max_concurrent_agent_runs` by
+default; `0` = unlimited), enforced by `RunJob` across all pods: if the
+subscription a Run spends is already at its cap, the Run is deferred and
+re-enqueued. Main-branch grader, repair and landing Runs are exempt. Deferred
+Runs keep their place in line; a freed slot goes to the oldest workflow's
+waiting Run first, then to the Run that has waited longest, and an agent step
+that follows another in the same workflow waits for a slot too. See `AppSetting` reference.
 
 ## Per-host Run pickup admission
 
@@ -382,7 +382,7 @@ soft capacity pacing. It defaults to `false`, so fresh single-host and Docker
 Compose installs need no capacity tuning. Busy shared, multi-user instances can
 enable it to apply `WorkflowAdmissionBudget` soft pressure and in-flight
 limits, `RunHostAdmission` background yielding, host compute/memory reservations
-and staggering, the global agent-run concurrency cap, and per-actor fair share.
+and staggering, and the per-subscription agent-run concurrency cap.
 
 Hard worker memory/disk exhaustion in `WorkflowAdmissionBudget` and critical
 local pressure in `RunHostAdmission` remain unconditional. Provider circuits,

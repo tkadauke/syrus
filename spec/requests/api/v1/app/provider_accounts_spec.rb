@@ -76,6 +76,22 @@ RSpec.describe "API: provider accounts", type: :request do
     expect(user.provider_accounts.find_by!(public_id: account.public_id).label).to eq("Personal")
   end
 
+  it "sets, clears and validates a subscription's own agent-run cap" do
+    AppSetting.current.update!(max_concurrent_agent_runs: 3)
+    account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "one" }, position: 0)
+
+    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { max_concurrent_runs: 5 }
+    expect(response).to have_http_status(:ok)
+    expect(body["provider_account"]).to include("max_concurrent_runs" => 5, "effective_max_concurrent_runs" => 5)
+
+    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { max_concurrent_runs: "" }
+    expect(body["provider_account"]).to include("max_concurrent_runs" => nil, "effective_max_concurrent_runs" => 3)
+
+    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { max_concurrent_runs: -1 }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(account.reload.max_concurrent_runs).to be_nil
+  end
+
   it "disables an account while preserving it and updates advanced routing controls" do
     account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "one" }, position: 0)
 

@@ -38,9 +38,9 @@ module Metrics
         gauge :worker_disk_percent, tags: %i[hostname storage_key],
               comment: "Worker host data-root disk utilization from the latest health sample (GLOBAL -- aggregate with max by, never sum)"
         gauge :active_agent_runs,
-              comment: "Currently running agentic Runs, subject to the global concurrency cap (GLOBAL -- aggregate with max by, never sum)"
+              comment: "Currently running agentic Runs, subject to the per-subscription concurrency caps (GLOBAL -- aggregate with max by, never sum)"
         gauge :max_concurrent_agent_runs,
-              comment: "Configured ceiling on concurrent agent Runs, 0 meaning unlimited, so the dashboard panel " \
+              comment: "Sum of the enabled subscriptions' caps on concurrent agent Runs, 0 meaning unlimited, so the dashboard panel " \
                        "shows capacity alongside utilization (GLOBAL -- aggregate with max by, never sum)"
         histogram :workflow_step_duration_seconds, buckets: WORKFLOW_STEP_DURATION_BUCKETS, tags: %i[kind],
                   comment: "Step wall clock from start to finish, spanning every Run attempt within the Step"

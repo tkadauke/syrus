@@ -34,8 +34,8 @@ default: &default
     # Long-running RunJobs (agent invocations, ~5-10 min each)
     # get their own worker so they can't starve maintenance and
     # broadcast work. JOB_CONCURRENCY caps the simultaneous agent
-    # invocations per pod (a global cap lives in
-    # AppSetting.max_concurrent_agent_runs). This worker ALSO consumes its
+    # invocations per pod (each provider subscription's cap, defaulting to
+    # AppSetting.max_concurrent_agent_runs, bounds them fleet-wide). This worker ALSO consumes its
     # hostname-specific `worker-<hostname>` dispatch queue and its own
     # storage-affinity `resume-<worker-storage-key>` queue — "Retry from
     # failed step" and post-crash re-enqueues are routed there so they land on

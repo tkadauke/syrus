@@ -149,7 +149,7 @@ class Run < ApplicationRecord
   end
   scope :ordered, -> { order(:created_at) }
   # Currently-executing agent Runs across the cluster — the `:runs`-queue
-  # workflows subject to the global agent-concurrency cap. App-DB counted, so
+  # workflows subject to the per-subscription agent-concurrency cap. App-DB counted, so
   # it holds across worker pods and is testable without SolidQueue tables.
   # Runs that hold an agent session right now.
   #

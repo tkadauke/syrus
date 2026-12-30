@@ -8,7 +8,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: perform
-    sha: 40820a723c603940
+    sha: 0e3acfbf8a0d3361
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: release_inline_held_runs!

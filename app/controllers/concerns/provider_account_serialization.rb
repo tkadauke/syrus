@@ -22,6 +22,8 @@ module ProviderAccountSerialization
       weight: account.weight&.to_f,
       proactive_pause_threshold: account.proactive_pause_threshold&.to_f,
       effective_proactive_pause_threshold: account.effective_proactive_pause_threshold,
+      max_concurrent_runs: account.max_concurrent_runs,
+      effective_max_concurrent_runs: account.effective_max_concurrent_runs,
       removable: !active_reference_ids.include?(account.id),
       availability: availability
     }

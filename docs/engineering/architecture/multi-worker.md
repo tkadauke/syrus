@@ -447,8 +447,10 @@ Two guard rails worth keeping in mind when changing this:
 - The per-repository cap (`MAX_REPOSITORY_ACTIVE_WORKFLOWS`) is **not** a gate.
   It only ever fired alongside a predicted-cost signal, so its value was never
   tested against reality; applying it unconditionally caps a repository at two
-  concurrent workflows, where production routinely runs 16-25. Per-user
-  fairness belongs to `Admission::FairShare`.
+  concurrent workflows, where production routinely runs 16-25. Agent
+  capacity is capped per provider subscription
+  (`Admission::AgentSlotQueue`); each user's Runs spend that user's own
+  subscriptions, so there is no shared pool to apportion between users.
 - The minimum-progress floor is an anti-stall backstop, not a path. If most
   admissions are arriving through it, the gate in front of it is refusing work
   it should be admitting — that is exactly what the predictive model did.

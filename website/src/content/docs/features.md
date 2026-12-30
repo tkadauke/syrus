@@ -2114,7 +2114,7 @@ Workflow admission control is off by default, so a fresh single-host install
 needs no capacity tuning. Admins of busy shared, multi-user instances can opt
 in from Admin Settings. The master switch covers workflow-level soft pressure
 and in-flight limits, host-local yielding, reservations and staggering, the
-global agent-run cap, and per-user fair share. Hard worker memory/disk and
+per-subscription agent-run cap. Hard worker memory/disk and
 critical local-pressure protection remain active, as do provider availability,
 manual pauses, dependencies, and landing correctness
 gates. Syrus audits switch changes and wakes delayed Workflows when it changes.

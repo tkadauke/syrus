@@ -132,6 +132,8 @@ export type ProviderAccount = {
   weight: number | null
   proactive_pause_threshold: number | null
   effective_proactive_pause_threshold: number
+  max_concurrent_runs: number | null
+  effective_max_concurrent_runs: number
   removable: boolean
   availability: ProviderAvailability
 }
@@ -225,7 +227,7 @@ export function createProviderAccount(input: { provider_key: string; label?: str
   return postJson<{ provider_account: ProviderAccount; message: string }>("/api/v1/app/provider_accounts", input)
 }
 
-export type ProviderAccountUpdate = Partial<Pick<ProviderAccount, "label" | "enabled" | "weight" | "proactive_pause_threshold" | "authentication_kind">> & {
+export type ProviderAccountUpdate = Partial<Pick<ProviderAccount, "label" | "enabled" | "weight" | "proactive_pause_threshold" | "max_concurrent_runs" | "authentication_kind">> & {
   credentials?: Record<string, string>
 }
 

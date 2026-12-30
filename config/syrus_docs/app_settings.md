@@ -247,9 +247,9 @@ On self-hosted instances, set this to the `owner/name` of your own Syrus fork. I
 
 **Type:** integer · **Default:** 3 · `0` = unlimited
 
-Global, cluster-wide cap on how many `:runs` queue Runs execute at once, across **all** worker pods. `RunJob` enforces it with a best-effort defer-and-re-enqueue gate (DB-counted, so it holds across pods). Set this when running multiple worker pods so total compute concurrency — and Claude/Codex cost and rate-limit exposure — does not scale with pod count; each pod's `JOB_CONCURRENCY` only bounds that single pod. `0` means no global cap. Main-branch grader Runs are on `:runs` and are counted; landing/merge Runs (`:merges` queue) are not counted, so they can't be starved by a saturated agent cap.
+Default cap on how many agent Runs may use one provider subscription at once, across **all** worker pods. The cap paces how fast each subscription spends tokens, so it is counted per subscription: Runs on different subscriptions never wait for each other. Each subscription can override it on `/credentials` (**Max concurrent agent runs**, under the subscription's advanced options); this setting applies to subscriptions without their own value. `RunJob` enforces it with a best-effort defer-and-re-enqueue gate (DB-counted, so it holds across pods); each pod's `JOB_CONCURRENCY` only bounds that single pod. `0` means no cap. Main-branch grader and repair Runs and landing Runs are exempt, so they can't be starved by a saturated agent cap.
 
-When the cap is full, waiting Runs are admitted first come, first served: a Run that has been turned away keeps its place in line, and new work waits behind it. The cap also applies between steps of one workflow, so an agent step that follows another waits its turn instead of running past the cap.
+When a subscription's cap is full, waiting Runs are admitted oldest workflow first, then in the order they were turned away. A workflow that is already underway gets its next step before newer workflows start theirs, so started Jobs finish sooner. A Run that has been turned away keeps its place in line. The cap also applies between steps of one workflow, so an agent step that follows another waits its turn instead of running past the cap.
 
 This soft cap is enforced only when `workflow_admission_control_enabled` is
 enabled.
@@ -329,7 +329,7 @@ The URL slug of the GitHub App (appears in `https://github.com/apps/<slug>`).
 Master switch for optional soft capacity pacing. Enable it on busy shared,
 multi-user instances to apply workflow-level pressure and in-flight limits,
 host-local background yielding, compute/memory reservations and start
-staggering, the global agent-run cap, and per-actor fair share. A fresh
+staggering, and the per-subscription agent-run cap. A fresh
 single-host or Docker Compose install needs no admission tuning by default.
 
 The switch does not disable hard worker memory/disk or critical local-pressure

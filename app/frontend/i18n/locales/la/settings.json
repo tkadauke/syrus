@@ -1912,6 +1912,8 @@
     "remove_guard": "Inhabilitari potest, sed removeri non potest dum opus activum hac ratione resumere potest.",
     "weight": "Pondus itineris",
     "threshold": "Limen exhaustionis (%)",
+    "max_concurrent_runs": "Maximi cursus agentium simul",
+    "max_concurrent_runs_hint": "Quot cursus agentium hac subscriptione simul uti possint, ut sumptus signorum temperetur. Vacuum relinque pro praefinito instantiae; 0 nullum finem significat.",
     "error": "Ratio praebitoris renovari non potuit.",
     "add_title": "Subscriptionem adde",
     "replace_title": "Subscriptionem renecte",

@@ -3250,19 +3250,28 @@ module WorkEngine
 
     def classify_resource_congestion
       issues = []
-      max = AppSetting.max_concurrent_agent_runs
-      running_count = Run.running_agent_runs.count
+      # The agent cap is per subscription, so congestion is too: a queued Run
+      # waits only when the subscription it spends is full.
       open_queued_runs = runs.select { |run| run.queued? && !run.job&.closed? }
-      if max.positive? && running_count >= max && open_queued_runs.any?
+      running_by_account = Run.running_agent_runs.group(:provider_account_id).count
+      waiting = open_queued_runs.select do |run|
+        max = Admission::AgentSlotQueue.limit_for(run)
+        max.positive? && running_by_account.fetch(run.provider_account_id, 0) >= max
+      end
+      if waiting.any?
+        sample = waiting.first
         issues << issue(
           kind: :resource_congestion,
           severity: :info,
-          affected_ids: { run_ids: open_queued_runs.map(&:id) },
+          affected_ids: { run_ids: waiting.map(&:id) },
           safe_to_auto_repair: false,
           recommended_repair_action: "wait_for_agent_capacity",
           check_after: now + RESOURCE_CONGESTION_CHECK_AFTER,
-          evidence: { max_concurrent_agent_runs: max, running_agent_runs: running_count },
-          explanation: "Queued runs are waiting because the configured agent concurrency limit is saturated."
+          evidence: {
+            max_concurrent_agent_runs: Admission::AgentSlotQueue.limit_for(sample),
+            running_agent_runs: running_by_account.fetch(sample.provider_account_id, 0)
+          },
+          explanation: "Queued runs are waiting because their subscription's agent concurrency limit is saturated."
         )
       end
 

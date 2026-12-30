@@ -26,7 +26,7 @@ RSpec.describe AppSettingRegistry do
       less_than_or_equal_to: 10
     )
     expect(described_class.fetch(:video_storage_budget_mb).zero_means).to eq("Size cap is disabled; time-based retention still applies.")
-    expect(described_class.fetch(:max_concurrent_agent_runs).zero_means).to include("No global cap")
+    expect(described_class.fetch(:max_concurrent_agent_runs).zero_means).to include("Subscriptions without their own limit are uncapped")
     expect(described_class.fetch(:max_job_failures).min).to eq(1)
     expect(described_class.fetch(:max_job_failures).zero_means).to be_nil
     expect(described_class.fetch(:merge_train_max_size).min).to eq(1)

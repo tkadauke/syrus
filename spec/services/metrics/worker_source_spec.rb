@@ -75,10 +75,29 @@ RSpec.describe Metrics::WorkerSource do
   end
 
   describe "#max_concurrent_agent_runs" do
-    it "delegates to AppSetting" do
+    it "is the instance default when no subscription is enabled" do
       AppSetting.current.update!(max_concurrent_agent_runs: 7)
+      ProviderAccount.update_all(enabled: false)
 
       expect(source.max_concurrent_agent_runs).to eq(7)
+    end
+
+    it "sums the enabled subscriptions' caps, each defaulting to the instance setting" do
+      AppSetting.current.update!(max_concurrent_agent_runs: 2)
+      ProviderAccount.delete_all
+      user = Factories.user
+      user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "a" }, label: "A", position: 0)
+      user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "b" }, label: "B", position: 1, max_concurrent_runs: 5)
+
+      expect(source.max_concurrent_agent_runs).to eq(7)
+    end
+
+    it "is unlimited when any enabled subscription is uncapped" do
+      ProviderAccount.delete_all
+      user = Factories.user
+      user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "a" }, label: "A", position: 0, max_concurrent_runs: 0)
+
+      expect(source.max_concurrent_agent_runs).to eq(0)
     end
   end
 

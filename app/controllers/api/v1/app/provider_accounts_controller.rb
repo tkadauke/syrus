@@ -26,10 +26,11 @@ module Api
         end
 
         def update
-          attributes = params.permit(:label, :enabled, :weight, :proactive_pause_threshold, :authentication_kind).to_h
+          attributes = params.permit(:label, :enabled, :weight, :proactive_pause_threshold, :max_concurrent_runs, :authentication_kind).to_h
           attributes["label"] = attributes["label"].presence if attributes.key?("label")
           attributes["weight"] = attributes["weight"].presence if attributes.key?("weight")
           attributes["proactive_pause_threshold"] = attributes["proactive_pause_threshold"].presence if attributes.key?("proactive_pause_threshold")
+          attributes["max_concurrent_runs"] = attributes["max_concurrent_runs"].presence if attributes.key?("max_concurrent_runs")
           if params[:credentials].present?
             provider = AgentProviders.for(@account.provider_key)
             attributes["credential_payload"] = credential_payload(provider)
@@ -74,8 +75,9 @@ module Api
         end
 
         def account_attributes(provider)
-          attributes = params.permit(:label, :enabled, :weight, :proactive_pause_threshold).to_h
+          attributes = params.permit(:label, :enabled, :weight, :proactive_pause_threshold, :max_concurrent_runs).to_h
           attributes["label"] = attributes["label"].presence if attributes.key?("label")
+          attributes["max_concurrent_runs"] = attributes["max_concurrent_runs"].presence if attributes.key?("max_concurrent_runs")
           attributes.merge(provider_key: provider.provider_key)
         end
 

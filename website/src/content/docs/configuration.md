@@ -738,8 +738,11 @@ provider failover is out of scope: this policy does not rewrite
 
 Syrus provides opt-in soft capacity pacing for busy shared instances through
 `AppSetting.workflow_admission_control_enabled`, which is off by default. When
-enabled, `AppSetting.max_concurrent_agent_runs` defaults to `3`, preventing
-autonomous agent work from scaling linearly with worker pods. A second limit,
+enabled, each provider subscription may run at most `3` agent Runs at once
+(`AppSetting.max_concurrent_agent_runs`), so autonomous agent work cannot spend
+a subscription's tokens faster than its cap allows. Each subscription can set
+its own limit on `/credentials`, and waiting work goes oldest workflow first, so
+Jobs already underway finish before new ones start. A second limit,
 `AppSetting.max_in_flight_workflows` (default `0`, unlimited), caps how many Job
 attempts may be admitted and unfinished at once. It is checked only when an
 attempt is first admitted, never against work already in flight, and landing

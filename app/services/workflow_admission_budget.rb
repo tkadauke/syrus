@@ -32,7 +32,8 @@ class WorkflowAdmissionBudget
   # on its own -- it fired only alongside a predicted-cost signal, so the value
   # 2 was never tested against reality. Making it unconditional would have
   # capped a repository at two concurrent workflows; production routinely runs
-  # 16-25. Per-user fairness lives in Admission::FairShare, and host capacity
+  # 16-25. Agent capacity is capped per provider subscription
+  # (Admission::AgentSlotQueue), and host capacity
   # is now measured rather than rationed per repository.
   MAX_REPOSITORY_ACTIVE_WORKFLOWS = 2
   HIGH_COST_SECONDS = 20.minutes.to_i

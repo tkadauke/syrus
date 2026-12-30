@@ -29,8 +29,14 @@ module Metrics
       Run.running_agent_runs.count
     end
 
+    # The cap is per subscription, so the fleet's ceiling is the sum over
+    # enabled subscriptions; any uncapped subscription makes it unlimited (0).
     def max_concurrent_agent_runs
-      AppSetting.max_concurrent_agent_runs
+      limits = ProviderAccount.enabled.map(&:effective_max_concurrent_runs)
+      return ProviderAccount.default_max_concurrent_runs if limits.empty?
+      return 0 if limits.any? { |limit| limit.to_i <= 0 }
+
+      limits.sum
     end
 
     # Steps that reached a terminal state in `[after, through)`, for

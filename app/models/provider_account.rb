@@ -63,6 +63,7 @@ class ProviderAccount < ApplicationRecord
   validates :proactive_pause_threshold,
     numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 },
     allow_nil: true
+  validates :max_concurrent_runs, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validate :provider_is_registered
   validate :credential_payload_is_an_object
 
@@ -90,6 +91,18 @@ class ProviderAccount < ApplicationRecord
     return proactive_pause_threshold.to_f if proactive_pause_threshold.present?
 
     user.provider_availability_pause_threshold_for(provider_key)
+  end
+
+  # How many agent Runs may use this subscription at once, 0 meaning no cap.
+  # The cap exists to pace token spend, so it belongs to the subscription the
+  # tokens come from; an account without its own value takes the instance
+  # default.
+  def effective_max_concurrent_runs
+    max_concurrent_runs.nil? ? self.class.default_max_concurrent_runs : max_concurrent_runs
+  end
+
+  def self.default_max_concurrent_runs
+    AppSetting.max_concurrent_agent_runs
   end
   private
 

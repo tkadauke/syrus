@@ -137,7 +137,6 @@ class RunJob < ApplicationJob
     end
 
     return if defer_for_agent_concurrency?(run_id)
-    return if defer_for_actor_share?(run_id)
 
     @run = ::Run.find(run_id)
     Thread.current[:syrus_current_run] = @run
@@ -245,23 +244,24 @@ class RunJob < ApplicationJob
     self.class.set(**options).perform_later(run_id)
   end
 
-  # Global, cluster-wide cap on concurrent agent Runs (the `:runs` queue),
-  # admin-configured via AppSetting.max_concurrent_agent_runs. SolidQueue's
-  # per-job concurrency key (job:<id>) is already used for per-Job
-  # serialization, so this is a best-effort DB-counted gate rather than a
-  # second SolidQueue semaphore: if the cap is already met, this Run bounces
-  # back to the queue with a short delay. DB-counted so it holds across worker
-  # pods (per-pod JOB_CONCURRENCY only bounds a single pod). Best-effort — a
-  # couple extra may slip through under contention; it's a cost/rate ceiling,
-  # not a hard lock. 0 = unlimited. Main-branch graders and repair jobs also
-  # run on `:runs`, but are exempt so user Job bursts cannot make the health
-  # signal stale or keep main broken while the landing queue is paused.
-  # Landing Runs are not capped either: an agentic step inside a landing
-  # (a merge train's landing_fix) holds the lane, so the definition exempts it.
+  # Per-subscription cap on concurrent agent Runs: each ProviderAccount's
+  # max_concurrent_runs, defaulting to AppSetting.max_concurrent_agent_runs.
+  # The cap paces token spend, so it is counted against the subscription the
+  # Run spends. SolidQueue's per-job concurrency key (job:<id>) is already
+  # used for per-Job serialization, so this is a best-effort DB-counted gate
+  # rather than a second SolidQueue semaphore: if the cap is already met, this
+  # Run bounces back to the queue with a short delay. DB-counted so it holds
+  # across worker pods. Best-effort -- a couple extra may slip through under
+  # contention; it's a cost/rate ceiling, not a hard lock. 0 = unlimited.
+  # Main-branch graders and repair jobs also run on `:runs`, but are exempt so
+  # user Job bursts cannot make the health signal stale or keep main broken
+  # while the landing queue is paused. Landing Runs are not capped either: an
+  # agentic step inside a landing (a merge train's landing_fix) holds the
+  # lane, so the definition exempts it.
   #
-  # Slots go to waiting Runs in the order they were first turned away
-  # (Admission::AgentSlotQueue), so new work cannot overtake a Run that has
-  # been waiting.
+  # Slots go to waiting Runs oldest workflow first, then in the order they
+  # were first turned away (Admission::AgentSlotQueue), so started work
+  # finishes before new work takes its slots.
   def defer_for_agent_concurrency?(run_id)
     run = ::Run.find_by(id: run_id)
     decision = agent_slot_decision(run)
@@ -280,10 +280,11 @@ class RunJob < ApplicationJob
   def agent_slot_decision(run)
     return nil unless AdmissionControl.enabled?
 
-    limit = AppSetting.max_concurrent_agent_runs
-    return nil if limit <= 0
     return nil unless run && !run.terminal? && run.agentic_step?
     return nil if work_definition_for_run(run).agent_concurrency_exempt?
+
+    limit = Admission::AgentSlotQueue.limit_for(run)
+    return nil if limit <= 0
 
     Admission::AgentSlotQueue.decide(run, limit: limit)
   end
@@ -300,32 +301,6 @@ class RunJob < ApplicationJob
       "[RunJob] agent concurrency #{decision.active}/#{decision.limit} reached — " \
         "handing successor Run ##{next_run.id} back to the queue instead of running it inline"
     )
-    true
-  end
-
-  # workflow-engine-v3 C1's fairness rung. The global cap alone lets one user's
-  # large Epic occupy every slot, because admission keys have no actor
-  # dimension.
-  #
-  # This always defers and never fails, which the plan is emphatic about: a
-  # starvation guard that fails work converts a queueing problem into an
-  # attention problem. The work keeps its place and runs when the contention
-  # clears.
-  def defer_for_actor_share?(run_id)
-    run = ::Run.find_by(id: run_id)
-    return false unless run && !run.terminal? && run.agentic_step?
-    return false if work_definition_for_run(run).agent_concurrency_exempt?
-
-    return false unless AdmissionControl.enabled?
-
-    share = Admission::FairShare.for(user: run.user, excluding_run_id: run_id)
-    return false unless share.over_share?
-
-    Rails.logger.info(
-      "[RunJob] actor_fair_share for user ##{run.user_id} " \
-        "(#{share.to_h.inspect}) — deferring Run ##{run_id} by #{AGENT_CONCURRENCY_RETRY_DELAY.inspect}"
-    )
-    defer_run(run_id, AGENT_CONCURRENCY_RETRY_DELAY)
     true
   end
 

@@ -11,7 +11,7 @@
   ],
   "class": "a",
   "safety_or_liveness": "both",
-  "producer": "exceptions in RunJob pre-start gates (defer_for_agent_concurrency?, defer_for_actor_share?, defer_for_macos_worker_drain?, run_job.rb:99-151) escape without failing the Run",
+  "producer": "exceptions in RunJob pre-start gates (defer_for_agent_concurrency?, defer_for_macos_worker_drain?, run_job.rb:99-151) escape without failing the Run",
   "prod_applied": 3,
   "prod_skipped": 0,
   "simulator": [],

@@ -1085,8 +1085,8 @@ class Workflow < ApplicationRecord
   INFRASTRUCTURE_TRIGGER_KINDS = %w[ main_grader agent_insight main_branch_repair landing_validation merge_train_validation ].freeze
 
   # Trigger kinds whose workflow template dispatches to the `:runs` queue —
-  # the agent-invoking workflows subject to the global agent-concurrency cap
-  # (AppSetting.max_concurrent_agent_runs). Derived from the template registry
+  # the agent-invoking workflows subject to the per-subscription
+  # agent-concurrency cap (ProviderAccount#effective_max_concurrent_runs). Derived from the template registry
   # so new trigger kinds are classified automatically. Memoized (registry is
   # static at boot).
   def self.runs_queue_trigger_kinds

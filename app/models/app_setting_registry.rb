@@ -354,8 +354,8 @@ class AppSettingRegistry
       min: 0,
       max: nil,
       category: "Instance operations",
-      operational_meaning: "Global cluster-wide cap on concurrently executing agent Runs across all worker pods.",
-      zero_means: "No global cap; each worker is bounded only by its per-pod JOB_CONCURRENCY.",
+      operational_meaning: "Default cap on concurrently executing agent Runs per provider subscription, for subscriptions without their own limit. The cap paces how fast each subscription spends tokens.",
+      zero_means: "Subscriptions without their own limit are uncapped; each worker is bounded only by its per-pod JOB_CONCURRENCY.",
       admin_editable: true,
       secret: false
     ),

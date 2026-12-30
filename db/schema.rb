@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_152747) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_173837) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4200,6 +4200,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_152747) do
     t.decimal "proactive_pause_threshold", precision: 5, scale: 2
     t.integer "credential_generation", default: 1, null: false
     t.integer "recovered_credential_generation", default: 0, null: false
+    t.integer "max_concurrent_runs"
     t.index ["public_id"], name: "index_provider_accounts_on_public_id", unique: true
     t.index ["user_id", "provider_key", "enabled", "position"], name: "idx_provider_accounts_enabled_order"
     t.index ["user_id", "provider_key", "label"], name: "idx_provider_accounts_user_provider_label", unique: true

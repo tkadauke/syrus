@@ -1912,6 +1912,8 @@
     "remove_guard": "Deaktivieren ist möglich, aber das Entfernen ist blockiert, solange aktive Arbeit mit diesem Konto fortgesetzt werden kann.",
     "weight": "Routing-Gewicht",
     "threshold": "Erschöpfungsschwelle (%)",
+    "max_concurrent_runs": "Maximal gleichzeitige Agentenläufe",
+    "max_concurrent_runs_hint": "Wie viele Agentenläufe dieses Abonnement gleichzeitig nutzen dürfen, um den Tokenverbrauch zu dosieren. Leer lassen für den Standard der Instanz; 0 bedeutet keine Grenze.",
     "error": "Das Anbieterkonto konnte nicht aktualisiert werden.",
     "add_title": "Abonnement hinzufügen",
     "replace_title": "Abonnement neu verbinden",

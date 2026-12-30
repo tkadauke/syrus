@@ -680,7 +680,7 @@ optional_attributes:
   - preview_environments error_message(TEXT) error_reason(varchar) expires_at(datetime(6)) internal_host(varchar) last_activity_at(datetime(6)) port(INTEGER) workspace_path(varchar)
   - preview_panel_versions source_revision(varchar(128))
   - preview_panels source_path(varchar(1024))
-  - provider_accounts proactive_pause_threshold(decimal(5,2)) weight(decimal(8,3))
+  - provider_accounts max_concurrent_runs(INTEGER) proactive_pause_threshold(decimal(5,2)) weight(decimal(8,3))
   - provider_availability_evidences credential_generation(INTEGER) details(json) http_status(INTEGER) model(varchar(100)) repair_reason(TEXT) repaired_at(datetime(6))
   - provider_probes details(json) finished_at(datetime(6)) provider_error_code(varchar) started_at(datetime(6))
   - provider_routing_holds next_reevaluation_at(datetime(6)) reason(TEXT) release_reason(TEXT) released_at(datetime(6))

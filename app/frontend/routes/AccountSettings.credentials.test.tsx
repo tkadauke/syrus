@@ -229,6 +229,8 @@ describe("CredentialsRoute (provider cards)", () => {
       weight: 1,
       proactive_pause_threshold: null,
       effective_proactive_pause_threshold: 10,
+      max_concurrent_runs: null,
+      effective_max_concurrent_runs: 3,
       removable: index !== 0,
       availability: {
         provider: "claude",
@@ -844,6 +846,8 @@ describe("CredentialsRoute (subscription manager)", () => {
     weight: 1,
     proactive_pause_threshold: null,
     effective_proactive_pause_threshold: 10,
+    max_concurrent_runs: null as number | null,
+    effective_max_concurrent_runs: 3,
     removable: true,
     availability: {
       provider: "claude",
@@ -883,6 +887,30 @@ describe("CredentialsRoute (subscription manager)", () => {
 
     expect(await screen.findByText("Personal")).toBeInTheDocument()
     expect(bodies).toEqual([{ label: "Personal" }])
+  })
+
+  it("sets and clears a subscription's own agent-run cap", async () => {
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - Subscription 1")] }), { setupComplete: true })
+    const bodies: unknown[] = []
+    interceptProviderAccounts((url, init) => {
+      if (!url.endsWith("/api/v1/app/provider_accounts/a1") || init?.method !== "PATCH") return null
+      bodies.push(JSON.parse(String(init.body)))
+      return jsonResponse({ provider_account: subscription("a1", "Claude - Subscription 1"), message: "Provider account updated." })
+    })
+    renderCredentials()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Advanced" }))
+    const input = screen.getByLabelText("Max concurrent agent runs")
+    expect(input).toHaveValue(null)
+    expect(input).toHaveAttribute("placeholder", "3")
+
+    fireEvent.change(input, { target: { value: "2" } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(bodies).toEqual([{ max_concurrent_runs: 2 }]))
+
+    fireEvent.change(input, { target: { value: "" } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(bodies).toEqual([{ max_concurrent_runs: 2 }, { max_concurrent_runs: null }]))
   })
 
   it("creates a manual subscription from the dialog without requiring a name", async () => {
