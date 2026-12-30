@@ -39,17 +39,18 @@ describe("JobQuestionPanel", () => {
     expect(recovery).toContainElement(screen.getByRole("button", { name: "Retry as is" }))
 
     fireEvent.click(screen.getByRole("button", { name: "File a fix Job" }))
-    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ method: "post", path: "/api/v1/app/jobs/3/file_question_fix" }))
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ method: "post", path: "/api/v1/app/jobs/3/file_question_fix" }))
     mutate.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Give up" }))
-    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ method: "post", path: "/cancel" }))
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ method: "post", path: "/cancel" }))
 
     mutate.mockClear()
     fireEvent.click(screen.getByText("Other recovery options"))
     expect(recovery).toHaveAttribute("open")
+    expect(mutate).not.toHaveBeenCalled()
     expect(screen.getByText(/withdraws the unanswered question/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry as is" }))
-    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       method: "post",
       path: "/api/v1/app/jobs/3/retry_implementation",
       confirm: "Cancel this attempt, withdraw the question, and start a new implementation attempt?"
