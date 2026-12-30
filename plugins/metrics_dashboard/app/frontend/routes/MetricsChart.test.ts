@@ -34,19 +34,27 @@ describe("lastPopulatedIndex", () => {
   // bucket is frequently still empty. Reading it literally showed an em dash
   // for every series in the legend even while the chart had data.
   it("skips trailing empty buckets to find the newest reading", () => {
-    expect(lastPopulatedIndex(panel([ [ 1, 2, null, null ] ]), 4)).toBe(1)
+    expect(lastPopulatedIndex(panel([[1, 2, null, null]]), 4)).toBe(1)
   })
 
   it("uses the last bucket when it does have a reading", () => {
-    expect(lastPopulatedIndex(panel([ [ 1, 2, 3 ] ]), 3)).toBe(2)
+    expect(lastPopulatedIndex(panel([[1, 2, 3]]), 3)).toBe(2)
   })
 
   it("considers every series, not just the first", () => {
-    expect(lastPopulatedIndex(panel([ [ 1, null, null ], [ null, null, 9 ] ]), 3)).toBe(2)
+    expect(
+      lastPopulatedIndex(
+        panel([
+          [1, null, null],
+          [null, null, 9]
+        ]),
+        3
+      )
+    ).toBe(2)
   })
 
   it("falls back to the last bucket when nothing has any reading", () => {
-    expect(lastPopulatedIndex(panel([ [ null, null ] ]), 2)).toBe(1)
+    expect(lastPopulatedIndex(panel([[null, null]]), 2)).toBe(1)
   })
 })
 
@@ -59,14 +67,14 @@ describe("hidden series storage", () => {
     persistSeriesHidden("p", "a", true)
     persistSeriesHidden("p", "b", false)
 
-    expect(loadHiddenSeries("p", [ "a", "b" ])).toEqual(new Set([ "a" ]))
+    expect(loadHiddenSeries("p", ["a", "b"])).toEqual(new Set(["a"]))
   })
 
   it("un-persists a series once it is shown again", () => {
     persistSeriesHidden("p", "a", true)
     persistSeriesHidden("p", "a", false)
 
-    expect(loadHiddenSeries("p", [ "a" ])).toEqual(new Set())
+    expect(loadHiddenSeries("p", ["a"])).toEqual(new Set())
   })
 })
 
@@ -76,7 +84,12 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("toggling a legend row hides that series' line and dims its row", () => {
-    renderChart(panel([ [ 1, 2, 3 ], [ 4, 5, 6 ] ]))
+    renderChart(
+      panel([
+        [1, 2, 3],
+        [4, 5, 6]
+      ])
+    )
 
     expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("path")).toHaveLength(2)
 
@@ -90,7 +103,7 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("excludes a hidden series from the hover legend readout", () => {
-    renderChart(panel([ [ 1, 2, 3 ] ]), { hoverIndex: 1 })
+    renderChart(panel([[1, 2, 3]]), { hoverIndex: 1 })
 
     expect(screen.getByText("2")).toBeInTheDocument()
 
@@ -101,7 +114,7 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("excludes a hidden series from the crosshair dot", () => {
-    renderChart(panel([ [ 1, 2, 3 ] ]), { hoverIndex: 1 })
+    renderChart(panel([[1, 2, 3]]), { hoverIndex: 1 })
 
     expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("circle")).toHaveLength(1)
 
@@ -111,24 +124,21 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("persists the hidden state so a fresh mount of the same panel honors it", () => {
-    const { unmount } = renderChart(panel([ [ 1, 2, 3 ] ]))
+    const { unmount } = renderChart(panel([[1, 2, 3]]))
     fireEvent.click(screen.getByRole("button", { name: "Hide s0 series" }))
     unmount()
 
-    renderChart(panel([ [ 1, 2, 3 ] ]))
+    renderChart(panel([[1, 2, 3]]))
 
     expect(screen.getByRole("button", { name: "Show s0 series" })).toHaveAttribute("aria-pressed", "true")
   })
 
   it("does not affect a different panel's hidden state", () => {
-    const first = renderChart({ ...panel([ [ 1, 2, 3 ] ]), key: "panel-a" })
+    const first = renderChart({ ...panel([[1, 2, 3]]), key: "panel-a" })
     fireEvent.click(within(first.container).getByRole("button", { name: "Hide s0 series" }))
 
-    const second = renderChart({ ...panel([ [ 1, 2, 3 ] ]), key: "panel-b" })
+    const second = renderChart({ ...panel([[1, 2, 3]]), key: "panel-b" })
 
-    expect(within(second.container).getByRole("button", { name: "Hide s0 series" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    )
+    expect(within(second.container).getByRole("button", { name: "Hide s0 series" })).toHaveAttribute("aria-pressed", "false")
   })
 })
