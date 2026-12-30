@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -230,18 +231,14 @@ describe("App shell and navigation", () => {
 
       expect(document.documentElement).not.toHaveClass("dark")
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            credentials: "same-origin",
-            headers: expect.objectContaining({
-              Accept: "application/json",
-              "Content-Type": "application/json"
-            }),
-            body: JSON.stringify({ theme: "light" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme")).toMatchObject({
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+          body: { theme: "light" }
+        })
       })
       expect(within(accountNav).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true")
     } finally {
@@ -402,13 +399,7 @@ describe("App shell and navigation", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Dark" }))
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            body: JSON.stringify({ theme: "dark" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "dark" })
       })
 
       fireEvent.click(screen.getByRole("button", { name: "New Chat" }))

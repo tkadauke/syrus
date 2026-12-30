@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -122,13 +123,7 @@ describe("App chat commands", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     expect(await screen.findByText("Chat pinned")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/chats/8",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ chat: { pinned: true } })
-      })
-    )
+    expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/8").body).toMatchObject({ chat: { pinned: true } })
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/chats/8/message", expect.objectContaining({ method: "POST" }))
   })
 
@@ -212,13 +207,7 @@ describe("App chat commands", () => {
 
     await screen.findByText("Goal updated.")
     expect(input.value).toBe("")
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/chats/8/goal",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ goal: { prompt: "Clear every canal backlog risk" } })
-      })
-    )
+    expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/8/goal").body).toMatchObject({ goal: { prompt: "Clear every canal backlog risk" } })
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/chats/8/message", expect.objectContaining({ method: "POST" }))
   })
 
@@ -474,13 +463,8 @@ describe("App chat commands", () => {
     // the mechanism -- a skill command sends its generated prompt down the
     // normal message path.
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8/message",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining(`"chat_message":{"text":${JSON.stringify(slashCommandPrompt("/propose"))}}`)
-        })
-      )
+      const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+      expect(post.body).toMatchObject({ chat_message: { text: slashCommandPrompt("/propose") } })
     })
   })
 
@@ -572,20 +556,10 @@ describe("App chat commands", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8/message",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining("Start the guided Job proposal wizard.")
-        })
-      )
+      const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+      expect(post.body).toMatchObject({ chat_message: { text: expect.stringContaining("Start the guided Job proposal wizard.") } })
+      expect(post.body).toMatchObject({ chat_message: { text: expect.stringContaining("call the propose_job tool") } })
     })
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/chats/8/message",
-      expect.objectContaining({
-        body: expect.stringContaining("call the propose_job tool")
-      })
-    )
   })
 
   it("runs chat commands through the app API", async () => {
@@ -718,13 +692,7 @@ describe("App chat commands", () => {
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Aqueduct marker" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        `/api/v1/app/chats/8/bookmarks${search}`,
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ message_id: 9, chat_bookmark: { label: "Aqueduct marker" } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", `/api/v1/app/chats/8/bookmarks${search}`).body).toMatchObject({ message_id: 9, chat_bookmark: { label: "Aqueduct marker" } })
     })
     expect(screen.queryByText("Bookmarked Aqueduct marker.")).not.toBeInTheDocument()
 

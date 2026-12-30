@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -307,13 +308,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dark" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/theme",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ theme: "dark" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "dark" })
     })
     expect(document.documentElement.classList.contains("dark")).toBe(true)
   })
@@ -335,13 +330,7 @@ describe("AppChromeV2", () => {
       fireEvent.click(screen.getByRole("button", { name: "System" }))
 
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/theme",
-          expect.objectContaining({
-            method: "PATCH",
-            body: JSON.stringify({ theme: "system" })
-          })
-        )
+        expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ theme: "system" })
       })
       expect(document.documentElement.classList.contains("dark")).toBe(true)
     } finally {
@@ -430,13 +419,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forest" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/theme",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ color_theme_id: forestColorTheme().id })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/theme").body).toMatchObject({ color_theme_id: forestColorTheme().id })
     })
     expect(document.documentElement.getAttribute("data-theme")).toBe("forest")
   })
@@ -542,13 +525,7 @@ describe("AppChromeV2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Recheck Claude" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/recheck_provider_availability",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ provider: "claude" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/recheck_provider_availability").body).toMatchObject({ provider: "claude" })
     })
     await waitFor(() => {
       expect(screen.queryByText("Claude sign-in expired.")).not.toBeInTheDocument()
@@ -2206,16 +2183,13 @@ describe("AppChromeV2 primary nav reordering", () => {
 
       const hiddenList = await screen.findByTestId("sidebar-hidden-list")
       await waitFor(() => expect(within(hiddenList).getByText("Repositories")).toBeTruthy())
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ hidden: ["repositories"] }) })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ hidden: ["repositories"] })
       const primaryNav = screen.getByRole("navigation", { name: "Primary" })
       expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
 
       fireEvent.click(screen.getByRole("button", { name: "Show Repositories" }))
       await waitFor(() => expect(within(primaryNav).getByRole("link", { name: "Repositories" })).toBeTruthy())
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/sidebar_nav_order", expect.objectContaining({ body: JSON.stringify({ hidden: [] }) }))
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ hidden: [] })
       expect(
         within(primaryNav)
           .getAllByRole("link")
@@ -2273,13 +2247,7 @@ describe("AppChromeV2 primary nav reordering", () => {
     fireEvent.dragEnd(repositoriesRow)
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ order: ["repositories", "dashboard"] })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ order: ["repositories", "dashboard"] })
     })
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/bootstrap", expect.anything())
   })
@@ -2355,13 +2323,7 @@ describe("AppChromeV2 primary nav reordering", () => {
     fireEvent.dragEnd(scheduleRow)
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ order: ["repositories", "dashboard", "badged.page"] })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/sidebar_nav_order").body).toMatchObject({ order: ["repositories", "dashboard", "badged.page"] })
     })
   })
 
@@ -2835,13 +2797,7 @@ describe("AppChromeV2 recent chats", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Pin chat" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/1",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ chat: { pinned: true } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/1").body).toMatchObject({ chat: { pinned: true } })
       const cacheData = queryClient.getQueryData<chatsApi.ChatsIndexPayload>(["chats", "recent"])
       expect(cacheData?.groups[0].chats[0].pinned).toBe(true)
     })
@@ -3027,13 +2983,7 @@ describe("AppChromeV2 recent chats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/1/rename",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ chat: { title: "New name" } })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/chats/1/rename").body).toMatchObject({ chat: { title: "New name" } })
       const cacheData = queryClient.getQueryData<chatsApi.ChatsIndexPayload>(["chats", "recent"])
       expect(cacheData?.groups[0].chats[0].title).toBe("New name")
     })
@@ -3668,15 +3618,15 @@ describe("filterAdminNavItems", () => {
       translate
     )
 
-    const filtered = filterAdminNavItems(navItems, "retention")
-
-    const expected = navItems.groups
-      .map(({ group, items }) => ({ group, items: items.filter((item) => /retention/i.test(item.label)) }))
-      .filter(({ items }) => items.length > 0)
-    expect(filtered.groups).toEqual(expected)
-    expect(filtered.groups.flatMap(({ items }) => items.map((item) => item.label))).toEqual(
-      expect.arrayContaining(["Retention Report", "nav_retention_settings"])
-    )
+    const { groups } = filterAdminNavItems(navItems, "retention")
+    const labelsIn = (id: string) => groups.find(({ group }) => group.id === id)?.items.map((item) => item.label) ?? []
+    expect(groups.map(({ group }) => group.id).filter((id) => id === "observability" || id === "system")).toEqual(["observability", "system"])
+    expect(labelsIn("observability")).toContain("Retention Report")
+    expect(labelsIn("system")).toContain("nav_retention_settings")
+    for (const { items } of groups) {
+      expect(items).not.toHaveLength(0)
+      for (const item of items) expect(item.label).toMatch(/retention/i)
+    }
   })
 
   it("does not match by path or group name", () => {

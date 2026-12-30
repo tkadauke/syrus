@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -30,7 +31,7 @@ describe("App chat composer", () => {
 
     expect(await screen.findByRole("heading", { name: "What would you like to build?" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "What would you like to build?" }).closest("section")).toHaveClass("items-center", "justify-center")
-    expect(screen.getByPlaceholderText("Ask about this repository...").closest("form")?.parentElement?.parentElement).toHaveClass("max-w-sm", "sm:max-w-2xl")
+    expect(screen.getByPlaceholderText("Ask about this repository...").closest(".max-w-sm")).toHaveClass("max-w-sm", "sm:max-w-2xl")
   })
 
   it("moves the empty chat landing into the standard chat layout after the first send succeeds", async () => {
@@ -75,18 +76,17 @@ describe("App chat composer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8/message",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining('"chat_provider":"claude","client_idempotency_key":"')
-        })
-      )
+      const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+      expect(post.body).toMatchObject({
+        chat_provider: "claude",
+        client_idempotency_key: expect.stringMatching(/\S/),
+        chat_message: { text: "Build a planning console" }
+      })
     })
     expect(await screen.findByText("Build a planning console")).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole("heading", { name: "What would you like to build?" })).not.toBeInTheDocument())
-    expect(screen.getByTestId("chat-message-stream").parentElement?.parentElement).toHaveClass("flex-1", "opacity-100")
-    expect(within(input.closest("form") as HTMLElement).queryByText("acme/widgets")).not.toBeInTheDocument()
+    expect(screen.getByTestId("chat-message-stream").closest('[data-tour="chat-message-list"]')).toHaveClass("flex-1", "opacity-100")
+    expect(within(screen.getByPlaceholderText("Ask about this repository...").closest("form")!).queryByText("acme/widgets")).not.toBeInTheDocument()
   })
 
   it("hides scratch pad controls from the initial composer", async () => {
@@ -129,7 +129,7 @@ describe("App chat composer", () => {
 
     expect(await screen.findByText("Discuss aqueducts.")).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "What would you like to build?" })).not.toBeInTheDocument()
-    expect(screen.getByTestId("chat-message-stream").parentElement?.parentElement).toHaveClass("flex-1", "opacity-100")
+    expect(screen.getByTestId("chat-message-stream").closest('[data-tour="chat-message-list"]')).toHaveClass("flex-1", "opacity-100")
   })
 
   it("sends chat messages with Enter on desktop", async () => {
@@ -175,13 +175,8 @@ describe("App chat composer", () => {
       expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false)
 
       await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          "/api/v1/app/chats/8/message",
-          expect.objectContaining({
-            method: "POST",
-            body: expect.stringContaining('"chat_message":{"text":"Send this with enter"}')
-          })
-        )
+        const post = latestJsonRequest(fetchSpy, "POST", "/api/v1/app/chats/8/message")
+        expect(post.body).toMatchObject({ chat_message: { text: "Send this with enter" } })
       })
       expect(await screen.findByText("Send this with enter")).toBeInTheDocument()
     } finally {
