@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse as buildJsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -1555,7 +1556,7 @@ describe("AdminPlugins", () => {
     expect(await screen.findByText("Adds access to")).toBeVisible()
     expect(screen.queryByText("Removes access to")).toBeNull()
     expect(screen.getByText("Routes · /forecast")).toBeVisible()
-    expect(fetchMock).toHaveBeenCalledWith(path + "/stage_release", expect.objectContaining({ body: JSON.stringify({ release_id: 5 }) }))
+    expect(latestJsonRequest(fetchMock, "POST", path + "/stage_release").body).toMatchObject({ release_id: 5 })
     fireEvent.click(screen.getByRole("button", { name: "Discard change for weather" }))
     await waitFor(() => expect(screen.queryByText("Adds access to")).toBeNull())
     fireEvent.click(screen.getByRole("button", { name: "Install weather 1.0" }))
@@ -1741,12 +1742,10 @@ describe("AdminPlugins", () => {
     await waitFor(() => expect(screen.queryByText("Canonical weather")).not.toBeInTheDocument())
     expect(screen.getByText("Partner weather")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Review installation" }))
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/v1/app/admin/plugin_installer/stage_release",
-        expect.objectContaining({ body: expect.stringContaining('"registry":"2"') })
-      )
-    )
+    await waitFor(() => {
+      const post = latestJsonRequest(fetchMock, "POST", "/api/v1/app/admin/plugin_installer/stage_release")
+      expect(post.body).toMatchObject({ registry: "2" })
+    })
   })
 
   it("shows localized load states and messages for isolated plugins", async () => {

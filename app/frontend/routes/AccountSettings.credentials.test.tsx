@@ -1,3 +1,4 @@
+import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -439,24 +440,12 @@ describe("CredentialsRoute (provider cards)", () => {
 
     await waitFor(() => expect(within(screen.getByTestId("credential-card-muse")).getByText("Connected")).toBeInTheDocument())
     expect(await screen.findByText("Muse API key saved.")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/credentials",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ user: { muse_api_key: "muse-secret" } })
-      })
-    )
+    expect(latestJsonRequest(fetchSpy, "PATCH", "/api/v1/app/credentials").body).toMatchObject({ user: { muse_api_key: "muse-secret" } })
 
     fireEvent.click(within(screen.getByTestId("credential-card-muse")).getByRole("button", { name: "Test" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/test_credential",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ credential: "muse_api_key" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/test_credential").body).toMatchObject({ credential: "muse_api_key" })
     })
     expect(within(screen.getByTestId("credential-card-muse")).getByText("Muse API key is valid.")).toBeInTheDocument()
   })
@@ -558,13 +547,7 @@ describe("CredentialsRoute (provider cards)", () => {
     )
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/codex_oauth_exchange",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ code: "auto-code" })
-        })
-      )
+      expect(latestJsonRequest(fetchSpy, "POST", "/api/v1/app/credentials/codex_oauth_exchange").body).toMatchObject({ code: "auto-code" })
     })
   })
 
