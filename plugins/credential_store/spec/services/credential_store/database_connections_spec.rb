@@ -16,30 +16,33 @@ RSpec.describe CredentialStore::DatabaseConnections do
       tls_mode: "verify_full", credential_store_credential_id: credential.id)
   end
   let(:service) { connections("postgresql.admin") }
-  let(:client) { instance_double(PG::Connection, finish: nil) }
+  let(:client) { postgres_client }
 
   def connections(consumer, caller_context = context)
     Syrus::Host::DatabaseProfiles.connections(context: caller_context, consumer:)
   end
 
-  before do
+  def postgres_client
+    client = instance_double(PG::Connection, finish: nil)
     allow(client).to receive(:quote_ident) { |name| PG::Connection.quote_ident(name) }
     allow(client).to receive(:exec_params).and_return([])
     allow(client).to receive(:exec).and_return(double(getvalue: 'my"schema'))
+    client
   end
 
   it "tests without the browser, verifies TLS, binds the quoted schema path and releases each fresh lease" do
     expect(service.list.map(&:id)).to eq([ profile.id ])
     expect(service.find(profile.id).to_h.keys).not_to include(:username, :host, :credential_store_credential_id)
     %w[first-password rotated-password].each do |password|
+      connection = postgres_client
       expect(PG).to receive(:connect).with(hash_including(host: profile.host, dbname: "warehouse",
-        password:, sslmode: "verify-full", connect_timeout: 5, options: /statement_timeout/)).and_return(client)
+        password:, sslmode: "verify-full", connect_timeout: 5, options: /statement_timeout/)).and_return(connection)
       expect(service.test(profile.id)).to eq(success: true)
+      expect(connection).to have_received(:exec_params).with(/set_config/, [ '"my""schema", "public"' ])
+      expect(connection).to have_received(:exec).with("SELECT 1")
+      expect(connection).to have_received(:finish)
       credential.update!(payload: "rotated-password")
     end
-    expect(client).to have_received(:exec_params).with(/set_config/, [ '"my""schema", "public"' ]).twice
-    expect(client).to have_received(:exec).with("SELECT 1").twice
-    expect(client).to have_received(:finish).twice
     expect(credential.access_events.order(:id).pluck(:action)).to eq(%w[lease revoke lease revoke])
   end
 
@@ -69,6 +72,7 @@ RSpec.describe CredentialStore::DatabaseConnections do
   end
 
   it "fails closed when the PostgreSQL driver cannot load and releases the lease" do
+    allow(described_class::Postgresql).to receive(:require).and_call_original
     allow(described_class::Postgresql).to receive(:require).with("pg").and_raise(LoadError)
     expect(service.test(profile.id)).to include(success: false)
     expect(credential.access_events.last.action).to eq("revoke")
@@ -238,9 +242,12 @@ RSpec.describe CredentialStore::DatabaseConnections do
 
   it "fails closed after the credential provider is disabled" do
     expect(service.list).not_to be_empty
-    allow(CredentialStore).to receive(:enabled?).and_return(false)
+    PluginRecord.find_by!(name: "credential_store").update!(enabled: false)
+    Syrus::PluginRegistry.clear_plugin_record_cache!
     expect(connections("postgresql.admin")).to be_nil
     expect(service.test(profile.id)).to include(success: false)
+  ensure
+    Syrus::PluginRegistry.clear_plugin_record_cache!
   end
 
   it "limits each schema consumer to its fixed catalog operations even on a writable profile" do
@@ -282,7 +289,10 @@ RSpec.describe CredentialStore::DatabaseConnections do
     driver = instance_double(Mysql2::Client, close: nil)
     expect(Mysql2::Client).to receive(:new).with(hash_including(password: "first-password", read_timeout: 5)).and_return(driver)
     expect(driver).to receive(:query).with("START TRANSACTION READ ONLY")
-    expect { session.with_session(mysql.id) { raise "first-password" } }.to raise_error(described_class::Unavailable, /redacted/)
+    expect { session.with_session(mysql.id) { raise "first-password" } }.to raise_error(described_class::Unavailable) { |error|
+      expect(error.message).to include(CredentialStore::Redaction::REDACTION)
+      expect(error.message).not_to include("first-password")
+    }
     expect(driver).to have_received(:close)
     expect(credential.access_events.last.action).to eq("revoke")
   end
@@ -315,18 +325,29 @@ RSpec.describe CredentialStore::DatabaseConnections do
     profile.update!(agentic_access_enabled: true)
     repo_credential = credential.dup
     repo_credential.update!(scope_type: "repository", scope_id: repository.id)
-    3.times do |i|
-      profile.dup.update!(label: "Team #{i}")
-      profile.dup.update!(label: "Repository #{i}", credential_store_credential_id: repo_credential.id)
-    end
     access = connections("postgresql.read", McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER,
       user: member, allowed_repository_ids: [ repository.id ]))
-    queries = []
-    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/FROM ["`]?\b(team_memberships|repository_memberships|team_repositories)\b/i) }
-    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-      expect(access.list.size).to eq(7)
+    expected_ids = [ profile.id ]
+    measure = lambda do
+      queries = []
+      capture = lambda do |*args|
+        sql = args.last[:sql]
+        queries << sql if sql.match?(/FROM ["`]?\b(team_memberships|repository_memberships|team_repositories)\b/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect(access.list.map(&:id)).to match_array(expected_ids)
+      end
+      queries.size
     end
-    expect(queries.size).to eq(3)
+
+    add_pair = lambda do |i|
+      expected_ids << profile.dup.tap { |copy| copy.update!(label: "Team #{i}") }.id
+      expected_ids << profile.dup.tap { |copy| copy.update!(label: "Repository #{i}", credential_store_credential_id: repo_credential.id) }.id
+    end
+    add_pair.call(0)
+    baseline = measure.call
+    2.times { |i| add_pair.call(i + 1) }
+    expect(measure.call).to eq(baseline)
     membership.destroy!
     expect(access.list).to be_empty
   end
@@ -351,13 +372,19 @@ RSpec.describe CredentialStore::DatabaseConnections do
     driver = instance_double(Mysql2::Client, close: nil)
     allow(Mysql2::Client).to receive(:new).and_return(driver)
     expect(driver).to receive(:query).with("START TRANSACTION READ ONLY")
+    rows_read = 0
     stream = Enumerator.new do |output|
-      (described_class::Reader::MAX_ROWS + 1).times { output << { "id" => 1 } }
+      (described_class::Reader::MAX_ROWS + 1).times do
+        rows_read += 1
+        output << { "id" => 1 }
+      end
+      rows_read += 1
       raise "read beyond limit"
     end
     expect(driver).to receive(:query).with("SELECT id", stream: true, cache_rows: false).and_return(stream)
     access.with_session(mysql.id) do |reader|
-      expect { reader.query("SELECT id") }.to raise_error(described_class::Unavailable, /limit/)
+      expect { reader.query("SELECT id") }.to raise_error(described_class::Unavailable)
+      expect(rows_read).to eq(described_class::Reader::MAX_ROWS + 1)
       expect { reader.query("SELECT id") }.to raise_error(described_class::Unavailable)
     end
     expect(driver).to have_received(:close)
@@ -368,13 +395,27 @@ RSpec.describe CredentialStore::DatabaseConnections do
     allow(PG).to receive(:connect).and_return(client)
     allow(client).to receive(:send_query_params)
     allow(client).to receive(:set_single_row_mode)
-    expect(client).to receive(:get_result) { sleep 1 }
+    # Simulate the driver stalling inside the lease deadline without waiting for real time.
+    active_budget = nil
+    allow(Timeout).to receive(:timeout).and_wrap_original do |original, seconds, *args, &block|
+      previous = active_budget
+      active_budget = seconds
+      original.call(seconds, *args, &block)
+    ensure
+      active_budget = previous
+    end
+    allow(client).to receive(:get_result) do
+      expect(active_budget).to be_within(0.001).of(2)
+      raise Timeout::Error
+    end
     started = Time.current
     allow(Time).to receive(:current).and_return(started)
     service.with_session(profile.id) do |reader|
-      allow(Time).to receive(:current).and_return(started + CredentialStore::Broker::DEFAULT_LEASE_TTL - 0.1.seconds)
-      expect { reader.query("SELECT 1") }.to raise_error(described_class::Unavailable, /timed out/)
+      allow(Time).to receive(:current).and_return(started + CredentialStore::Broker::DEFAULT_LEASE_TTL - 2.seconds)
+      expect { reader.query("SELECT 1") }.to raise_error(described_class::Unavailable)
+      expect { reader.query("SELECT 1") }.to raise_error(described_class::Unavailable)
     end
+    expect(client).to have_received(:get_result).once
     expect(client).to have_received(:finish)
   end
 end

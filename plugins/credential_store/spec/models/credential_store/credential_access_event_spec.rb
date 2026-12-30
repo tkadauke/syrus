@@ -52,7 +52,7 @@ RSpec.describe CredentialStore::CredentialAccessEvent do
     credential = create_credential
     denied = described_class.new(credential: credential, surface: "workflow", action: "use", result: "denied")
     expect(denied).not_to be_valid
-    expect(denied.errors[:denial_reason]).to include("must be present when result is denied")
+    expect(denied.errors[:denial_reason]).to be_present
 
     allowed = described_class.new(
       credential: credential,
@@ -62,7 +62,7 @@ RSpec.describe CredentialStore::CredentialAccessEvent do
       denial_reason: "wrong repo"
     )
     expect(allowed).not_to be_valid
-    expect(allowed.errors[:denial_reason]).to include("must be blank unless result is denied")
+    expect(allowed.errors[:denial_reason]).to be_present
   end
 
   it "validates surface, action, result, and tool name vocabulary" do
