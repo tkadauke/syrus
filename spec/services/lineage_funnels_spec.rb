@@ -149,15 +149,13 @@ RSpec.describe "Lineage funnels" do
   end
 
   it "records a Run's success and its Step's in order" do
-    run = running_step_with_run
-    job_runner = RunJob.new
-    job_runner.instance_variable_set(:@run, run)
-    job_runner.instance_variable_set(:@step, step.reload)
+    # With no audit findings the handler succeeds without contacting GitHub.
+    run = Factories.job_with_run(step_attrs: { kind: "dependency_audit_pr_comment" }).runs.sole
 
-    checked { job_runner.send(:commit_run_and_step_success!) }
+    checked { RunJob.perform_now(run.id) }
 
     expect(run.reload).to be_succeeded
-    expect(step.reload).to be_succeeded
+    expect(run.step.reload).to be_succeeded
   end
 
   it "cancels a closed Job's active Workflow from the reconciler in order" do

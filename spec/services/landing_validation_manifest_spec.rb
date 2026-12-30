@@ -280,8 +280,12 @@ RSpec.describe LandingValidationManifest, :real_landing_validation_gate do
     end
 
     it "requires command and environment fingerprints as evidence, not just an exit code" do
-      allow(GraderOutcome).to receive(:for_step).and_return(GraderOutcome::Result.new("passed", "grader_passed", {}))
-      built = described_class.send(:step_entry, instance_double(Step, details: { "name" => "x", "command" => "bin/x", "exit_code" => 0, "required" => true }, state: "succeeded"), sha)
+      workflow = Workflow.create!(job: job, trigger_kind: "auto_merge")
+      step = workflow.steps.create!(kind: "grader", position: 1, state: "succeeded",
+        details: { "name" => "x", "command" => "bin/x", "exit_code" => 0, "required" => true })
+      built = described_class.build(
+        workflow: workflow, head_sha: sha, tree_sha: "t", base_sha: "b", base_ref: "main", grader_steps: [ step ]
+      ).fetch("targets").sole
       expect(built["has_evidence"]).to be(false)
       expect(built["source_sha"]).to be_nil
       expect(built["source_binding"]).to eq("workspace_head")
@@ -367,8 +371,7 @@ RSpec.describe LandingValidationManifest, :real_landing_validation_gate do
   describe ".build" do
     it "types outcomes from grader steps and reuses carried-forward evidence" do
       workflow = Workflow.create!(job: job, trigger_kind: "auto_merge")
-      step = instance_double(Step, details: { "name" => "rspec", "required" => true, "target_label" => "//:grade/rspec", "target_fingerprints" => { "command_fingerprint" => "c", "environment_fingerprint" => "e" }, "source_snapshot" => { "source_sha" => sha } }, state: "succeeded")
-      allow(GraderOutcome).to receive(:for_step).with(step).and_return(GraderOutcome::Result.new("passed", "grader_passed", {}))
+      step = workflow.steps.create!(kind: "grader", position: 1, details: { "name" => "rspec", "required" => true, "target_label" => "//:grade/rspec", "target_fingerprints" => { "command_fingerprint" => "c", "environment_fingerprint" => "e" }, "source_snapshot" => { "source_sha" => sha } }, state: "succeeded")
       built = described_class.build(
         workflow: workflow, head_sha: sha, tree_sha: "t", base_sha: "b", base_ref: "main", grader_steps: [ step ],
         carried_forward: [ { "name" => "lint", "required" => true, "target_fingerprints" => { "command_fingerprint" => "c2", "environment_fingerprint" => "e2" } } ]

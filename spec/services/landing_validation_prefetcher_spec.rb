@@ -6,7 +6,7 @@ RSpec.describe LandingValidationPrefetcher do
   let(:repository) { Factories.repository(user: user, auto_merge_enabled: true) }
   let(:source_job) { approved_job(issue_number: 1, approved_at: 2.minutes.ago, state: "landing") }
   let(:candidate) { approved_job(issue_number: 2, approved_at: 1.minute.ago) }
-  let(:git) { instance_double(GitRunner) }
+  let(:git) { GitRunner.new }
   let(:source_path) { Pathname.new(Dir.mktmpdir("landing-validation-source")) }
   let(:workflow) do
     Workflows::AutoMerge.instantiate(job: source_job).tap do |wf|
@@ -24,10 +24,6 @@ RSpec.describe LandingValidationPrefetcher do
       state: state,
       approved_at: approved_at
     )
-  end
-
-  def pr(head_sha, base_ref)
-    double("pr", head: double(sha: head_sha), base: double(sha: "base-sha", ref: base_ref))
   end
 
   def active_work_unit_for(job, kind:, state: "running", workflow: nil)
@@ -77,11 +73,14 @@ RSpec.describe LandingValidationPrefetcher do
     candidate
     allow(WorkflowWorkspace).to receive(:path_for).and_call_original
     allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(source_path)
-    allow(GitRunner).to receive(:new).and_return(git)
+    allow(git).to receive(:run).and_call_original
     allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: source_path.to_s).and_return("source-head\n")
     allow(git).to receive(:run).with("rev-parse", "HEAD^{tree}", chdir: source_path.to_s).and_return("source-tree\n")
-    allow(GithubClient).to receive(:for).and_return(double("GithubClient", pull_request: pr("candidate-head", "main")))
-    allow(LandingValidationPrefetchSource).to receive(:publish!).and_return(double(id: 123))
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls/#{candidate.pr_number}").to_return(
+      body: { head: { sha: "candidate-head" }, base: { sha: "base-sha", ref: "main" } }.to_json,
+      headers: { "Content-Type" => "application/json" }
+    )
+    allow(LandingValidationPrefetchSource).to receive(:publish!).and_return(WorkflowSourceSnapshot.new(id: 123))
     allow(WorkUnits::Launcher).to receive(:start!)
   end
 
@@ -91,7 +90,7 @@ RSpec.describe LandingValidationPrefetcher do
 
   it "does not dispatch while the feature is disabled" do
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.not_to change { Workflow.where(trigger_kind: "landing_validation").count }
   end
 
@@ -100,7 +99,7 @@ RSpec.describe LandingValidationPrefetcher do
     source_unit = active_work_unit_for(source_job, kind: "auto_merge", workflow: workflow)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "landing_validation", job: candidate).count }.by(1)
 
     prefetch = Workflow.where(trigger_kind: "landing_validation", job: candidate).last
@@ -127,9 +126,8 @@ RSpec.describe LandingValidationPrefetcher do
     source_sha = run_git(source_path, "rev-parse", "HEAD").strip
     tree_sha = run_git(source_path, "rev-parse", "HEAD^{tree}").strip
     allow(LandingValidationPrefetchSource).to receive(:publish!).and_call_original
-    real_git = GitRunner.allocate.tap { |runner| runner.send(:initialize) }
 
-    child = described_class.new(workflow, git: real_git).call
+    child = described_class.after_landing_graders_passed(workflow: workflow)
     snapshot_id = child.artifact("prefetch_source_snapshot_id")
     allow(WorkflowWorkspace).to receive(:cleanup_for).with(workflow) do |source|
       FileUtils.rm_rf(source_path)
@@ -156,7 +154,7 @@ RSpec.describe LandingValidationPrefetcher do
     active_work_unit_for(candidate, kind: "landing_validation")
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.not_to change { Workflow.where(trigger_kind: "landing_validation", job: candidate).count }
 
     expect(WorkUnits::Launcher).not_to have_received(:start!)
@@ -171,7 +169,7 @@ RSpec.describe LandingValidationPrefetcher do
     second = approved_job(issue_number: 3, approved_at: 30.seconds.ago)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "landing_validation", job: candidate).count }.by(1)
       .and change { Workflow.where(trigger_kind: "merge_train_validation", job: second).count }.by(0)
 
@@ -193,7 +191,7 @@ RSpec.describe LandingValidationPrefetcher do
     source_unit = active_work_unit_for(source_job, kind: "merge_train", workflow: workflow)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "merge_train_validation", job: second).count }.by(1)
 
     prefetch = Workflow.where(trigger_kind: "merge_train_validation", job: second).last
@@ -226,7 +224,7 @@ RSpec.describe LandingValidationPrefetcher do
     active_work_unit_for(first, kind: "merge_train_validation")
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.not_to change { Workflow.where(trigger_kind: "merge_train_validation", job: second).count }
 
     expect(WorkUnits::Launcher).not_to have_received(:start!)
@@ -241,7 +239,7 @@ RSpec.describe LandingValidationPrefetcher do
     candidate.update!(approved_at: 30.seconds.ago)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "landing_validation", job: candidate).count }.by(1)
   end
 
@@ -258,7 +256,7 @@ RSpec.describe LandingValidationPrefetcher do
     source_unit = active_work_unit_for(source_job, kind: "job_bundle", workflow: workflow)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "merge_train_validation", job: second).count }.by(1)
 
     prefetch = Workflow.where(trigger_kind: "merge_train_validation", job: second).last
@@ -294,7 +292,7 @@ RSpec.describe LandingValidationPrefetcher do
     candidate.update!(approved_at: 30.seconds.ago)
 
     expect {
-      described_class.after_landing_graders_passed(workflow: workflow)
+      described_class.new(workflow, git: git).call
     }.to change { Workflow.where(trigger_kind: "landing_validation", job: candidate).count }.by(1)
   end
 end

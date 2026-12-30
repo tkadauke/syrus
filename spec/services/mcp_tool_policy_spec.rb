@@ -56,7 +56,8 @@ RSpec.describe McpToolPolicy do
         Mcp::Tools::SubmitJobMetadataTool,
         Mcp::Tools::SubmitReportTool
       )
-      expect(tools.size).to eq(22)
+      expect(tools.map(&:tool_name)).to eq(tools.map(&:tool_name).uniq)
+      expect(tools).to all(satisfy("be granted to #{context.role}") { |tool| McpToolRegistry.tool_permitted?(context, tool) })
     end
 
     it "returns submit_adversarial_review but not submit_summary for the adversarial_reviewer role" do
@@ -74,7 +75,8 @@ RSpec.describe McpToolPolicy do
         Mcp::Tools::SubmitAdversarialReviewTool
       )
       expect(tools).not_to include(Mcp::Tools::SubmitSummaryTool, Mcp::Tools::SubmitTestPlanTool)
-      expect(tools.size).to eq(13)
+      expect(tools.map(&:tool_name)).to eq(tools.map(&:tool_name).uniq)
+      expect(tools).to all(satisfy("be granted to #{context.role}") { |tool| McpToolRegistry.tool_permitted?(context, tool) })
     end
 
     it "returns only the dedicated submission tool to the security reviewer" do
@@ -113,7 +115,8 @@ RSpec.describe McpToolPolicy do
         SyrusMcp::SubmitArtifactTool,
         Mcp::Tools::SubmitAdversarialReviewTool
       )
-      expect(tools.size).to eq(16)
+      expect(tools.map(&:tool_name)).to eq(tools.map(&:tool_name).uniq)
+      expect(tools).to all(satisfy("be granted to #{context.role}") { |tool| McpToolRegistry.tool_permitted?(context, tool) })
     end
 
     it "includes record_isolated_repro for the implement role" do

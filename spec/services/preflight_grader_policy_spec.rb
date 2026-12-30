@@ -22,8 +22,8 @@ RSpec.describe PreflightGraderPolicy do
   end
 
   describe "database isolation" do
-    let(:step_a) { instance_double(Step, id: 11) }
-    let(:step_b) { instance_double(Step, id: 12) }
+    let(:step_a) { Step.new(id: 11) }
+    let(:step_b) { Step.new(id: 12) }
 
     it "gives concurrent graders disjoint namespaces and database paths" do
       env_a = described_class.database_env(described_class.database_namespace(step_a))
