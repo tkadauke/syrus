@@ -35,3 +35,33 @@ it("only queries advertised target types and removes backlinks when the provider
     fetch.mockRestore()
   }
 })
+
+it("batches execution rows by type and routes each result only to its own row", async () => {
+  const client = new QueryClient()
+  const page = { id: "related", label: "Records", backlinks_api_path: "/api/v1/app/related", backlink_types: ["workflow", "run"] }
+  client.setQueryData(["sidebar", "plugin_pages"], { pages: [page] })
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const type = new URL(String(input), window.location.origin).searchParams.get("target_type")
+    return jsonResponse({ targets: { 2: { links: [{ path: "/records/2", label: type + " record" }] } } })
+  })
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          {["workflow", "run"].map((type) => (
+            <div key={type}>
+              <PluginBacklinks type={type} id={1} />
+              <PluginBacklinks type={type} id={2} />
+            </div>
+          ))}
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("link", { name: "workflow record" })).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "run record" })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [url] of fetch.mock.calls) expect(String(url)).toContain("target_refs=1,2")
+  } finally {
+    fetch.mockRestore()
+  }
+})

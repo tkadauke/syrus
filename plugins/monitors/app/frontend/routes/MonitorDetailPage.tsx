@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
 import { reportHandledError } from "@app/lib/handledErrorReporting"
@@ -26,7 +26,15 @@ export function MonitorDetailPage({ monitorId }: { monitorId: number }) {
   const location = useLocation()
   const prefix = routePrefix(location.pathname)
   useMonitorRunEvents()
-  const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "monitor", monitorId], queryFn: () => fetchMonitor(monitorId), staleTime: 30_000 })
+  const failureId = /^#failure-([1-9]\d{0,17})$/.exec(location.hash)?.[1]
+  const query = useQuery({
+    queryKey: [...MONITORS_QUERY_KEY, "monitor", monitorId, failureId],
+    queryFn: () => fetchMonitor(monitorId, failureId),
+    staleTime: 30_000
+  })
+  useEffect(() => {
+    if (failureId && query.isSuccess) document.getElementById("failure-" + failureId)?.scrollIntoView?.({ block: "center" })
+  }, [failureId, monitorId, query.isSuccess])
   usePageTitle(query.data?.monitor.name ?? t("monitor_page_heading"))
 
   return (

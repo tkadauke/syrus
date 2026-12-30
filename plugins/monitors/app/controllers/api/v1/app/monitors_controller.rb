@@ -23,7 +23,7 @@ module Api
           end
 
           def show
-            render json: ::Monitors::MonitorDetail.new(monitor).call
+            render json: ::Monitors::MonitorDetail.new(monitor).call(failure_id: params[:failure_id])
           end
 
           def history

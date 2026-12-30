@@ -300,8 +300,8 @@ export function fetchInFlightRuns() {
   return getJson<InFlightPayload>(`${BASE}/in_flight`)
 }
 
-export function fetchMonitor(monitorId: number | string) {
-  return getJson<MonitorDetail>(`${BASE}/${monitorId}`)
+export function fetchMonitor(monitorId: number | string, failureId?: string) {
+  return getJson<MonitorDetail>(`${BASE}/${monitorId}${failureId ? "?failure_id=" + encodeURIComponent(failureId) : ""}`)
 }
 
 export function fetchMonitorHistory(monitorId: number | string, beforeId?: number | null) {

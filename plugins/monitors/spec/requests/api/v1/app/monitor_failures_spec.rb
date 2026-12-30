@@ -29,6 +29,18 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     expect(response.parsed_body.fetch("open").sole.fetch("id")).to eq(Monitors::Failure.sole.id)
   end
 
+  it "includes an explicitly linked historical failure only on its own monitor" do
+    2.times { failure.record_pass! }
+    Monitors::MonitorFailures::PAST_LIMIT.times { failure.dup.save! }
+    get "#{base}/#{monitor.id}"
+    expect(response.parsed_body.dig("failures", "past").pluck("id")).not_to include(failure.id)
+    get "#{base}/#{monitor.id}", params: { failure_id: failure.id }
+    expect(response.parsed_body.dig("failures", "past").pluck("id").count(failure.id)).to eq(1)
+    other = investigated_monitor(alert_policy: "alert_only")
+    get "#{base}/#{other.id}", params: { failure_id: failure.id }
+    expect(response.parsed_body.dig("failures", "past")).to be_empty
+  end
+
   it "connects multiple failures and projects only opted-in recovery without resolving the incident" do
     PluginRecord.find_or_create_by!(name: "incidents").update!(enabled: true, disableable: true)
     first = failure
@@ -48,7 +60,13 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     get "/api/v1/app/incident_backlinks", params: attrs
     expect(response.body).to include("Slow site")
     [ first, second ].each { |row| 2.times { row.record_pass! } }
-    get "#{incident}/work"
+    reads = []
+    capture = lambda do |event|
+      table = event.payload[:sql][/FROM ["`]?(monitors_incidents|monitors_monitors|monitors_targets)\b/i, 1]
+      reads << table if table
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get "#{incident}/work" }
+    expect(reads).to contain_exactly("monitors_incidents", "monitors_monitors", "monitors_targets")
     links = response.parsed_body.fetch("links").index_by { |row| row["target_ref"] }
     expect(links.keys).to contain_exactly(first.id.to_s, second.id.to_s)
     expect(links[first.id.to_s]["target"]).not_to have_key("recovered_at")
