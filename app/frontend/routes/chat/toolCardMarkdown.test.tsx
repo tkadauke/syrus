@@ -142,12 +142,13 @@ describe("MarkdownPreview", () => {
     const text = `See DOC-20 and https://example.test/path ${"long ".repeat(40)}`
     render(<MarkdownPreview linkifyUrls maxChars={60} onLinkClick={onLinkClick} text={text} />)
 
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("DOC-20")
-    fireEvent.click(within(screen.getByTestId("markdown-preview-content")).getByRole("link", { name: "https://example.test/path" }))
+    expect(screen.getByText(/DOC-20/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("link", { name: "https://example.test/path" }))
+    expect(onLinkClick).toHaveBeenCalledWith("https://example.test/path", expect.anything())
+    onLinkClick.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     const link = within(screen.getByRole("dialog")).getByRole("link", { name: "https://example.test/path" })
     fireEvent.click(link)
-    expect(onLinkClick).toHaveBeenCalledTimes(2)
     expect(onLinkClick).toHaveBeenCalledWith((link as HTMLAnchorElement).href, expect.anything())
   })
 
@@ -164,7 +165,7 @@ describe("MarkdownPreview", () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByTestId("markdown-preview-content")).toHaveTextContent("JOB-42")
+    expect(screen.getByText(/JOB-42/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "https://example.test/details" })).toHaveAttribute("href", "https://example.test/details")
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Copy Description to clipboard" })).toBeInTheDocument()
@@ -195,12 +196,15 @@ describe("MarkdownPreview", () => {
     const text = `See **RUN-99** for details. ${"More details. ".repeat(30)}`
     render(<MarkdownPreview maxChars={80} onLinkClick={onLinkClick} slugHrefOverrides={{ "RUN-99": "/admin/runs/99/transcript" }} text={text} />)
 
-    expect(screen.getByRole("link", { name: "RUN-99" })).toHaveAttribute("href", "/admin/runs/99/transcript")
-    fireEvent.click(screen.getByRole("link", { name: "RUN-99" }))
+    const previewLink = screen.getByRole("link", { name: "RUN-99" })
+    expect(previewLink).toHaveAttribute("href", "/admin/runs/99/transcript")
+    fireEvent.click(previewLink)
     expect(onLinkClick).toHaveBeenCalledWith("/admin/runs/99/transcript", expect.anything())
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
-    expect(screen.getAllByRole("link", { name: "RUN-99" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "RUN-99" })[1]).toHaveAttribute("href", "/admin/runs/99/transcript")
+    const fullLink = within(screen.getByRole("dialog")).getByRole("link", { name: "RUN-99" })
+    expect(fullLink).toHaveAttribute("href", "/admin/runs/99/transcript")
+    expect(previewLink).toBeInTheDocument()
+    expect(fullLink).not.toBe(previewLink)
   })
 
   it.each([
@@ -314,7 +318,7 @@ describe("TextPreview", () => {
   it("opens complete text when the inline text is a filtered subset", () => {
     render(<TextPreview modalLabel="Complete output" modalText={"first\nmatching\nlast"} text="matching" />)
 
-    expect(screen.getByTestId("text-preview-content")).toHaveTextContent("matching")
+    expect(screen.getByText("matching")).toBeInTheDocument()
     expect(screen.queryByText("first")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getByRole("dialog", { name: "Complete output" })).toHaveTextContent("first\nmatching\nlast", { normalizeWhitespace: false })
@@ -413,7 +417,7 @@ describe("TextPreview", () => {
   it("opens complete text when the inline text is a filtered subset", () => {
     render(<TextPreview modalText={"first\nmatching\nlast"} modalLabel="Complete output" text="matching" />)
 
-    expect(screen.getByTestId("text-preview-content")).toHaveTextContent("matching")
+    expect(screen.getByText("matching")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getByRole("dialog", { name: "Complete output" })).toHaveTextContent("first\nmatching\nlast", { normalizeWhitespace: false })
   })

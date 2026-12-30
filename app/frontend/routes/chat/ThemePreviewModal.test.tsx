@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { ThemePreviewModal } from "./ThemePreviewModal"
 
@@ -18,8 +18,8 @@ describe("ThemePreviewModal", () => {
 
     dispatchThemePreview({ chat_session_id: 8, theme_id: 42, path: "/design_system?theme_id=42" })
 
-    const dialog = await screen.findByRole("dialog")
-    const iframe = dialog.querySelector("iframe")
+    const dialog = await screen.findByRole("dialog", { name: "Theme preview" })
+    const iframe = within(dialog).getByTitle("Theme preview")
     expect(iframe).toHaveAttribute("src", "/design_system?theme_id=42")
   })
 
@@ -36,8 +36,8 @@ describe("ThemePreviewModal", () => {
 
     dispatchThemePreview({ chat_session_id: 8, theme_id: 42, path: "/design_system?theme_id=42" })
 
-    const dialog = await screen.findByRole("dialog")
-    const iframe = dialog.querySelector("iframe")
+    const dialog = await screen.findByRole("dialog", { name: "Theme preview" })
+    const iframe = within(dialog).getByTitle("Theme preview")
     expect(iframe).toHaveAttribute("src", "/app-shell/design_system?theme_id=42")
   })
 
@@ -45,7 +45,7 @@ describe("ThemePreviewModal", () => {
     render(<ThemePreviewModal chatId="8" prefix="" />)
 
     dispatchThemePreview({ chat_session_id: 8, theme_id: 42, path: "/design_system?theme_id=42" })
-    await screen.findByRole("dialog")
+    await screen.findByRole("dialog", { name: "Theme preview" })
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
 

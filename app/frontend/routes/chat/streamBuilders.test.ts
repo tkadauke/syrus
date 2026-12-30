@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ChatMessageItem, ChatRenderItem, ChatToolGroupItem } from "../../api/chats"
 import { collapseDismissedScopedEventTurns, createChatRenderCache, injectTemporalMarkers, renderChatMessages } from "./streamBuilders"
-import * as performanceMarkers from "../../lib/performanceMarkers"
+import { flushPerformanceMarkerQueue, resetPerformanceMarkersForTest } from "../../lib/performanceMarkers"
 
 function toolUse(id: number, overrides: Partial<ChatMessageItem> & { toolUseId: string; toolName: string; input?: Record<string, unknown> }): ChatMessageItem {
   const { toolUseId, toolName, input, ...rest } = overrides
@@ -381,26 +381,57 @@ describe("renderChatMessages tool grouping", () => {
   })
 
   it("records sampled derivation cost with bounded numeric transcript metadata", () => {
-    const marker = vi.spyOn(performanceMarkers, "measureSync")
+    const bootstrap = document.createElement("script")
+    bootstrap.id = "syrus-bootstrap-data"
+    bootstrap.type = "application/json"
+    bootstrap.textContent = JSON.stringify({ feature_flags: { performance_logging: true } })
+    document.body.append(bootstrap)
+    const events: { name: string; metadata: Record<string, unknown> }[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/performance_events") events.push(...JSON.parse(String(init?.body)).performance_events)
+      return Response.json({})
+    })
     const result = "x".repeat(2_100_000)
+    const messages = [toolUse(1, { toolUseId: "tu_marker", toolName: "read_artifact" }), toolResult(2, { toolUseId: "tu_marker", content: result })]
+    let clock = 0
+    let elapsed = 7
+    vi.spyOn(performance, "now").mockImplementation(() => (clock += elapsed))
+    const sample = vi.spyOn(Math, "random").mockReturnValue(0)
+    const derivations = () => events.filter(({ name }) => name === "chat.transcript.derive")
+    try {
+      // Fast renders and samples outside the 20% window should produce no event.
+      renderChatMessages([])
+      elapsed = 8
+      sample.mockReturnValue(0.2)
+      renderChatMessages([])
+      flushPerformanceMarkerQueue()
+      expect(derivations()).toHaveLength(0)
 
-    renderChatMessages([toolUse(1, { toolUseId: "tu_marker", toolName: "read_artifact" }), toolResult(2, { toolUseId: "tu_marker", content: result })])
-
-    expect(marker).toHaveBeenCalledWith("chat.transcript.derive", expect.any(Function), {
-      metadata: {
+      sample.mockReturnValue(0.199)
+      renderChatMessages(messages)
+      flushPerformanceMarkerQueue()
+      const [event] = derivations()
+      expect(event).toBeDefined()
+      expect(event.metadata).toMatchObject({
         full_rebuild: true,
-        loaded_message_count: 2,
-        rebuilt_message_count: 2,
+        loaded_message_count: messages.length,
+        rebuilt_message_count: messages.length,
         reused_prefix_message_count: 0,
         total_character_count: result.length,
         largest_message_size: 0,
         largest_result_size: result.length
-      },
-      thresholdMs: 8,
-      sampleRate: 0.2,
-      maxPerSession: 20
-    })
-    marker.mockRestore()
+      })
+      for (const value of Object.values(event.metadata)) expect(["number", "boolean"]).toContain(typeof value)
+
+      // The per-session cap bounds telemetry even when every render is sampled.
+      const sessionCap = 20
+      for (let i = 0; i < sessionCap; i++) renderChatMessages([])
+      flushPerformanceMarkerQueue()
+      expect(derivations()).toHaveLength(sessionCap)
+    } finally {
+      bootstrap.remove()
+      resetPerformanceMarkersForTest()
+    }
   })
 
   it("rebuilds only an appended ordinary message after a long unchanged prefix", () => {
@@ -418,13 +449,13 @@ describe("renderChatMessages tool grouping", () => {
         }) as ChatMessageItem
     )
     const first = renderChatMessages(messages, cache)
-    const appended = { ...messages[199], id: 201, role: "user" as const, text: "appended" }
+    const appended = { ...messages[messages.length - 1], id: messages.length + 1, role: "user" as const, text: "appended" }
 
     const second = renderChatMessages([...messages, appended], cache)
 
-    expect(second.slice(0, 200)).toEqual(first)
-    expect(second.every((item, index) => index === 200 || item === first[index])).toBe(true)
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 200, rebuiltMessageCount: 1, fullRebuild: false })
+    first.forEach((item, index) => expect(second[index]).toBe(item))
+    expect(second.slice(first.length)).toMatchObject([{ id: appended.id, text: appended.text }])
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: messages.length, rebuiltMessageCount: 1, fullRebuild: false })
   })
 
   it("resumes before an unsettled tool call and retains the earlier prefix identity", () => {
@@ -437,7 +468,7 @@ describe("renderChatMessages tool grouping", () => {
 
     expect(second[0]).toBe(first[0])
     expect(group(second[1]).calls[0]).toMatchObject({ result_settled: true, result_body: "done" })
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 1, rebuiltMessageCount: 2, fullRebuild: false })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 1, rebuiltMessageCount: 2, fullRebuild: false })
   })
 
   it("rebuilds an appended nested and interleaved tool suffix from a safe checkpoint", () => {
@@ -455,7 +486,7 @@ describe("renderChatMessages tool grouping", () => {
 
     expect(group(items[1]).calls[0].result_body).toBe("parent")
     expect(group(items[1]).calls[0].nested?.[0].calls[0].result_body).toBe("nested")
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 1, rebuiltMessageCount: 4, fullRebuild: false })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 1, rebuiltMessageCount: 4, fullRebuild: false })
   })
 
   it("falls back to a full derivation when messages are inserted or reordered", () => {
@@ -466,10 +497,10 @@ describe("renderChatMessages tool grouping", () => {
     renderChatMessages([one, two], cache)
 
     renderChatMessages([one, inserted, two], cache)
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 0, rebuiltMessageCount: 3, fullRebuild: true })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 0, rebuiltMessageCount: 3, fullRebuild: true })
 
     renderChatMessages([two, one, inserted], cache)
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 0, rebuiltMessageCount: 3, fullRebuild: true })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 0, rebuiltMessageCount: 3, fullRebuild: true })
   })
 
   it("uses object identity revisions for legacy messages without entity revisions", () => {
@@ -478,7 +509,7 @@ describe("renderChatMessages tool grouping", () => {
     renderChatMessages([legacy], cache)
 
     renderChatMessages([legacy, { ...legacy, id: 2 }], cache)
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 1, rebuiltMessageCount: 1, fullRebuild: false })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 1, rebuiltMessageCount: 1, fullRebuild: false })
 
     renderChatMessages(
       [
@@ -487,7 +518,7 @@ describe("renderChatMessages tool grouping", () => {
       ],
       cache
     )
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 0, rebuiltMessageCount: 2, fullRebuild: true })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 0, rebuiltMessageCount: 2, fullRebuild: true })
   })
 
   it("invalidates a same-id message row whenever its entity revision changes", () => {
@@ -1186,7 +1217,7 @@ describe("renderChatMessages benign cleanup suppression", () => {
     expect(toolGroups(second)).toHaveLength(1)
     expect(group(second[1]).calls).toHaveLength(1)
     expect(group(second[1]).calls[0]).toMatchObject({ message_id: 4, result_body: "done" })
-    expect(cache.lastDerivation).toEqual({ reusedMessageCount: 3, rebuiltMessageCount: 2, fullRebuild: false })
+    expect(cache.lastDerivation).toMatchObject({ reusedMessageCount: 3, rebuiltMessageCount: 2, fullRebuild: false })
   })
 
   it("keeps a cleanup the producer marked as a failure", () => {

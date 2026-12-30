@@ -71,7 +71,7 @@ describe("admin_overview tool card", () => {
           {
             provider: "codex",
             model: "gpt-6",
-            reason: "**Usage limit** until the provider window resets.",
+            reason: "**Provider quota reached** until the provider window resets.",
             retry_after: "2026-10-19T01:10:00Z",
             signature: "rate_limit:requests",
             failure_count: 5,
@@ -127,7 +127,8 @@ describe("admin_overview tool card", () => {
     }
     render(<>{adminOverviewToolCard.renderExpanded(context({ parsedResult }))}</>)
     expect(screen.getByText("codex")).toBeInTheDocument()
-    expect(screen.getAllByText("Usage limit")).toHaveLength(2)
+    expect(screen.getByText("Provider quota reached", { selector: "strong" })).toBeInTheDocument()
+    expect(screen.getByText("Usage limit")).toBeInTheDocument()
     expect(screen.getByText("2026-10-19T01:10:00Z")).toBeInTheDocument()
     expect(screen.getByText("rate_limit:requests")).toBeInTheDocument()
     fireEvent.click(screen.getByText("GitHub rate limits and blocked users"))
