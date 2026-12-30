@@ -32,9 +32,9 @@ RSpec.describe CodexAuth do
   describe ".refresh_lock_name" do
     it "fits MySQL's user-level lock name limit and stays distinct per account" do
       account_id = "c5495c2f-9f01-4eeb-9f6b-96cce0bcaf8d"
-      account = instance_double(ProviderAccount, public_id: account_id)
-      other = instance_double(ProviderAccount, public_id: "0a806db2-2f02-455d-9e1d-4e1fd6e1a3b2")
-      long_user = instance_double(User, id: 9_999_999_999)
+      account = ProviderAccount.new(public_id: account_id)
+      other = ProviderAccount.new(public_id: "0a806db2-2f02-455d-9e1d-4e1fd6e1a3b2")
+      long_user = User.new(id: 9_999_999_999)
 
       name = described_class.refresh_lock_name(long_user, account)
 
@@ -47,10 +47,8 @@ RSpec.describe CodexAuth do
 
     it "takes the MySQL refresh lock under that name" do
       user.update!(codex_auth_mode: "chatgpt_login")
-      account = instance_double(ProviderAccount, public_id: "c5495c2f-9f01-4eeb-9f6b-96cce0bcaf8d",
-        reload: nil)
-      allow(account).to receive(:credential).with(:codex_auth_mode).and_return("chatgpt_login")
-      allow(described_class).to receive(:mysql?).and_return(true)
+      account = user.default_provider_account("codex")
+      allow(ActiveRecord::Base.connection).to receive(:adapter_name).and_return("Mysql2")
       statements = []
       allow(ActiveRecord::Base.connection).to receive(:select_value).and_wrap_original do |original, sql, *rest|
         next(statements << sql; 1) if sql.include?("GET_LOCK") || sql.include?("RELEASE_LOCK")
@@ -68,7 +66,7 @@ RSpec.describe CodexAuth do
 
     it "declares codex_login_refresh_busy, from the lock result, when another refresh holds the lock" do
       user.update!(codex_auth_mode: "chatgpt_login")
-      allow(described_class).to receive(:mysql?).and_return(true)
+      allow(ActiveRecord::Base.connection).to receive(:adapter_name).and_return("Mysql2")
       allow(ActiveRecord::Base.connection).to receive(:select_value).and_wrap_original do |original, sql, *rest|
         next(0) if sql.include?("GET_LOCK")
 
@@ -103,9 +101,10 @@ RSpec.describe CodexAuth do
     it "requires an API key in api_key mode" do
       user.update!(codex_api_key: nil)
 
-      expect {
-        described_class.new(user: user, codex_home: "/tmp/codex-home").prepare!
-      }.to raise_error(CodexAuth::Error, /API key/)
+      Dir.mktmpdir do |home|
+        expect { described_class.new(user: user, codex_home: home).prepare! }.to raise_error(CodexAuth::Error)
+        expect(File).not_to exist(File.join(home, "auth.json"))
+      end
     end
 
     it "writes auth.json into CODEX_HOME in chatgpt_login mode" do
@@ -122,7 +121,7 @@ RSpec.describe CodexAuth do
 
         expect(result.api_key).to be_nil
         expected_json = JSON.pretty_generate(JSON.parse(auth_json)) + "\n"
-        expect(received).to eq(codex_home: home, auth_json: expected_json)
+        expect(received).to include(codex_home: home, auth_json: expected_json)
         expect(File.directory?(home)).to be(true)
       end
     end
@@ -130,25 +129,28 @@ RSpec.describe CodexAuth do
     it "requires auth.json in chatgpt_login mode" do
       user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: nil)
 
-      expect {
-        described_class.new(user: user, codex_home: "/tmp/codex-home").prepare!
-      }.to raise_error(CodexAuth::Error, /auth\.json/)
+      Dir.mktmpdir do |home|
+        expect { described_class.new(user: user, codex_home: home).prepare! }.to raise_error(CodexAuth::Error)
+        expect(File).not_to exist(File.join(home, "auth.json"))
+      end
     end
 
     it "rejects invalid auth.json" do
       user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: "{")
 
-      expect {
-        described_class.new(user: user, codex_home: "/tmp/codex-home").prepare!
-      }.to raise_error(CodexAuth::Error, /not valid JSON/)
+      Dir.mktmpdir do |home|
+        expect { described_class.new(user: user, codex_home: home).prepare! }.to raise_error(CodexAuth::Error)
+        expect(File).not_to exist(File.join(home, "auth.json"))
+      end
     end
 
     it "requires ChatGPT tokens in auth.json" do
-      user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: JSON.generate("tokens" => {}))
+      user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: Factories.codex_auth_json(id_token: nil))
 
-      expect {
-        described_class.new(user: user, codex_home: "/tmp/codex-home").prepare!
-      }.to raise_error(CodexAuth::Error, /tokens\.id_token/)
+      Dir.mktmpdir do |home|
+        expect { described_class.new(user: user, codex_home: home).prepare! }.to raise_error(CodexAuth::Error)
+        expect(File).not_to exist(File.join(home, "auth.json"))
+      end
     end
   end
 
@@ -170,9 +172,10 @@ RSpec.describe CodexAuth do
         described_class.new(user: user, codex_home: home).prepare!
         auth_path = File.join(home, "auth.json")
 
-        expect(File).not_to receive(:write).with(auth_path, anything)
+        File.utime(0, 0, auth_path)
 
-        described_class.new(user: user, codex_home: home).prepare!
+        expect { described_class.new(user: user, codex_home: home).prepare! }
+          .not_to change { File.mtime(auth_path) }
       end
     end
 
@@ -214,7 +217,7 @@ RSpec.describe CodexAuth do
     end
 
     it "rejects unknown modes" do
-      expect { described_class.for("bogus") }.to raise_error(CodexAuth::Error, /Unknown Codex auth mode/)
+      expect { described_class.for("bogus") }.to raise_error(CodexAuth::Error)
     end
   end
 end

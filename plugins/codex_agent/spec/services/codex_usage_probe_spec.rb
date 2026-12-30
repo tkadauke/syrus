@@ -45,7 +45,7 @@ RSpec.describe CodexUsageProbe do
 
     expect(result.status).to eq("exhausted")
     expect(user.reload.codex_usage_snapshot["rate_limit_reached_type"]).to eq("rate_limit_reached")
-    expect(ProviderAvailabilityEvidence.last).to have_attributes(
+    expect(ProviderAvailabilityEvidence.where(user: user, provider: "codex", source: "usage_probe").recent.first).to have_attributes(
       user: user,
       provider: "codex",
       status: "exhausted",
@@ -70,7 +70,7 @@ RSpec.describe CodexUsageProbe do
 
     expect(result.status).to eq("probe_inconclusive")
     expect(user.reload.codex_usage_snapshot).to include("http_status" => 429)
-    evidence = ProviderAvailabilityEvidence.last
+    evidence = ProviderAvailabilityEvidence.where(user: user, provider: "codex", source: "usage_probe").recent.first
     expect(evidence).to have_attributes(
       user: user,
       provider: "codex",
@@ -103,8 +103,7 @@ RSpec.describe CodexUsageProbe do
   it "keeps usage probes independent for two Codex accounts" do
     user = Factories.user(codex_auth_mode: "chatgpt_login", codex_auth_json: auth_json(account_id: "first"))
     first = user.default_provider_account("codex")
-    second = ProviderAccount.create!(
-      user: user,
+    second = user.provider_accounts.create!(
       provider_key: "codex",
       authentication_kind: "chatgpt_login",
       credential_payload: {

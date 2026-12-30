@@ -46,13 +46,6 @@ RSpec.describe AgentProviders::Codex do
   # Regression: Syrus pinned its own default Codex model, ChatGPT sign-in
   # retired it, and every Codex chat and Run failed until a deploy.
   describe ".default_model" do
-    around do |example|
-      original = ENV["SYRUS_CODEX_MODEL"]
-      example.run
-    ensure
-      ENV["SYRUS_CODEX_MODEL"] = original
-    end
-
     it "pins no model unless the operator configures one, so Codex runs the account's default" do
       ENV.delete("SYRUS_CODEX_MODEL")
       expect(described_class.default_model).to be_nil
@@ -66,60 +59,60 @@ RSpec.describe AgentProviders::Codex do
   end
 
   it "resolves its configured default model for immutable provenance" do
-    allow(CodexInvocation).to receive(:configured_model).and_return("gpt-configured")
+    ENV["SYRUS_CODEX_MODEL"] = "gpt-configured"
 
     expect(described_class.resolve_model(nil)).to eq("gpt-configured")
   end
 
   describe ".refresh_stale_usage!" do
+    let(:usage_url) { CodexUsageProbe::CHATGPT_USAGE_URL }
+    let(:user) { Factories.user(codex_auth_mode: "chatgpt_login", codex_auth_json: Factories.codex_auth_json) }
+
     it "refreshes when the user is on chatgpt_login and the probe is stale" do
-      user = Factories.user(codex_auth_mode: "chatgpt_login")
-      allow(CodexUsageProbe).to receive(:stale?).with(user, now: anything).and_return(true)
-      allow(CodexUsageProbe).to receive(:refresh_for)
+      user.update!(codex_usage_observed_at: 1.hour.ago)
+      stub_request(:get, usage_url).to_return(
+        body: { rate_limit: { primary_window: { used_percent: 25, limit_window_seconds: 18_000 } } }.to_json
+      )
 
       described_class.refresh_stale_usage!(user: user)
 
-      expect(CodexUsageProbe).to have_received(:refresh_for).with(user: user)
+      expect(user.reload.codex_usage_snapshot).to include("remaining_percent" => 75.0)
     end
 
     it "does not refresh when the probe is not stale" do
-      user = Factories.user(codex_auth_mode: "chatgpt_login")
-      allow(CodexUsageProbe).to receive(:stale?).and_return(false)
-      allow(CodexUsageProbe).to receive(:refresh_for)
+      user.update!(codex_usage_observed_at: Time.current)
 
-      described_class.refresh_stale_usage!(user: user)
-
-      expect(CodexUsageProbe).not_to have_received(:refresh_for)
+      expect { described_class.refresh_stale_usage!(user: user) }.not_to change { user.reload.codex_usage_observed_at }
+      expect(a_request(:get, usage_url)).not_to have_been_made
     end
 
     it "does not refresh when the user is on api_key auth" do
-      user = Factories.user(codex_auth_mode: "api_key")
-      allow(CodexUsageProbe).to receive(:refresh_for)
+      user.update!(codex_auth_mode: "api_key", codex_api_key: "sk-test")
 
-      described_class.refresh_stale_usage!(user: user)
-
-      expect(CodexUsageProbe).not_to have_received(:refresh_for)
+      expect { described_class.refresh_stale_usage!(user: user) }.not_to change { user.reload.codex_usage_observed_at }
+      expect(a_request(:get, usage_url)).not_to have_been_made
     end
   end
 
   let(:user) { Factories.user(codex_api_key: "sk-test") }
-  let(:job) { Factories.job(user: user) }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let(:step) { Step.create!(workflow: workflow, kind: "implement", position: 0) }
-  let(:run) { Run.create!(job: job, step: step, trigger_kind: "initial") }
-  let(:workspace) { instance_double(WorkflowWorkspace, path: "/tmp/worktree") }
+  let(:job) { Factories.job_with_run(user: user, agent_provider: "codex") }
+  let(:run) { job.runs.first }
+  let(:workflow) { run.workflow }
+  let(:workspace) { WorkflowWorkspace.new(workflow) }
 
   def adapter(parent_session_id: "codex-thread")
     described_class.new(run: run, workspace: workspace, parent_session_id: parent_session_id)
   end
 
   around do |ex|
+    old_model = ENV.delete("SYRUS_CODEX_MODEL")
     old_runner = RunJob.agent_runner
     old_data_root = ENV["SYRUS_DATA_ROOT"]
     data_root = Dir.mktmpdir("syrus-codex-provider")
     ENV["SYRUS_DATA_ROOT"] = data_root
     ex.run
   ensure
+    ENV["SYRUS_CODEX_MODEL"] = old_model
     RunJob.agent_runner = old_runner
     ENV["SYRUS_DATA_ROOT"] = old_data_root
     FileUtils.rm_rf(data_root) if data_root
@@ -131,18 +124,17 @@ RSpec.describe AgentProviders::Codex do
 
       expect {
         adapter.run(prompt: "do it", log_sink: ->(*, **) { })
-      }.to raise_error(AgentProviders::ConfigurationError, /Codex API key/)
+      }.to raise_error(CodexAuth::Error)
     end
 
     it "invokes CodexInvocation with sidecar config and captured resume transcript" do
-      source_run = Run.create!(job: job, step: step, trigger_kind: "initial",
-                               state: "failed",
-                               started_at: 1.minute.ago,
-                               finished_at: Time.current)
-      ProviderSession.create!(resumable: source_run,
-                            provider: "codex",
-                            session_id: "codex-thread",
-                            transcript_jsonl: "{\"type\":\"session_meta\"}\n")
+      source_run = Factories.run(
+        job: job, step: run.step, trigger_kind: "initial", state: "failed",
+        started_at: 1.minute.ago, finished_at: Time.current
+      )
+      source_run.create_provider_session!(
+        provider: "codex", session_id: "codex-thread", transcript_jsonl: "{\"type\":\"session_meta\"}\n"
+      )
       received = nil
       RunJob.agent_runner = ->(**kwargs) {
         received = kwargs
@@ -155,7 +147,7 @@ RSpec.describe AgentProviders::Codex do
 
       expect(result).to be_success
       expect(received).to include(
-        workspace_path: "/tmp/worktree",
+        workspace_path: workspace.path.to_s,
         prompt: "resume",
         api_key: "sk-test",
         codex_home: WorkflowWorkspace.agent_home_for(workflow, "codex").to_s,
@@ -199,9 +191,8 @@ RSpec.describe AgentProviders::Codex do
     end
 
     it "launches the sidecar for non-implement steps too" do
-      review_step = Step.create!(workflow: run.step.workflow, kind: "adversarial_review", position: 99)
-      review_run = review_step.runs.create!(job: job, trigger_kind: run.trigger_kind, agent_provider: "codex")
-      review_adapter = described_class.new(run: review_run, workspace: workspace, parent_session_id: nil)
+      review_run = Factories.job_with_run(user: user, agent_provider: "codex", step_attrs: { kind: "adversarial_review" }).runs.first
+      review_adapter = described_class.new(run: review_run, workspace: WorkflowWorkspace.new(review_run.workflow), parent_session_id: nil)
       received = nil
       RunJob.agent_runner = ->(**kwargs) {
         received = kwargs
@@ -223,17 +214,13 @@ RSpec.describe AgentProviders::Codex do
       user.update!(codex_auth_mode: "chatgpt_login",
                    codex_auth_json: Factories.codex_auth_json(access_token: "access-token"))
       received = nil
-      runner_lock_depth = nil
-      lock_depth = 0
-      allow(CodexAuth).to receive(:with_refresh_lock) do |user:, provider_account: nil, timeout: CodexAuth::DEFAULT_REFRESH_LOCK_TIMEOUT_SECONDS, &block|
-        lock_depth += 1
-        block.call
-      ensure
-        lock_depth -= 1
-      end
+      stub_request(:get, CodexUsageProbe::CHATGPT_USAGE_URL).to_return(status: 429)
       RunJob.agent_runner = ->(**kwargs) {
         received = kwargs
-        runner_lock_depth = lock_depth
+        # Re-entering a held local refresh mutex would deadlock.
+        CodexAuth.with_refresh_lock(user: user, provider_account: user.default_provider_account("codex"), timeout: 0) do
+          expect(JSON.parse(File.read(File.join(kwargs.fetch(:codex_home), "auth.json"))).dig("tokens", "access_token")).to eq("access-token")
+        end
         File.write(File.join(kwargs.fetch(:codex_home), "auth.json"),
                    Factories.codex_auth_json(access_token: "refreshed-token"))
         AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
@@ -245,7 +232,6 @@ RSpec.describe AgentProviders::Codex do
 
       expect(result).to be_success
       expect(received[:api_key]).to be_nil
-      expect(runner_lock_depth).to eq(0)
       auth_path = File.join(WorkflowWorkspace.agent_home_for(workflow, "codex"), "auth.json")
       expect(JSON.parse(File.read(auth_path))["tokens"]["access_token"]).to eq("refreshed-token")
       expect(user.reload.codex_auth_json).to include("refreshed-token")
@@ -370,23 +356,43 @@ RSpec.describe AgentProviders::Codex do
   end
 
   describe ".invoke_one_shot with a routed provider account" do
-    it "prepares auth from the routed account under its own refresh lock" do
-      routed = ProviderAccount.create!(
-        user: user, provider_key: "codex", authentication_kind: "api_key",
+    it "prepares auth from the routed account" do
+      routed = user.provider_accounts.create!(
+        provider_key: "codex", authentication_kind: "api_key",
         credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "sk-routed" }, position: 1
       )
-      expect(CodexAuth).to receive(:with_refresh_lock).with(user: user, provider_account: routed).and_call_original
-      expect(CodexInvocation).to receive(:new)
-        .with(anything, hash_including(api_key: "sk-routed")).and_return(double(:invocation, run: :ran))
+      runner = ->(api_key:, **) { api_key }
 
       Dir.mktmpdir do |dir|
-        allow(Syrus::Host::WorkflowWorkspace).to receive(:data_root).and_return(dir)
         result = described_class.invoke_one_shot(
-          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          workspace_path: dir, user: user, runner: runner, scope: "chat_title", prompt: "p",
           log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
         )
-        expect(result).to eq(:ran)
+        expect(result).to eq("sk-routed")
       end
+    end
+
+    it "blocks the one-shot runner when the routed account's refresh lock is busy" do
+      routed = user.provider_accounts.create!(
+        provider_key: "codex", authentication_kind: "chatgpt_login", position: 1,
+        credential_payload: { "codex_auth_mode" => "chatgpt_login", "codex_auth_json" => Factories.codex_auth_json }
+      )
+      # Simulate contention on this account only, including on SQLite.
+      connection = ActiveRecord::Base.connection
+      lock = connection.quote(CodexAuth.refresh_lock_name(user, routed))
+      allow(connection).to receive(:adapter_name).and_return("Mysql2")
+      allow(connection).to receive(:select_value).and_wrap_original do |original, sql, *args, **kwargs|
+        next 0 if sql.to_s.include?("GET_LOCK(#{lock},")
+
+        original.call(sql, *args, **kwargs)
+      end
+
+      expect {
+        described_class.invoke_one_shot(
+          workspace_path: Dir.tmpdir, user: user, runner: ->(**) { raise "ran without the refresh lock" },
+          scope: "chat_title", prompt: "p", log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+      }.to raise_error(CodexAuth::Error) { |error| expect(error.problem_code).to eq("codex_login_refresh_busy") }
     end
   end
 end

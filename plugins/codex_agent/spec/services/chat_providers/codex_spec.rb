@@ -4,7 +4,7 @@ require "tmpdir"
 RSpec.describe ChatProviders::Codex do
   let(:user) { Factories.user(codex_api_key: "sk-test", github_token: "ghp-test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:chat) { ChatSession.create!(repository: repository, user: user, chat_provider: "codex") }
+  let(:chat) { ChatSessions::Creator.new(repository: repository, user: user, provider: "codex", prompt: "Start").call.chat_session }
 
   def result_fixture(**overrides)
     attrs = {
@@ -52,13 +52,8 @@ RSpec.describe ChatProviders::Codex do
           { "type" => "text", "text" => "Previous answer." }
         ]
       )
-      codex_auth = instance_double(CodexAuth, prepare!: CodexAuth::Result.new(api_key: "sk-fake"), persist_updated_auth_json: nil)
-      provider_account = user.default_provider_account("codex")
-      allow(CodexAuth).to receive(:new)
-        .with(user: user, provider_account: provider_account, codex_home: ChatWorkspace.agent_home_for(chat, "codex"))
-        .and_return(codex_auth)
-      allow(CodexAuth).to receive(:with_refresh_lock).with(user: user, provider_account: provider_account).and_yield
-      allow(CodexUsageProbe).to receive(:refresh_for)
+      account = user.default_provider_account("codex")
+      account.update!(credential_payload: account.credential_payload.merge("codex_api_key" => "sk-account"))
       mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
       mcp_config.write({
         mcpServers: {
@@ -81,10 +76,7 @@ RSpec.describe ChatProviders::Codex do
       mcp_config.flush
 
       received = nil
-      timing_events = []
-      allow(Rails.logger).to receive(:info) do |message|
-        timing_events << message if message.include?("[codex startup]")
-      end
+      allow(Rails.logger).to receive(:info).and_call_original
       runner = ->(**kwargs) {
         received = kwargs
         result_fixture(session_id: "codex-thread-2", transcript_jsonl: "{\"type\":\"turn\"}\n")
@@ -107,7 +99,7 @@ RSpec.describe ChatProviders::Codex do
       expect(received).to include(
         workspace_path: "/tmp/chat-workspace",
         prompt: "What is the plan?",
-        api_key: "sk-fake",
+        api_key: "sk-account",
         log_sink: log_sink,
         codex_home: ChatWorkspace.agent_home_for(chat, "codex").to_s,
         resume_session_id: "codex-thread-1",
@@ -130,32 +122,46 @@ RSpec.describe ChatProviders::Codex do
           required: false
         )
       )
-      expect(timing_events.join("\n")).to include(
-        'stage="auth_refresh_lock"',
-        'stage="auth_prepare"',
-        'stage="auth_persist"'
-      )
-      expect(codex_auth).to have_received(:prepare!)
-      expect(codex_auth).to have_received(:persist_updated_auth_json)
-      expect(CodexUsageProbe).not_to have_received(:refresh_for)
+      %w[auth_refresh_lock auth_prepare auth_persist].each do |stage|
+        expect(Rails.logger).to have_received(:info).with(a_string_including("[codex startup]", %(stage="#{stage}"))).at_least(:once)
+      end
+      expect(user.reload.codex_usage_observed_at).to be_nil
+      expect(a_request(:get, CodexUsageProbe::CHATGPT_USAGE_URL)).not_to have_been_made
     ensure
       mcp_config&.close!
     end
 
+    it "persists a ChatGPT token refreshed by the chat runner" do
+      user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: Factories.codex_auth_json)
+      account = user.default_provider_account("codex")
+      stub_request(:get, CodexUsageProbe::CHATGPT_USAGE_URL).to_return(status: 429)
+      runner = ->(codex_home:, **) {
+        File.write(File.join(codex_home, "auth.json"), Factories.codex_auth_json(access_token: "chat-refresh"))
+        result_fixture
+      }
+
+      Tempfile.create("chat-mcp") do |config|
+        config.write({ mcpServers: {} }.to_json)
+        config.flush
+        described_class.new(chat: chat, runner: runner).invoke(
+          workspace_path: Dir.tmpdir, prompt: "Hello", log_sink: ->(*, **) { }, mcp_config: config.path,
+          resume_session_id: nil, stop_requested: -> { false }, process_started: ->(_) { }
+        )
+      end
+
+      expect(JSON.parse(account.reload.credential(:codex_auth_json)).dig("tokens", "access_token")).to eq("chat-refresh")
+    end
+
     it "bypasses the cached full transcript for compacted chats" do
-      allow(Feature).to receive(:chat_context_compaction_enabled?).and_return(true)
-      allow_any_instance_of(ChatContextCompactor).to receive(:enabled_for_chat?).and_return(true)
-      now = Time.current
-      ChatMessage.insert_all!(130.times.map do |i|
-        {
-          chat_session_id: chat.id,
-          role: "assistant",
-          content: [ { "type" => "text", "text" => "assistant event #{i}" } ],
-          created_at: now,
-          updated_at: now
-        }
-      end)
-      ChatContextCompactor.maybe_compact!(chat)
+      # Compaction is disabled for all chats. Enable only this chat's real compactor.
+      compactor = ChatContextCompactor.new(chat)
+      allow(compactor).to receive(:enabled_for_chat?).and_return(true)
+      allow(ChatContextCompactor).to receive(:new).and_call_original
+      allow(ChatContextCompactor).to receive(:new).with(chat).and_return(compactor)
+      130.times do |i|
+        chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "assistant event #{i}" } ])
+      end
+      checkpoint = ChatContextCompactor.maybe_compact!(chat)
       chat.create_provider_session!(
         provider: "codex",
         session_id: "codex-thread-1",
@@ -191,7 +197,8 @@ RSpec.describe ChatProviders::Codex do
         process_started: ->(_process) { }
       )
 
-      expect(received[:resume_transcript_jsonl]).to include("Prior durable chat context summary")
+      texts = received[:resume_transcript_jsonl].lines.filter_map { |line| JSON.parse(line).dig("item", "text") }
+      expect(texts).to include(a_string_including(checkpoint.summary))
       expect(received[:resume_transcript_jsonl]).to include("assistant event 129")
       expect(received[:resume_transcript_jsonl]).not_to include("full_uncompacted_session")
       expect(received[:resume_transcript_jsonl]).not_to include("assistant event 0")
