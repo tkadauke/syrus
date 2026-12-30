@@ -2,6 +2,9 @@ module Steps
   class ManualAgenticRun < Base
     include AgenticAuthor
 
+    recovers :break_glass_invalid_state, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     def call
       workspace.setup
       persist_prompt_if_needed

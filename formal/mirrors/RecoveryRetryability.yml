@@ -30,4 +30,4 @@ models:
   - path: app/models/problem/kind.rb
     owner: Kind
     constant: BUILT_IN_ENTRIES
-    sha: 59ccf5aa2c78f1bb
+    sha: e9c63660dfff2bd4
