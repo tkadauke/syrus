@@ -86,6 +86,17 @@ theorem partial_coverage_preserves_state (s : State) (a : Authority) (individual
     step s (reconciliation a individual false items) = s := by
   simp [reconciliation, step, approveCovered]
 
+/-- The batched scan can only narrow the work. Under lock, every live
+resource must still agree with its reviewed identity. -/
+def checkedReconciliation (a : Authority) (individual selected policyCovered sameResource : Bool)
+    (items : List Nat) : Event :=
+  reconciliation a individual (selected && policyCovered && sameResource) items
+
+theorem changed_resource_preserves_state (s : State) (a : Authority) (individual selected covered : Bool)
+    (items : List Nat) :
+    step s (checkedReconciliation a individual selected covered false items) = s := by
+  simp [checkedReconciliation, partial_coverage_preserves_state]
+
 def run : State → List Event → State
   | s, [] => s
   | s, event :: events => run (step s event) events
