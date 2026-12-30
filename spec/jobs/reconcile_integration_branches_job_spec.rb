@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe ReconcileIntegrationBranchesJob do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:client) { instance_double(GithubClient, list_open_pull_requests: [], branch_head_sha: "train-sha", delete_branch: true) }
+  include GithubBranchCleanup
 
-  before { allow(GithubClient).to receive(:for).and_return(client) }
+  before { stub_branch_cleanup(sha: "train-sha") }
 
   it "reconciles bounded terminal Epic and legacy job-bundle integration branches" do
     epic = Factories.epic(repository: repository, user: user)
@@ -32,7 +32,7 @@ RSpec.describe ReconcileIntegrationBranchesJob do
       MergeTrainMember.create!(merge_train: train, job: Factories.job_record(user: user, repository: repository, state: "closed"), position: 0)
       train
     end
-    allow(client).to receive(:delete_branch).and_return(false, true)
+    stub_request(:delete, branch_url(trains.first.integration_branch)).to_return(status: 422).then.to_return(status: 204)
 
     described_class.perform_now
     described_class.perform_now

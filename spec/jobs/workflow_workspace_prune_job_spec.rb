@@ -4,21 +4,27 @@ require "timeout"
 require "tmpdir"
 
 RSpec.describe WorkflowWorkspacePruneJob do
+  include GithubBranchCleanup
+
   let(:data_root) { Dir.mktmpdir("syrus-prune-data") }
 
-  before do
+  around do |example|
+    previous_root = ENV["SYRUS_DATA_ROOT"]
     ENV["SYRUS_DATA_ROOT"] = data_root
+    example.run
+  ensure
+    ENV["SYRUS_DATA_ROOT"] = previous_root
+    FileUtils.rm_rf(data_root)
+  end
+
+  before do
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
     # Stub filesystem cleanup so DB-sweep examples exercise query logic
     # without touching disk. WorkflowWorkspace.cleanup_for is tested
     # separately in the WorkflowWorkspace spec.
     allow(WorkflowWorkspace).to receive(:cleanup_for) do |wf|
       wf.update_columns(cleaned_up_at: Time.current)
     end
-  end
-
-  after do
-    ENV.delete("SYRUS_DATA_ROOT")
-    FileUtils.rm_rf(data_root)
   end
 
   def make_workflow(state:, finished_at: nil, cleaned_up_at: nil, trigger_kind: "initial")
@@ -50,8 +56,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "succeeded",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago
     )
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(old)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { old.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep cleans cancelled workflows past RETAIN_AFTER_SUCCESS_OR_CANCEL" do
@@ -59,14 +64,12 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "cancelled",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago
     )
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(old)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { old.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep leaves succeeded workflows inside the short retention window alone" do
     recent = make_workflow(state: "succeeded", finished_at: 1.minute.ago)
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(recent)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { recent.reload.cleaned_up_at }
   end
 
   # ---- db_sweep: failed uses long retention -----------------------
@@ -76,14 +79,12 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_FAILURE + 1.day).ago
     )
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(old)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { old.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep does not clean failed workflows inside RETAIN_AFTER_FAILURE (retry window)" do
     recent = make_workflow(state: "failed", finished_at: 1.hour.ago)
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(recent)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { recent.reload.cleaned_up_at }
   end
 
   it "db_sweep does not clean failed workflows that finished after succeeded short-window but before failure long-window" do
@@ -91,8 +92,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago
     )
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(mid)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { mid.reload.cleaned_up_at }
   end
 
   it "db_sweep skips already-cleaned-up workflows" do
@@ -101,14 +101,12 @@ RSpec.describe WorkflowWorkspacePruneJob do
       finished_at: (described_class::RETAIN_AFTER_FAILURE + 1.day).ago,
       cleaned_up_at: 1.day.ago
     )
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(already)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { already.reload.cleaned_up_at }
   end
 
   it "db_sweep skips active workflows even if they're old" do
     active = make_workflow(state: "running", finished_at: nil)
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(active)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { active.reload.cleaned_up_at }
   end
 
   it "db_sweep purges prepared source snapshot archives past their TTL" do
@@ -173,8 +171,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
       workflow: workflow
     )
 
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(workflow)
-
     described_class.perform_now
 
     expect(workflow.reload.cleaned_up_at).to be_nil
@@ -190,11 +186,10 @@ RSpec.describe WorkflowWorkspacePruneJob do
     older_wf.update_columns(state: "failed", finished_at: 5.minutes.ago)
     newer_wf.update_columns(state: "failed", finished_at: 1.minute.ago)
 
-    # older_wf is non-latest (newer_wf has higher finished_at); must be swept immediately.
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(older_wf)
-    # newer_wf is latest, job is not closed, within 7-day window — must NOT be swept.
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(newer_wf)
     described_class.perform_now
+
+    expect(older_wf.reload.cleaned_up_at).to be_present
+    expect(newer_wf.reload.cleaned_up_at).to be_nil
   end
 
   it "db_sweep cleans the latest failed workflow when the job is closed, past the short window" do
@@ -203,8 +198,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago)
     job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
 
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(wf)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { wf.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep leaves the latest failed workflow alone when the job is closed but within the short window" do
@@ -213,8 +207,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
     wf.update_columns(state: "failed", finished_at: 30.minutes.ago)
     job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
 
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(wf)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { wf.reload.cleaned_up_at }
   end
 
   it "db_sweep leaves the latest failed workflow when the job is open, within the 7-day window" do
@@ -223,8 +216,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago)
     # job is in "running" (open) state — the operator may still retry
 
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(wf)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { wf.reload.cleaned_up_at }
   end
 
   # ---- db_sweep: failed infrastructure uses short retention -------
@@ -234,14 +226,12 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago
     )
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(old)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { old.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep leaves a failed infrastructure workflow inside RETAIN_AFTER_SUCCESS_OR_CANCEL alone" do
     recent = make_infra_workflow(state: "failed", finished_at: 1.minute.ago)
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(recent)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { recent.reload.cleaned_up_at }
   end
 
   it "db_sweep does NOT hold a failed infrastructure workflow for RETAIN_AFTER_FAILURE (no retry)" do
@@ -251,8 +241,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago
     )
-    expect(WorkflowWorkspace).to receive(:cleanup_for).with(mid)
-    described_class.perform_now
+    expect { described_class.perform_now }.to change { mid.reload.cleaned_up_at }.from(nil).to(be_present)
   end
 
   it "db_sweep still holds a failed non-infrastructure workflow inside RETAIN_AFTER_FAILURE" do
@@ -260,8 +249,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago
     )
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(mid)
-    described_class.perform_now
+    expect { described_class.perform_now }.not_to change { mid.reload.cleaned_up_at }
   end
 
   # ---- filesystem_sweep -------------------------------------------
@@ -342,18 +330,22 @@ RSpec.describe WorkflowWorkspacePruneJob do
     FileUtils.mkdir_p(older_path.to_s)
     older_path.join("Gemfile").write("source 'https://rubygems.org'\n")
 
+    # Hold the subprocess in its checkout until the first sweep has finished.
+    gate = Pathname.new(data_root).join("release")
+    File.mkfifo(gate)
+    release = File.open(gate, "r+")
     ready = Queue.new
     runner_thread = Thread.new do
       ProcessRunner.new(
         env: {},
-        command: [ RbConfig.ruby, "-e", "STDOUT.sync = true; puts 'ready'; sleep 0.5" ],
+        command: [ RbConfig.ruby, "-e", "STDOUT.sync = true; puts 'ready'; File.open(ARGV.fetch(0)) { |io| io.read(1) }", gate.to_s ],
         mounts: ProcessRunner.mounts(older_path),
         network: "grader",
-        timeout: 5,
+        timeout: 120,
         on_output_line: ->(line) { ready << line if line.include?("ready") }
       ).run
     end
-    Timeout.timeout(3) { ready.pop }
+    Timeout.timeout(60, Timeout::Error, "workspace subprocess never reported ready") { ready.pop }
 
     described_class.perform_now("filesystem")
 
@@ -361,13 +353,16 @@ RSpec.describe WorkflowWorkspacePruneJob do
     expect(older_path.join("Gemfile")).to exist
     expect(older_wf.reload.cleaned_up_at).to be_nil
 
-    runner_thread.join
+    release.syswrite("1")
+    runner_thread.value
     described_class.perform_now("filesystem")
 
     expect(older_path).not_to exist
     expect(older_wf.reload.cleaned_up_at).to be_present
   ensure
+    release&.syswrite("1") if runner_thread&.alive?
     runner_thread&.join
+    release&.close
   end
 
   it "filesystem_sweep removes the latest failed workflow dir when the job is closed, past the short window" do
@@ -512,9 +507,13 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "is a no-op when nothing is prunable" do
-    make_workflow(state: "failed", finished_at: 1.hour.ago)
-    expect(WorkflowWorkspace).not_to receive(:cleanup_for)
+    recent = make_workflow(state: "failed", finished_at: 1.hour.ago)
+    path = WorkflowWorkspace.path_for(recent)
+    FileUtils.mkdir_p(path)
     described_class.perform_now
+
+    expect(path).to exist
+    expect(recent.reload.cleaned_up_at).to be_nil
   end
 
   # ---- db_sweep: branch deletion on failed workflow cleanup --------
@@ -546,14 +545,11 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep deletes the branch and stamps branch_deleted_at when a failed workflow is past retention and the job is closed with a branch" do
     job, _wf = make_failed_workflow_with_branch
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return("owned-sha")
-    allow_any_instance_of(GithubClient).to receive(:list_open_pull_requests).and_return([])
-    delete_stub = stub_request(:delete, "https://api.github.com/repos/acme/widgets/git/refs/heads/syrus/test-branch")
-      .to_return(status: 204, body: "")
+    stub_branch_cleanup(sha: "owned-sha")
 
     described_class.perform_now
 
-    expect(delete_stub).to have_been_requested
+    expect(a_request(:delete, branch_url(job.branch_name))).to have_been_made
     expect(job.reload.branch_deleted_at).to be_present
   end
 
@@ -577,42 +573,35 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep does not delete the branch when the job is not closed" do
     job, _wf = make_failed_workflow_with_branch(job_state: "running")
-    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:delete_branch).and_return(true)
+    stub_branch_cleanup(sha: "owned-sha")
 
     described_class.perform_now
 
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, branch_refs)).not_to have_been_made
   end
 
   it "db_sweep does not delete the branch when branch_deleted_at is already set" do
     job, _wf = make_failed_workflow_with_branch(branch_deleted_at: 1.hour.ago)
-    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:delete_branch).and_return(true)
+    stub_branch_cleanup(sha: "owned-sha")
 
     described_class.perform_now
 
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, branch_refs)).not_to have_been_made
   end
 
   it "db_sweep does not delete the branch when branch_name is blank" do
     job, _wf = make_failed_workflow_with_branch(branch_name: nil)
-    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:delete_branch).and_return(true)
+    stub_branch_cleanup(sha: "owned-sha")
 
     described_class.perform_now
 
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, branch_refs)).not_to have_been_made
   end
 
   it "db_sweep logs a warning and continues when delete_branch raises" do
     job, _wf = make_failed_workflow_with_branch
-    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:delete_branch).and_raise(StandardError, "network failure")
+    stub_branch_cleanup(sha: "owned-sha")
+    stub_request(:delete, branch_url(job.branch_name)).to_raise(StandardError.new("network failure"))
     allow(Rails.logger).to receive(:warn)
 
     expect { described_class.perform_now }.not_to raise_error
@@ -635,12 +624,29 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "reclaims idle coding checkouts and enforces the coding byte budget" do
     allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-    expect(ChatWorkspace).to receive(:reclaim_idle_coding_checkouts!)
-      .with(older_than: ChatWorkspace::RECLAIM_IDLE_CODING_AFTER).and_return(0)
-    expect(ChatWorkspace).to receive(:reclaim_coding_over_budget!)
-      .with(budget_bytes: AppSetting.chat_coding_workspace_budget_bytes).and_return(0)
+    repository = Factories.repository
+    paths = [ ChatWorkspace::RECLAIM_IDLE_CODING_AFTER + 1.minute, 2.hours, 1.hour ].map do |age|
+      chat = ChatSession.create!(user: repository.user, repository: repository)
+      chat.update_columns(coding_checkout_branch: "feature", workspace_path: ChatWorkspace.path_for(chat).to_s, last_message_at: age.ago)
+      ChatWorkspace.repo_path_for(chat, repository).tap { |path| FileUtils.mkdir_p(path.join(".git")) }
+    end
+    idle, older, newest = paths
+    # Model the disk and remote backup boundaries without pushing a real branch.
+    allow(ChatWorkspace).to receive(:du_bytes).and_return(10.megabytes)
+    allow_any_instance_of(ChatWorkspace).to receive(:backup_coding_checkout!).and_return("feature")
+    AppSetting.current.update!(chat_coding_workspace_budget_mb: 40)
 
     described_class.perform_now
+
+    expect(idle).not_to exist
+    expect(older).to exist
+    expect(newest).to exist
+
+    AppSetting.current.update!(chat_coding_workspace_budget_mb: 15)
+    described_class.perform_now
+
+    expect(older).not_to exist
+    expect(newest).to exist
   end
 
   it "instruments the chat workspace sweep as a performance phase with item counts" do
@@ -720,20 +726,25 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
     it "sweeps the local disk directly when no worker pods are tracked" do
       clear_enqueued_jobs
-      handler = described_class.new
-      expect(handler).to receive(:filesystem_sweep)
+      orphan = Pathname.new(data_root).join("workflows", "99999999")
+      FileUtils.mkdir_p(orphan)
 
-      handler.perform
+      described_class.perform_now
+
+      expect(orphan).not_to exist
 
       expect(enqueued_jobs.select { |j| j["job_class"] == "WorkflowWorkspacePruneJob" }).to be_empty
     end
 
     it "runs only the local filesystem sweep in the per-worker (filesystem) leg" do
-      handler = described_class.new
-      expect(handler).to receive(:filesystem_sweep)
-      expect(handler).not_to receive(:db_sweep)
+      orphan = Pathname.new(data_root).join("workflows", "99999999")
+      FileUtils.mkdir_p(orphan)
+      expired = make_workflow(state: "failed", finished_at: (described_class::RETAIN_AFTER_FAILURE + 1.day).ago)
 
-      handler.perform("filesystem")
+      described_class.perform_now("filesystem")
+
+      expect(orphan).not_to exist
+      expect(expired.reload.cleaned_up_at).to be_nil
     end
   end
 end

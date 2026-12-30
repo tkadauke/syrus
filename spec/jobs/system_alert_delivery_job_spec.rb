@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe SystemAlertDeliveryJob, type: :job do
   it "delivers alerts from the background alert pipeline" do
-    alerts = [ instance_double(SystemAlerts::Alert) ]
+    alerts = [ SystemAlerts::Alert.new(id: "storage", severity: "warning", title: "Storage", message: "Full", action_steps: []) ]
     allow(SystemAlertDelivery).to receive(:configured?).and_return(true)
     allow(SystemAlerts).to receive(:outbound_alerts).and_return(alerts)
     allow(SystemAlertDelivery).to receive(:deliver)

@@ -6,6 +6,8 @@ RSpec.describe SwitchChatProviderJob do
   let(:user) { Factories.user(claude_oauth_token: "oat-test", agent_provider: "claude") }
   let(:chat) { ChatSession.create!(user: user) }
 
+  before { allow(ChatWorkspace).to receive(:path_for).and_call_original }
+
   it "enqueues on the chat queue" do
     expect {
       described_class.perform_later(chat.id, "codex")
@@ -58,7 +60,6 @@ RSpec.describe SwitchChatProviderJob do
     after { FileUtils.rm_rf(tmpdir) }
 
     it "updates chat_provider and creates a provider_session for codex" do
-      allow(ChatSessionRehydrator::Codex).to receive(:new).and_call_original
       broadcast_payloads = []
       allow(AppEvents).to receive(:broadcast) { |**kwargs| broadcast_payloads << kwargs[:payload] }
 
