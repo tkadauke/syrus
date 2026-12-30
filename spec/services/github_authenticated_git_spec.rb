@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe GithubAuthenticatedGit do
   let(:user) { Factories.user(github_token: "ghp_pat") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:git) { instance_double(GitRunner) }
+  let(:git) { GitRunner.new }
   let(:installation) do
     Factories.installation(
       user: user,
@@ -45,13 +45,17 @@ RSpec.describe GithubAuthenticatedGit do
       kind: :auth_denied
     )
     stub_installation_token(token: "ghs_fresh")
-    allow(git).to receive(:run).with("fetch", expired_url, "refs/heads/main").and_raise(auth_error)
-    allow(git).to receive(:run).with("fetch", fresh_url, "refs/heads/main").and_return("ok")
+    attempts = []
 
     result = described_class.run(repository: repository, user: user, git: git, operation_type: "git_fetch") do |url|
-      git.run("fetch", url, "refs/heads/main")
+      attempts << url
+      raise auth_error if url == expired_url
+
+      expect(url).to eq(fresh_url)
+      "ok"
     end
 
+    expect(attempts).to eq([ expired_url, fresh_url ])
     expect(result).to eq("ok")
     expect(installation.reload.cached_token).to eq("ghs_fresh")
     expect(GithubAuthFallbackDiagnostic.count).to eq(0)
@@ -66,14 +70,18 @@ RSpec.describe GithubAuthenticatedGit do
     expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed", kind: :auth_denied)
     fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.", kind: :auth_denied)
     stub_installation_token(token: "ghs_fresh")
-    allow(git).to receive(:run).with("push", expired_url).and_raise(expired_error)
-    allow(git).to receive(:run).with("push", fresh_url).and_raise(fresh_error)
-    allow(git).to receive(:run).with("push", pat_url).and_return("pushed")
+    attempts = []
 
     result = described_class.run(repository: repository, user: user, git: git, operation_type: "git_push") do |url|
-      git.run("push", url)
+      attempts << url
+      raise expired_error if url == expired_url
+      raise fresh_error if url == fresh_url
+
+      expect(url).to eq(pat_url)
+      "pushed"
     end
 
+    expect(attempts).to eq([ expired_url, fresh_url, pat_url ])
     expect(result).to eq("pushed")
     diagnostic = GithubAuthFallbackDiagnostic.last
     expect(diagnostic).to have_attributes(
@@ -100,14 +108,18 @@ RSpec.describe GithubAuthenticatedGit do
     expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed", kind: :auth_denied)
     fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.", kind: :auth_denied)
     stub_installation_token(token: "ghs_fresh")
-    allow(git).to receive(:run).with("push", expired_url).and_raise(expired_error)
-    allow(git).to receive(:run).with("push", fresh_url).and_raise(fresh_error)
+    attempts = []
 
     expect {
       described_class.run(repository: repository, user: user, git: git, operation_type: "git_push") do |url|
-        git.run("push", url)
+        attempts << url
+        raise expired_error if url == expired_url
+
+        expect(url).to eq(fresh_url)
+        raise fresh_error
       end
-    }.to raise_error(ArgumentError, /github_token/)
+    }.to raise_error(GithubCredentialsUnavailable)
+    expect(attempts).to eq([ expired_url, fresh_url ])
 
     expect(run.job.reload.credential_mode).to eq("app")
   ensure
@@ -123,11 +135,11 @@ RSpec.describe GithubAuthenticatedGit do
       [ "push", expired_url ], 1,
       "remote: Authentication failed for deploy hook\nremote: Repository not found in manifest"
     )
-    allow(git).to receive(:run).with("push", expired_url).and_raise(hook_error)
 
     expect {
       described_class.run(repository: repository, user: user, git: git, operation_type: "git_push") do |url|
-        git.run("push", url)
+        expect(url).to eq(expired_url)
+        raise hook_error
       end
     }.to raise_error(hook_error)
 

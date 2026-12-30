@@ -67,18 +67,22 @@ RSpec.describe GraderChatReporter do
       expect(queued.content["text"]).to include("complete_implement_step")
     end
 
-    it "calls deliver_one_if_idle! to fire the agent turn when idle" do
-      expect(ChatQueuedMessagePromoter).to receive(:deliver_one_if_idle!).with(chat)
-      described_class.report_failure(workflow: workflow, chat: chat)
+    it "delivers the report and schedules a turn when idle" do
+      expect {
+        described_class.report_failure(workflow: workflow, chat: chat)
+      }.to have_enqueued_job(ChatTurnJob).with(chat.id, anything)
+
+      expect(chat.reload).to be_turn_in_flight
+      expect(chat.chat_queued_messages.last.delivered_at).to be_present
     end
 
     it "can post a passive handoff failure report without queueing a chat agent turn" do
-      expect(ChatQueuedMessagePromoter).not_to receive(:deliver_one_if_idle!)
-
       expect {
         described_class.report_failure(workflow: workflow, chat: chat, enqueue_agent_turn: false)
       }.to change { chat.messages.where(role: "system").count }.by(1)
         .and change { chat.chat_queued_messages.count }.by(0)
+      expect(chat.reload).not_to be_turn_in_flight
+      expect(ChatTurnJob).not_to have_been_enqueued
 
       text = chat.messages.where(role: "system").last.content["text"]
       expect(text).to include("no chat-agent action is required")
@@ -107,12 +111,12 @@ RSpec.describe GraderChatReporter do
     end
 
     it "includes the PR URL when available" do
-      allow(App::Presentation).to receive(:job_pr_url).with(job).and_return("https://github.com/owner/repo/pull/42")
+      job.update!(pr_number: 42)
 
       described_class.report_success(workflow: workflow, chat: chat)
 
       text = chat.messages.where(role: "system").last.content["text"]
-      expect(text).to include("https://github.com/owner/repo/pull/42")
+      expect(text).to include("https://github.com/#{repository.slug}/pull/42")
     end
 
     it "does not create a queued agent turn on success" do

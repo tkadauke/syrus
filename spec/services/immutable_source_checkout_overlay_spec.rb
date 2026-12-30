@@ -66,18 +66,24 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
   describe ".probe_capability" do
     before do
+      allow(RbConfig::CONFIG).to receive(:fetch).and_call_original
       allow(RbConfig::CONFIG).to receive(:fetch).with("host_os").and_return("linux-gnu")
       allow(File).to receive(:read).and_call_original
       allow(File).to receive(:read).with("/proc/filesystems").and_return("nodev\toverlay\n")
-      # Deterministic host facts; individual examples override what they test.
-      allow(described_class).to receive_messages(
-        read_integer: nil, executable_on_path?: true, cap_sys_admin?: nil
-      )
+      allow(File).to receive(:read).with(%r{\A/proc/sys/}).and_raise(Errno::ENOENT)
+      allow(File).to receive(:readlines).and_call_original
+      allow(File).to receive(:readlines).with("/proc/self/status").and_return([])
+      %w[mount unshare].each do |name|
+        path = @root.join(name)
+        path.write("#!/bin/sh\n")
+        path.chmod(0o755)
+      end
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("PATH", any_args).and_return(@root.to_s)
     end
 
     it "reports a direct mount when the worker holds the capability" do
       allow(described_class).to receive(:capture).and_return(capture(success: true))
-      allow(described_class).to receive(:unmount)
 
       capability = described_class.probe_capability
 
@@ -109,7 +115,6 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
         expect(workdir).to be_directory
         capture(success: true)
       end
-      allow(described_class).to receive(:unmount)
 
       capability = described_class.probe_capability
 
@@ -165,7 +170,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       end
 
       it "names disabled user namespaces" do
-        allow(described_class).to receive(:read_integer).with("/proc/sys/user/max_user_namespaces").and_return(0)
+        allow(File).to receive(:read).with("/proc/sys/user/max_user_namespaces").and_return("0")
 
         reason = described_class.probe_capability.reason
 
@@ -174,14 +179,14 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       end
 
       it "names kernel.unprivileged_userns_clone" do
-        allow(described_class).to receive(:read_integer).with("/proc/sys/user/max_user_namespaces").and_return(1000)
-        allow(described_class).to receive(:read_integer).with("/proc/sys/kernel/unprivileged_userns_clone").and_return(0)
+        allow(File).to receive(:read).with("/proc/sys/user/max_user_namespaces").and_return("1000")
+        allow(File).to receive(:read).with("/proc/sys/kernel/unprivileged_userns_clone").and_return("0")
 
         expect(described_class.probe_capability.reason).to include("kernel.unprivileged_userns_clone=0")
       end
 
       it "names a missing unshare binary" do
-        allow(described_class).to receive(:executable_on_path?).with("unshare").and_return(false)
+        @root.join("unshare").delete
 
         capability = described_class.probe_capability
 
@@ -190,14 +195,13 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       end
 
       it "names a missing mount binary" do
-        allow(described_class).to receive(:executable_on_path?).with("unshare").and_return(true)
-        allow(described_class).to receive(:executable_on_path?).with("mount").and_return(false)
+        @root.join("mount").delete
 
         expect(described_class.probe_capability.reason).to include("mount binary missing")
       end
 
       it "records environment facts" do
-        allow(described_class).to receive(:cap_sys_admin?).and_return(false)
+        allow(File).to receive(:readlines).with("/proc/self/status").and_return([ "CapEff:\t0000000000000000\n" ])
 
         diagnostics = described_class.probe_capability.diagnostics
 
@@ -227,6 +231,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
   describe ".cap_sys_admin?" do
     it "reads bit 21 of CapEff" do
+      allow(File).to receive(:readlines).and_call_original
       allow(File).to receive(:readlines).with("/proc/self/status").and_return([ "CapEff:\t0000000000200000\n" ])
       expect(described_class.cap_sys_admin?).to be(true)
       allow(File).to receive(:readlines).with("/proc/self/status").and_return([ "CapEff:\t0000000000000000\n" ])
@@ -236,6 +241,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
   describe ".filesystem_type" do
     it "uses the longest matching mountpoint" do
+      allow(File).to receive(:readlines).and_call_original
       allow(File).to receive(:readlines).with("/proc/self/mountinfo", chomp: true).and_return([
         "1 0 0:1 / / rw - ext4 /dev/sda rw",
         "2 1 0:2 / /data rw - overlay overlay rw"
@@ -447,6 +453,11 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       expect(mount.join("coverage", "latest").readlink.to_s).to eq("lcov.info")
     end
 
+    def capture_request(runner)
+      allow(ProcessRunner.backend).to receive(:run) { |request| request }
+      runner.run
+    end
+
     it "exports after a ProcessRunner command finishes" do
       checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "8")
       result = described_class.mount(lower_path: lower, mount_path: checkout)
@@ -454,10 +465,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       runner = ProcessRunner.new(
         env: {}, command: [ "true" ], mounts: ProcessRunner.mounts(checkout), network: "grader", timeout: 5
       )
-      backend = instance_double("Backend", run: nil)
-      runner.instance_variable_set(:@backend, backend)
-
-      runner.run
+      capture_request(runner)
 
       expect(checkout.join("out.xml").read).to eq("<x/>")
     end
@@ -470,7 +478,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
         env: {}, command: [ "echo", "hi" ], mounts: ProcessRunner.mounts(checkout.join("sub")),
         network: "grader", timeout: 5
       )
-      request = runner.send(:execution_request)
+      request = capture_request(runner)
 
       expect(request.command.first(2)).to eq(%w[unshare --user])
       expect(request.command.last(2)).to eq(%w[echo hi])
@@ -478,9 +486,10 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
     end
 
     it "leaves commands outside a namespace checkout alone" do
-      request = ProcessRunner.new(
+      runner = ProcessRunner.new(
         env: {}, command: [ "echo", "hi" ], mounts: ProcessRunner.mounts(@root), network: "grader", timeout: 5
-      ).send(:execution_request)
+      )
+      request = capture_request(runner)
 
       expect(request.command).to eq(%w[echo hi])
       expect(request.chdir).to eq(@root.to_s)

@@ -137,17 +137,15 @@ RSpec.describe EpicDependencyGraphRenderer do
 
     result = described_class.new(epic).render
 
-    expect(result.node_count).to eq(5)
+    expect(result.node_count).to eq(result.nodes.size)
     expect(result.epic_dependency_count).to eq(2)
     expect(result.job_blocker_count).to eq(2)
-    expect(result.nodes.size).to eq(5)
     expect(result.nodes.map { |n| n[:id] }).to contain_exactly(
       "epic_#{epic.id}", "epic_#{other_epic.id}", "epic_#{dependent_epic.id}",
       "job_#{blocker.id}", "job_#{epicless.id}"
     )
     expect(result.nodes.select { |n| n[:is_focal] }.map { |n| n[:id] }).to eq([ "epic_#{epic.id}" ])
-    expect(result.edges.size).to eq(4)
-    expect(result.edges).to include(
+    expect(result.edges).to contain_exactly(
       { from_id: "epic_#{other_epic.id}", to_id: "epic_#{epic.id}" },
       { from_id: "epic_#{epic.id}", to_id: "epic_#{dependent_epic.id}" },
       { from_id: "job_#{blocker.id}", to_id: "epic_#{epic.id}" },

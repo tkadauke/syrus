@@ -20,7 +20,7 @@ RSpec.describe GithubPollingBudget do
   # not) match the Job's `id % slots` bucket -- see
   # `GithubPollingBudget#poll_job_now?`'s low-frequency rotation.
   def slot_time_for(job, kind:, aligned:)
-    slots = [ described_class.send(:interval_for, kind).to_i / described_class::BASE_TICK_SECONDS, 1 ].max
+    slots = [ described_class::PollingKind.for(kind).interval.to_i / described_class::BASE_TICK_SECONDS, 1 ].max
     base_tick = REFERENCE_TIME.to_i / described_class::BASE_TICK_SECONDS
     target = job.id % slots
     target = (target + 1) % slots unless aligned
@@ -30,11 +30,11 @@ RSpec.describe GithubPollingBudget do
 
   describe ".poll_job_now?" do
     it "keeps polling-kind cadence policy explicit" do
-      expect(described_class.send(:interval_for, :pr_feedback)).to eq(30.minutes)
-      expect(described_class.send(:interval_for, :merge_state)).to eq(15.minutes)
-      expect(described_class.send(:interval_for, :external_pr)).to eq(15.minutes)
-      expect(described_class.send(:interval_for, :fork_review)).to eq(15.minutes)
-      expect(described_class.send(:interval_for, :unknown_kind)).to eq(30.minutes)
+      expect(described_class::PollingKind.for(:pr_feedback).interval).to eq(30.minutes)
+      expect(described_class::PollingKind.for(:merge_state).interval).to eq(15.minutes)
+      expect(described_class::PollingKind.for(:external_pr).interval).to eq(15.minutes)
+      expect(described_class::PollingKind.for(:fork_review).interval).to eq(15.minutes)
+      expect(described_class::PollingKind.for(:unknown_kind).interval).to eq(30.minutes)
     end
 
     %w[ landing approved ].each do |state|
@@ -118,7 +118,7 @@ RSpec.describe GithubPollingBudget do
 
     it "still returns the selection when recording pr_feedback bookkeeping hits a lock timeout" do
       job = job_in_state("landing")
-      relation = instance_double(ActiveRecord::Relation)
+      relation = Job.where(id: [ job.id ])
       allow(Job).to receive(:where).and_call_original
       allow(Job).to receive(:where).with(id: [ job.id ]).and_return(relation)
       allow(relation).to receive(:update_all).and_raise(ActiveRecord::LockWaitTimeout)
