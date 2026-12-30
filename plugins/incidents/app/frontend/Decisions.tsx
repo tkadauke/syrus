@@ -20,6 +20,7 @@ export type Request = {
   id: number
   action: string
   revision: string
+  source?: { display_id: string; title: string; web_path: string }
   proposal: Record<string, string | number>
   repository_ids?: number[]
   repositories?: string[]
@@ -51,6 +52,11 @@ export function DecisionCard({ row }: { row: Request }) {
   return (
     <Card>
       <h3 className="font-semibold">{t(row.action)}</h3>
+      {row.source && (
+        <Link className="block break-words text-brand hover:underline" to={row.source.web_path}>
+          {row.source.display_id} · {row.source.title}
+        </Link>
+      )}
       {row.action === "expand_audience" && <p className="mt-2">{t("exposure")}</p>}
       <p className="text-sm text-text-secondary">{actor(row.requester)}</p>
       <dl className="my-3 space-y-2">
@@ -182,6 +188,6 @@ export function ProposalCard({ id }: { id: number }) {
     gcTime: 0,
     refetchInterval: (query) => (query.state.data?.decision?.decision ? false : 15000)
   })
-  if (isError) return <ProposalUnavailable />
+  if (isError || (data?.decision.action === "expand_audience" && data.decision.can_decide && !data.decision.source)) return <ProposalUnavailable />
   return data?.decision ? <DecisionCard row={data.decision} /> : null
 }
