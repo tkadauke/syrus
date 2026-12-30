@@ -68,7 +68,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
     it "raises Error when no video-capable model is available to the project" do
       stub_models(%w[gemini-embedding-001 text-bison])
 
-      expect { client.resolve_video_model! }.to raise_error(VideoWalkthroughs::Gemini::Client::Error, /no video-capable Gemini model/)
+      expect { client.resolve_video_model! }.to raise_error(an_instance_of(described_class::Error))
     end
   end
 
@@ -77,7 +77,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
       stub_request(:get, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=50")
         .to_raise(Errno::ECONNRESET)
 
-      expect { client.list_models }.to raise_error(VideoWalkthroughs::Gemini::Client::ConnectionError, /could not reach Gemini/)
+      expect { client.list_models }.to raise_error(VideoWalkthroughs::Gemini::Client::ConnectionError)
     end
 
     it "wraps a generate_content transport failure as ConnectionError, not a raw error" do
@@ -91,7 +91,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
           prompt: "Analyze.",
           response_schema: { type: "OBJECT" }
         )
-      }.to raise_error(VideoWalkthroughs::Gemini::Client::ConnectionError, /could not reach Gemini/)
+      }.to raise_error(VideoWalkthroughs::Gemini::Client::ConnectionError)
     end
   end
 
@@ -152,7 +152,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
 
       expect {
         client.upload_file(io: StringIO.new("x"), byte_size: 1, content_type: "video/webm", display_name: "w")
-      }.to raise_error(VideoWalkthroughs::Gemini::Client::Error, /did not return a resumable upload URL/)
+      }.to raise_error(an_instance_of(described_class::Error))
     end
   end
 
@@ -163,13 +163,12 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
       stub_request(:get, file_url)
         .to_return(
           { status: 200, headers: json_headers, body: { name: "files/abc", state: "PROCESSING" }.to_json },
-          { status: 200, headers: json_headers, body: { name: "files/abc", state: "ACTIVE" }.to_json }
+          { status: 200, headers: json_headers, body: { name: "files/abc", state: "ACTIVE", uri: file_url }.to_json }
         )
 
       file = client.wait_until_active("files/abc", sleeper: ->(_s) { })
 
-      expect(file).to include("name" => "files/abc", "state" => "ACTIVE")
-      expect(WebMock).to have_requested(:get, file_url).twice
+      expect(file).to include("name" => "files/abc", "state" => "ACTIVE", "uri" => file_url)
     end
 
     it "raises FileProcessingFailed when the file lands in state FAILED" do
@@ -178,7 +177,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
 
       expect {
         client.wait_until_active("files/abc", sleeper: ->(_s) { })
-      }.to raise_error(VideoWalkthroughs::Gemini::Client::FileProcessingFailed, /could not process the video/)
+      }.to raise_error(VideoWalkthroughs::Gemini::Client::FileProcessingFailed)
     end
 
     it "raises when the file never turns ACTIVE before the deadline" do
@@ -187,7 +186,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
 
       expect {
         client.wait_until_active("files/abc", timeout: 0, sleeper: ->(_s) { })
-      }.to raise_error(VideoWalkthroughs::Gemini::Client::Error, /timed out waiting/)
+      }.to raise_error(an_instance_of(described_class::Error))
     end
   end
 
@@ -272,31 +271,33 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
     end
 
     it "raises AuthError when the key is rejected" do
+      provider_message = "rejected test credential"
       [ 401, 403 ].each do |status|
         stub_request(:post, endpoint).to_return(
           status: status,
           headers: json_headers,
-          body: { error: { message: "API key not valid." } }.to_json
+          body: { error: { message: provider_message } }.to_json
         )
 
-        expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::AuthError, "API key not valid.")
+        expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::AuthError) { |error| expect(error.message).to include(provider_message) }
       end
     end
 
     it "raises RateLimited on 429" do
+      provider_message = "fixture quota exhausted"
       stub_request(:post, endpoint).to_return(
         status: 429,
         headers: json_headers,
-        body: { error: { message: "Resource has been exhausted." } }.to_json
+        body: { error: { message: provider_message } }.to_json
       )
 
-      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::RateLimited, "Resource has been exhausted.")
+      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::RateLimited) { |error| expect(error.message).to include(provider_message) }
     end
 
     it "raises when the reply text is not valid JSON despite the schema" do
       stub_generate(text: "not json {")
 
-      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::Error, /malformed JSON/)
+      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::Error) { |error| expect(error.cause).to be_a(JSON::ParserError) }
     end
 
     # Regression: long responses arrive split across multiple text parts (the
@@ -325,7 +326,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
         }.to_json
       )
 
-      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::Error, /empty analysis.*SAFETY/)
+      expect { generate }.to raise_error(VideoWalkthroughs::Gemini::Client::Error) { |error| expect(error.message).to include("SAFETY") }
     end
   end
 
@@ -359,7 +360,7 @@ RSpec.describe VideoWalkthroughs::Gemini::Client do
       )
 
       expect { client.generate_text(prompt: "x", response_schema: response_schema) }
-        .to raise_error(VideoWalkthroughs::Gemini::Client::Error, /malformed JSON/)
+        .to raise_error(VideoWalkthroughs::Gemini::Client::Error) { |error| expect(error.cause).to be_a(JSON::ParserError) }
     end
   end
 

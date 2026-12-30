@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::Gemini::VideoTranscoder do
+  include WalkthroughHelpers
+
   # Status double: responds to success? like Process::Status does, so the
   # transcoder's success?(status) helper takes the success? branch. Named
   # under this example group so it doesn't collide with the sibling
@@ -49,16 +52,11 @@ RSpec.describe VideoWalkthroughs::Gemini::VideoTranscoder do
     end
 
     it "returns false and gives production transcodes a bounded media process" do
-      available = double(stdout: "ffmpeg version", stderr: "", success?: true)
-      timed_out = double(stdout: "", stderr: "timed out", success?: false)
-      allow(Syrus::Host::ProcessRunner).to receive(:new).and_return(
-        instance_double(Syrus::Host::ProcessRunner, capture: available),
-        instance_double(Syrus::Host::ProcessRunner, capture: timed_out)
-      )
+      commands = simulate_media_timeout
       described_class.runner = nil
 
       expect(described_class.to_compact_mp4(input_path: "/tmp/video.webm", output_path: "/tmp/compact.mp4")).to be false
-      expect(Syrus::Host::ProcessRunner).to have_received(:new).with(hash_including(
+      expect(commands).to include(a_hash_including(
         command: include("ffmpeg", "/tmp/video.webm", "/tmp/compact.mp4"),
         timeout: described_class::COMMAND_TIMEOUT_SECONDS,
         kind: "media"

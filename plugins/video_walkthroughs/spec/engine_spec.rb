@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::Engine do
+  include WalkthroughHelpers
+
   it "is registered and off by default" do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "video_walkthroughs" }
 
@@ -66,7 +69,8 @@ RSpec.describe VideoWalkthroughs::Engine do
     end
 
     it "samples and refreshes the total stored bytes" do
-      allow(VideoWalkthroughs::Walkthrough).to receive(:total_stored_bytes).and_return(1_500_000_000)
+      chat = ChatSession.create!(user: Factories.user)
+      3.times { stored_walkthrough(chat_session: chat, state: "analyzed", byte_size: 500_000_000) }
 
       sampler = find_sampler
       sampler.sample!

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../support/walkthrough_helpers"
 
 RSpec.describe VideoWalkthroughs::Gemini::FrameExtractor do
+  include WalkthroughHelpers
+
   # Status double: responds to success? like Process::Status does, so the
   # extractor's `status.respond_to?(:success?) ? ... : ...` branch takes the
   # success? path.
@@ -68,12 +71,7 @@ RSpec.describe VideoWalkthroughs::Gemini::FrameExtractor do
       expect(described_class.available?).to be false
     end
     it "skips a failed frame and gives production extraction a bounded media process" do
-      available = double(stdout: "ffmpeg version", stderr: "", success?: true)
-      timed_out = double(stdout: "", stderr: "timed out", success?: false)
-      allow(Syrus::Host::ProcessRunner).to receive(:new).and_return(
-        instance_double(Syrus::Host::ProcessRunner, capture: available),
-        instance_double(Syrus::Host::ProcessRunner, capture: timed_out)
-      )
+      commands = simulate_media_timeout
       described_class.runner = nil
 
       frames = described_class.extract(
@@ -82,7 +80,7 @@ RSpec.describe VideoWalkthroughs::Gemini::FrameExtractor do
       )
 
       expect(frames).to eq([])
-      expect(Syrus::Host::ProcessRunner).to have_received(:new).with(hash_including(
+      expect(commands).to include(a_hash_including(
         command: include("ffmpeg", "/tmp/video.webm"),
         timeout: described_class::COMMAND_TIMEOUT_SECONDS,
         kind: "media"
@@ -135,7 +133,6 @@ RSpec.describe VideoWalkthroughs::Gemini::FrameExtractor do
         ]
       )
 
-      expect(frames.size).to eq(2)
       expect(frames.map(&:seconds)).to eq([ 12, 90 ])
       expect(frames.map(&:label)).to eq([ "Save button", "NaN total" ])
       expect(frames.map(&:jpeg)).to all(eq("the-jpeg"))
