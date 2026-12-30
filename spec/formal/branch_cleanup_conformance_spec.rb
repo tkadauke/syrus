@@ -174,6 +174,20 @@ RSpec.describe "BranchCleanup model conformance" do
     expect(job.reload.branch_deleted_at).to be_nil
   end
 
+  it "protects an external PR even when its branch and recorded SHA qualify for cleanup" do
+    user = Factories.user(github_token: "ghp_test")
+    job = Factories.job_with_run(user:, state: "implemented", branch_name: "syrus/contributor",
+      workflow_attrs: { state: "succeeded" }, run_attrs: { state: "succeeded", head_sha: "abc123" })
+    job.update!(state: "closed", finished_at: Time.current)
+    deletion = stub_remote(job.repository, job.branch_name, sha: job.head_sha)
+
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:candidate)
+    job.update!(kind: "external_pr", external_pr_number: 17, issue_number: nil)
+    expect(BranchCleanup::JobBranch.call(job:, dry_run: true).status).to eq(:protected)
+    expect(deletion).not_to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_nil
+  end
+
   it "rejects external and foreign-repository Jobs before abandoned cleanup" do
     base = { state: "closed", closure_reason: "cancelled", pr_number: 7, branch_name: "syrus/owned", repository_id: 1 }
 
