@@ -1,6 +1,7 @@
 import { TrainRepairs } from "../components/TrainRepairs"
 import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../components/WorkStatus"
 import { resolveEpicStatus, resolveJobStatus, type JobStage } from "../lib/workStatus"
+import { PluginBacklinks } from "../components/PluginBacklinks"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { formatRelativeDate } from "../lib/relativeTime"
@@ -212,6 +213,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
             <span className="px-2 text-gray-400 dark:text-gray-500">·</span>
             {payload.epic.title}
           </PageHeading>
+          <PluginBacklinks type="epic" id={payload.epic.id} />
           <WorkStatusPill status={resolveEpicStatus(payload.epic)} />
           <EpicStuckBadge stuck={payload.epic.stuck} />
         </div>
