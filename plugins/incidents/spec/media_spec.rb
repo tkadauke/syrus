@@ -105,6 +105,8 @@ RSpec.describe "Incident media", type: :request do
   end
 
   it "rejects spoofed and oversized files and publishes nothing on storage interruption" do
+    upload("before\0after", name: "trace.log", status: 422)
+    upload("\xff".b, name: "trace.log", status: 422)
     upload("<svg/>", status: 422)
     upload(png[0, 16], status: 422)
     upload("hello", name: "file.html", status: 422)
