@@ -24,20 +24,29 @@ module AuthorizationContinuations
           .preload(:user, :subject, :origin).order(:id).lock.to_a
         next false if requests.empty?
 
-        prompts = requests.map do |request|
+        prompts = requests.filter_map do |request|
           checkpoint = request.checkpoint_payload.except(RESPONSE_KEY)
           response = request.checkpoint_payload[RESPONSE_KEY]
+          # Before per-request staging the shared Run prompt held only the
+          # last response. Recover an approval solely from this call's result.
+          continuation = if response
+            response.merge("checkpoint" => checkpoint)
+          elsif (request.confirming? || request.confirmed?) && request.payload["tool_result"].present?
+            Payload.approved(checkpoint:, tool_result: request.payload["tool_result"])
+          end
+          unless continuation
+            request.update!(checkpoint_state: "resume_failed", last_resume_error: "missing_authorization_response")
+            next
+          end
+
           # The ordered locking read already checked the transition guard.
           # Save once so the checkpoint audit and the prompt commit together.
           request.update!(checkpoint_state: "resumed", resumed_at: Time.current,
             last_resume_error: nil, checkpoint_payload: checkpoint)
-
-          # A continuation queued before per-request staging already has its
-          # prompt on the Run. Preserve it through a rolling deployment.
-          next run.prompt unless response
-
-          Prompts::AuthorizationContinuation.new(response.merge("checkpoint" => checkpoint)).to_s
+          Prompts::AuthorizationContinuation.new(continuation).to_s
         end
+        next false if prompts.empty?
+
         run.update!(prompt: prompts.join("\n\n"), parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
         true
       end

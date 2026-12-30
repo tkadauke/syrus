@@ -3,7 +3,8 @@
 ## Reviewing similar requests
 
 Activity, the desktop drawer and the approval inbox group comparable pending
-reads from the same agent. Badges count decisions. Expand a group to compare
+reads from the same agent. Badges count decisions. Several requests from
+one agent in the same chat or Run count as one blocked agent. Expand a group to compare
 origins and redacted arguments. **Allow once** applies to one call. **Allow
 all** and **Deny all** apply only to the calls shown. A changed request
 requires a fresh review. Each call keeps its own history and execution.
