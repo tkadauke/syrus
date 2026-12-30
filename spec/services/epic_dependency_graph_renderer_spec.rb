@@ -26,6 +26,18 @@ RSpec.describe EpicDependencyGraphRenderer do
     expect(render_graph(epic, jobs: Job.where.not(id: blocker.id)).job_blocker_count).to eq(0)
   end
 
+  it "reflects active landing work and excludes failed landings from Epic status" do
+    epic = Factories.epic(user: user, repository: repo, state: "in_progress")
+    member = epic_job(epic, 1, "Publish")
+    member.update_columns(state: "approved")
+    workflow = member.workflows.create!(trigger_kind: "auto_merge", state: "running")
+    attach_work_unit(workflow, kind: "auto_merge")
+    expect(render_graph(epic).nodes.sole.dig(:work_status, :effective_state)).to eq("landing")
+
+    member.update_columns(state: "landing", landing_failure_reason: "Checks failed")
+    expect(render_graph(epic).nodes.sole.dig(:work_status, :effective_state)).to eq("in_progress")
+  end
+
   def epic_job(epic, number, title)
     Factories.job_record(
       user: user,

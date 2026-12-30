@@ -652,6 +652,41 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(body.dig("epic", "landing")).to eq(true)
   end
 
+  it "uses effective child status for Epic landing in previews" do
+    sign_in_as(user)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    job = Factories.job_record(user: user, repository: repository, epic: epic, state: "approved")
+    workflow = job.workflows.create!(trigger_kind: "auto_merge", state: "running")
+    attach_work_unit(workflow, kind: "auto_merge")
+
+    get "/api/v1/app/epics/#{epic.id}/preview"
+    expect(parse_body.fetch("epic")).to include("landing" => true, "work_status" => hash_including("effective_state" => "landing"))
+
+    job.update_columns(state: "landing", landing_failure_reason: "Checks failed")
+    get "/api/v1/app/epics/#{epic.id}/preview"
+    expect(parse_body.fetch("epic")).to include("landing" => false, "work_status" => hash_including("effective_state" => "in_progress"))
+    expect(parse_body.fetch("jobs").sole.dig("work_status", "effective_state")).to eq("landing_failed")
+  end
+
+  it "keeps a queued landing without a lane out of Epic progress and graph landing status" do
+    sign_in_as(user)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    job = Factories.job_record(user: user, repository: repository, epic: epic, state: "approved")
+    workflow = job.workflows.create!(trigger_kind: "auto_merge", state: "queued")
+    unit = attach_work_unit(workflow, state: "blocked", blocked_reason: "active_work_lock")
+    unit.work_unit_locks.active.where("lock_key LIKE ?", "landing:repository:%").find_each(&:release!)
+
+    get "/api/v1/app/jobs/#{job.id}"
+    expect(parse_body.dig("job", "work_status", "effective_state")).to eq("approved")
+
+    get "/api/v1/app/epics/#{epic.id}/preview"
+    expect(parse_body.fetch("work_status_counts")).to eq("approved" => 1)
+    expect(parse_body.dig("epic", "landing")).to be(false)
+
+    get "/api/v1/app/epics/graph"
+    expect(parse_body.fetch("nodes").sole.dig("work_status", "effective_state")).to eq("in_progress")
+  end
+
   it "reports landing false when no child Job is landing" do
     sign_in_as(user)
     epic = Factories.epic(user: user, repository: repository, title: "Ship it", state: "in_progress")
