@@ -125,6 +125,38 @@ RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
       expect(described_class.route(tool:, context:, arguments: { page: 4 })).to be_nil
     end
 
+    it "delivers two distinct results from one Run once even when confirmations finish in reverse order" do
+      source, sibling = queue_page(1), queue_page(2)
+      remember_job(source)
+      [ sibling, source ].each { |request| request.reload.execute_confirmation!(raise_on_error: true) }
+
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(false)
+      results = run.reload.prompt.split("\n\n").filter_map { |part| JSON.parse(part) if part.start_with?("{") }
+      expect(results.map { |entry| entry.fetch("checkpoint") }).to contain_exactly(
+        source.reload.checkpoint_payload, sibling.reload.checkpoint_payload
+      )
+      results.each do |entry|
+        expect(JSON.parse(entry.fetch("tool_result"))).to eq("delivered_page" => entry.dig("checkpoint", "arguments", "page"))
+      end
+      expect([ source, sibling ].map(&:checkpoint_state)).to all(eq("resumed"))
+    end
+
+    it "resumes each denied checkpoint without executing a tool" do
+      requests = [ queue_page(1), queue_page(2) ]
+      requests.each do |request|
+        Permissions::AuthorizationDecision.new(request:, item: request.authorization_items.sole, user:).call(decision: "denied")
+      end
+      expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
+      requests.each do |request|
+        expect(request.reload).to have_attributes(state: "rejected", checkpoint_state: "resumed")
+        expect(request.authorization_items.sole.authorized_invocation).to be_nil
+        expect(run.reload.prompt).to include(request.checkpoint_payload.fetch("invocation_fingerprint"))
+      end
+      expect(run.prompt.scan("authorization_denied").size).to eq(2)
+      expect(run).not_to be_waiting_for_permission
+    end
+
     context "with a resource selected by the call" do
       let(:scope_options) do
         { resource_scope: { type: :collection },
@@ -186,20 +218,6 @@ RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
       expect(sibling.reload.execute_confirmation!).to be_falsey
       expect(sibling.authorization_items.sole.authorized_invocation).to be_invalidated
     end
-  end
-
-  it "resumes the exact checkpoint with a denial" do
-    request = described_class.route(tool:, context:, arguments: { record_id: 7 }).request
-    allow(AuthorizationContinuations::Coordinator).to receive(:call)
-
-    Permissions::AuthorizationDecision.new(
-      request:, item: request.authorization_items.sole, user:
-    ).call(decision: "denied")
-
-    expect(request.reload).to be_rejected
-    expect(AuthorizationContinuations::Coordinator).to have_received(:call).with(
-      request:, outcome: "denied", denial_reason: "The operator denied this operation"
-    )
   end
 
   it "reuses an equivalent request for a later scheduled fire without checkpointing it" do

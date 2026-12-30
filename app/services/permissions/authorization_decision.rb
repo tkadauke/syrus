@@ -38,7 +38,7 @@ module Permissions
           request.authorization_items.pending.where.not(id: item.id).find_each do |pending|
             pending.mark_non_actionable!("Another authorization prerequisite was denied")
           end
-          request.update!(state: "rejected", rejected_at: Time.current)
+          request.reject_with_authorization_denial!
           audit(:coworker_permission_request_denied)
           if request.checkpoint_state.present?
             ActiveRecord.after_all_transactions_commit do
