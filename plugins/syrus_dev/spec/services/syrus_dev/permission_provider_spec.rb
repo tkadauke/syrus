@@ -4,7 +4,9 @@ RSpec.describe SyrusDev::PermissionProvider do
   it "declares the complete Syrus Dev tool inventory with role-specific defaults" do
     descriptors = described_class.permission_capability_descriptors.index_by(&:operation)
 
-    expect(descriptors.keys).to contain_exactly(
+    definitions = SyrusDev::WorkflowToolSet.tool_definitions + SyrusDev::ChatToolSet.tool_definitions(tier: nil)
+    expect(descriptors.keys).to match_array(definitions.map { |tool| tool.fetch(:capability_descriptor).operation }.uniq)
+    expect(descriptors.keys).to include(
       "syrus_dev.performance/read@v1",
       "syrus_dev.logs/search@v1",
       "syrus_dev.workspace_reuse/read@v1"

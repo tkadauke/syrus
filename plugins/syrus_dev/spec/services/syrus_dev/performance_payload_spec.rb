@@ -19,18 +19,13 @@ RSpec.describe SyrusDev::PerformancePayload, requires_plugin: "syrus_dev" do
 
   it "reports and queries within the configured retention window" do
     set_retention(:performance_log_event, 12)
-    PerformanceLogEvent.create!(
-      occurred_at: 13.hours.ago,
-      event_name: PerformanceLogging::SLOW_REQUEST_EVENT,
-      app_revision: "too-old-sha",
-      payload: { "duration_ms" => 1_000.0, "path" => "/too-old" }
-    )
-    PerformanceLogEvent.create!(
-      occurred_at: 11.hours.ago,
-      event_name: PerformanceLogging::SLOW_REQUEST_EVENT,
-      app_revision: "old-sha",
-      payload: { "duration_ms" => 1_000.0, "path" => "/retained" }
-    )
+    [ [ 13, "too-old-sha", "/too-old" ], [ 11, "old-sha", "/retained" ] ].each do |hours, revision, path|
+      PerformanceLogging::Store.append(
+        "occurred_at" => hours.hours.ago.iso8601(6), "event" => PerformanceLogging::SLOW_REQUEST_EVENT,
+        "app_revision" => revision, "duration_ms" => 1_000.0, "path" => path
+      )
+    end
+    PerformanceLogging::Store.flush!
 
     payload = described_class.new(params: { revision_scope: "all" }).as_json
 

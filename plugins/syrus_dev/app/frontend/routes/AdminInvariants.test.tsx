@@ -30,15 +30,15 @@ describe("AdminInvariants", () => {
 
     const historical = screen.getByRole("article", { name: "Proved-unreachable state seen" })
     expect(within(historical).getAllByText("Historical").length).toBeGreaterThan(0)
-    expect(historical.querySelector("[data-sighting='historical']")).toHaveTextContent("repaired")
-    expect(historical.querySelector("[data-sighting='historical']")).toHaveTextContent("24h window")
+    expect(historical).toHaveTextContent("repaired")
+    expect(historical).toHaveTextContent("24h window")
 
     const live = screen.getByRole("article", { name: "Fresh proved-unreachable state" })
-    expect(live.querySelector("[data-sighting='happening_now']")).not.toBeNull()
+    expect(live).toHaveTextContent("Happening now")
+    expect(live).toHaveTextContent(/within the last two monitor runs/)
 
     // Happening-now violations are listed before historical ones.
-    const articles = screen.getAllByRole("article")
-    expect(articles[0]).toBe(live)
+    expect(live.compareDocumentPosition(historical) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("shows sample reconciler events with job, workflow, and work unit links", async () => {

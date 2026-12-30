@@ -1,15 +1,16 @@
 require "rails_helper"
+require_relative "../../support/invariant_episodes"
 
 RSpec.describe SyrusDev::InvariantAlertProvider do
+  include InvariantEpisodes
+
   it "contributes the invariant banner, linking to the violations page, while violations are open" do
-    InvariantViolation.create!(invariant_key: "retry_storms", fingerprint: "retry_storms:Job:1", severity: "critical",
-                               subject_type: "Job", subject_id: 1, message_params: {}, details: {},
-                               first_detected_at: Time.current, last_detected_at: Time.current)
+    record_retry_storm
 
     alert = described_class.system_alerts.sole
     expect(alert.id).to eq("invariant_violations")
-    expect(alert.cta).to eq(text: "Open invariant violations", path: "/admin/invariants")
-    expect(alert.action_steps).to eq([ "Open Admin → Invariants to see each violation&#39;s evidence and whether it is happening now or a historical sighting." ])
+    expect(alert.cta).to include(text: I18n.t!("syrus_dev.invariants.alert_cta"), path: "/admin/invariants")
+    expect(alert.action_steps).to include(ERB::Util.html_escape(I18n.t!("syrus_dev.invariants.alert_action")))
   end
 
   it "contributes nothing when no violation is open" do

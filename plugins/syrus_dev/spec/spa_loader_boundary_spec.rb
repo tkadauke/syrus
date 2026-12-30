@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe "Syrus Dev SPA loader boundary" do
   it "reads loader diagnostics only through the frontend host SDK" do
-    source = Rails.root.join("plugins/syrus_dev/app/frontend/routes/AdminSpaLoader.tsx").read
+    path = "plugins/syrus_dev/app/frontend/routes/AdminSpaLoader.tsx"
+    source = Rails.root.join(path).read
 
-    expect(source).to include('from "@app/pluginSdk"')
-    expect(source).not_to include("chunkWarmup")
-    expect(source).not_to include("startupDiagnostics")
-    expect(source).not_to include("staleChunkRecovery")
+    guidance = "#{path} must read loader diagnostics from @app/pluginSdk and avoid core loader modules"
+    expect(source).to match(/import\s*\{[^}]*\bspaLoaderDiagnostics\b[^}]*\}\s*from\s*["']@app\/pluginSdk["']/), guidance
+    expect(source).not_to match(/chunkWarmup|startupDiagnostics|staleChunkRecovery/), guidance
   end
 end
