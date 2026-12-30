@@ -115,13 +115,12 @@ describe("admin_github_app_installation_diagnostic tool card", () => {
   })
 
   it("renders every registration, sync, installation, repository, and membership diagnostic", () => {
-    render(
-      <>{adminGithubAppInstallationDiagnosticToolCard.renderExpanded(context({ input: { repository: "tkadauke/syrus" }, parsedResult: HEALTHY_PAYLOAD }))}</>
-    )
+    const parsedResult = { ...HEALTHY_PAYLOAD, recommended_next_action: "refresh_installations" }
+    render(<>{adminGithubAppInstallationDiagnosticToolCard.renderExpanded(context({ input: { repository: "requested/repo" }, parsedResult }))}</>)
 
     expect(screen.getByText("registered")).toBeInTheDocument()
     expect(screen.getByText("usable")).toBeInTheDocument()
-    expect(screen.getAllByText("tkadauke/syrus")).toHaveLength(2)
+    expect(screen.getByText("requested/repo")).toBeInTheDocument()
     expect(screen.getAllByText("Organization").length).toBeGreaterThan(0)
     expect(screen.getByText("operator@example.com")).toBeInTheDocument()
     expect(screen.getByText("11")).toBeInTheDocument()
@@ -136,7 +135,8 @@ describe("admin_github_app_installation_diagnostic tool card", () => {
     expect(screen.getByText("3")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open scoped GitHub App installation" })).toHaveAttribute("target", "_blank")
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "/repositories/1")
-    expect(screen.getAllByText("No operator action is currently recommended.")).toHaveLength(2)
+    expect(screen.getByText(/Refresh GitHub App installations/)).toBeInTheDocument()
+    expect(screen.getByText("No operator action is currently recommended.")).toBeInTheDocument()
   })
 
   it("surfaces a failed installation sync and an inactive repository's reason", () => {
