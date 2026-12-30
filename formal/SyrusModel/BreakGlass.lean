@@ -1,3 +1,4 @@
+import SyrusModel.BreakGlassCompletion
 import SyrusModel.BreakGlassEffects
 import SyrusModel.BreakGlassFence
 
@@ -74,67 +75,5 @@ theorem exhaustion_persists (t n dt dn : Nat) (h : remaining t n = false) :
     remaining (t + dt) (n + dn) = false := by
   simp [remaining] at *
   omega
-
-structure Validation where
-  legalPairs : Bool
-  runningHoldsLocks : Bool
-  kernelClean : Bool
-  terminalCleanup : Bool
-  reviewHead : Bool
-  terminalJobIdle : Bool
-
-def Validation.valid (v : Validation) : Bool :=
-  v.legalPairs && v.runningHoldsLocks && v.kernelClean && v.terminalCleanup &&
-    v.reviewHead && v.terminalJobIdle
-
-inductive Outcome where
-  | reconcile
-  | held (attempted : List Nat) (complete : Bool)
-  deriving DecidableEq
-
-/-- Journal ids arrive in commit order. Remote refusals are recorded and
-    keep the Job held even when only part of the undo succeeded. -/
-def finish (v : Validation) (success : Bool) (journal failed : List Nat) : Outcome :=
-  if success && v.valid then .reconcile else .held journal.reverse failed.isEmpty
-
-theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal failed : List Nat) :
-    (finish v success journal failed = .reconcile ∧ success = true ∧ v.valid = true) ∨
-    (finish v success journal failed = .held journal.reverse failed.isEmpty ∧
-      (success = false ∨ v.valid = false)) := by
-  cases success <;> cases h : v.valid <;> simp [finish, h]
-
-/-- An entry's inverse is correct for the state immediately before the write.
-    This assumption holds for recorded column projections and successful
-    remote inverses. Refusals instead yield an incomplete held outcome. -/
-structure Effect (α : Type) where
-  write : α → α
-  undo : α → α
-
-def journalValid {α : Type} : List (Effect α) → α → Prop
-  | [], _ => True
-  | e :: es, s => e.undo (e.write s) = s ∧ journalValid es (e.write s)
-
-theorem reverse_replay_restores {α : Type} (journal : List (Effect α)) (initial : α)
-    (valid : journalValid journal initial) :
-    journal.reverse.foldl (fun s e => e.undo s)
-      (journal.foldl (fun s e => e.write s) initial) = initial := by
-  induction journal generalizing initial with
-  | nil => rfl
-  | cons e es ih =>
-    simp only [journalValid] at valid
-    simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    rw [ih _ valid.2, valid.1]
-
-def offer (pending : Bool) (remaining : List Bool) : Bool :=
-  !pending && !(remaining.any id)
-
-def mayLaunch (confirmed pending : Bool) (remaining : List Bool) : Bool :=
-  confirmed && offer pending remaining
-
-theorem terminal_rung (pending : Bool) (remaining : List Bool) :
-    mayLaunch false pending remaining = false ∧
-    (mayLaunch true pending remaining = true →
-      pending = false ∧ ∀ b ∈ remaining, b = false) := by
-  simp [mayLaunch, offer]
 
 end SyrusModel.BreakGlass

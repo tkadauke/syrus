@@ -19,6 +19,7 @@ import SyrusModel.BranchBound
 import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BreakGlass
+import SyrusModel.BreakGlassCompletion
 import SyrusModel.BreakGlassEffects
 import SyrusModel.BreakGlassFence
 import SyrusModel.BuildAdmission

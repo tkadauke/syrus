@@ -28,7 +28,7 @@ module BreakGlass
 
         run = Mcp::Tools.run_from_context(server_context)
         effect = new(run, args).execute(id)
-        Mcp::Tools.success(effect_id: effect.id, after: effect.after_value)
+        Mcp::Tools.success(effect_id: effect.id, after: effect.after_value.except("steps", "runs", "questions", "owner", "owner_locks", "intent", "cancellation"))
       rescue Refused => e
         failure(e.code)
       rescue ActiveRecord::RecordNotFound
@@ -126,6 +126,21 @@ module BreakGlass
       private
 
       def resolve(id) = job.workflows.find(id)
+
+      def cancellation_snapshot
+        # Base already locked the workflow subtree before the calling Run.
+        unit = subject.work_unit
+        subject.slice(:state, :finished_at).merge(
+          cancellation: subject.artifact("cancellation"),
+          steps: subject.steps.map { |step| step.slice(:id, :state, :finished_at, :cancellation_reason, :details) },
+          runs: subject.runs.map { |item| item.slice(:id, :state, :finished_at) },
+          questions: AgentQuestion.active.where(run_id: subject.runs.select(:id)).lock.map { |q| q.slice(:id, :withdrawn_at) },
+          owner: unit&.slice(:id, :state, :active_dedup_key, :finished_at, :blocked_at, :blocked_until, :blocked_by_user_id,
+            :blocked_reason, :blocked_details, :preemption_reason, :preempted_by_work_unit_id),
+          intent: unit&.work_intent&.slice(:id, :state, :cancelled_at),
+          owner_locks: unit&.work_unit_locks&.order(:id)&.lock&.map { |lock| lock.slice(:id, :active_lock_key, :released_at) }
+        )
+      end
     end
 
     class RunTool < Base
@@ -178,6 +193,12 @@ module BreakGlass
     class WorkflowTransition < WorkflowTool
       include Transition
       transition Workflow
+
+      private
+
+      def snapshot
+        %w[cancel dismiss].include?(args[:event]) ? cancellation_snapshot : super
+      end
     end
 
     class StepTransition < Base
@@ -237,9 +258,7 @@ module BreakGlass
 
       private
 
-      def snapshot
-        super.merge(steps: subject.steps.lock.pluck(:id, :state), runs: subject.runs.lock.pluck(:id, :state))
-      end
+      def snapshot = cancellation_snapshot
 
       def apply!
         raise Refused.new(:ineligible) unless subject.may_cancel?
