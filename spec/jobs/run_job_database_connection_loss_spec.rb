@@ -24,18 +24,16 @@ RSpec.describe RunJob, "when the worker loses its database connection" do
     ActiveRecord::ConnectionFailed.new("Mysql2::Error::ConnectionError: Lost connection to MySQL server during query")
   end
 
-  before do
-    # Deliver straight to the claim: the gates before it are not under test.
-    allow_any_instance_of(described_class).to receive(:defer_for_missing_workspace?).and_return(false)
-    allow_any_instance_of(described_class).to receive(:defer_for_host_admission?).and_return(false)
-    allow_any_instance_of(described_class).to receive(:record_mutable_workspace_identity!)
-  end
-
   context "before the Run was claimed" do
     before do
       error = lost_connection
+      # The database recovers for failure bookkeeping after the final claim.
+      remaining = described_class::CONNECTION_LOSS_REDELIVERY_LIMIT + 1
       allow(Lineage).to receive(:lock!).and_wrap_original do |original, *args, &block|
-        raise error if args.first.is_a?(Run)
+        if args.first.is_a?(Run) && remaining.positive?
+          remaining -= 1
+          raise error
+        end
 
         original.call(*args, &block)
       end
@@ -54,7 +52,9 @@ RSpec.describe RunJob, "when the worker loses its database connection" do
       end
       clear_enqueued_jobs
 
-      expect { described_class.perform_now(run.id) rescue nil }.not_to have_enqueued_job(described_class).with(run.id)
+      expect { described_class.perform_now(run.id) }.to raise_error(ActiveRecord::ConnectionFailed)
+      expect(described_class).not_to have_been_enqueued.with(run.id)
+      expect(run.reload).to be_failed
       expect(JobLog.where(run: run).pluck(:chunk).join("\n")).to include("redelivered #{cap} times")
     end
 

@@ -20,9 +20,9 @@ RSpec.describe "runtime image build jobs" do
     include ActiveJob::TestHelper
 
     it "stays dark without a registered builder" do
-      submit
+      request = submit
       expect { described_class.perform_now }.not_to have_enqueued_job(RuntimeImageBuildJob)
-      expect(RuntimeImageBuildRequest.queued.count).to eq(1)
+      expect(request.reload).to be_queued
     end
 
     it "claims startable requests and enqueues one build job per attempt" do

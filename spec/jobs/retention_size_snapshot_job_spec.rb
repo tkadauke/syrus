@@ -10,6 +10,8 @@ RSpec.describe RetentionSizeSnapshotJob do
   let(:definition) { RetentionPolicyRegistry.fetch(:notification) }
 
   before do
+    allow(connection).to receive(:select_value).and_call_original
+    allow(File).to receive(:directory?).and_call_original
     allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition ])
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
   end
@@ -157,8 +159,11 @@ RSpec.describe RetentionSizeSnapshotJob do
         stdout: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda 50000000 40000000 10000000 80% /var/lib/mysql\n",
         stderr: "", stdout_truncated: false, stderr_truncated: false
       )
-      runner = instance_double(ProcessRunner, capture: capture)
-      allow(ProcessRunner).to receive(:new).and_return(runner)
+      allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap do |runner|
+          allow(runner).to receive(:capture).and_return(capture) if options[:command].first == "df"
+        end
+      end
 
       described_class.perform_now
 

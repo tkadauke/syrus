@@ -7,11 +7,6 @@ RSpec.describe RetentionArchiveSweepJob do
 
   it "fans out only archive-enabled definitions discovered through the registry" do
     set_retention_archive(:run_diagnostic, true)
-    definitions = [
-      RetentionPolicyRegistry.fetch(:notification),
-      RetentionPolicyRegistry.fetch(:run_diagnostic)
-    ]
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return(definitions)
 
     described_class.perform_now
 
@@ -20,18 +15,13 @@ RSpec.describe RetentionArchiveSweepJob do
   end
 
   it "includes an enabled plugin-contributed definition without a policy-specific schedule" do
-    definition = instance_double(
-      RetentionPolicyRegistry::Definition,
-      key: :plugin_archive,
-      default_seconds: 1.day.to_i,
-      archivable: true
-    )
+    definition = RetentionPolicyRegistry.fetch(:run_diagnostic).with(key: :plugin_archive)
     RetentionPolicySetting.create!(
       retention_key: "plugin_archive",
       retention_seconds: 1.day.to_i,
       archive_before_delete: true
     )
-    allow(RetentionPolicyRegistry).to receive(:definitions).and_return([ definition ])
+    allow(RetentionPolicyRegistry).to receive(:definitions).and_wrap_original { |original| original.call + [ definition ] }
 
     described_class.perform_now
 

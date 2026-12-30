@@ -30,14 +30,15 @@ RSpec.describe RunJob, "releasing host-admission memory bookings" do
   end
 
   it "releases the Run's booking when its step raises" do
+    failure = RuntimeError.new("boom")
     allow_any_instance_of(described_class).to receive(:perform_step) do
       RunMemoryBooking.record!(run.id, 4.gigabytes)
-      raise "boom"
+      raise failure
     end
     allow_any_instance_of(described_class).to receive(:handle_failure)
     allow_any_instance_of(described_class).to receive(:workflow_controlled_failure?).and_return(false)
 
-    expect { described_class.perform_now(run.id) }.to raise_error("boom")
+    expect { described_class.perform_now(run.id) }.to raise_error(failure)
     expect(RunMemoryBooking.inflight_bookings).to be_empty
   end
 end
