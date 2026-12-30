@@ -28,7 +28,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: 63a34f05401a4bbc
+    sha: 1b9d375bc0fc848b
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: retry_budget_limit
@@ -68,7 +68,7 @@ models:
   - path: app/models/repair_ladder.rb
     owner: RepairLadder
     constant: SCENARIOS
-    sha: f9eb719281b7cf0d
+    sha: 505cf79b652b0945
   - path: app/models/repair_ladder.rb
     owner: RepairLadder
     method: self.sequence
@@ -116,7 +116,7 @@ models:
   - path: app/services/work_engine/repair_planner.rb
     owner: Base
     method: plan_switch_provider
-    sha: 2f0812a0e6e59c9f
+    sha: a644c54a9d6a9705
   - path: app/services/work_engine/repair_planner.rb
     owner: RetryableRunFailure
     method: plan
@@ -152,11 +152,11 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: auto_retry_blocker_for
-    sha: db04a019ccbb7d39
+    sha: 48ffaa37f5b02a27
   - path: app/services/work_engine/repair_executor.rb
     owner: RetryFailedStep
     method: perform
-    sha: 2ee8dd48c89c973b
+    sha: 2622e5d4639016c5
   - path: app/services/work_engine/repair_executor.rb
     owner: RetryFromSource
     method: perform
@@ -232,11 +232,11 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     constant: LADDER_MODES
-    sha: 1f9a560c551907d0
+    sha: 849d4d44fced96c4
   - path: app/models/auto_retry_attempt.rb
     owner: AutoRetryAttempt
     constant: RETRY_KINDS
-    sha: cd446486a3abe9e4
+    sha: 8ed97fa73b3e15cd
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: retry_on_alternate
@@ -268,7 +268,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: SwitchProvider
     method: perform
-    sha: 76c8fce34a01e725
+    sha: bdd1c4d14f096463
   - path: app/services/work_engine/repair_planner.rb
     owner: TerminalWorkUnitActiveLocks
     method: plan
@@ -304,7 +304,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_default_provider_changed
-    sha: cf8ecc3e2ff7f11b
+    sha: dc3d73c264088875
   - path: app/models/auto_retry_attempt.rb
     owner: AutoRetryAttempt
     method: enqueue_retry_job!
@@ -320,7 +320,7 @@ models:
   - path: app/services/work_units/auto_retry_backoff.rb
     owner: AutoRetryBackoff
     constant: SAME_ATTEMPT_RETRY_KINDS
-    sha: de73111f8bb2abe6
+    sha: daecb2adc3aa1be7
   - path: app/services/work_units/auto_retry_backoff.rb
     owner: AutoRetryBackoff
     method: self.same_attempt?
@@ -333,3 +333,23 @@ models:
     owner: AutoRetryJob
     method: reschedule_if_active_work_owns_failed_step_retry
     sha: 90c8a832995f5578
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_deploy_fix
+    sha: bafa5b4b88769295
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.deploy_changed?
+    sha: 7c4e420b8ac33ea9
+  - path: app/services/failure_problems.rb
+    owner: FailureProblems
+    method: for_exception
+    sha: 49ee1e60c17b37a5
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: retry_ladder_step
+    sha: be291d3993ed9189
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: ladder_retry_available?
+    sha: 74adfdcf2a2eeb9f

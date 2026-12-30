@@ -14,7 +14,7 @@ models:
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.open_job_ids
-    sha: 74edd7777004c309
+    sha: e24bf58b96231594
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.histories_for
