@@ -3,6 +3,9 @@ namespace SyrusModel.BreakGlass
 /-!
 # State tools
 
+BreakGlassCompletion models replay separately, assuming complete snapshots of
+approval metadata and of owner, intent and lock fields for retirement and cancellation.
+
 Model one transaction at the locked decision point. The input owners are
 distinct Job IDs from subject lookup, Workflow, Runs, train and WorkUnit
 membership. Missing, unstable, non-Job or self-repair targets map to no

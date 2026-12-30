@@ -23,7 +23,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: self.call
-    sha: 9fdde92c7103797b
+    sha: cb4a2937973cf2c6
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: self.failure
@@ -107,7 +107,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: RetireWorkUnit
     method: snapshot
-    sha: 825dc5726fa00966
+    sha: df8dfb6159662d49
   - path: app/services/break_glass/state_tools.rb
     owner: RetireWorkUnit
     method: apply!

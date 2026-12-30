@@ -6,7 +6,7 @@ models:
     spec: spec/formal/break_glass_conformance_spec.rb
     domain: >-
       Compare ordinary approval and failed timeout ladders before and after
-      the cursor advances. Complete a real repair with two journal entries,
+      the cursor advances and after a newer success. Complete a real repair with two journal entries,
       varying workflow success, stale ownership and provider refusal.
       Assume accurate eligibility and graph observations under the fence.
   mirrors:
@@ -25,7 +25,7 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore
-    sha: 26bc1923deb3e062
+    sha: 9c2d76b0d353fe85
   - path: app/services/break_glass/github_inverse.rb
     owner: GithubInverse
     method: initialize
@@ -77,7 +77,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: break_glass
-    sha: c410e3ababe3f547
+    sha: 80c0746551544906
   - path: app/services/break_glass/validator.rb
     owner: Validator
     method: stale_descendants?
@@ -113,7 +113,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTool
     method: cancellation_snapshot
-    sha: 1b1da4c48ffd213e
+    sha: f0dbecc75a9d7ff1
   - path: app/services/break_glass/state_tools.rb
     owner: WorkflowTransition
     method: snapshot
@@ -130,3 +130,31 @@ models:
     owner: Lineage
     method: lock_all!
     sha: d92b202a3af4c322
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: projection
+    sha: 6c5fbb0eb65d95e9
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: ownership_snapshot
+    sha: 8d15adcdd8a632b0
+  - path: app/services/break_glass/state_tools.rb
+    owner: JobTransition
+    method: snapshot
+    sha: fdcc4bab109475f7
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: latest_for_job?
+    sha: d0f1bd50938517e1
+  - path: app/models/job.rb
+    owner: Job
+    method: assign_approval_metadata
+    sha: 7d36bbb82fe16d6f
+  - path: app/models/job.rb
+    owner: Job
+    method: clear_approval_metadata
+    sha: 3259bb4549632c06
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
