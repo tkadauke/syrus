@@ -65,7 +65,8 @@ describe("read_scheduled_task tool card", () => {
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "/repositories/7")
     for (const instant of [task.next_fire_at, task.last_fired_at, task.last_successful_fire_at, task.created_at]) {
       const utc = new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium", timeZone: "UTC"
+        dateStyle: "medium",
+        timeZone: "UTC"
       }).format(new Date(instant))
       expect(screen.getByText(new RegExp(`UTC: .*${utc}`))).toBeVisible()
     }
