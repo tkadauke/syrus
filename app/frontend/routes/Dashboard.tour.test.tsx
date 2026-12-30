@@ -5,17 +5,18 @@ import type { BootstrapPayload } from "../api/bootstrap"
 import { DashboardTour } from "./Dashboard"
 
 vi.mock("react-joyride", async (importOriginal) => ({
-  ...await importOriginal<typeof import("react-joyride")>(),
-  Joyride: ({ run, steps }: { run: boolean; steps: Array<{ target: string; title: string; content: string }> }) => run ? (
-    <ol aria-label="Dashboard tour">
-      {steps.map((step) => (
-        <li data-target={step.target} key={step.target}>
-          <h2>{step.title}</h2>
-          {step.content}
-        </li>
-      ))}
-    </ol>
-  ) : null
+  ...(await importOriginal<typeof import("react-joyride")>()),
+  Joyride: ({ run, steps }: { run: boolean; steps: Array<{ target: string; title: string; content: string }> }) =>
+    run ? (
+      <ol aria-label="Dashboard tour">
+        {steps.map((step) => (
+          <li data-target={step.target} key={step.target}>
+            <h2>{step.title}</h2>
+            {step.content}
+          </li>
+        ))}
+      </ol>
+    ) : null
 }))
 
 function buildBootstrap(seenTours: string[] = []): BootstrapPayload {
