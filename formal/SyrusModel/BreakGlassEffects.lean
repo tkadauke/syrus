@@ -25,8 +25,11 @@ events have a closed list because arbitrary lifecycle propagation can write
 outside the journal. Cancellation readiness includes the base hook, no pending
 closures or feedback and no live processes. Unknown templates fail closed.
 These checks share one bit because each refusal prevents the same write.
-We count direct journal entries only. Callback propagation and delivery of a
-committed queue intent are separate from the admission decision.
+Active children are observed under the parent lock. The owner snapshot
+refuses cancellation and retirement before orphan cleanup can be scheduled.
+For direct Job, Step and Run events the operator marker survives until commit
+or rollback. We assume Rails runs lifecycle guards on the marked instance.
+We count direct journal entries only and exclude queue delivery.
 -/
 def stateTools : List String :=
   ["job_transition", "workflow_transition", "step_transition", "run_transition",
@@ -49,21 +52,26 @@ def permits (tool field : String) (events : List String) : Bool :=
     events.contains field
   else ["release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work"].contains tool
 
-def journal (job : Nat) (owners : List Nat) (authorized confirmed ready : Bool)
+def ownerSafe (tool field : String) (activeChildren : Bool) : Bool :=
+  !(activeChildren && (tool == "retire_work_unit" || tool == "cancel_stale_work" ||
+    (tool == "workflow_transition" && ["cancel", "dismiss"].contains field)))
+
+def journal (job : Nat) (owners : List Nat) (authorized confirmed ready activeChildren : Bool)
     (tool field : String) (events : List String) : List (String × String) :=
-  if authorized && confirmed && owners == [job] && ready && stateTools.contains tool && permits tool field events then
+  if authorized && confirmed && owners == [job] && ready && ownerSafe tool field activeChildren && stateTools.contains tool && permits tool field events then
     [(tool, field)]
   else []
 
-theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized confirmed ready : Bool)
+theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized confirmed ready activeChildren : Bool)
     (tool field : String) (events : List String)
-    (h : journal job owners authorized confirmed ready tool field events ≠ []) :
-    authorized = true ∧ confirmed = true ∧ owners = [job] ∧ ready = true ∧ tool ∈ stateTools ∧
+    (h : journal job owners authorized confirmed ready activeChildren tool field events ≠ []) :
+    authorized = true ∧ confirmed = true ∧ owners = [job] ∧ ready = true ∧
+    ownerSafe tool field activeChildren = true ∧ tool ∈ stateTools ∧
     (tool = "set_column" → field ∈ columns) ∧
     (tool = "job_transition" → field ∈ jobEvents) ∧
     (tool = "workflow_transition" → field ∈ workflowEvents) ∧
     (tool ∈ ["step_transition", "run_transition"] → field ∈ events) ∧
-    journal job owners authorized confirmed ready tool field events = [(tool, field)] := by
+    journal job owners authorized confirmed ready activeChildren tool field events = [(tool, field)] := by
   unfold journal at *
   split <;> simp_all [permits]
   all_goals grind

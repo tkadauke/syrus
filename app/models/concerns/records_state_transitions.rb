@@ -71,7 +71,14 @@ module RecordsStateTransitions
     clear_recorded_state_transitions!
   end
 
+  # The operator context ends before commit. Keep its provenance on the
+  # record through commit callbacks, even across saves and reloads.
+  def break_glass_transition?
+    @break_glass_transition == true
+  end
+
   def clear_recorded_state_transitions!
+    @break_glass_transition = false
     @recorded_state_transitions = []
   end
 
@@ -86,6 +93,7 @@ module RecordsStateTransitions
     return if from == to
 
     recorded_state_transitions << to
+    @break_glass_transition = true if StateTransition.current_reason_metadata[:break_glass_run]
 
     reason_key = StateTransition.reason_key_for(self)
     metadata = StateTransition.transition_metadata_for(self)
