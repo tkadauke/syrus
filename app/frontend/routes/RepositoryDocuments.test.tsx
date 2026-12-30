@@ -1,17 +1,13 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { RepositoryDocumentsRoute } from "./RepositoryDocuments"
-import * as useConfirmModule from "../hooks/useConfirm"
-
-vi.mock("../api/repoPluginTabs", () => ({
-  fetchRepoPluginTabs: vi.fn().mockResolvedValue({ tabs: [] })
-}))
 
 function documentsPayload(overrides: Record<string, unknown> = {}) {
   return {
+    tabs: [],
     repository: { id: 1, slug: "acme/widgets", repository_path: "/repositories/1" },
     can_write: true,
     documents: [
@@ -32,7 +28,6 @@ function documentsPayload(overrides: Record<string, unknown> = {}) {
 }
 
 function renderRoute() {
-  vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(documentsPayload()))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -69,28 +64,21 @@ function renderRouteWithDocuments(documents: Record<string, unknown>[], rawConte
 }
 
 describe("RepositoryDocumentsRoute delete", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("opens confirm dialog instead of window.confirm when deleting a document", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(documentsPayload()))
     renderRoute()
 
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
     fireEvent.click(deleteButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-    })
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toHaveClass("bg-danger")
   })
 
   it("hides document mutations from read-tier members", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(documentsPayload({ can_write: false })))
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(documentsPayload({ can_write: false })))
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter initialEntries={["/app-shell/repositories/1/documents"]}>
@@ -119,6 +107,7 @@ describe("RepositoryDocumentsRoute delete", () => {
 
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
     fireEvent.click(deleteButton)
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/repository_documents/20", expect.objectContaining({ method: "DELETE" }))
@@ -126,19 +115,15 @@ describe("RepositoryDocumentsRoute delete", () => {
   })
 
   it("does not call the delete API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(documentsPayload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(documentsPayload()))
 
     renderRoute()
 
     const deleteButton = await screen.findByRole("button", { name: "Delete" })
-    await act(async () => {
-      fireEvent.click(deleteButton)
-    })
+    fireEvent.click(deleteButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/repository_documents/20", expect.objectContaining({ method: "DELETE" }))
   })
 })

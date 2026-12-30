@@ -1,6 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi, afterEach } from "vitest"
 
@@ -84,6 +84,10 @@ function retentionArchivesPayload(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function retentionForm(label: string) {
+  return screen.getByLabelText<HTMLInputElement>(label).form!
+}
+
 function renderRoute() {
   if (!vi.isMockFunction(window.fetch)) {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(retentionPayload())))
@@ -132,7 +136,7 @@ describe("RetentionSettings", () => {
     await screen.findByText("notifications")
 
     fireEvent.click(screen.getByLabelText("Infinite retention"))
-    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[1])
+    fireEvent.click(within(retentionForm("Infinite retention")).getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -176,7 +180,7 @@ describe("RetentionSettings", () => {
     fireEvent.click(infiniteCheckbox)
     const numberInput = screen.getByDisplayValue("30")
     fireEvent.change(numberInput, { target: { value: "45" } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[1])
+    fireEvent.click(within(retentionForm("Infinite retention")).getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -195,9 +199,9 @@ describe("RetentionSettings", () => {
     renderRoute()
     await screen.findByText("notifications")
 
-    const numberInput = screen.getByLabelText("Retention window for notifications")
+    const numberInput = screen.getByLabelText<HTMLInputElement>("Retention window for notifications")
     fireEvent.change(numberInput, { target: { value: "" } })
-    fireEvent.submit(numberInput.closest("form")!)
+    fireEvent.submit(numberInput.form!)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a retention window of at least 1.")
     expect(fetchSpy).not.toHaveBeenCalledWith(
@@ -214,14 +218,11 @@ describe("RetentionSettings", () => {
     renderRoute()
     await screen.findByText("notifications")
 
-    const input = screen.getByLabelText("Retention window for notifications")
+    const input = screen.getByLabelText<HTMLInputElement>("Retention window for notifications")
     fireEvent.change(input, { target: { value: "" } })
 
-    const saveButton = screen.getAllByRole("button", { name: "Save" })[1]
-    expect(saveButton).toBeDisabled()
-    const form = input.closest("form")
-    if (!form) throw new Error("Retention settings form not found")
-    fireEvent.submit(form)
+    expect(within(input.form!).getByRole("button", { name: "Save" })).toBeDisabled()
+    fireEvent.submit(input.form!)
     expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/admin/retention_settings", expect.objectContaining({ method: "PATCH" }))
   })
 
@@ -246,7 +247,7 @@ describe("RetentionSettings", () => {
 
     const overrideInput = screen.getByLabelText("Manual available space override (GB)")
     fireEvent.change(overrideInput, { target: { value: "500" } })
-    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0])
+    fireEvent.click(within(overrideInput.closest("section")!).getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -300,7 +301,7 @@ describe("RetentionSettings", () => {
     await screen.findByText("run_diagnostics")
 
     fireEvent.click(screen.getByLabelText("Archive before delete"))
-    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[1])
+    fireEvent.click(within(retentionForm("Archive before delete")).getByRole("button", { name: "Save" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(

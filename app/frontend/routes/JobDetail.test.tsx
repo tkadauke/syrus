@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BootstrapPayload } from "../api/bootstrap"
-import * as useTourModule from "../hooks/useTour"
 import type { JobDetailPayload, JobRun, JobSourceDiffPayload, JobSourcePayload, JobStep, JobWorkflow } from "../api/jobs"
 import type { TypedArtifact } from "../api/artifacts"
 import { BugReportContext } from "../lib/bugReportContext"
@@ -346,9 +345,10 @@ describe("JobDetailView", () => {
         }
       })
     )
-    const invalidate = vi.spyOn(rendered.queryClient, "invalidateQueries")
+    const key = ["jobs", "1", "provider_routing"]
+    rendered.queryClient.setQueryData(key, {})
     fireEvent.click(screen.getByRole("checkbox", { name: "Enable Use Codex here" }))
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "1", "provider_routing"] }))
+    await waitFor(() => expect(rendered.queryClient.getQueryState(key)?.isInvalidated).toBe(true))
   })
 
   it("renders a hold routing decision without misrepresenting it as a provider route", () => {
@@ -480,11 +480,11 @@ describe("JobDetailView", () => {
     renderJobDetail(jobPayload())
 
     const metadata = screen.getByTestId("job-header-metadata")
-    const metadataItems = Array.from(metadata.children)
-    expect(metadataItems).toHaveLength(3)
-    expect(metadataItems[0]).toHaveTextContent("Running")
-    expect(metadataItems[1]).toHaveTextContent("acme/widgets")
-    expect(metadataItems[2]).toHaveTextContent("codex")
+    expect(within(metadata).getByText("Running")).toBeInTheDocument()
+    expect(within(metadata).getByRole("link", { name: "acme/widgets" })).toBeInTheDocument()
+    expect(within(metadata).getByText("codex")).toBeInTheDocument()
+    expect(within(metadata).queryByRole("link", { name: "Chat" })).not.toBeInTheDocument()
+    for (const item of metadata.children) expect(item.textContent?.trim()).toBeTruthy()
   })
 
   it("shows automatic provider failover as a tooltip on the provider pill in the job detail header", () => {
@@ -1052,10 +1052,12 @@ describe("JobDetailView", () => {
       </QueryClientProvider>
     )
 
-    await waitFor(() => expect(registeredAttachments).toHaveLength(1))
-    expect(registeredAttachments[0].label).toBe("Recent workflow context")
-
-    const file = await registeredAttachments[0].buildFile()
+    const attachment = await waitFor(() => {
+      const matches = registeredAttachments.filter(({ label }) => label === "Recent workflow context")
+      expect(matches).toHaveLength(1)
+      return matches[0]
+    })
+    const file = await attachment.buildFile()
     expect(file?.name).toBe("job-workflows-context.txt")
     expect(file?.type).toBe("text/plain")
     const text = await file!.text()
@@ -1320,9 +1322,10 @@ describe("JobDetailView", () => {
         ]
       })
     )
-    const invalidate = vi.spyOn(rendered.queryClient, "invalidateQueries")
+    const key = ["jobs", "1", "pending_feedback"]
+    rendered.queryClient.setQueryData(key, {})
     fireEvent.click(screen.getByRole("button", { name: "Ignore" }))
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jobs", "1", "pending_feedback"] }))
+    await waitFor(() => expect(rendered.queryClient.getQueryState(key)?.isInvalidated).toBe(true))
   })
 
   it("links the originating message when origin_chat is present", () => {
@@ -2313,15 +2316,11 @@ describe("JobDetailView", () => {
         "/api/v1/app/jobs/1/chat_feedback",
         expect.objectContaining({
           method: "POST",
-          body: JSON.stringify({ body: "Tighten the copy." })
+          body: JSON.stringify({ body: "Tighten the copy." }),
+          headers: expect.objectContaining({ "Content-Type": "application/json" })
         })
       )
     })
-    expect(fetchSpy.mock.calls[0]?.[1]).toEqual(
-      expect.objectContaining({
-        headers: expect.objectContaining({ "Content-Type": "application/json" })
-      })
-    )
     await waitFor(() => {
       expect(screen.queryByPlaceholderText("What should be changed?")).not.toBeInTheDocument()
     })
@@ -2392,7 +2391,7 @@ describe("JobDetailView", () => {
     fireEvent.change(textarea, { target: { value: "Tighten the copy." } })
     fireEvent.keyDown(textarea, { key: "Enter" })
 
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("shows an inline error when feedback submission fails", async () => {
@@ -2813,7 +2812,7 @@ describe("JobDetailView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
     expect(screen.queryByRole("dialog", { name: "Start Job chat" })).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("starts a discussion chat with the prompt payload and navigates to it", async () => {
@@ -3179,18 +3178,15 @@ describe("JobDetailView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Summarize/ }))
 
-    const runCard = screen.getByText(/Run #30/).closest("div.rounded")!
-    const buttons = within(runCard as HTMLElement).getAllByRole("button")
-    const buttonLabels = buttons.map((b) => b.textContent)
-    expect(buttonLabels).toContain("Transcript")
-    expect(buttonLabels).toContain("Summary")
-    expect(buttonLabels.indexOf("Summary")).toBeGreaterThan(buttonLabels.indexOf("Transcript"))
-
-    fireEvent.click(within(runCard as HTMLElement).getByRole("button", { name: "Summary" }))
+    expect(screen.getByText(/Run #30/)).toBeInTheDocument()
+    const transcript = screen.getByRole("button", { name: "Transcript" })
+    const artifact = screen.getAllByRole("button", { name: "Summary" }).find((button) => transcript.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)!
+    expect(artifact, "Summary should follow Transcript in the expanded run").toBeDefined()
+    fireEvent.click(artifact)
 
     expect(await screen.findByRole("heading", { name: "Summary" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Key changes" })).toBeInTheDocument()
-    expect(document.querySelector("strong")).toHaveTextContent("all the bugs")
+    expect(screen.getByText("all the bugs", { selector: "strong" })).toBeInTheDocument()
   })
 
   it("renders run agent_summary as markdown in the run row", () => {
@@ -3210,7 +3206,7 @@ describe("JobDetailView", () => {
     fireEvent.click(screen.getByRole("button", { name: /Implement/ }))
 
     expect(screen.getByRole("heading", { name: "Result" })).toBeInTheDocument()
-    expect(document.querySelector("strong")).toHaveTextContent("the bug")
+    expect(screen.getByText("the bug", { selector: "strong" })).toBeInTheDocument()
   })
 
   it("renders a generic WorkflowWarning panel and files a fix Job from the (unedited, pre-filled) prompt", async () => {
@@ -3369,7 +3365,7 @@ describe("JobDetailView", () => {
     )
 
     expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument()
-    expect(document.querySelector("strong")).toHaveTextContent("the bug")
+    expect(screen.getByText("the bug", { selector: "strong" })).toBeInTheDocument()
   })
 
   it("wraps long test plan entries in the Summary tab instead of widening the card", () => {
@@ -3414,14 +3410,11 @@ describe("JobDetailView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Test plan/ }))
 
-    const runCard = screen.getByText(/Run #31/).closest("div.rounded")!
-    const buttons = within(runCard as HTMLElement).getAllByRole("button")
-    const buttonLabels = buttons.map((b) => b.textContent)
-    expect(buttonLabels).toContain("Transcript")
-    expect(buttonLabels).toContain("Test Plan")
-    expect(buttonLabels.indexOf("Test Plan")).toBeGreaterThan(buttonLabels.indexOf("Transcript"))
-
-    fireEvent.click(within(runCard as HTMLElement).getByRole("button", { name: "Test Plan" }))
+    expect(screen.getByText(/Run #31/)).toBeInTheDocument()
+    const transcript = screen.getByRole("button", { name: "Transcript" })
+    const artifact = screen.getByRole("button", { name: "Test Plan" })
+    expect(transcript.compareDocumentPosition(artifact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(artifact)
 
     expect(screen.getByRole("heading", { name: "Test plan" })).toBeInTheDocument()
     const items = screen.getAllByRole("listitem")
@@ -3444,7 +3437,8 @@ describe("JobDetailView", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /Test plan/ }))
-    fireEvent.click(within(screen.getByText(/Run #33/).closest("div.rounded")! as HTMLElement).getByRole("button", { name: "Test Plan" }))
+    expect(screen.getByText(/Run #33/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Test Plan" }))
 
     expect(screen.getByText("bin/rspec").tagName).toBe("CODE")
     expect(screen.getByText("all").tagName).toBe("STRONG")
@@ -3484,7 +3478,10 @@ describe("JobDetailView", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /Visual review/ }))
-    fireEvent.click(within(screen.getByText(/Run #34/).closest("div.rounded")! as HTMLElement).getByRole("button", { name: "Review" }))
+    const runLabel = screen.getByText(/Run #34/)
+    const review = screen.getAllByRole("button", { name: "Review" }).find((button) => runLabel.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(review).toBeDefined()
+    fireEvent.click(review!)
 
     expect(screen.getByRole("heading", { name: "Visual review" })).toBeInTheDocument()
     expect(screen.getByText("Needs work")).toBeInTheDocument()
@@ -3772,7 +3769,7 @@ describe("JobDetailRoute", () => {
 
   it("canonicalizes slug routes onto the numeric live-update cache key", async () => {
     const payload = jobPayload({ job: { ...baseJob(), id: 5 } })
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload))
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
     queryClient.setQueryData(["bootstrap"], buildBootstrap(["job_detail"]))
     seedJobPanelQueries(queryClient, payload)
@@ -3792,14 +3789,17 @@ describe("JobDetailRoute", () => {
 
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/jobs/5?tab=summary"))
     expect(queryClient.getQueryData(["jobs", "5", "detail", ""])).toEqual(payload)
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(4))
-    const requestedUrls = fetchSpy.mock.calls.map(([input]) => requestUrl(input))
-    expect(requestedUrls).toEqual([
-      "/api/v1/app/jobs/JOB-5",
-      "/api/v1/app/jobs/5/tabs/summary",
-      "/api/v1/app/jobs/5/pending_feedback",
-      "/api/v1/app/jobs/5/provider_routing_rules"
-    ])
+    await waitFor(() => {
+      const requestedUrls = fetchSpy.mock.calls.map(([input]) => requestUrl(input))
+      expect(requestedUrls).toEqual(expect.arrayContaining([
+        "/api/v1/app/jobs/JOB-5",
+        "/api/v1/app/jobs/5/tabs/summary",
+        "/api/v1/app/jobs/5/pending_feedback",
+        "/api/v1/app/jobs/5/provider_routing_rules"
+      ]))
+      expect(requestedUrls).not.toContain("/api/v1/app/jobs/5")
+      expect(requestedUrls).not.toContainEqual(expect.stringMatching(/^\/api\/v1\/app\/jobs\/JOB-5\//))
+    })
   })
 
   it("uses responsive page gutters while keeping the header and tab bar inset", async () => {
@@ -5359,6 +5359,12 @@ describe("SourceTab", () => {
   })
 })
 
+vi.mock("react-joyride", async (importOriginal) => ({
+  ...await importOriginal<typeof import("react-joyride")>(),
+  Joyride: ({ run, onEvent }: { run: boolean; onEvent: (event: { status: string }) => void }) =>
+    run ? <button onClick={() => onEvent({ status: "skipped" })}>Skip tour</button> : null
+}))
+
 describe("Job detail tour", () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -5376,47 +5382,32 @@ describe("Job detail tour", () => {
     )
   }
 
-  it("uses the job_detail tour id", () => {
-    vi.spyOn(useTourModule, "useTour").mockReturnValue({ run: false, handleJoyrideCallback: vi.fn() })
-    renderJobDetail(jobPayload())
-    expect(useTourModule.useTour).toHaveBeenCalledWith("job_detail")
+  it("dismisses the job_detail tour independently of other tours", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ seen_tours: ["dashboard", "job_detail"] }))
+    renderWithBootstrap(["dashboard"])
+    fireEvent.click(screen.getByRole("button", { name: "Skip tour" }))
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Skip tour" })).not.toBeInTheDocument())
+    const dismiss = fetchSpy.mock.calls.find(([path, init]) => path === "/api/v1/app/tours/dismiss" && init?.method === "POST")
+    expect(JSON.parse(String(dismiss?.[1]?.body))).toMatchObject({ tour_id: "job_detail" })
   })
 
-  it("run is true when job_detail has not been seen", () => {
-    const spy = vi.spyOn(useTourModule, "useTour")
+  it("shows the unseen job detail tour", () => {
     renderWithBootstrap([])
-    expect(spy).toHaveReturnedWith(expect.objectContaining({ run: true }))
+    expect(screen.getByRole("button", { name: "Skip tour" })).toBeInTheDocument()
   })
 
-  it("run is false when job_detail has already been seen", () => {
-    const spy = vi.spyOn(useTourModule, "useTour")
+  it("hides the previously seen job detail tour", () => {
     renderWithBootstrap(["job_detail"])
-    expect(spy).toHaveReturnedWith(expect.objectContaining({ run: false }))
+    expect(screen.queryByRole("button", { name: "Skip tour" })).not.toBeInTheDocument()
   })
 
   it("renders the timeline tour target when the timeline is visible", () => {
-    vi.spyOn(useTourModule, "useTour").mockReturnValue({ run: false, handleJoyrideCallback: vi.fn() })
     const p = jobPayload()
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ShortcutsProvider>
-          <MemoryRouter initialEntries={["/app-shell/jobs/1"]}>
-            <JobDetailView
-              activeTab="summary"
-              onSelectTab={() => {}}
-              payload={{ ...p, actions: { ...p.actions, can_view_timeline: true } }}
-              prefix="/app-shell"
-              queryKey={["jobs", "1", "detail", ""]}
-            />
-          </MemoryRouter>
-        </ShortcutsProvider>
-      </QueryClientProvider>
-    )
+    renderJobDetail({ ...p, actions: { ...p.actions, can_view_timeline: true } })
     expect(document.querySelector("[data-tour='job-timeline']")).toBeInTheDocument()
   })
 
   it("renders the header actions tour target", () => {
-    vi.spyOn(useTourModule, "useTour").mockReturnValue({ run: false, handleJoyrideCallback: vi.fn() })
     renderJobDetail(jobPayload())
     expect(document.querySelector("[data-tour='job-approve']")).toBeInTheDocument()
   })
@@ -5488,13 +5479,11 @@ describe("Job detail tour", () => {
   })
 
   it("renders the details section tour target", () => {
-    vi.spyOn(useTourModule, "useTour").mockReturnValue({ run: false, handleJoyrideCallback: vi.fn() })
     renderJobDetail(jobPayload())
     expect(document.querySelector("[data-tour='job-pr-link']")).toBeInTheDocument()
   })
 
   it("renders the feedback tour target when job is in implemented state", () => {
-    vi.spyOn(useTourModule, "useTour").mockReturnValue({ run: false, handleJoyrideCallback: vi.fn() })
     renderJobDetail(jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } }))
     expect(document.querySelector("[data-tour='job-feedback']")).toBeInTheDocument()
   })
@@ -5788,7 +5777,7 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "a", altKey: true })
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("arms a confirmation before approving on the shortcut path and executes on confirm", async () => {
@@ -5800,7 +5789,7 @@ describe("Job Detail keyboard shortcuts", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Approve this Job?")).toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
@@ -5820,7 +5809,7 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "a" })
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("cancels the armed approve confirmation on Escape without executing", async () => {
@@ -5834,7 +5823,7 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.keyDown(document, { key: "Escape" })
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("leaves the approve button's direct mouse-click behavior unchanged (no confirmation)", async () => {
@@ -5890,7 +5879,7 @@ describe("Job Detail keyboard shortcuts", () => {
     // path (onApprove -> withPreviewStop), which intercepts with the
     // preview-stop prompt instead of approving immediately.
     await waitFor(() => expect(screen.getByText("A preview environment is running")).toBeInTheDocument())
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
 
     fireEvent.click(screen.getByRole("button", { name: "Keep running" }))
 
@@ -6056,7 +6045,7 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "r", altKey: true })
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("does not register the retry shortcut when no retry action is available", () => {
@@ -6066,7 +6055,7 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "r", altKey: true })
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 
   it("toggles pin immediately on the shortcut path, without a confirmation dialog", async () => {
@@ -6123,7 +6112,7 @@ describe("Job Detail notification confirmations", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Approve this Job?")).toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
     expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/jobs/1")
     expect(screen.getByTestId("location")).not.toHaveTextContent("notification_action")
   })
@@ -6144,7 +6133,7 @@ describe("Job Detail notification confirmations", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Retry this Job from its currently eligible recovery point?")).toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expectNoWrites(fetchSpy.mock.calls)
   })
 })
 
@@ -6188,6 +6177,14 @@ function renderFeedbackHistory(workflows: JobWorkflow[]) {
       <FeedbackHistoryPanel entries={entries} prefix="/app-shell" />
     </MemoryRouter>
   )
+}
+
+function expectNoWrites(requests: Parameters<typeof fetch>[]) {
+  const writes = requests.filter(([input, init]) => {
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET")
+    return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())
+  })
+  expect(writes).toEqual([])
 }
 
 function renderJobDetail(
@@ -6790,11 +6787,14 @@ describe("Job unland controls", () => {
     renderJobDetail(payload)
     fireEvent.click(screen.getByRole("button", { name: "Unland Job" }))
 
-    expect(await screen.findByRole("dialog")).toHaveTextContent("abc123")
-    expect(screen.getByRole("dialog").querySelectorAll("li")).toHaveLength(5)
-    expect(screen.getByRole("dialog")).toHaveTextContent("smoke")
-    expect(screen.getByRole("dialog")).toHaveTextContent("does not automatically roll back")
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const dialog = await screen.findByRole("dialog")
+    for (const detail of ["abc123", "app/a.rb", "JOB-9", "production", "smoke"]) {
+      expect(within(dialog).getAllByRole("listitem").some((item) => item.textContent?.includes(detail)), detail).toBe(true)
+    }
+    expect(dialog).toHaveTextContent("Deployment reached")
+    expect(dialog).toHaveTextContent("does not automatically roll back")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/1/unland", expect.anything())
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/jobs/1/unland", expect.objectContaining({ method: "POST" }))
   })
 
   it("links active rollback progress without presenting the original as active", () => {

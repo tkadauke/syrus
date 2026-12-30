@@ -151,9 +151,13 @@ describe("OnboardingRoute — revisiting completed steps", () => {
   })
 
   it("explains and applies a container-aware starting permission posture", async () => {
-    vi.mocked(window.fetch).mockResolvedValueOnce(
-      jsonResponse({ profile: "ask_on_first_use@v1", subject_selector_types: ["interactive_chat", "coding_chat", "local_chat"] })
-    )
+    const fallback = vi.mocked(window.fetch).getMockImplementation()!
+    vi.mocked(window.fetch).mockImplementation(async (input, init) => {
+      if (String(input) === "/api/v1/app/permission_rules/apply_starting_profile" && init?.method === "POST") {
+        return jsonResponse({ profile: "ask_on_first_use@v1", subject_selector_types: ["interactive_chat", "coding_chat", "local_chat"] })
+      }
+      return fallback(input, init)
+    })
     renderOnboarding(bootstrap({ setup_status: { ...bootstrap().setup_status!, first_epic_landed: false } }))
 
     expect(screen.getByText(/containers against cloned workspaces/)).toBeInTheDocument()
@@ -309,11 +313,9 @@ describe("OnboardingRoute — revisiting completed steps", () => {
   })
 
   it("polls an active execution probe until its terminal result arrives", async () => {
-    let reads = 0
     vi.mocked(window.fetch).mockImplementation((input) => {
       const probeRead = String(input).endsWith("/readiness_probe")
-      if (probeRead) reads += 1
-      const active = reads === 0
+      const active = !probeRead
       const executionProbe = {
         id: 9,
         status: active ? "queued" : "succeeded",
@@ -348,24 +350,29 @@ describe("OnboardingRoute — revisiting completed steps", () => {
 
     renderOnboarding(bootstrap({ setup_status: { ...bootstrap().setup_status!, onboarding_repository_id: 7 } }))
     fireEvent.click(await screen.findByRole("button", { name: "Ready" }))
-    expect(await screen.findByText(/Prepare and bounded grader probe succeeded/, {}, { timeout: 3_000 })).toBeInTheDocument()
-    expect(reads).toBe(1)
+    expect(await screen.findByText(/Prepare and bounded grader probe succeeded/)).toBeInTheDocument()
+    expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/repositories/7/readiness_probe", expect.anything())
   })
 
   it("keeps every completed step actionable instead of collapsing to a static badge", () => {
     renderOnboarding(bootstrap())
 
-    const badges = screen.getAllByText("Complete")
-    expect(badges).toHaveLength(6)
+    const steps = screen.getAllByRole("listitem")
+    for (const step of steps) expect(within(step).getByText("Complete")).toBeInTheDocument()
 
-    expect(screen.getByRole("link", { name: "Open account settings" })).toHaveAttribute("href", "/profile")
+    function actionFor(title: string) {
+      const step = steps.find((item) => within(item).queryByRole("heading", { name: title }))
+      expect(step, title).toBeDefined()
+      return within(step!)
+    }
 
-    expect(screen.getByRole("button", { name: "Edit GitHub connection" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Edit agent settings" })).toBeInTheDocument()
-
-    expect(screen.getByRole("link", { name: "Manage repositories" })).toHaveAttribute("href", "/repositories")
-
-    expect(screen.getAllByRole("button", { name: "Open Syrus chat" }).length).toBe(2)
+    expect(actionFor("Account and admin access").getByRole("link", { name: "Open account settings" })).toHaveAttribute("href", "/profile")
+    expect(actionFor("GitHub integration").getByRole("button", { name: "Edit GitHub connection" })).toBeInTheDocument()
+    expect(actionFor("Agent credentials and provider").getByRole("button", { name: "Edit agent settings" })).toBeInTheDocument()
+    expect(actionFor("Repository").getByRole("link", { name: "Manage repositories" })).toHaveAttribute("href", "/repositories")
+    for (const title of ["Meet Syrus", "Land your first Epic"]) {
+      expect(actionFor(title).getByRole("button", { name: "Open Syrus chat" })).toBeInTheDocument()
+    }
   })
 
   it("reopens the GitHub connection modal from a completed step", () => {

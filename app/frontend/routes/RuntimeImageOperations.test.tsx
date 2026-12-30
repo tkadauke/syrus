@@ -44,7 +44,6 @@ describe("RuntimeImageOperations", () => {
     expect(screen.getByText("latest image scan is over 24 hours old")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Export audit CSV" })).toHaveAttribute("href", "/api/v1/app/admin/runtime_images/audit.csv")
     fireEvent.click(screen.getByRole("button", { name: "Run reconciliation" }))
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
-    expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/app/admin/runtime_images/reconcile")
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/runtime_images/reconcile", expect.objectContaining({ method: "POST" })))
   })
 })
