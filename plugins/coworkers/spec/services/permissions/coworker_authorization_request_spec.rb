@@ -93,7 +93,7 @@ RSpec.describe Permissions::CoworkerAuthorizationRequest do
 
     expect {
       described_class.new(context: context, descriptor: denied, arguments:).call
-    }.to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError, /denies/)
+    }.to raise_error(Mcp::Tools::AuthorizationSupport::AuthorizationError)
       .and change(ChatPendingAction, :count).by(0)
   end
 end

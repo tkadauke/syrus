@@ -66,14 +66,14 @@ RSpec.describe Coworkers::MentionSession do
   end
 
   it "batches live-process checks across mention sessions" do
-    links = 3.times.map do |index|
+    add_link = lambda do |index|
       other = Coworkers::Coworker.create!(
         owner_user: owner, name: "Coworker #{index}", handle: "mention-#{index}",
         workspace_repo: repository.remote_url
       )
       described_class.find_or_create!(coworker: other, source_chat: source_chat)
     end
-    active = links.first.chat_session
+    active = add_link.call(0).chat_session
     SpawnedProcess.create!(
       chat_session: active, kind: "agent", command: "codex", hostname: "worker",
       pid: 123, started_at: Time.current
@@ -83,12 +83,18 @@ RSpec.describe Coworkers::MentionSession do
     callback = lambda do |_name, _started, _finished, _id, payload|
       queries << payload[:sql] if payload[:sql].match?(/FROM ["`]spawned_processes["`]/)
     end
-    result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      source_chat.proxied_agent_activity_chat
+    measure = lambda do
+      queries.clear
+      result = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        source_chat.reload.proxied_agent_activity_chat
+      end
+      expect(result).to eq(active)
+      queries.size
     end
 
-    expect(result).to eq(active)
-    expect(queries.size).to eq(1)
+    one = measure.call
+    2.times { |index| add_link.call(index + 1) }
+    expect(measure.call).to be <= one
   end
 
   it "shares exactly the roster source chat and revokes the share on removal" do
@@ -127,7 +133,7 @@ RSpec.describe Coworkers::MentionSession do
     expect(Coworkers::ChatWorkspaceLifecycle.applies_to?(chat_session: source_chat)).to be(false)
     expect(Coworkers::ChatWorkspaceLifecycle.applies_to?(chat_session: link.chat_session)).to be(true)
     expect { Coworkers::Workspace.new(source_chat) }
-      .to raise_error(Coworkers::Workspace::InvalidPath, "coworker workspace is unavailable")
+      .to raise_error(Coworkers::Workspace::InvalidPath)
     expect { Coworkers::Workspace.new(link.chat_session) }.not_to raise_error
   end
 

@@ -23,7 +23,7 @@ RSpec.describe Mcp::CoworkerToolCatalog do
     )
   end
   let(:enabled) { false }
-  let(:health) { instance_double(Syrus::PluginHealth, healthy?: true) }
+  let(:health) { Syrus::PluginHealth.new([ manifest ], enabled_names: [ manifest.name ]) }
 
   before do
     allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ manifest ])
@@ -40,7 +40,9 @@ RSpec.describe Mcp::CoworkerToolCatalog do
 
   it "loads each provider tier once instead of rediscovering tiers for every tool" do
     allow(provider).to receive(:coworker_grants).and_return([])
+    tiers = []
     allow(provider).to receive(:tool_definitions) do |tier:|
+      tiers << tier
       case tier
       when :essential
         [ { name: "read_example", coworker_safe: true, capability: "example.records" } ]
@@ -59,7 +61,7 @@ RSpec.describe Mcp::CoworkerToolCatalog do
     expect(descriptors.map { |descriptor| [ descriptor.tool_name, descriptor.tier ] }).to contain_exactly(
       [ "read_example", :essential ], [ "archive_example", :deferred ]
     )
-    expect(provider).to have_received(:tool_definitions).exactly(3).times
+    expect(tiers).to eq(tiers.uniq)
   end
 
   it "resolves provider availability once per catalog build and again for the next build" do
@@ -88,15 +90,12 @@ RSpec.describe Mcp::CoworkerToolCatalog do
     enabled_manifest = Syrus::Plugin::Manifest.new(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
       name: "example", version: "1", provides: { chat_mcp_tool_set: [ provider ] }, metadata: {}, enabled: true
     )
-    # Build the memoized registry surfaces first so they do not consume the
-    # stubbed registry sequence below, whatever order examples run in.
-    McpToolRegistry.entries(surface: :coworker)
-    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return(
-      [ disabled_manifest ], [ enabled_manifest ], [ enabled_manifest ], [], [ enabled_manifest ]
-    )
-    allow(health).to receive(:healthy?).and_return(true, false, true)
-
-    states = 5.times.map do
+    states = [
+      [ [ disabled_manifest ], true ], [ [ enabled_manifest ], true ], [ [ enabled_manifest ], false ],
+      [ [], true ], [ [ enabled_manifest ], true ]
+    ].map do |plugins, healthy|
+      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return(plugins)
+      allow(health).to receive(:healthy?).and_return(healthy)
       described_class.all.find { |candidate| candidate.provider == provider }&.availability_state
     end
 

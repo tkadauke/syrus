@@ -117,8 +117,11 @@ RSpec.describe Coworkers::MentionDeliveryJob do
       },
       skip_turn_trigger: true
     )
-    refusal = Coworkers::MessageRateLimiter::Result.new(allowed: false, retry_after_seconds: 37)
-    expect(Coworkers::MessageRateLimiter).to receive(:reserve).with(sender:, receiver:).and_return(refusal)
+    travel_to(Time.utc(2026, 11, 1, 10, 9, 23))
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    Coworkers::MessageRateLimiter::LIMIT.times do
+      expect(Coworkers::MessageRateLimiter.reserve(sender:, receiver:)).to be_allowed
+    end
     clear_enqueued_jobs
 
     expect { described_class.perform_now(message.id, receiver.id) }

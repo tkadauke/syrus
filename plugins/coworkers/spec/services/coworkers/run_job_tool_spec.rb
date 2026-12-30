@@ -13,13 +13,11 @@ RSpec.describe Coworkers::RunJobTool do
     PluginRecord.find_or_create_by!(name: "coworkers").update!(enabled: true, disableable: true)
     Coworkers::Chat.create!(coworker:, chat_session: main_chat, role: "main")
     Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
-    allow(Syrus::Host::WorkLauncher).to receive(:start!)
   end
 
   def payload(response) = JSON.parse(response.content.first.fetch(:text))
 
   it "launches one Job and Workflow from a side chat without schedule state" do
-    expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30).and_call_original
     response = nil
     task_count = ScheduledTasks::Task.count
     expect do
@@ -34,7 +32,16 @@ RSpec.describe Coworkers::RunJobTool do
       "workflow_slug" => workflow.slug, "chat_session_id" => side_chat.id, "chat_slug" => "CHAT-#{side_chat.id}"
     )
     expect(workflow.artifact(Coworkers::BackgroundRunDestination::ARTIFACT)).to eq(side_chat.id)
-    expect(Syrus::Host::WorkLauncher).to have_received(:start!).with(workflow, prompt: "Prepare the launch brief").once
+    expect(workflow.runs.sole.prompt).to eq("Prepare the launch brief")
+  end
+
+  it "refuses to launch when the coworker lock cannot be acquired" do
+    allow(Coworkers::OperationLock).to receive(:with).and_call_original
+    allow(Coworkers::OperationLock).to receive(:with).with(coworker, hash_including(wait: 30))
+      .and_raise(Coworkers::OperationLock::Busy)
+    expect {
+      expect(described_class.call(prompt: "Launch", server_context: { chat_session: side_chat })).to be_error
+    }.not_to change(Job, :count)
   end
 
   it "rejects mention, deleted, cross-owner, empty, and oversized destinations or prompts" do
@@ -61,8 +68,9 @@ RSpec.describe Coworkers::RunJobTool do
       trigger_kind: "coworker_run", agent_provider: "codex")
     source_run.update_columns(state: "succeeded", agent_summary: "Finished.", finished_at: Time.current)
     post_run = Run.new(job:, user: owner, step: workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
-    lifecycle = instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged)
-    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(side_chat).and_return(lifecycle)
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_call_original
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(side_chat)
+      .and_return(Coworkers::ChatWorkspaceLifecycle.new(side_chat, remote_url: repository.remote_url))
 
     2.times { Coworkers::PostToChat.new(post_run).call }
     expect(side_chat.messages.where(role: "assistant").count).to eq(1)
@@ -70,8 +78,9 @@ RSpec.describe Coworkers::RunJobTool do
 
     side_chat.soft_delete_by!(owner)
     workflow.set_artifact!(Coworkers::PostToChat::MESSAGE_ARTIFACT, nil)
-    expect { Coworkers::PostToChat.new(post_run).call }.to raise_error(Coworkers::BackgroundRunDestination::Invalid)
-    expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the destination chat no longer exists")
+    expect { Coworkers::PostToChat.new(post_run).call }.to raise_error(Coworkers::BackgroundRunDestination::Invalid) do |error|
+      expect(workflow.reload.artifact("coworker_delivery_error")).to eq(error.message)
+    end
     expect(main_chat.messages).to be_empty
   end
 
@@ -86,8 +95,9 @@ RSpec.describe Coworkers::RunJobTool do
       trigger_kind: "coworker_run", agent_provider: "codex")
     source_run.update_columns(state: "succeeded", agent_summary: "Finished.", finished_at: Time.current)
     post_run = Run.new(job:, user: owner, step: workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_call_original
     allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(side_chat)
-      .and_return(instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged))
+      .and_return(Coworkers::ChatWorkspaceLifecycle.new(side_chat, remote_url: repository.remote_url))
     allow(Syrus::Host::ChatDelivery).to receive(:deliver_next_if_idle!)
 
     2.times { Coworkers::PostToChat.new(post_run).call }

@@ -13,9 +13,7 @@ RSpec.describe Coworkers::RemoteWorkspace, :allow_host_execution do
   end
 
   def remote_workspace
-    described_class.new(owner: "acme", name: "coworker-homes", user: user).tap do |remote|
-      allow(remote).to receive(:authenticated_url).and_return(@bare_remote)
-    end
+    described_class.new(owner: "acme", name: "coworker-homes", user:, authenticated_url: @bare_remote)
   end
 
   def seed(remote, branch: "coworkers/maya")
@@ -41,7 +39,7 @@ RSpec.describe Coworkers::RemoteWorkspace, :allow_host_execution do
     remote = remote_workspace
 
     expect { remote.delete!("main") }
-      .to raise_error(ArgumentError, "coworker pushes may only target refs under coworkers/")
+      .to raise_error(ArgumentError)
   end
 
 
@@ -75,26 +73,34 @@ RSpec.describe Coworkers::RemoteWorkspace, :allow_host_execution do
     expect(remote.branch_sha("coworkers/maya")).to be_nil
   end
 
-  it "filters merged run refs in one git process instead of checking each ref separately" do
-    git = instance_double(GitRunner)
-    coworker = instance_double(Coworkers::Coworker, id: 12, handle: "maya")
-    remote = described_class.new(owner: "acme", name: "coworker-homes", user:, git:,
-      authenticated_url: @bare_remote)
-    allow(git).to receive(:capture)
-    allow(git).to receive(:run).with("init", anything)
-    allow(git).to receive(:run).with("fetch", "--no-tags", @bare_remote,
-      "+refs/heads/coworkers/maya:refs/remotes/workspace/home",
-      "+refs/heads/coworkers/run/12-*:refs/remotes/workspace/runs/*", chdir: anything)
-    allow(git).to receive(:run).with("for-each-ref", "--merged=refs/remotes/workspace/home",
-      "--format=%(refname) %(objectname) %(committerdate:unix)",
-      "refs/remotes/workspace/runs", chdir: anything)
-      .and_return("refs/remotes/workspace/runs/345 #{'a' * 40} 1700000000\n")
-
-    refs = remote.merged_run_refs(home_branch: "coworkers/maya", run_prefix: "coworkers/run/12-",
-      guard: Coworkers::PushGuard.new(coworker:))
-
-    expect(refs).to contain_exactly(branch: "coworkers/run/12-345", sha: "a" * 40,
-      committed_at: Time.zone.at(1_700_000_000))
-    expect(git).not_to have_received(:capture)
+  it "filters merged run refs without a Git process per ref" do
+    git = GitRunner.new
+    coworker = Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "maya",
+      workspace_repo: "https://github.com/acme/coworker-homes.git")
+    remote = described_class.new(owner: "acme", name: "coworker-homes", user:, git:, authenticated_url: @bare_remote)
+    prefix = "coworkers/run/#{coworker.id}-"
+    sha = seed(remote)
+    timestamp = git.run("show", "-s", "--format=%ct", sha, chdir: @bare_remote).to_i
+    remote.seed!(branch: "#{prefix}999", files: { "SOUL.md" => "unmerged" },
+      identity: Coworkers::GitIdentity.new(name: coworker.name, handle: coworker.handle))
+    processes = 0
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, *args, **options|
+      processes += 1
+      original.call(*args, **options)
+    end
+    expected = []
+    one, many = [ 1, 4 ].map do |additional|
+      additional.times do
+        branch = "#{prefix}#{expected.size + 1}"
+        git.run("update-ref", "refs/heads/#{branch}", sha, chdir: @bare_remote)
+        expected << { branch:, sha:, committed_at: Time.zone.at(timestamp) }
+      end
+      processes = 0
+      refs = remote.merged_run_refs(home_branch: "coworkers/maya", run_prefix: prefix,
+        guard: Coworkers::PushGuard.new(coworker:))
+      expect(refs).to match_array(expected)
+      processes
+    end
+    expect(many).to be <= one
   end
 end

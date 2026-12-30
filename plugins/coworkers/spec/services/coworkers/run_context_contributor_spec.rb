@@ -1,49 +1,50 @@
 require "rails_helper"
 RSpec.describe Coworkers::RunContextContributor do
   it "hard-fails when the pinned reviewer plugin disappears" do
-    job = instance_double(Job, owner_user: double, user: double, repository: double)
-    run = instance_double(Run, job: job, step: instance_double(Step, details: { "reviewer_target" => { "type" => "coworker", "reference" => "gone" } }))
+    run = Factories.job_with_run(step_attrs: {
+      details: { "reviewer_target" => { "type" => "coworker", "reference" => "gone" } }
+    }).runs.sole
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:reviewer_target_providers).and_return([])
     expect { described_class.context_attributes(run: run, role: AgentRole::WORKFLOW_COWORKER_REVIEWER) }.to raise_error(ReviewerTargets::PluginUnavailable)
   end
 
-  it "projects permissions once while building a coworker run context" do
-    destination_chat = instance_double(ChatSession)
-    workflow = instance_double(Workflow)
-    coworker = instance_double(Coworkers::Coworker, readable_chat_session_ids: [ 1 ], coworker_chats: double)
-    rules = instance_double(Coworkers::PermissionRules, entries: [
-      { capability: "code.read", approval_policy: "auto", scope: [ 7 ], constraints: {} }
-    ])
-    allow(coworker).to receive(:permission_rules).and_return(rules)
-    allow(coworker.coworker_chats).to receive(:find_by).with(role: "main").and_return(nil)
-    allow(Coworkers::Coworker).to receive(:find_by).with(id: "42").and_return(coworker)
-    allow(Coworkers::GrantCatalog).to receive(:allowed_capabilities).and_call_original
-    allow(Coworkers::BackgroundRunDestination).to receive(:for_workflow!).with(workflow).and_return(destination_chat)
-    job = instance_double(Job, origin: "coworkers", origin_id: "42")
-    run = instance_double(Run, job: job, step: instance_double(Step, details: {}), workflow: workflow)
+  let(:owner) { Factories.user }
+  let(:repository) { Factories.repository(user: owner) }
+  let(:coworker) do
+    Coworkers::Coworker.create!(owner_user: owner, name: "Budget", handle: "catalog-budget",
+      workspace_repo: repository.remote_url)
+  end
+  let(:destination_chat) { ChatSession.create!(user: owner, repository:) }
+  let(:run) do
+    Coworkers::Chat.create!(coworker:, chat_session: destination_chat, role: "main")
+    Factories.job_with_run(user: owner, repository:, origin: "coworkers", origin_id: coworker.id.to_s,
+      kind: "coworker_task", issue_number: nil, issue_title: "Read code", issue_body: "Inspect the repository",
+      workflow_attrs: { trigger_kind: "coworker_run" }, step_attrs: { kind: "coworker_run" }).runs.sole
+  end
 
-    attributes = described_class.context_attributes(run: run, role: AgentRole::COWORKER)
+  it "projects scoped permissions without reloading the rules per capability" do
+    run
+    read_counts = %w[code.read syrus.read_jobs].map do |capability|
+      scope = [ repository.id ] if capability == "code.read"
+      coworker.permission_rules.update!(capability:, approval_policy: "auto", scope:, actor: owner)
+      queries = []
+      subscriber = lambda do |*, payload|
+        queries << payload[:sql] if !payload[:cached] && payload[:sql].match?(/FROM ["`]permission_rules["`]/i)
+      end
+      attributes = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        described_class.context_attributes(run:, role: AgentRole::COWORKER)
+      end
+      expect(attributes).to include(chat_session: destination_chat, agent_actor: coworker)
+      expect(attributes.fetch(:granted_capabilities)).to include("code.read", capability)
+      expect(attributes.fetch(:capability_scopes)).to include("code.read" => [ repository.id ])
+      queries.size
+    end
 
-    expect(attributes).to include(
-      chat_session: destination_chat,
-      granted_capabilities: [ "code.read" ],
-      capability_scopes: { "code.read" => [ 7 ] }
-    )
-    expect(rules).to have_received(:entries).once
-    expect(Coworkers::GrantCatalog).to have_received(:allowed_capabilities).once
+    expect(read_counts.last).to be <= read_counts.first
   end
 
   it "builds the bundled coworker capability catalog within a bounded query budget" do
-    owner = Factories.user(email_address: "context-budget@example.com")
-    coworker = Coworkers::Coworker.create!(
-      owner_user: owner, name: "Budget", handle: "catalog-budget",
-      workspace_repo: "https://github.com/example/context-budget.git"
-    )
-    job = instance_double(Job, origin: "coworkers", origin_id: coworker.id.to_s)
-    workflow = instance_double(Workflow)
-    run = instance_double(Run, job: job, step: instance_double(Step, details: {}), workflow: workflow)
-    allow(Coworkers::BackgroundRunDestination).to receive(:for_workflow!).with(workflow).and_return(instance_double(ChatSession))
     queries = []
     subscriber = lambda do |_name, _started, _finished, _id, payload|
       queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
@@ -58,11 +59,12 @@ RSpec.describe Coworkers::RunContextContributor do
     attributes = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
       described_class.context_attributes(run: run, role: AgentRole::COWORKER)
     end
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
 
     expect(attributes).to include(:granted_capabilities, :capability_scopes, :agent_actor)
+    # A warmed projection normally takes milliseconds, leaving ample room for busy CI workers.
+    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at).to be < 1.0
+    # Keep headroom for fixed context reads while catching repeated catalog scans.
     expect(queries.size).to be <= 30
-    expect(elapsed).to be < 1.0
     expect(queries.grep(/FROM [`\"]?kubernetes_clusters[`\"]?/i).size).to be <= 1
     expect(queries.grep(/FROM [`\"]?mysql_connections[`\"]?/i).size).to be <= 1
   end
