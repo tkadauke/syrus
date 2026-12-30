@@ -49,6 +49,7 @@ export type RuleDraftOptions = {
 
 export type RuleDraftIssue = { code: string; message: string }
 export type RuleDraftPreview = {
+  additional_matches?: number
   valid: boolean
   errors: RuleDraftIssue[]
   warnings: RuleDraftIssue[]
@@ -112,24 +113,38 @@ export const previewRuleDraft = (fields: RuleDraftFields, request?: { requestId:
     ...(request ? { request_id: request.requestId, item_id: request.itemId } : {})
   })
 
-export const previewRuleDraftFromRequest = (requestId: number, itemId: number, duration: DraftDuration, policy: DraftPolicy = "allow", prefix?: string) =>
+export const previewRuleDraftFromRequest = (
+  requestId: number,
+  itemId: number,
+  duration: DraftDuration,
+  policy: DraftPolicy = "allow",
+  prefix?: string,
+  breadth?: string
+) =>
   postJson<{ preview: RuleDraftPreview }>(`${BASE}/from_request`, {
     request_id: requestId,
     item_id: itemId,
     duration,
     policy,
+    breadth,
     ...(prefix ? { prefix } : {})
   })
 
-export const applyRuleDraft = (fields: RuleDraftFields, digest: string, options: { replaceRuleId?: number | null } = {}) =>
-  postJson<{ authority: { kind: string; id: number; capability: string; operation: string | null }; permissions: PermissionRulesDynamicPayload }>(
-    `${BASE}/apply`,
-    {
-      draft: draftBody(fields),
-      digest,
-      ...(options.replaceRuleId ? { replace_rule_id: options.replaceRuleId } : {})
-    }
-  )
+export const applyRuleDraft = (
+  fields: RuleDraftFields,
+  digest: string,
+  options: { replaceRuleId?: number | null; request?: { requestId: number; itemId: number } } = {}
+) =>
+  postJson<{
+    additional_resolved?: number
+    authority: { kind: string; id: number; capability: string; operation: string | null }
+    permissions: PermissionRulesDynamicPayload
+  }>(`${BASE}/apply`, {
+    draft: draftBody(fields),
+    digest,
+    ...(options.request ? { request_id: options.request.requestId, item_id: options.request.itemId } : {}),
+    ...(options.replaceRuleId ? { replace_rule_id: options.replaceRuleId } : {})
+  })
 
 /** Maps a server preview's normalized draft back onto editable fields. */
 export function fieldsFromPreview(preview: RuleDraftPreview): RuleDraftFields {
