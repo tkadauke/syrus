@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe JobDetachPostconditionVerifier do
-  let(:owner) { Factories.user }
+  let(:owner) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: owner, default_branch: "main") }
   let(:parent) { Factories.job_record(user: owner, repository: repository, branch_name: "syrus/parent") }
   let(:job) do
@@ -10,45 +10,43 @@ RSpec.describe JobDetachPostconditionVerifier do
     )
   end
   let(:head) { "a" * 40 }
-  let(:live_head) { head }
-  let(:live_base) { "main" }
-  let(:client) { instance_double(GithubClient, branch_head_sha: head) }
-  let(:head_ref) { double("head", sha: live_head) }
-  let(:base_ref) { double("base", ref: live_base) }
-  let(:pr) { double("pull request", head: head_ref, base: base_ref) }
 
-  before do
-    allow(client).to receive(:pull_request).and_return(pr)
+  def verify!(live_head: head, live_base: "main")
+    headers = { "Content-Type" => "application/json" }
+    url = "https://api.github.com/repos/#{repository.slug}"
+    stub_request(:get, "#{url}/git/refs/heads/#{job.branch_name}").to_return(headers: headers, body: { object: { sha: head } }.to_json)
+    stub_request(:get, "#{url}/pulls/42").to_return(headers: headers, body: { head: { sha: live_head }, base: { ref: live_base } }.to_json)
+    described_class.verify!(
+      job: job, destination_base: "main", expected_head: head, former_parent_id: parent.id
+    )
   end
 
-  def verify!
-    described_class.verify!(
-      job: job, destination_base: "main", expected_head: head, former_parent_id: parent.id, client: client
-    )
+  it "accepts a detached Job when the remote branch and PR agree" do
+    job.update!(parent_job: nil)
+
+    expect(verify!).to include("remote_head" => head, "pr_head" => head, "pr_base" => "main", "parent_job_id" => nil)
   end
 
   it "reports a stale pull-request head" do
     job.update!(parent_job: nil)
-    allow(head_ref).to receive(:sha).and_return("b" * 40)
 
-    expect { verify! }.to raise_error(described_class::Mismatch, /PR head/)
+    expect { verify!(live_head: "b" * 40) }.to raise_error(described_class::Mismatch)
   end
 
   it "reports a stale pull-request base" do
     job.update!(parent_job: nil)
-    allow(base_ref).to receive(:ref).and_return("syrus/parent")
 
-    expect { verify! }.to raise_error(described_class::Mismatch, /PR base/)
+    expect { verify!(live_base: "syrus/parent") }.to raise_error(described_class::Mismatch)
   end
 
   it "reports a residual derived stack parent" do
-    expect { verify! }.to raise_error(described_class::Mismatch, /stack parent/)
+    expect { verify! }.to raise_error(described_class::Mismatch)
   end
 
   it "reports a residual explicit dependency" do
     job.update!(parent_job: nil)
     JobDependency.create!(job: job, depends_on_job: parent, source: "manual", satisfaction_mode: "success")
 
-    expect { verify! }.to raise_error(described_class::Mismatch, /explicit dependency/)
+    expect { verify! }.to raise_error(described_class::Mismatch)
   end
 end

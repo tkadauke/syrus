@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ForkReviewApprover do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "widgets") }
   let(:fork_repo) { Factories.repository(user: user, owner: "acme", name: "widgets-fork") }
   let(:job) do
@@ -10,24 +10,20 @@ RSpec.describe ForkReviewApprover do
     j
   end
 
-  let(:fork_client) { instance_double(GithubClient) }
-  let(:upstream_client) { instance_double(GithubClient) }
-  let(:upstream_pr_url) { "https://api.github.com/repos/upstream-org/widgets/pulls" }
+  let(:fork_client) { GithubClient.for_user(user) }
+  let(:fork_pr_url) { "https://api.github.com/repos/#{fork_repo.slug}/pulls/7" }
+  let(:upstream_pr_url) { "https://api.github.com/repos/#{upstream.slug}/pulls" }
 
-  def stub_close_fork_pr
-    allow(fork_client).to receive(:close_pull_request)
-      .with(fork_repo.slug, 7)
+  def stub_close_fork_pr(status: 200)
+    stub_request(:patch, fork_pr_url).with(body: hash_including(state: "closed")).to_return(status: status)
   end
 
   def stub_open_upstream_pr(pr_number:)
-    allow(GithubClient).to receive(:for)
-      .with(repository: upstream, user: user)
-      .and_return(upstream_client)
-    opener = instance_double(PullRequestOpener, open: pr_number)
-    allow(PullRequestOpener).to receive(:new)
-      .with(upstream, client: upstream_client, head_repository: fork_repo)
-      .and_return(opener)
-    opener
+    headers = { "Content-Type" => "application/json" }
+    stub_request(:get, upstream_pr_url).with(query: hash_including(state: "open")).to_return(headers: headers, body: "[]")
+    stub_request(:post, upstream_pr_url)
+      .with(body: hash_including(base: upstream.default_branch, head: "#{fork_repo.owner}:#{job.branch_name}"))
+      .to_return(headers: headers, body: { number: pr_number }.to_json)
   end
 
   describe "#call" do
@@ -43,12 +39,11 @@ RSpec.describe ForkReviewApprover do
       job.reload
       expect(job.pr_number).to eq(99)
       expect(job.pr_repository_id).to eq(upstream.id)
-      expect(fork_client).to have_received(:close_pull_request).with(fork_repo.slug, 7)
+      expect(WebMock).to have_requested(:patch, fork_pr_url)
     end
 
     it "skips closing the fork PR when fork_pr_merged: true (accidental merge)" do
       stub_open_upstream_pr(pr_number: 100)
-      expect(fork_client).not_to receive(:close_pull_request)
 
       described_class.new(job, fork_client: fork_client).call(
         review_url: "https://github.com/acme/widgets-fork/pull/7",
@@ -56,12 +51,11 @@ RSpec.describe ForkReviewApprover do
       )
 
       expect(job.reload.pr_number).to eq(100)
+      expect(WebMock).not_to have_requested(:patch, fork_pr_url)
     end
 
     it "is idempotent when pr_number is already set" do
       job.update!(pr_number: 77)
-      expect(fork_client).not_to receive(:close_pull_request)
-      expect(PullRequestOpener).not_to receive(:new)
 
       described_class.new(job, fork_client: fork_client).call(
         review_url: "https://github.com/acme/widgets-fork/pull/7#review-1",
@@ -69,6 +63,8 @@ RSpec.describe ForkReviewApprover do
       )
 
       expect(job.reload.pr_number).to eq(77)
+      expect(WebMock).not_to have_requested(:post, upstream_pr_url)
+      expect(WebMock).not_to have_requested(:patch, fork_pr_url)
     end
 
     it "uses the latest succeeded workflow's pr_title artifact for the upstream PR" do
@@ -78,19 +74,18 @@ RSpec.describe ForkReviewApprover do
       workflow.update!(state: "succeeded")
 
       stub_close_fork_pr
-      opener = stub_open_upstream_pr(pr_number: 101)
+      stub_open_upstream_pr(pr_number: 101)
 
       described_class.new(job, fork_client: fork_client).call(
         review_url: "review-url",
         fork_pr_merged: false
       )
 
-      expect(opener).to have_received(:open).with(
-        branch: job.branch_name,
-        title: "Add greeting helper",
-        body: a_string_including("This adds a greeting.", "fork staging PR"),
-        # no job: keyword — uses upstream default branch
-      )
+      expect(WebMock).to have_requested(:post, upstream_pr_url).with { |request|
+        payload = JSON.parse(request.body)
+        expect(payload.fetch("title")).to eq("Add greeting helper")
+        expect(payload.fetch("body")).to include("This adds a greeting.", "fork staging PR")
+      }
     end
 
     context "with self review policy" do
@@ -216,7 +211,7 @@ RSpec.describe ForkReviewApprover do
     end
 
     it "continues opening the upstream PR even if closing the fork PR fails" do
-      allow(fork_client).to receive(:close_pull_request).and_raise(Octokit::NotFound)
+      stub_close_fork_pr(status: 500)
       stub_open_upstream_pr(pr_number: 104)
 
       described_class.new(job, fork_client: fork_client).call(

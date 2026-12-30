@@ -18,19 +18,22 @@ RSpec.describe "dashboard counts cache" do
   # predictable buckets, and far enough after the setup records' real-time
   # commits that their revisions have settled by t0.
   let(:t0) { Time.zone.at(((Time.current.to_i / ttl) + 2) * ttl) }
-  let(:computed) { [] }
 
   before do
     SmartFolder.ensure_builtins_for_subject!("job")
     allow(Rails).to receive(:cache).and_return(cache_store)
-    allow_any_instance_of(App::DashboardPayload).to receive(:smart_folder_count_uncached).and_wrap_original do |method, folder|
-      computed << folder.id
-      method.call(folder)
-    end
   end
 
   def chrome
     App::DashboardPayload.call(user: user, params: ActionController::Parameters.new(subject: "job", section: "chrome"))
+  end
+
+  def cached_chrome
+    hits = []
+    capture = ->(*, event) { hits << event[:key] if event[:key].to_s.include?("dashboard_smart_folder_counts") }
+    result = ActiveSupport::Notifications.subscribed(capture, "cache_fetch_hit.active_support") { chrome }
+    expect(hits).not_to be_empty
+    result
   end
 
   def folder_count(payload, folder)
@@ -50,8 +53,7 @@ RSpec.describe "dashboard counts cache" do
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
     implemented_folder
 
-    travel_to(t0) { chrome }
-    expect(computed.count(implemented_folder.id)).to eq(1)
+    expect(travel_to(t0) { folder_count(chrome, implemented_folder) }).to eq(1)
 
     travel_to(t0 + 5.seconds) do
       job.touch
@@ -59,10 +61,8 @@ RSpec.describe "dashboard counts cache" do
       job.update!(pr_mergeable_checked_at: Time.current, mergeability_checked_at: Time.current)
       workflow.update!(worker_hostname: "worker-7")
       job.save!
-      chrome
+      expect(folder_count(cached_chrome, implemented_folder)).to eq(1)
     end
-
-    expect(computed.count(implemented_folder.id)).to eq(1)
   end
 
   it "invalidates on a state change, at worst two revision buckets late for coalesced follow-ups" do
@@ -84,9 +84,7 @@ RSpec.describe "dashboard counts cache" do
 
     # Once the revision is two buckets old the key settles and stays cached.
     travel_to(t0 + (granularity * 2).seconds) { chrome }
-    computed_before = computed.count(implemented_folder.id)
-    travel_to(t0 + (granularity * 2 + 1).seconds) { chrome }
-    expect(computed.count(implemented_folder.id)).to eq(computed_before)
+    expect(travel_to(t0 + (granularity * 2 + 1).seconds) { folder_count(cached_chrome, implemented_folder) }).to eq(2)
   end
 
   it "invalidates when a state change and a touch land in the same transaction" do
@@ -148,6 +146,7 @@ RSpec.describe "dashboard counts cache" do
     # Cached folder counts and totals are skipped entirely; what remains is
     # the live chrome (volatile folders, setup status, panels).
     expect(small).to be < cold
+    # Reserve 20 additional reads beyond 100 for fixed-cost dashboard metadata.
     expect(small).to be <= 120
     expect(large).to eq(small)
   end

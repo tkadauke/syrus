@@ -21,24 +21,39 @@ RSpec.describe ProcessRunner::StallDiagnostic, :ci_only do
       File.write(File.join(dir, "\#{Process.pid}.ready"), "URG")
       STDOUT.sync = true
       puts "started"
-      sleep 0.01 while true
+      sleep
     RUBY
   end
 
-  def run(command, after:, silent_timeout:, snapshot: ProcessRunner::ProcessTreeSnapshot)
+  def run(command, streaming: false)
     chunks = []
-    diagnostic = described_class.new(after:, snapshot:)
+    # Advance the runner's clock on output events. The diagnostic gets time
+    # to collect the dump even if the child takes a while to start on CI.
+    runner = Thread.current
+    offset = 0
+    allow(Process).to receive(:clock_gettime).and_wrap_original do |clock, id, *args|
+      time = clock.call(id, *args)
+      Thread.current == runner && id == Process::CLOCK_MONOTONIC && args.empty? ? time + offset : time
+    end
+    diagnostic = described_class.new(after: 25)
     result = ProcessRunner.new(
       env: {}, command:, mounts: ProcessRunner.mounts(@dir), network: "grader",
-      timeout: 60, silent_timeout:, kill_grace_seconds: 0,
+      timeout: 80, silent_timeout: 60, kill_grace_seconds: 0,
       stall_diagnostic: diagnostic,
-      on_output_chunk: ->(chunk) { chunks << chunk }
+      on_output_chunk: lambda do |chunk|
+        chunks << chunk
+        offset += 5 if streaming && offset < 35
+        offset = 30 if chunk.include?("started")
+        offset = 61 if chunk.include?("stack dump from") || chunk.include?("no process registered")
+      end
     ).run
     [ result, chunks.join, diagnostic ]
+  ensure
+    offset = 0
   end
 
   it "describes a silent command and collects the stack dump of a registered process before the silent timeout" do
-    result, output, diagnostic = run([ ruby, "-e", cooperating_child ], after: 0.5, silent_timeout: 4)
+    result, output, diagnostic = run([ ruby, "-e", cooperating_child ])
 
     expect(output).to include("started")
     expect(output).to match(/\[syrus\] no output for \d+s; describing the stalled processes\./)
@@ -50,14 +65,15 @@ RSpec.describe ProcessRunner::StallDiagnostic, :ci_only do
   end
 
   it "does not let its own output postpone the silent timeout" do
-    result, = run([ ruby, "-e", cooperating_child ], after: 0.3, silent_timeout: 1.5)
+    result, output, = run([ ruby, "-e", cooperating_child ])
 
+    expect(output).to include("[syrus] stack dump from")
     expect(result).to be_silent_timed_out
-    expect(result.duration_s).to be < 5
+    # Resetting silence at the diagnostic would hit the 80s hard timeout first.
+    expect(result.duration_s).to be < 80
   end
 
   it "never signals a registered pid that is not a descendant of the command" do
-    snapshot = class_double(ProcessRunner::ProcessTreeSnapshot, capture: "tree\n")
     command = [ ruby, "-e", <<~RUBY ]
       dir = ENV.fetch("SYRUS_STALL_DIAGNOSTICS_DIR")
       # A stale registration from a pid outside this command's tree: the
@@ -65,34 +81,36 @@ RSpec.describe ProcessRunner::StallDiagnostic, :ci_only do
       File.write(File.join(dir, "#{Process.ppid}.ready"), "URG")
       STDOUT.sync = true
       puts "started"
-      sleep 30
+      sleep
     RUBY
     allow(Process).to receive(:kill).and_call_original
     expect(Process).not_to receive(:kill).with("URG", Process.ppid)
 
-    _, output, = run(command, after: 0.3, silent_timeout: 1.5, snapshot:)
+    _, output, = run(command)
 
     expect(output).to include("[syrus] no process registered a stack-dump handler.")
   end
 
   it "ignores a registration naming a signal outside its allowlist" do
-    snapshot = class_double(ProcessRunner::ProcessTreeSnapshot, capture: "tree\n")
     command = [ ruby, "-e", <<~RUBY ]
       dir = ENV.fetch("SYRUS_STALL_DIAGNOSTICS_DIR")
       File.write(File.join(dir, "\#{Process.pid}.ready"), "KILL")
       STDOUT.sync = true
       puts "started"
-      sleep 30
+      sleep
     RUBY
 
-    result, output, = run(command, after: 0.3, silent_timeout: 1.5, snapshot:)
+    result, output, = run(command)
 
     expect(output).to include("[syrus] no process registered a stack-dump handler.")
     expect(result).to be_silent_timed_out
   end
 
   it "stays quiet for a command that keeps printing" do
-    _, output, diagnostic = run([ ruby, "-e", "STDOUT.sync = true; 15.times { puts '.'; sleep 0.1 }" ], after: 0.5, silent_timeout: 5)
+    result, output, diagnostic = run([ ruby, "-e", "STDOUT.write('.' * 1_048_576)" ], streaming: true)
+
+    expect(result.duration_s).to be > diagnostic.after
+    expect(output.bytesize).to eq(1_048_576)
 
     expect(output).not_to include("[syrus]")
     expect(diagnostic).not_to be_fired

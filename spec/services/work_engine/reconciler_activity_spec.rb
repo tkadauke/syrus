@@ -11,7 +11,7 @@ RSpec.describe WorkEngine::ReconcilerActivity do
       recommended_repair_action: "reenqueue_run",
       explanation: "Run is queued but no active SolidQueue RunJob references it."
     )
-    snapshot = instance_double(WorkEngine::Reconciler::Snapshot, as_json: {})
+    snapshot = WorkEngine::Reconciler.call(source: "spec", job_id: job.id).snapshot
     WorkEngine::Reconciler::Result.new(
       "spec",
       Time.current,
@@ -58,9 +58,8 @@ RSpec.describe WorkEngine::ReconcilerActivity do
     # record! buffers; a reader flushes before querying, so the spec does too.
     Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
 
-    expect(WorkEngineReconcilerActivityEvent.order(:id).pluck(:event_type)).to eq(
-      %w[issues_detected repair_planned repair_executed run_finished]
-    )
+    phases = %w[issues_detected repair_planned repair_executed run_finished]
+    expect(WorkEngineReconcilerActivityEvent.where(event_type: phases).order(:id).pluck(:event_type)).to eq(phases)
     expect(WorkEngineReconcilerActivityEvent.find_by!(event_type: "issues_detected")).to have_attributes(
       job_id: job.id,
       workflow_id: workflow.id,
@@ -92,9 +91,8 @@ RSpec.describe WorkEngine::ReconcilerActivity do
     # record! buffers; a reader flushes before querying, so the spec does too.
     Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
 
-    expect(WorkEngineReconcilerActivityEvent.order(:id).pluck(:event_type)).to eq(
-      %w[issues_detected repair_planned repair_executed run_finished]
-    )
+    phases = %w[issues_detected repair_planned repair_executed run_finished]
+    expect(WorkEngineReconcilerActivityEvent.where(event_type: phases).order(:id).pluck(:event_type)).to eq(phases)
     expect(WorkEngineReconcilerActivityEvent.find_by!(event_type: "repair_executed")).to have_attributes(
       severity: "warn",
       repair_status: "skipped",
@@ -120,7 +118,8 @@ RSpec.describe WorkEngine::ReconcilerActivity do
       result: result
     )
 
-    expect(WorkEngineReconcilerActivityEvent.count).to eq(0)
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    expect(WorkEngineReconcilerActivityEvent.all).to be_empty
   end
 
   it "does not record read-only reconciler inspections as activity" do
@@ -130,6 +129,7 @@ RSpec.describe WorkEngine::ReconcilerActivity do
     described_class.record_run_started!(source: "spec", execute_repairs: false)
     described_class.record_result!(source: "spec", execute_repairs: false, result: result)
 
-    expect(WorkEngineReconcilerActivityEvent.count).to eq(0)
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
+    expect(WorkEngineReconcilerActivityEvent.all).to be_empty
   end
 end

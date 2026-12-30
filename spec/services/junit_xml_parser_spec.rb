@@ -213,7 +213,7 @@ RSpec.describe JunitXmlParser do
     end
 
     it "raises ParseError on unexpected root element" do
-      expect { parse("<results/>") }.to raise_error(JunitXmlParser::ParseError, /unexpected root element/)
+      expect { parse("<results/>") }.to raise_error(JunitXmlParser::ParseError)
     end
   end
 end

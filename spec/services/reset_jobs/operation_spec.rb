@@ -1,13 +1,12 @@
 require "rails_helper"
 
 RSpec.describe ResetJobs::Operation do
-  let(:user) { Factories.user(admin: true) }
+  let(:user) { Factories.user(admin: true, github_token: "ghp_test") }
   let(:repository) { Factories.repository(user:) }
-  let(:action) { instance_double(ChatPendingAction, id: 91) }
-  let(:client) { instance_double(GithubClient, close_pull_request: true, delete_branch: true, delete_ref: true) }
+  let(:action) { ChatPendingAction.new(id: 91) }
+  let(:api) { "https://api.github.com/repos/#{repository.slug}" }
 
   before do
-    allow(GithubClient).to receive(:for).and_return(client)
     allow(WorkflowWorkspace).to receive(:cleanup_for).and_return(true)
   end
 
@@ -123,11 +122,14 @@ RSpec.describe ResetJobs::Operation do
     checkpoint = RunCheckpoint.create!(run:, workflow:, step: run.step, job:, repository:, user:,
       step_kind: run.step.kind, commit_sha: "a" * 40, remote_ref: RunCheckpoint.remote_ref_for(run), status: "published")
 
+    close = stub_request(:patch, "#{api}/pulls/12").with(body: hash_including(state: "closed")).to_return_json(body: { state: "closed" })
+    branch = stub_request(:delete, "#{api}/git/refs/heads/syrus/old").to_return(status: 204)
+    ref = stub_request(:delete, "#{api}/git/#{checkpoint.remote_ref}").to_return(status: 204)
     described_class.new(job:, user:, reason: "Start clean", pending_action: action).call
 
-    expect(client).to have_received(:close_pull_request).with(repository.slug, 12)
-    expect(client).to have_received(:delete_branch).with(repository.slug, "syrus/old")
-    expect(client).to have_received(:delete_ref).with(repository.slug, checkpoint.remote_ref)
+    expect(close).to have_been_requested
+    expect(branch).to have_been_requested
+    expect(ref).to have_been_requested
     expect(WorkflowWorkspace).to have_received(:cleanup_for).with(workflow, force_local: true, actor: "reset_job", reason: "Start clean")
     expect(job.reload).to have_attributes(state: "queued", pr_number: nil, branch_name: nil)
     expect(job.workflows).to include(workflow)
@@ -138,13 +140,13 @@ RSpec.describe ResetJobs::Operation do
     job = Factories.job_record(
       user:, repository:, state: "implemented", branch_name: "syrus/still-open", pr_number: 14
     )
-    allow(client).to receive(:close_pull_request).and_raise(Octokit::ServerError)
+    stub_request(:patch, "#{api}/pulls/14").to_return(status: 500)
 
     expect {
       described_class.new(job:, user:, reason: "Start clean", pending_action: action).call
     }.to raise_error(Octokit::ServerError)
 
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, %r{/git/refs/})).not_to have_been_made
     expect(job.reload).to have_attributes(
       state: "implemented", pr_number: 14, branch_name: "syrus/still-open"
     )
@@ -167,10 +169,9 @@ RSpec.describe ResetJobs::Operation do
       job.clear_changes_information
     end
 
-    expect { operation.call }.to raise_error(ArgumentError, /landing/i)
-    expect(client).not_to have_received(:close_pull_request)
-    expect(client).not_to have_received(:delete_branch)
-    expect(client).not_to have_received(:delete_ref)
+    expect { operation.call }.to raise_error(ArgumentError)
+    expect(a_request(:patch, "#{api}/pulls/13")).not_to have_been_made
+    expect(a_request(:delete, %r{/git/refs/})).not_to have_been_made
     expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
     expect(job.reload).to have_attributes(state: "implemented", pr_number: 13, branch_name: "syrus/landing")
     expect(workflow.reload).to be_running

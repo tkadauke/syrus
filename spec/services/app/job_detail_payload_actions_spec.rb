@@ -18,10 +18,10 @@ RSpec.describe App::JobDetailPayload, :ci_only do
   # RepositoryContent, so a slow content provider stalled the review view.
   it "never reads repository content for preview projects on the request path" do
     job = Factories.job_record(repository: repo, user: user, branch_name: "feature", state: "implemented")
-    expect(App::PreviewProjects).not_to receive(:for_job)
 
     payload = payload_for(job)
 
+    expect(FakeRepositoryContentProvider.calls).to be_empty
     expect(payload[:preview_unavailable_reason]).to eq("refresh_pending")
     expect(payload.dig(:actions, :can_start_preview)).to be(false)
   end
@@ -36,34 +36,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
     queries
-  end
-
-  def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running", blocked_reason: nil)
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: primary.epic_id.present? ? "epic" : "job",
-      scope_id: primary.epic_id.presence || primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: intent.scope_type,
-      scope_id: intent.scope_id,
-      workflow: workflow,
-      blocked_reason: blocked_reason,
-      blocked_details: blocked_reason ? { "source" => "spec" } : {}
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
-    end
-    unit
   end
 
   describe "action eligibility instrumentation" do
@@ -101,7 +73,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
 
   describe "#actions_json backlog admission" do
     it "offers release from backlog instead of manual start for an unstarted backlogged direct job" do
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -123,7 +95,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "does not offer release from backlog for active runtime work" do
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -145,7 +117,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       user
       reader = Factories.user(admin: false)
       RepositoryMembership.create!(repository: repo, user: reader, role: "read")
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -175,7 +147,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "offers cancel for a backlogged job with no Workflow/Run" do
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -192,7 +164,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "still offers cancel for a backlogged job with active runtime work" do
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -211,7 +183,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       user
       writer = Factories.user(admin: false)
       RepositoryMembership.create!(repository: repo, user: writer, role: "write")
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         repository: repo,
         kind: "direct",
@@ -472,11 +444,11 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "is true for a job with system_kind main_branch_repair" do
-      job = Job.create!(
+      job = Factories.job_record(
         user: user,
         owner_user: user,
         repository: repo,
-        kind: "direct",
+        kind: "direct", issue_number: nil,
         system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
         issue_title: "Fix broken main branch"
       )
@@ -493,12 +465,12 @@ RSpec.describe App::JobDetailPayload, :ci_only do
 
   describe "#actions_json can_retry_pr_ingestion" do
     def external_pr_job(state: "implemented")
-      Job.create!(
+      Factories.job(
         user: user, repository: repo,
-        kind: "external_pr", state: "implemented",
+        kind: "external_pr", state: "implemented", issue_number: nil,
         external_pr_number: 55, external_pr_fork: false,
         branch_name: "dependabot/bundler/sqlite3-2.9.4"
-      ).tap { |j| j.update_columns(state: state) }
+      ).tap { |job| job.update!(state: state) unless job.state == state }
     end
 
     it "is true when the latest external_pr_ingest workflow failed" do
@@ -783,11 +755,11 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "is true for a closed infrastructure (main_grader) job" do
-      infra_job = Job.create!(
+      infra_job = Factories.job_record(
         user: user,
         owner_user: user,
         repository: repo,
-        kind: "main_grader",
+        kind: "main_grader", issue_number: nil,
         issue_title: "main_grader:abc123"
       )
       Workflow.create!(job: infra_job, trigger_kind: "main_grader", user: user, state: "succeeded")
@@ -900,6 +872,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         failed_step_kind: "merge_train_build",
         artifacts: { "merge_train_id" => train.id }
       )
+      allow(MergeTrainDispatcher).to receive(:blocker_reason).and_call_original
       allow(MergeTrainDispatcher).to receive(:blocker_reason).with(epic, bypass_cooldown: true).and_return(nil)
 
       actions = payload_for(job).fetch(:actions)
@@ -928,6 +901,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         failed_step_kind: "merge_train_build",
         artifacts: { "merge_train_id" => train.id }
       )
+      allow(JobBundleDispatcher).to receive(:blocker_reason).and_call_original
       allow(JobBundleDispatcher).to receive(:blocker_reason)
         .with(repo, bypass_cooldown: true)
         .and_return("#{landing_job.slug} is already landing for #{repo.slug}")
@@ -948,6 +922,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         failed_step_kind: "merge_train_build",
         artifacts: { "merge_train_id" => train.id }
       )
+      allow(MergeTrainDispatcher).to receive(:blocker_reason).and_call_original
       allow(MergeTrainDispatcher).to receive(:blocker_reason)
         .with(epic, bypass_cooldown: true)
         .and_return("landing queue is paused")
@@ -1069,11 +1044,11 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "suppresses all retry actions for infrastructure (main_grader) workflows" do
-      infra_job = Job.create!(
+      infra_job = Factories.job_record(
         user: user,
         owner_user: user,
         repository: repo,
-        kind: "main_grader",
+        kind: "main_grader", issue_number: nil,
         issue_title: "main_grader:abc123"
       )
       create_failed_workflow(infra_job, trigger_kind: "main_grader", failed_step_kind: "grader")
@@ -1101,11 +1076,11 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "is false for a closed infrastructure (main_grader) job" do
-      infra_job = Job.create!(
+      infra_job = Factories.job_record(
         user: user,
         owner_user: user,
         repository: repo,
-        kind: "main_grader",
+        kind: "main_grader", issue_number: nil,
         issue_title: "main_grader:abc123"
       )
       Workflow.create!(job: infra_job, trigger_kind: "main_grader", user: user, state: "succeeded")

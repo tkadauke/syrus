@@ -55,11 +55,10 @@ RSpec.describe LandingQueueProcessor, "merge-train integration" do
     it "dispatches a merge-train for a ready Epic instead of per-Job auto-merges" do
       approved_child(1)
       approved_child(2)
-      allow(MergeTrainDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       described_class.call
 
-      expect(MergeTrainDispatcher).to have_received(:try_dispatch!).with(epic)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("merge_train")
       expect(Workflow.where(trigger_kind: "auto_merge").count).to eq(0)
     end
 
@@ -73,13 +72,12 @@ RSpec.describe LandingQueueProcessor, "merge-train integration" do
       )
       loose.approve!(via: "operator")
       loose.update!(approved_at: 1.minute.ago, priority: "urgent")
-      allow(MergeTrainDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       workflow = described_class.call
 
       expect(workflow.job).to eq(loose)
       expect(loose.reload).to be_landing
-      expect(MergeTrainDispatcher).not_to have_received(:try_dispatch!)
+      expect(MergeTrain.where(repository: repository)).to be_empty
     end
 
     it "keeps a priority-boosted Epic train as one landing unit" do
@@ -106,19 +104,17 @@ RSpec.describe LandingQueueProcessor, "merge-train integration" do
       )
       child = approved_child(1)
       JobDependency.create!(job: child, depends_on_job: blocker, source: "manual")
-      allow(MergeTrainDispatcher).to receive(:try_dispatch!).and_return(Object.new)
 
       expect(described_class.call).to be_nil
-      expect(MergeTrainDispatcher).not_to have_received(:try_dispatch!)
+      expect(MergeTrain.where(repository: repository)).to be_empty
     end
 
     it "routes try_land! for an Epic child to the train dispatcher" do
       child = approved_child(1)
-      allow(MergeTrainDispatcher).to receive(:try_dispatch!).and_return(nil)
 
       described_class.new.try_land!(child)
 
-      expect(MergeTrainDispatcher).to have_received(:try_dispatch!).with(epic)
+      expect(Workflow.where(trigger_kind: "merge_train").sole.work_unit.kind).to eq("merge_train")
     end
   end
 end

@@ -17,7 +17,14 @@ RSpec.describe Syrus::Host::PublicApis do
     described_class.install!
     expect(Syrus::Host.const_defined?(:RuntimeRelayHandlers, false)).to be(true)
 
-    Rails.application.reloader.new.class_unload! { }
+    # Calling class_unload! directly bypasses the normal reloader lifecycle.
+    # Release its exclusive lock so later requests can run on other threads.
+    reloader = Rails.application.reloader.new
+    begin
+      reloader.class_unload! { }
+    ensure
+      reloader.release_unload_lock!
+    end
 
     expect(Syrus::Host.const_defined?(:RuntimeRelayHandlers, false)).to be(false)
     expect(Syrus::Host::RuntimeRelayHandlers).to equal(RuntimeRelay::HandlerRegistry)

@@ -69,8 +69,11 @@ RSpec.describe WorkflowWarnings::FileFixJob do
       result = described_class.call(warning: warning, actor: job.user, prompt: "   ")
 
       expect(result).not_to be_ok
-      expect(result.message).to match(/blank/i)
+      expect(result).to have_attributes(message: be_present, job: nil)
       expect(warning.reload.created_job).to be_nil
+
+      corrected = described_class.call(warning: warning, actor: job.user, prompt: "  Fix the grader  ")
+      expect(corrected.job.issue_body).to eq("Fix the grader")
     end
 
     it "allows the operator-edited prompt to differ from suggested_prompt" do

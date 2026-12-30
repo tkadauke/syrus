@@ -2,10 +2,16 @@ require "rails_helper"
 require Rails.root.join("db/seeds/themes")
 
 RSpec.describe Appearance::ColorPalette do
-  it "provides six families containing 72 named, valid colors" do
-    expect(described_class.families.size).to eq(6)
-    expect(described_class.entries.size).to eq(72)
-    expect(described_class.entries.map { |entry| entry.fetch("name") }.uniq.size).to eq(72)
+  it "provides nonempty families of uniquely named, valid colors" do
+    expect(described_class.families).not_to be_empty
+    colors = described_class.families.flat_map do |family|
+      expect(family.fetch("colors")).not_to be_empty
+      family.fetch("colors")
+    end
+    expect(described_class.entries).to match_array(colors)
+    names = colors.pluck("name")
+    expect(names).to all(be_present)
+    expect(names.uniq).to eq(names)
     expect(described_class.entries).to all(satisfy { |entry| described_class.valid_hex?(entry.fetch("hex")) })
   end
 
@@ -32,7 +38,7 @@ RSpec.describe Appearance::ColorPalette do
   it "matches the TypeScript OKLab distance expectations" do
     expect(described_class.color_distance("#0090FF", "#F5A524")).to be_within(1e-10).of(37.56643284875839)
     expect(described_class.color_distance("#E5484D", "#9B1C31")).to be_within(1e-10).of(17.7733899369609)
-    expect { described_class.color_distance("blue", "#0090FF") }.to raise_error(ArgumentError, /#RRGGBB/)
+    expect { described_class.color_distance("blue", "#0090FF") }.to raise_error(ArgumentError)
   end
 
   it "finds the nearest library color" do

@@ -13,9 +13,22 @@ RSpec.describe JobBundleDispatcher do
     )
   end
 
+  def configure_tracks(hotfix: "release")
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: #{repository.default_branch}
+          release:
+            branch: release
+          hotfix:
+            branch: #{hotfix}
+    YAML
+  end
+
   before do
     Feature.create!(slug: "epicless_job_bundling", category: "Labs", name: "Epicless Job bundling", enabled: true)
-    allow(StepDispatcher).to receive(:start_workflow)
   end
 
   # Regression: bundle dispatch, like Epic merge trains, launched without
@@ -39,7 +52,7 @@ RSpec.describe JobBundleDispatcher do
 
       expect(described_class.blocker_reason(repository)).to start_with("runaway protection holds #{b.slug}")
       expect(described_class.try_dispatch!(repository)).to be_nil
-      expect(StepDispatcher).not_to have_received(:start_workflow)
+      expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
     end
 
     it "holds a rebuild too, and lets an operator's later approval buy an attempt" do
@@ -61,7 +74,7 @@ RSpec.describe JobBundleDispatcher do
 
     expect { described_class.try_dispatch!(repository) }.not_to change(MergeTrain, :count)
     expect(members.map { |job| job.reload.state }).to eq(%w[approved approved])
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "creates a bundle-backed train, locks members into :landing, and starts the workflow" do
@@ -83,24 +96,24 @@ RSpec.describe JobBundleDispatcher do
     expect(train.priority).to eq("medium")
     expect(train.repository).to eq(repository)
     expect(train.base_branch).to eq(repository.default_branch)
-    expect(train.members.count).to eq(2)
+    expect(train.members.pluck(:job_id)).to contain_exactly(a.id, b.id)
     expect(workflow.artifact("merge_train_id")).to eq(train.id)
     # Pinned so the workspace base is the train's target, not a member's
     # stack parent (see MergeTrainDispatcher).
     expect(workflow.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)).to eq(train.base_branch)
     expect(a.reload.state).to eq("landing")
     expect(b.reload.state).to eq("landing")
-    expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(workflow.runs).not_to be_empty
   end
 
   it "defers without waiting under member locks when a deletion claim races the preflight" do
     a = approved_job(1)
     b = approved_job(2)
-    preflight_calls = 0
+    preflighted = Set.new
     allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:|
       method.call(job:).tap do
-        preflight_calls += 1
-        if preflight_calls == 2
+        preflighted << job.id
+        if preflighted.superset?([ a.id, b.id ].to_set)
           job.update_columns(branch_deletion_claimed_at: Time.current, branch_deletion_claimed_sha: job.head_sha)
         end
       end
@@ -108,11 +121,11 @@ RSpec.describe JobBundleDispatcher do
 
     expect(described_class.try_dispatch!(repository)).to be_nil
 
-    expect(preflight_calls).to eq(2)
+    expect([ a.reload, b.reload ]).to include(have_attributes(branch_deletion_claimed_at: be_present))
     expect(MergeTrain.count).to eq(0)
     expect(a.reload).to be_approved
     expect(b.reload).to be_approved
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   # A main-branch grade starts after every landing and used to inherit the
@@ -182,12 +195,12 @@ RSpec.describe JobBundleDispatcher do
   it "does not dispatch when any member no longer satisfies delivery approval" do
     valid = approved_job(1)
     invalid = approved_job(2)
-    allow(LandingApprovalGate).to receive(:satisfied?) { |job, **| job != invalid }
+    invalid.update_columns(approved_at: nil, approved_via: nil)
+    expect(LandingApprovalGate.satisfied?(valid)).to be(true)
+    expect(LandingApprovalGate.satisfied?(invalid)).to be(false)
 
     expect(described_class.try_dispatch!(repository)).to be_nil
 
-    expect(LandingApprovalGate).to have_received(:satisfied?).with(valid, policy: instance_of(DeliveryPolicy))
-    expect(LandingApprovalGate).to have_received(:satisfied?).with(invalid, policy: instance_of(DeliveryPolicy))
     expect(MergeTrain.count).to eq(0)
     expect(valid.reload).to be_approved
     expect(invalid.reload).to be_approved
@@ -198,10 +211,7 @@ RSpec.describe JobBundleDispatcher do
     b = approved_job(2)
     a.update!(delivery_track: "hotfix")
     b.update!(delivery_track: "hotfix")
-    policy = instance_double(DeliveryPolicy)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:approval_configured?).and_return(false)
-    allow(policy).to receive(:job_landing_branch).and_return("release")
+    configure_tracks
 
     workflow = described_class.try_dispatch!(repository)
 
@@ -213,18 +223,13 @@ RSpec.describe JobBundleDispatcher do
     a = approved_job(1)
     approved_job(2)
     a.update!(delivery_track: "hotfix")
-    policy = instance_double(DeliveryPolicy)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:approval_configured?).and_return(false)
-    allow(policy).to receive(:job_landing_branch) do |job|
-      job.delivery_track == "hotfix" ? "release" : repository.default_branch
-    end
+    configure_tracks
 
     expect(described_class.blocker_reason(repository))
       .to eq("merge train members target multiple landing branches: #{repository.default_branch}, release")
     expect(described_class.try_dispatch!(repository)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "persists dependency order into merge train member positions" do
@@ -284,7 +289,7 @@ RSpec.describe JobBundleDispatcher do
     expect(described_class.try_dispatch!(repository)).to be_nil
     expect(MergeTrain.count).to eq(0)
     expect(paused.reload.state).to eq("approved")
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not dispatch a Job with requested-changes attention as a bundle member" do
@@ -295,7 +300,7 @@ RSpec.describe JobBundleDispatcher do
     expect(described_class.try_dispatch!(repository)).to be_nil
     expect(MergeTrain.count).to eq(0)
     expect(held.reload.state).to eq("approved")
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "rechecks landing holds after locking members" do
@@ -313,7 +318,7 @@ RSpec.describe JobBundleDispatcher do
     expect(MergeTrain.count).to eq(0)
     expect(held.reload).to be_manual_paused
     expect(held.state).to eq("approved")
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does not dispatch while a bundle member owner's landing queue is paused" do
@@ -324,7 +329,7 @@ RSpec.describe JobBundleDispatcher do
     expect(described_class.blocker_reason(repository)).to eq("landing queue is paused")
     expect(described_class.try_dispatch!(repository)).to be_nil
     expect(MergeTrain.count).to eq(0)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   it "does nothing when the repository already has a landing in progress" do
@@ -343,7 +348,7 @@ RSpec.describe JobBundleDispatcher do
 
     expect(described_class.try_dispatch!(repository)).to be_nil
     expect(MergeTrain.all).to contain_exactly(active_train)
-    expect(StepDispatcher).not_to have_received(:start_workflow)
+    expect(Workflow.where(job: repository.jobs, trigger_kind: "merge_train")).to be_empty
   end
 
   # A failed train is terminal and does not block, so this reason almost always
@@ -401,9 +406,7 @@ RSpec.describe JobBundleDispatcher do
     owner.update!(delivery_track: "release")
     approved_job(1).update!(delivery_track: "release")
     approved_job(2).update!(delivery_track: "release")
-    policy = instance_double(DeliveryPolicy, approval_configured?: false)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:job_landing_branch).and_return("release")
+    configure_tracks
     workflow = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: owner)
     workflow.work_unit.update!(state: "running", kind: "job_bundle")
 
@@ -415,9 +418,7 @@ RSpec.describe JobBundleDispatcher do
     owner.update!(delivery_track: "hotfix")
     approved_job(1).update!(delivery_track: "release")
     approved_job(2).update!(delivery_track: "release")
-    policy = instance_double(DeliveryPolicy, approval_configured?: false)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:job_landing_branch) { |job| job.delivery_track }
+    configure_tracks(hotfix: "hotfix")
     workflow = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: owner)
     workflow.work_unit.update!(state: "running")
 
@@ -429,9 +430,7 @@ RSpec.describe JobBundleDispatcher do
     owner.update!(delivery_track: "release")
     approved_job(1).update!(delivery_track: "release")
     approved_job(2).update!(delivery_track: "release")
-    policy = instance_double(DeliveryPolicy, approval_configured?: false)
-    allow(DeliveryPolicy).to receive(:for).and_return(policy)
-    allow(policy).to receive(:job_landing_branch).and_return("release")
+    configure_tracks
     workflow = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: owner)
     workflow.work_unit.update!(state: "running")
 
@@ -450,8 +449,7 @@ RSpec.describe JobBundleDispatcher do
     # approved Job in the repository from landing, with the landing queue
     # reporting only `waiting_epicless_bundle` and no failure recorded anywhere.
     stuck = approved_job(1)
-    approved_job(2)
-    approved_job(3)
+    ready = [ approved_job(2), approved_job(3) ]
     blocked_workflow = WorkUnits::Launcher.instantiate(kind: "ci_failure", job: stuck)
     blocked_workflow.work_unit.update!(state: "blocked", blocked_reason: "ci_repair_safety")
 
@@ -461,7 +459,7 @@ RSpec.describe JobBundleDispatcher do
     expect(MergeTrain.count).to eq(1)
     member_job_ids = MergeTrain.sole.members.map(&:job_id)
     expect(member_job_ids).not_to include(stuck.id)
-    expect(member_job_ids.size).to eq(2)
+    expect(member_job_ids).to match_array(ready.map(&:id))
     # The unsatisfiable repair is left exactly as it was -- clearing it is a
     # separate concern from not being held hostage by it.
     expect(stuck.reload.state).to eq("approved")
@@ -571,7 +569,7 @@ RSpec.describe JobBundleDispatcher do
     allow(WorkUnits::Launcher).to receive(:instantiate).and_raise(
       WorkUnits::Launcher::LockConflict.new(
         lock_key: "job:1",
-        work_unit: instance_double(WorkUnit, id: 123, kind: "ci_failure")
+        work_unit: WorkUnit.new(id: 123, kind: "ci_failure")
       )
     )
 
@@ -705,7 +703,7 @@ RSpec.describe JobBundleDispatcher do
     end
 
     it "checks eligibility only for failed bundles with exactly the same members, in order" do
-      a, b, c = approved_job(1), approved_job(2), approved_job(3)
+      a, b, c = approved_job(1), approved_job(2), approved_job(3, priority: "low")
       5.times { |index| failed_bundle!([ a, c ], finished_at: (index + 1).minutes.ago) }
       failed_bundle!([ a, b, c ], finished_at: 1.minute.ago)
       reordered = failed_bundle!([ b, a ], finished_at: 2.minutes.ago)
@@ -715,9 +713,8 @@ RSpec.describe JobBundleDispatcher do
         checked << train.id if train
         original.call(train)
       end
-      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_call_original
 
-      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+      expect(described_class.try_dispatch!(repository, bypass_cooldown: true)).to be_present
 
       expect(checked.uniq).to eq([ match.id ])
       expect(checked).not_to include(reordered.id)
@@ -726,14 +723,13 @@ RSpec.describe JobBundleDispatcher do
     it "replays the most recent eligible matching bundle" do
       a, b = approved_job(1), approved_job(2)
       older = failed_bundle!([ a, b ], finished_at: 10.minutes.ago)
-      newer = failed_bundle!([ a, b ], finished_at: 2.minutes.ago)
-      allow(MergeTrainFixReplay).to receive(:eligible_source?) { |train| train.id == older.id }
-      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_return({ "replay" => true })
+      failed_bundle!([ a, b ], finished_at: 2.minutes.ago)
+      failed_bundle!([ a, b ], finished_at: 20.minutes.ago)
+      allow(MergeTrainFixReplay).to receive(:eligible_source?) { |train| train && train.finished_at <= older.finished_at }
 
-      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+      workflow = described_class.try_dispatch!(repository, bypass_cooldown: true)
 
-      expect(MergeTrainFixReplay).to have_received(:eligible_source?).with(newer).ordered
-      expect(MergeTrainFixReplay).to have_received(:source_artifacts_for).with(older)
+      expect(workflow.artifact(MergeTrainFixReplay::SOURCE_TRAIN_ARTIFACT)).to eq(older.id)
     end
   end
 

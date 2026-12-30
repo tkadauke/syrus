@@ -5,7 +5,12 @@ RSpec.describe IsolatedReproRecorder do
   let(:repository) { Factories.repository }
   let(:job) { Factories.job(repository: repository) }
   let(:workflow) { job.workflows.last }
-  let(:sha) { "c" * 40 }
+  let(:git) { GitRunner.new }
+  let(:sha) { git.run("rev-parse", "HEAD", chdir: @ws_path.to_s).strip }
+
+  def commit
+    git.run("-c", "user.name=Spec", "-c", "user.email=spec@example.test", "commit", "--allow-empty", "-m", "test", chdir: @ws_path.to_s)
+  end
 
   let!(:grader_step) do
     Step.create!(
@@ -43,10 +48,11 @@ RSpec.describe IsolatedReproRecorder do
   end
 
   before do
+    git.run("init", "-q", chdir: @ws_path.to_s)
+    commit
     workflow.set_artifact!(GraderConclusionCache::ARTIFACT_HEAD_SHA_KEY, sha)
+    allow(WorkflowWorkspace).to receive(:path_for).and_call_original
     allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(@ws_path)
-    git = instance_double(GitRunner, run: "#{sha}\n")
-    allow(GitRunner).to receive(:new).and_return(git)
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:test_evidence).and_return([ provider ])
     focused_provider = Module.new do
@@ -102,8 +108,7 @@ RSpec.describe IsolatedReproRecorder do
   end
 
   it "rejects a repro attempt whose workspace HEAD no longer matches the graded SHA (e.g. after a fix commit)" do
-    git = instance_double(GitRunner, run: "#{'d' * 40}\n")
-    allow(GitRunner).to receive(:new).and_return(git)
+    commit
 
     result = call
 

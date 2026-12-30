@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe CiRepair::FailureDigest do
-  let(:job) { instance_double(Job, pr_number: 42, external_pr_number: nil) }
+  let(:job) { Factories.job_record(pr_number: 42) }
 
   def result(state:, failed_checks: [])
     CiRepair::CheckRefresh::Result.new(

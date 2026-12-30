@@ -206,10 +206,11 @@ RSpec.describe Timeline::MacroQuery do
       query = described_class.new(from: 1.hour.ago, to: Time.current, expression: expression)
       allow(query).to receive(:blocked_payload).and_call_original
 
-      result = query.capped_count(limit: 2)
+      limit = 2
+      result = query.capped_count(limit:)
 
-      expect(result).to eq(count: 2, count_capped: true)
-      expect(expression).to have_received(:matches_workflow?).exactly(3).times
+      expect(result).to eq(count: limit, count_capped: true)
+      expect(expression).to have_received(:matches_workflow?).exactly(limit + 1).times
       expect(query).not_to have_received(:blocked_payload)
     end
 

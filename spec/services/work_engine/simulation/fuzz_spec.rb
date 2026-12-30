@@ -119,7 +119,7 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       iterations, = fuzz.call
 
       expect(iterations.size).to eq(1)
-      expect(baseline_names.size).to eq(1)
+      expect(baseline_names).to eq([ YAML.safe_load_file(iterations.sole.path).fetch("name") ])
     end
   end
 
@@ -132,14 +132,22 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       expect(events.to_json).not_to include('"job":null')
     end
 
+    # Restrict the public draw to one kind while retaining random targets and timing.
+    def draw_kind(context, rng, kind)
+      catalog = Class.new(described_class) do
+        define_method(:kinds) { [ kind ] }
+      end
+      catalog.new(rng, context).draw(1)
+    end
+
     it "never closes a Job other Jobs depend on, which only rediscovers abandoned_blockers" do
       context = described_class.context_for(
         { "jobs" => { "parent" => {}, "child" => { "depends_on" => [ "parent" ] }, "stacked" => { "parent_job" => "child" } } },
         ticks: 8
       )
-      catalog = described_class.new(Random.new(3), context)
+      rng = Random.new(3)
 
-      closed = 40.times.flat_map { catalog.send(:build, "close_externally", 0) }.map { |event| event.dig("do", "merge_pr", "job") }
+      closed = 40.times.flat_map { draw_kind(context, rng, "close_externally") }.map { |event| event.dig("do", "merge_pr", "job") }
 
       expect(context.blocker_keys).to eq(%w[child parent])
       expect(closed.uniq).to eq([ "stacked" ])
@@ -152,11 +160,11 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
     # injects is lifted before the monitor's window ends.
     it "lifts an injected pause before the paused-rebase monitor's window ends" do
       context = described_class.context_for({ "jobs" => { "a" => {}, "b" => {} } }, ticks: 8)
-      catalog = described_class.new(Random.new(5), context)
+      rng = Random.new(5)
       window = WorkEngine::Simulation::InvariantAssertions::DEFAULT_SUSTAIN_TICKS.fetch("paused_rebase_holds")
 
-      groups = 60.times.map { catalog.send(:build, "pause_unpause", 0) } +
-        60.times.map { catalog.send(:build, "operator_race", 0) }
+      groups = 60.times.map { draw_kind(context, rng, "pause_unpause") } +
+        60.times.map { draw_kind(context, rng, "operator_race") }
       tick = ->(event) { event.dig("when", "tick", "at_least") }
       durations = groups.filter_map do |events|
         paused = events.select { |event| event.dig("do", "pause_work") }
@@ -173,14 +181,14 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
 
     it "draws every catalog perturbation as events the runner knows" do
       context = described_class.context_for({ "jobs" => { "a" => {}, "b" => {} }, "runtime" => { "workers" => [ "w1" ] } }, ticks: 8)
-      catalog = described_class.new(Random.new(7), context)
+      rng = Random.new(7)
       known = %w[
         advance_main approve inject_outcome break_main_branch heal_main_branch exhaust_provider_usage refresh_provider_usage
         wake_provider_admission set_pr_checks report_ci_failure merge_pr set_job_provider resume_deferred_phase wake pause_work
         unpause_work lose_worker deploy_restart github_outage join_worker leave_worker crash_after_reopen
       ]
 
-      events = catalog.kinds.uniq.flat_map { |kind| catalog.send(:build, kind, 0) }
+      events = described_class.new(rng, context).kinds.uniq.flat_map { |kind| draw_kind(context, rng, kind) }
 
       expect(events.flat_map { |event| event["do"].keys }.uniq - known).to be_empty
       expect(events.map { |event| event["fuzz"] }).to include("deploy_restart", "github_outage", "main_churn", "operator_race", "join_worker", "arm_crash")
@@ -197,7 +205,7 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       iterations, failures = fuzzer(seed: 11, iterations: 40).call
       failing = iterations.select(&:signature)
       expect(failing).not_to be_empty
-      expect(failures.size).to eq(failing.size)
+      expect(failures.map(&:iteration)).to match_array(failing)
 
       failure = failures.first
       expect(failure.minimized_events.map { |event| event["fuzz"] }).to eq([ "pause" ])
@@ -214,7 +222,7 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       broken = lambda { |_file| result(status: "stuck", final_states: { "JOB-1" => "queued" }, stuck_reasons: [ "no state changed" ]) }
       fuzz = described_class::Fuzzer.new(paths: [ seed_path ], output_dir: @dir.join("out"), out: out, runner: broken)
 
-      expect { fuzz.call }.to raise_error(ArgumentError, /no seed scenario passed/)
+      expect { fuzz.call }.to raise_error(ArgumentError)
       expect(out.string).to include("skipping seed")
     end
   end

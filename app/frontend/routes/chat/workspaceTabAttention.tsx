@@ -15,7 +15,7 @@ export type TabAttentionMap = Partial<Record<WorkspaceTab, TabAttention>>
 export type TabAttentionEvent = { tab: WorkspaceTab; count?: number }
 
 const MAX_BADGE_COUNT = 9
-const COUNT_BADGE_CLASS = "ml-1.5 inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1"
+const COUNT_BADGE_CLASS = "workspace-tab-badge ml-1.5 inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1"
 const COUNT_TEXT_CLASS = "text-2xs font-semibold leading-4"
 
 // Plugin tabs signal change through their own `data`; the whiteboard's scene
@@ -130,7 +130,7 @@ export function workspaceTabBadge(entry: TabAttention | undefined, t: Translate)
   }
 
   return (
-    <span className="ml-1.5 inline-flex shrink-0 items-center" data-testid="workspace-tab-badge">
+    <span className="workspace-tab-badge ml-1.5 inline-flex shrink-0 items-center" data-testid="workspace-tab-badge">
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger" />
       <span className="sr-only">{t("tab_attention_new_activity")}</span>
     </span>

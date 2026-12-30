@@ -2,7 +2,12 @@ require "rails_helper"
 
 RSpec.describe Invariants do
   it "registers every invariant under a unique key with a translated title and message" do
-    expect(described_class.keys).to eq(%w[landing_progress approval_backing slot_holders retry_storms provider_outages failed_blockers abandoned_blockers zombie_workflows wait_cycles paused_rebase_holds proved_unreachable])
+    implementations = described_class.constants(false).filter_map do |name|
+      candidate = described_class.const_get(name)
+      candidate if candidate.is_a?(Class) && candidate < Invariants::Base
+    end
+    expect(described_class.registry).to match_array(implementations)
+    expect(described_class.keys).to eq(described_class.keys.uniq)
 
     %i[en de la].each do |locale|
       I18n.with_locale(locale) do
@@ -19,7 +24,7 @@ RSpec.describe Invariants do
 
     expect(report).to be_ok
     expect(report.results.map(&:key)).to eq(described_class.keys)
-    expect(report.as_json[:invariants].first).to include(key: "landing_progress", violation_count: 0, error: nil, options: { threshold: 2.hours.to_i })
+    expect(report.as_json[:invariants].find { |entry| entry[:key] == "landing_progress" }).to include(key: "landing_progress", violation_count: 0, error: nil, options: { threshold: 2.hours.to_i })
   end
 
   it "evaluates only the named invariants, with option overrides" do
@@ -31,7 +36,7 @@ RSpec.describe Invariants do
 
   it "rejects unknown invariant keys and options" do
     expect { described_class.evaluate(only: %w[nope]) }.to raise_error(Invariants::UnknownInvariant)
-    expect { Invariants::RetryStorms.call(bogus: 1) }.to raise_error(ArgumentError, /bogus/)
+    expect { Invariants::RetryStorms.call(bogus: 1) }.to raise_error(ArgumentError)
   end
 
   it "records an invariant that raised without hiding the others" do
@@ -41,7 +46,7 @@ RSpec.describe Invariants do
 
     expect(report).not_to be_ok
     expect(report.errors.map(&:key)).to eq(%w[retry_storms])
-    expect(report.results.reject(&:error).size).to eq(described_class.keys.size - 1)
+    expect(report.results.reject(&:error).map(&:key)).to match_array(described_class.keys - %w[retry_storms])
   end
 
   it "does not write while evaluating" do

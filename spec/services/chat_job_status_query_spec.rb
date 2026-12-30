@@ -67,18 +67,20 @@ RSpec.describe ChatJobStatusQuery do
     end
 
     it "uses closure evidence even when an old workflow is still running" do
-      reasons = { "pr_merged" => "merged", "external_pr_merged" => "merged", "cancelled" => "closed",
-                  "repair_exhausted" => "gave_up", "unknown_reason" => "closed" }
-      expected = reasons.map do |reason, stage|
+      reasons = %w[pr_merged external_pr_merged cancelled repair_exhausted unknown_reason]
+      expected = reasons.to_h do |reason|
         _, job = confirmed_job_proposal(title: reason, state: "running")
         workflow = Workflow.create!(job:, trigger_kind: "initial", state: "running")
         attach_work_unit(workflow, member_jobs: [ job ])
         job.update_columns(state: "closed", closure_reason: reason)
-        [ job.id, stage ]
-      end.to_h
+        [ job.id, App::WorkStatus.classify("closed", reason) ]
+      end
 
       items = items_for(session)
-      expect(items.to_h { |item| [ item[:job_id], item.dig(:work_status, :effective_state) ] }).to eq(expected)
+      expect(items.pluck(:job_id)).to match_array(expected.keys)
+      items.each do |item|
+        expect(item[:work_status]).to include(expected.fetch(item[:job_id]))
+      end
       expect(items).to all(include(active_workflow: nil, workflow_step: nil))
     end
 

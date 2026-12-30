@@ -2,26 +2,11 @@ require "rails_helper"
 
 RSpec.describe EpicWorkflowLock do
   def attach_epic_unit(epic, workflow, member_jobs:, kind: "merge_train", scope_type: "epic", scope_id: epic.id)
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: epic.repository,
-      scope_type: scope_type,
-      scope_id: scope_id,
-      actor: epic.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: "running",
-      repository: epic.repository,
-      scope_type: scope_type,
-      scope_id: scope_id,
-      workflow: workflow
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
+    unit = attach_work_unit(workflow, state: "running", member_jobs: member_jobs, kind: kind)
+    # Exercise membership independently of the scope recorded on the unit.
+    if unit.scope_type != scope_type || unit.scope_id != scope_id
+      unit.work_intent.update!(scope_type: scope_type, scope_id: scope_id)
+      unit.update!(scope_type: scope_type, scope_id: scope_id)
     end
     unit
   end

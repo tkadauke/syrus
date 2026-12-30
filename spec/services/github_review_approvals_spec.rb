@@ -12,7 +12,7 @@ RSpec.describe GithubReviewApprovals do
   it "takes each reviewer's latest decisive review, ignoring comments" do
     reviews = [ review(state: "CHANGES_REQUESTED"), review(state: "APPROVED"), review(state: "COMMENTED") ]
 
-    expect(described_class.standing_approvals(reviews).size).to eq(1)
+    expect(described_class.standing_approvals(reviews)).to contain_exactly(reviews[1])
     expect(described_class.changes_requested?(reviews)).to be(false)
   end
 
@@ -22,7 +22,7 @@ RSpec.describe GithubReviewApprovals do
       review(state: "CHANGES_REQUESTED", submitted_at: 2.hours.ago.iso8601)
     ]
 
-    expect(described_class.standing_approvals(reviews).size).to eq(1)
+    expect(described_class.standing_approvals(reviews)).to contain_exactly(reviews[0])
   end
 
   it "has no standing approval while any reviewer requests changes" do

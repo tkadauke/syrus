@@ -26,6 +26,7 @@ module Steps
     end
 
     def call
+      Generate.require_verified_landing!(workflow)
       train = merge_train
       client = GithubClient.for(repository: repository, user: job.user)
 

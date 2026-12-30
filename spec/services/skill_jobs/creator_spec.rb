@@ -55,7 +55,7 @@ RSpec.describe SkillJobs::Creator do
       expect {
         result = described_class.call(user: user, repository: repository, name: "does-not-exist", args: {})
         expect(result).not_to be_success
-        expect(result.error).to match(/could not resolve skill/)
+        expect(result).to have_attributes(job: nil, error: include("does-not-exist"))
       }.not_to change(Job, :count)
     end
 

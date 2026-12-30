@@ -3,6 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe App::JobDetailPayload do
+  include AppArtifactReads
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
@@ -24,34 +26,6 @@ RSpec.describe App::JobDetailPayload do
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
     queries
-  end
-
-  def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running", blocked_reason: nil)
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: primary.epic_id.present? ? "epic" : "job",
-      scope_id: primary.epic_id.presence || primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: intent.scope_type,
-      scope_id: intent.scope_id,
-      workflow: workflow,
-      blocked_reason: blocked_reason,
-      blocked_details: blocked_reason ? { "source" => "spec" } : {}
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
-    end
-    unit
   end
 
   it "includes security review iterations in serialized workflow artifacts" do
@@ -95,11 +69,17 @@ RSpec.describe App::JobDetailPayload do
 
   it "separates effective repository coworker-review configuration from participant routing" do
     job = Factories.job_record(user: user, repository: repo)
-    plan = Coworkers::ReviewPlan::Result.new(enabled: true, rounds: 2, source: ".syrus.yml", note: nil,
-      criteria: [ "Check maintainability" ], required: true)
-    # The payload builds the plan from its own `.syrus.yml` load rather than
-    # reading the file a second time through `for_job`.
-    allow(Coworkers::ReviewPlan).to receive(:from_syrus_yml).and_return(plan)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+    stub_repository_content(repo, files: { ".syrus.yml" => <<~YAML })
+      coworker_review:
+        enabled: true
+        rounds: 2
+        required: true
+        criteria: [Check maintainability]
+    YAML
+    RepoDefaultBranchSyrusYml.new(repository: repo, user: user).resolve
 
     result = payload_for(job).fetch(:job).fetch(:coworker_review_configuration)
 
@@ -319,12 +299,9 @@ RSpec.describe App::JobDetailPayload do
         }
       )
 
-      queries = capture_sql { payload_for(job) }
-      external_artifact_queries = queries.select do |sql|
-        sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
+      expect_bounded_artifact_reads(job) do |payload|
+        expect(payload.fetch(:test_plan)).to include(steps: [ "Run the app" ])
       end
-
-      expect(external_artifact_queries.size).to eq(1)
     end
   end
 end

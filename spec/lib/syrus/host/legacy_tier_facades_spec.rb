@@ -154,6 +154,20 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
       expect(Syrus::Host.const_defined?(:ChatBridgeThread, false)).to be(false)
     end
 
+    it "resolves live status for a batch of visible Jobs with one ownership snapshot" do
+      approved = Factories.job_record(user:, state: "approved")
+      queued = Factories.job_record(user:, repository: approved.repository, issue_number: 422, state: "queued")
+      merge = Workflow.create!(job: approved, user: approved.user, trigger_kind: "auto_merge", state: "running")
+      pending = Workflow.create!(job: queued, user: queued.user, trigger_kind: "initial", state: "queued")
+      attach_work_unit(pending, state: "blocked", blocked_reason: "dependency_failed")
+
+      expect(WorkUnits::Ownership).to receive(:snapshot_for_job_ids).once.and_call_original
+      statuses = Syrus::Host::Jobs.work_statuses_by_id([ approved, queued ], workflows: { approved.id => merge, queued.id => pending })
+
+      expect(statuses.fetch(approved.id)).to include(state: "approved", effective_state: "landing", active_work: "landing")
+      expect(statuses.fetch(queued.id)).to include(state: "queued", effective_state: "dependency_failed", blocker: "dependency_failed")
+    end
+
     it "returns relations and plain values for job, repository, user, run, workflow, and epic queries" do
       expect(Syrus::Host::Jobs.where(id: 0)).to be_empty
       expect(Syrus::Host::Jobs.none).to be_empty
