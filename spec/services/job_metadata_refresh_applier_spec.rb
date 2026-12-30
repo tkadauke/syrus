@@ -48,7 +48,16 @@ RSpec.describe JobMetadataRefreshApplier do
     job.update!(state: "running")
     allow(Syrus::Events).to receive(:publish).and_call_original
 
-    result = described_class.new(workflow).call
+    client = GithubClient.for(repository: repository, user: user)
+    headers = { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=3600", "ETag" => '"stale"' }
+    stub_request(:get, pr_url).to_return(
+      { headers: headers, body: { title: "Cached title" }.to_json },
+      { headers: { "Content-Type" => "application/json" }, body: { title: "Live title", body: "Live body" }.to_json }
+    )
+    client.pull_request(repository.slug, job.pr_number)
+    expect(client.pull_request(repository.slug, job.pr_number).title).to eq("Cached title")
+
+    result = described_class.new(workflow, client: client).call
 
     expect(result).to eq("applied refreshed Job metadata")
     expect(job.reload.issue_title).to eq("Pin provider creation")
@@ -64,7 +73,7 @@ RSpec.describe JobMetadataRefreshApplier do
     }
     expect(workflow.reload.artifact("job_metadata_applied")).to include(
       "changed" => true,
-      "before" => include("job_title" => "Pin provider creation", "pr_title" => "Old PR title"),
+      "before" => include("job_title" => "Pin provider creation", "pr_title" => "Live title", "pr_body" => "Live body"),
       "after" => include("title" => "Preserve provider switching")
     )
     expect(Syrus::Events).to have_received(:publish).with("job.upserted", hash_including(job_id: job.id)).at_least(:once)
