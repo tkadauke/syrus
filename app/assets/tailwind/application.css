@@ -507,7 +507,8 @@ body {
   max-width: 100%;
 }
 
-.dashboard-latest [data-status-pill] {
+.dashboard-latest [data-status-pill],
+.dashboard-mobile-badges [data-status-pill] {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -521,8 +522,8 @@ body {
   color: #334458;
 }
 .dashboard-progress span { color: #5a697a; }
+.dashboard-progress .dashboard-progress-track { margin-top: 5px; }
 .dashboard-progress-track {
-  margin-top: 5px;
   height: 5px;
   overflow: hidden;
   border-radius: 5px;
@@ -544,6 +545,10 @@ body {
 .dark .dashboard-progress-track { background: var(--color-border); }
 .dark .dashboard-progress-track > div { background: var(--color-success-text); }
 
+.dashboard-mobile-badges [data-status-pill] {
+  font-size: 11px;
+  padding-inline: 6px;
+}
 @container (max-width: 535px) {
   .dashboard-latest { width: 136px; }
   .dashboard-latest [data-status-pill] {
