@@ -100,7 +100,7 @@ describe("commits_behind_base column rendering", () => {
 
   it("renders nothing when commits_behind_base is null", () => {
     renderTable([jobItem(5, null)])
-    // The cell renders but no badge text should appear
-    expect(screen.queryByRole("generic", { name: /\d+/ })).toBeNull()
+    expect(screen.getByRole("cell")).toBeEmptyDOMElement()
+    expect(screen.queryByLabelText(/commits behind base/)).not.toBeInTheDocument()
   })
 })

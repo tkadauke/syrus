@@ -1,19 +1,24 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DashboardPayload } from "../api/dashboard"
 import * as dashboardApi from "../api/dashboard"
 import { DashboardContent, DashboardDependencyView, DashboardToolbar, graphSearchWithSmartFolder } from "./Dashboard"
-import * as dashboardComponents from "./dashboard/components"
+import { mockMediaQuery } from "../test/app/viewport"
+import { jsonResponse } from "../testSupport"
 
-vi.mock("../api/dashboard", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("../api/dashboard")>()
-  return { ...mod, fetchJobsGraph: vi.fn(), fetchEpicsGraph: vi.fn(), updateDashboardPreferences: vi.fn() }
-})
+function serveGraph(nodes: ReturnType<typeof graphNode>[] = [], edges: { from_id: string; to_id: string }[] = []) {
+  const requests: URL[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin)
+    if (url.pathname.endsWith("/graph")) requests.push(url)
+    return jsonResponse({ nodes, edges, pagination: { has_more: false } })
+  })
+  return requests
+}
 
-const mockFetchJobsGraph = vi.mocked(dashboardApi.fetchJobsGraph)
-const mockFetchEpicsGraph = vi.mocked(dashboardApi.fetchEpicsGraph)
+afterEach(() => { vi.restoreAllMocks() })
 
 function buildJobPayload(): DashboardPayload {
   return {
@@ -84,13 +89,8 @@ function renderDependencyView(payload: DashboardPayload, graphSearch = "") {
 }
 
 describe("DashboardDependencyView", () => {
-  beforeEach(() => {
-    mockFetchJobsGraph.mockReset()
-    mockFetchEpicsGraph.mockReset()
-  })
-
   it("shows no match message when nodes array is empty", async () => {
-    mockFetchJobsGraph.mockResolvedValue({ nodes: [], edges: [] })
+    serveGraph()
 
     renderDependencyView(buildJobPayload())
 
@@ -100,7 +100,7 @@ describe("DashboardDependencyView", () => {
   })
 
   it("shows no match message for epics subject when nodes are empty", async () => {
-    mockFetchEpicsGraph.mockResolvedValue({ nodes: [], edges: [] })
+    serveGraph()
 
     renderDependencyView(buildEpicPayload())
 
@@ -111,7 +111,7 @@ describe("DashboardDependencyView", () => {
 
   it("renders graph nodes with caption hint when nodes exist but edges array is empty", async () => {
     const nodes = [graphNode("job_1", "job", "JOB-1 First job"), graphNode("job_2", "job", "JOB-2 Second job")]
-    mockFetchJobsGraph.mockResolvedValue({ nodes, edges: [] })
+    serveGraph(nodes)
 
     renderDependencyView(buildJobPayload())
 
@@ -127,7 +127,7 @@ describe("DashboardDependencyView", () => {
     // JobCompactCard parses "slug title" format — the ID becomes the slug rendered in the card
     const nodes = [graphNode("job_1", "job", "JOB-1 First job"), graphNode("job_2", "job", "JOB-2 Second job")]
     const edges = [{ from_id: "job_2", to_id: "job_1" }]
-    mockFetchJobsGraph.mockResolvedValue({ nodes, edges })
+    serveGraph(nodes, edges)
 
     renderDependencyView(buildJobPayload())
 
@@ -137,30 +137,28 @@ describe("DashboardDependencyView", () => {
     })
   })
 
-  it("calls fetchEpicsGraph for epic subject", async () => {
-    mockFetchEpicsGraph.mockResolvedValue({ nodes: [], edges: [] })
+  it("requests only the epic graph for the epic subject", async () => {
+    const requests = serveGraph()
 
     renderDependencyView(buildEpicPayload())
 
-    await waitFor(() => {
-      expect(mockFetchEpicsGraph).toHaveBeenCalled()
-      expect(mockFetchJobsGraph).not.toHaveBeenCalled()
-    })
+    await screen.findByText("No epics match this view.")
+    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/epics/graph")
+    expect(requests.map(url => url.pathname)).not.toContain("/api/v1/app/jobs/graph")
   })
 
-  it("calls fetchJobsGraph for job subject", async () => {
-    mockFetchJobsGraph.mockResolvedValue({ nodes: [], edges: [] })
+  it("requests only the job graph for the job subject", async () => {
+    const requests = serveGraph()
 
     renderDependencyView(buildJobPayload())
 
-    await waitFor(() => {
-      expect(mockFetchJobsGraph).toHaveBeenCalled()
-      expect(mockFetchEpicsGraph).not.toHaveBeenCalled()
-    })
+    await screen.findByText("No jobs match this view.")
+    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/jobs/graph")
+    expect(requests.map(url => url.pathname)).not.toContain("/api/v1/app/epics/graph")
   })
 
   it("shows load error when fetch fails", async () => {
-    mockFetchJobsGraph.mockRejectedValue(new Error("Network error"))
+    vi.spyOn(window, "fetch").mockRejectedValue(new Error("Network error"))
 
     renderDependencyView(buildJobPayload())
 
@@ -169,27 +167,28 @@ describe("DashboardDependencyView", () => {
     })
   })
 
-  it("passes graphSearch param to fetch function", async () => {
-    mockFetchJobsGraph.mockResolvedValue({ nodes: [], edges: [] })
+  it("includes the repository and state filters in the graph request", async () => {
+    const requests = serveGraph()
 
     renderDependencyView(buildJobPayload(), "?repo=acme%2Fwidgets&state=open")
 
-    await waitFor(() => {
-      expect(mockFetchJobsGraph).toHaveBeenCalledWith("?repo=acme%2Fwidgets&state=open", expect.any(Object))
-    })
+    await screen.findByText("No jobs match this view.")
+    const graph = requests.find(url => url.pathname === "/api/v1/app/jobs/graph")
+    expect(graph?.searchParams.get("repo")).toBe("acme/widgets")
+    expect(graph?.searchParams.get("state")).toBe("open")
   })
 
   it("renders nothing for workflow subject", async () => {
     const payload = { ...buildJobPayload(), subject: "workflow" as const, counts: { jobs: 0, epics: 0, workflows: 5 } }
 
+    const requests = serveGraph()
     const { container } = renderDependencyView(payload)
 
     // workflow subject should render null (no graph, no message)
     await waitFor(() => {
       expect(container.firstChild).toBeNull()
     })
-    expect(mockFetchJobsGraph).not.toHaveBeenCalled()
-    expect(mockFetchEpicsGraph).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
   })
 })
 
@@ -295,37 +294,29 @@ function renderToolbar(payload: DashboardPayload, options: { isDesktop?: boolean
 
 describe("DashboardToolbar", () => {
   it("renders column selector before the view tabs nav when in list view", () => {
-    const { container } = renderToolbar(buildToolbarPayload("list"))
+    renderToolbar(buildToolbarPayload("list"))
 
-    const nav = container.querySelector("nav[aria-label]")
-    const columnsButton = container.querySelector("button[aria-label='Columns']")
+    const nav = screen.getByRole("navigation", { name: "Dashboard view" })
+    const columnsButton = screen.getByRole("button", { name: "Columns" })
 
-    expect(nav).toBeTruthy()
-    expect(columnsButton).toBeTruthy()
-    // The columns button should appear before the nav in the DOM
-
-    expect(columnsButton!.compareDocumentPosition(nav!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(columnsButton).toAppearBefore(nav)
   })
 
   it("renders kanban lanes selector before the view tabs nav when in kanban view", () => {
-    const { container } = renderToolbar(buildToolbarPayload("kanban"))
+    renderToolbar(buildToolbarPayload("kanban"))
 
-    const nav = container.querySelector("nav[aria-label]")
-    const lanesButton = container.querySelector("button[aria-label='Kanban lanes']")
+    const nav = screen.getByRole("navigation", { name: "Dashboard view" })
+    const lanesButton = screen.getByRole("button", { name: "Kanban lanes" })
 
-    expect(nav).toBeTruthy()
-    expect(lanesButton).toBeTruthy()
-    // The kanban lanes button should appear before the nav in the DOM
-
-    expect(lanesButton!.compareDocumentPosition(nav!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(lanesButton).toAppearBefore(nav)
   })
 
   it("renders only the view tabs nav (no selector) when in dependencies view", () => {
-    const { container } = renderToolbar(buildToolbarPayload("dependencies"))
+    renderToolbar(buildToolbarPayload("dependencies"))
 
-    expect(container.querySelector("nav[aria-label]")).toBeTruthy()
-    expect(container.querySelector("button[aria-label='Columns']")).toBeNull()
-    expect(container.querySelector("button[aria-label='Kanban lanes']")).toBeNull()
+    expect(screen.getByRole("navigation", { name: "Dashboard view" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Columns" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Kanban lanes" })).toBeNull()
   })
 
   it("renders dependencies tab on desktop", () => {
@@ -344,8 +335,9 @@ describe("DashboardToolbar", () => {
 })
 
 describe("DashboardContent — dependencies view on mobile", () => {
-  it("shows unavailable message instead of graph on mobile", () => {
-    vi.spyOn(dashboardComponents, "useMediaQuery").mockReturnValue(false)
+  it("shows unavailable message instead of graph on mobile", ({ onTestFinished }) => {
+    onTestFinished(mockMediaQuery(false))
+    const requests = serveGraph()
 
     const payload = buildToolbarPayload("dependencies")
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -358,12 +350,12 @@ describe("DashboardContent — dependencies view on mobile", () => {
     )
 
     expect(screen.getByText("The dependencies view is not available on mobile.")).toBeInTheDocument()
-    expect(vi.mocked(dashboardApi.fetchJobsGraph)).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
   })
 
-  it("renders the graph (not the mobile message) on desktop", async () => {
-    vi.spyOn(dashboardComponents, "useMediaQuery").mockReturnValue(true)
-    vi.mocked(dashboardApi.fetchJobsGraph).mockResolvedValue({ nodes: [], edges: [] })
+  it("renders the graph (not the mobile message) on desktop", async ({ onTestFinished }) => {
+    onTestFinished(mockMediaQuery(true))
+    const requests = serveGraph()
 
     const payload = buildToolbarPayload("dependencies")
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -376,8 +368,7 @@ describe("DashboardContent — dependencies view on mobile", () => {
     )
 
     expect(screen.queryByText("The dependencies view is not available on mobile.")).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(vi.mocked(dashboardApi.fetchJobsGraph)).toHaveBeenCalled()
-    })
+    expect(await screen.findByText("No jobs match this view.")).toBeVisible()
+    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/jobs/graph")
   })
 })

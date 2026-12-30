@@ -5,8 +5,12 @@ import type { Step } from "react-joyride"
 import { ChatTour } from "./Chat"
 import type { BootstrapPayload } from "../api/bootstrap"
 
-vi.mock("../components/SyrusTour", () => ({
-  SyrusTour: ({ run, steps }: { run: boolean; steps: Step[] }) => <div data-testid="syrus-tour" data-run={String(run)} data-step-count={String(steps.length)} />
+vi.mock("react-joyride", () => ({
+  Joyride: ({ run, steps }: { run: boolean; steps: Step[] }) => run ? (
+    <section aria-label="Chat tour">
+      {steps.map((step, index) => <h2 key={index}>{step.title}</h2>)}
+    </section>
+  ) : null
 }))
 
 function buildBootstrap(seenTours: string[] = []): BootstrapPayload {
@@ -61,21 +65,23 @@ function renderChatTour(seenTours: string[] = []) {
 describe("ChatTour", () => {
   it("run is true when 'chat' is not in seen_tours", () => {
     renderChatTour([])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "true")
+    expect(screen.getByRole("region", { name: "Chat tour" })).toBeInTheDocument()
   })
 
   it("run is false when 'chat' is already in seen_tours", () => {
     renderChatTour(["chat"])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "false")
+    expect(screen.queryByRole("region", { name: "Chat tour" })).not.toBeInTheDocument()
   })
 
   it("run is true when other tours are seen but not 'chat'", () => {
     renderChatTour(["dashboard", "job_detail"])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-run", "true")
+    expect(screen.getByRole("region", { name: "Chat tour" })).toBeInTheDocument()
   })
 
-  it("includes 3 tour steps", () => {
+  it("covers composing, confirmation and slash commands", () => {
     renderChatTour([])
-    expect(screen.getByTestId("syrus-tour")).toHaveAttribute("data-step-count", "3")
+    for (const name of ["Describe a task", "Confirm before anything runs", "Slash commands"]) {
+      expect(screen.getByRole("heading", { name })).toBeVisible()
+    }
   })
 })
