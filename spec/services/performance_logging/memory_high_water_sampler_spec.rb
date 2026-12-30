@@ -143,17 +143,40 @@ RSpec.describe PerformanceLogging::MemoryHighWaterSampler do
   end
 
   it "lets a registration replace a sampler that atomically retires while idle" do
-    retiring_thread = instance_double(Thread, alive?: true, kill: nil)
-    replacement_thread = instance_double(Thread, alive?: true, kill: nil)
-    allow(Thread).to receive(:new).and_return(retiring_thread, replacement_thread)
+    waiting = Queue.new
+    tick = Queue.new
+    retired = Queue.new
+    finish = Queue.new
+    # Hold the retiring thread between its idle decision and its ensure block.
+    allow(described_class).to receive(:retire_thread_if_idle).and_wrap_original do |retire, thread|
+      retire.call(thread).tap do |idle|
+        if idle
+          retired << thread
+          finish.pop
+        end
+      end
+    end
+    allow(described_class).to receive(:sleep) do
+      waiting << Thread.current
+      tick.pop
+    end
     allow(described_class).to receive(:start_thread).and_call_original
     token = described_class.register(first_context)
+    retiring = Timeout.timeout(60, Timeout::Error, "Sampler never started") { waiting.pop }
     described_class.unregister(token)
+    tick << true
+    Timeout.timeout(60, Timeout::Error, "Idle sampler never retired") { retired.pop }
 
-    expect(described_class.send(:retire_thread_if_idle, retiring_thread)).to be(true)
     described_class.register(second_context)
-
-    expect(Thread).to have_received(:new).twice
+    replacement = Timeout.timeout(60, Timeout::Error, "Replacement sampler never started") { waiting.pop }
+    expect(retiring).to be_alive
+    expect(replacement).not_to equal(retiring)
+    expect(replacement).to be_alive
+  ensure
+    described_class.reset!
+    finish << true
+    retiring&.join
+    replacement&.join
   end
 
   it "swallows sampling and persistence failures instead of raising into observed work" do

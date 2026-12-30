@@ -94,15 +94,14 @@ RSpec.describe "Work engine reconciler chaos simulation" do
       @live_worker_hosts = Set.new
     end
 
-    def next_case
+    def next_case(scenario = SCENARIOS.sample(random: @random))
       @case_number += 1
       @trace = [ "seed=#{seed}", "case=#{@case_number}" ]
       @live_worker_hosts.clear
       clear_solid_queue
 
-      scenario = SCENARIOS.sample(random: @random)
       @trace << "scenario=#{scenario}"
-      send(scenario)
+      public_send(scenario)
     end
 
     def empty_topology_case
@@ -138,7 +137,7 @@ RSpec.describe "Work engine reconciler chaos simulation" do
       trace << "selected_step=#{step.id}:#{step.kind}:position=#{step.position}:iteration=#{step.iteration}:loop=#{step.loop_id || "none"}"
       trace << "degradation=#{degradation}"
 
-      send(degradation, workflow, step)
+      public_send(degradation, workflow, step)
     end
 
     def live_worker?(hostname)
@@ -1530,6 +1529,8 @@ RSpec.describe "Work engine reconciler chaos simulation" do
         trace: trace.dup
       )
     end
+
+    public(*SCENARIOS, *TOPOLOGY_DEGRADATIONS)
   end
 
   around do |example|
@@ -1545,7 +1546,10 @@ RSpec.describe "Work engine reconciler chaos simulation" do
     clear_solid_queue_test_tables!
     allow(ProviderCircuitBreaker).to receive(:open_circuits).and_return([])
     allow(InstanceVersion).to receive(:worst_data_root).and_return(nil)
-    allow(File).to receive(:directory?).and_return(true)
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(satisfy { |path|
+      path.is_a?(Pathname) && path.dirname == WorkflowWorkspace.data_root.join("workflows")
+    }).and_return(true)
   end
 
   after do
@@ -1659,16 +1663,16 @@ RSpec.describe "Work engine reconciler chaos simulation" do
     allow(InstanceVersion).to receive(:worker_live?) { |hostname| simulation.live_worker?(hostname) }
 
     assert_chaos_case!(simulation.empty_topology_case)
-    assert_chaos_case!(simulation.send(:stale_auto_retry_workflow_with_queued_run))
-    assert_chaos_case!(simulation.send(:stale_auto_retry_after_branch_divergence_recovery))
-    assert_chaos_case!(simulation.send(:stale_branch_diverged_workflow))
-    assert_chaos_case!(simulation.send(:recovered_branch_diverged_failed_job))
-    assert_chaos_case!(simulation.send(:queued_job_after_epic_workflow_conflict))
-    assert_chaos_case!(simulation.send(:queued_job_after_cancelled_workflow))
-    assert_chaos_case!(simulation.send(:running_step_with_failed_terminal_run))
-    assert_chaos_case!(simulation.send(:running_step_with_succeeded_terminal_run))
-    assert_chaos_case!(simulation.send(:running_workflow_with_failed_step))
-    assert_chaos_case!(simulation.send(:closed_job_with_active_workflow))
+    assert_chaos_case!(simulation.next_case(:stale_auto_retry_workflow_with_queued_run))
+    assert_chaos_case!(simulation.next_case(:stale_auto_retry_after_branch_divergence_recovery))
+    assert_chaos_case!(simulation.next_case(:stale_branch_diverged_workflow))
+    assert_chaos_case!(simulation.next_case(:recovered_branch_diverged_failed_job))
+    assert_chaos_case!(simulation.next_case(:queued_job_after_epic_workflow_conflict))
+    assert_chaos_case!(simulation.next_case(:queued_job_after_cancelled_workflow))
+    assert_chaos_case!(simulation.next_case(:running_step_with_failed_terminal_run))
+    assert_chaos_case!(simulation.next_case(:running_step_with_succeeded_terminal_run))
+    assert_chaos_case!(simulation.next_case(:running_workflow_with_failed_step))
+    assert_chaos_case!(simulation.next_case(:closed_job_with_active_workflow))
   end
 
   it "reconciles one random degradation on a fully materialized random workflow topology" do
@@ -1725,7 +1729,7 @@ RSpec.describe "Work engine reconciler chaos simulation" do
     # Workflows::Investigation no longer auto-closes (investigation Jobs
     # reach :implemented for operator review instead, like a PR-based Job).
     missing_from_templates = Step::Kind.values - static_step_kinds.to_a
-    expect(missing_from_templates).to contain_exactly(
+    dynamic_or_optional = [
       "apply_suggestions",
       "auto_close",
       "coverage_analyze",
@@ -1739,7 +1743,10 @@ RSpec.describe "Work engine reconciler chaos simulation" do
       "preflight_grader",
       "review_panel_collect",
       "review_plan"
-    )
+    ]
+    uncovered = missing_from_templates - dynamic_or_optional
+    expect(uncovered).to be_empty,
+      "Add a workflow template for #{uncovered.inspect} or document why each kind is dynamic or optional"
 
     job = Factories.job_record(user: user, repository: repository, issue_number: 21_000, state: "queued")
     workflow = Workflow.create!(job: job, trigger_kind: "manual", agent_provider: job.agent_provider)

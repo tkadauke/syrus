@@ -5540,7 +5540,8 @@ describe("Job detail navigation", () => {
   it.each([
     ["pr_merged", "Merged", "success"],
     ["external_pr_merged", "Merged", "success"],
-    ["cancelled", "Closed", "neutral"],
+    ["cancelled", "Cancelled", "neutral"],
+    ["external_pr_closed", "Closed", "neutral"],
     ["no_changes", "No change needed", "success"],
     ["too_many_failures", "Gave up", "danger"]
   ])("keeps %s consistent in the header, summary and jump list", (reason, label, tone) => {

@@ -31,11 +31,12 @@ RSpec.describe "Answering a question whose resume fails" do
     # WorkUnit#ensure_active_locks! does when another unit holds the Job lock.
     allow(WorkUnits::WorkflowLifecycle).to receive(:started!)
       .and_raise(WorkUnits::Launcher::LockConflict.new(lock_key: "job:#{run.job_id}", work_unit: nil))
-    expect_any_instance_of(Run).not_to receive(:reenqueue!)
 
     expect {
-      question.answer!(answers: [ "Use the other credential" ], answered_by: user, source: "web")
-    }.to raise_error(WorkUnits::Launcher::LockConflict)
+      expect {
+        question.answer!(answers: [ "Use the other credential" ], answered_by: user, source: "web")
+      }.to raise_error(WorkUnits::Launcher::LockConflict)
+    }.not_to have_enqueued_job(RunJob).with(run.id)
 
     expect(question.reload).to be_active
     expect(question.events.where(event_type: "answered")).to be_empty

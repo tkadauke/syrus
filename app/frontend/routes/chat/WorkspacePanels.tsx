@@ -214,14 +214,14 @@ export function ChatWorkspacePanel({
       {!showTabs ? null : (
         <nav
           aria-label={t("aria_workspace_tabs")}
-          className="flex min-w-0 items-center border-b border-gray-200 px-3 pt-3 text-sm font-medium dark:border-gray-700"
+          className="workspace-header flex min-w-0 items-center border-b border-gray-200 px-3 pt-3 text-sm font-medium dark:border-gray-700"
         >
           <UnderlineTabs
             activeKey={activeTab}
             ariaLabel={t("aria_workspace_tabs")}
             as="div"
-            className="flex min-w-0 flex-1 overflow-x-auto"
-            itemClassName="max-w-[33vw] truncate px-3 py-2"
+            className="flex min-w-0 flex-1 self-stretch overflow-x-auto"
+            itemClassName="relative max-w-[33vw] truncate px-3 py-2 focus-visible:-outline-offset-2"
             items={tabItems}
             onSelect={onSelectTab}
           />

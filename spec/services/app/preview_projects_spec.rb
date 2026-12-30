@@ -142,12 +142,19 @@ RSpec.describe App::PreviewProjects do
       stub_syrus_yml("apps/web/.syrus.yml", web_yml)
       stub_tree(%w[apps/web/index.tsx])
       stub_changed_files(%w[apps/web/index.tsx])
-      allow(TargetGraph::Compiler).to receive(:compile).and_call_original
 
-      3.times { expect(described(job).for_job.choices.map(&:id)).to eq([ "web" ]) }
+      expect(described(job).for_job.choices.map(&:id)).to eq([ "web" ])
+      hits = []
+      capture = ->(*, event) { hits << event[:key] if event[:key].to_s.include?("preview_projects") }
+      2.times do
+        hits.clear
+        ActiveSupport::Notifications.subscribed(capture, "cache_fetch_hit.active_support") do
+          expect(described(job).for_job.choices.map(&:id)).to eq([ "web" ])
+        end
+        expect(hits).not_to be_empty
+      end
 
       expect(reads.size).to eq(1)
-      expect(TargetGraph::Compiler).to have_received(:compile).once
     end
 
     # Keyed on the configs' content ids, so a changed `.syrus.yml` is a new
@@ -196,11 +203,13 @@ RSpec.describe App::PreviewProjects do
     it "does not cache the graph when tree entries carry no content id" do
       stub_repository_content(repository, files: { "apps/web/.syrus.yml" => web_yml }, content_ids: false)
       stub_changed_files(%w[apps/web/index.tsx])
-      allow(TargetGraph::Compiler).to receive(:compile).and_call_original
 
-      2.times { described(job).for_job }
+      expect(described(job).for_job.choices.map(&:label)).to eq([ "Web" ])
+      stub_repository_content(repository, files: { "apps/web/.syrus.yml" => web_yml.sub("label: Web", "label: Updated") }, content_ids: false)
 
-      expect(TargetGraph::Compiler).to have_received(:compile).twice
+      travel(RepositoryContent::DEFAULT_MAX_AGE.seconds + 1.second) do
+        expect(described(job).for_job.choices.map(&:label)).to eq([ "Updated" ])
+      end
     end
   end
 end

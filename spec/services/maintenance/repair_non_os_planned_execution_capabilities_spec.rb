@@ -4,11 +4,12 @@ RSpec.describe Maintenance::RepairNonOsPlannedExecutionCapabilities do
   it "audits and repairs not-yet-started Jobs and queued Workflows, then retries admission" do
     user = Factories.user
     repository = Factories.repository(user: user)
-    job = Factories.job_record(user: user, repository: repository, state: "blocked_by_epic")
+    epic = Factories.epic(user:, repository:)
+    job = Factories.job_record(user:, repository:, epic:, state: "blocked_by_epic")
     workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "queued")
     job.update_columns(planned_execution_capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ], "toolchain" => [ "xcode" ], "runtime" => [ "node" ] })
     workflow.update_columns(planned_execution_capabilities: { "os" => [ "macos" ], "runtime" => [ "ruby" ] })
-    allow(WorkUnits::Launcher).to receive(:start!).with(workflow)
+    workflow.steps.create!(kind: "prepare", position: 0, state: "queued")
 
     result = described_class.call
 
@@ -21,7 +22,9 @@ RSpec.describe Maintenance::RepairNonOsPlannedExecutionCapabilities do
     expect(job_audit).to have_attributes(profile: "os_only_data_repair", provenance: "data_migration")
     expect(job_audit.previous_placement.fetch("capabilities")).to include("arch" => [ "arm64" ], "toolchain" => [ "xcode" ])
     expect(workflow_audit.previous_placement.fetch("capabilities")).to include("runtime" => [ "ruby" ])
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    # Admission runs again, but the Epic still holds this Job.
+    expect(workflow.artifact("start_blocked_reason")).to eq(StepDispatcher::JOB_BLOCK_REASON)
+    expect(workflow.runs).to be_empty
   end
 
   it "clears no-capable-worker state, unblocks the WorkUnit, and re-enqueues queued Runs" do
@@ -38,9 +41,8 @@ RSpec.describe Maintenance::RepairNonOsPlannedExecutionCapabilities do
       planned_execution_capabilities: { "os" => [ "linux" ], "runtime" => [ "node" ] }
     )
     workflow.update!(artifacts: { "start_blocked_reason" => "no_capable_worker", "start_blocked_count" => 2 })
-    expect_any_instance_of(Run).to receive(:reenqueue!)
 
-    described_class.call
+    expect { described_class.call }.to have_enqueued_job(RunJob).with(run.id)
 
     expect(workflow.reload.artifact("start_blocked_reason")).to be_nil
     expect(workflow.artifact("start_blocked_count")).to be_nil
@@ -53,12 +55,11 @@ RSpec.describe Maintenance::RepairNonOsPlannedExecutionCapabilities do
     job = Factories.job_record(user: user, repository: repository, state: "queued")
     workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "queued")
     workflow.update_columns(planned_execution_capabilities: { "os" => [ "linux" ], "runtime" => [ "ruby" ] })
-    allow(WorkUnits::Launcher).to receive(:start!).with(workflow).and_raise("dispatch failed")
-    allow(WorkEngine::Reconciler).to receive(:request)
+    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+    allow(WorkUnits::Launcher).to receive(:start!).with(workflow).and_raise(ActiveJob::EnqueueError)
 
-    described_class.call
-
-    expect(WorkEngine::Reconciler).to have_received(:request).with(source: described_class.name, job: job)
+    expect { described_class.call }.to have_enqueued_job(WorkEngine::ReconcileJob)
+      .with(hash_including(source: described_class.name, job_id: job.id))
   end
 
   it "does not alter started Jobs or nonqueued Workflows" do

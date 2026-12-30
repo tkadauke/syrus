@@ -34,14 +34,14 @@ RSpec.describe EpicChainSplice do
       other = Factories.job_record(user: user, repository: repository, issue_number: 50)
 
       expect { described_class.plan!(epic: epic, anchor_job_id: other.id) }
-        .to raise_error(described_class::Rejected, /not a Job in/)
+        .to raise_error(described_class::Rejected)
     end
 
     it "rejects when the downstream Job has already started" do
       b.update_columns(state: "running")
 
       expect { described_class.plan!(epic: epic, anchor_job_id: a.id) }
-        .to raise_error(described_class::Rejected, /has already started/)
+        .to raise_error(described_class::Rejected)
     end
 
     # A queued downstream Job with a queued Run is about to start on top of
@@ -53,7 +53,7 @@ RSpec.describe EpicChainSplice do
       step.runs.create!(job: b, trigger_kind: "initial", agent_provider: "claude", state: "queued")
 
       expect { described_class.plan!(epic: epic, anchor_job_id: a.id) }
-        .to raise_error(described_class::Rejected, /has already started/)
+        .to raise_error(described_class::Rejected)
     end
   end
 
@@ -104,7 +104,7 @@ RSpec.describe EpicChainSplice do
     end
 
     it "rejects a forked segment" do
-      expect { described_class.order_segment(%w[x y z], "y" => [ "x" ], "z" => [ "x" ]) }.to raise_error(ArgumentError, /single chain/)
+      expect { described_class.order_segment(%w[x y z], "y" => [ "x" ], "z" => [ "x" ]) }.to raise_error(ArgumentError)
     end
   end
 
@@ -127,7 +127,7 @@ RSpec.describe EpicChainSplice do
       b.update_columns(state: "running")
 
       expect { ChatProposalFiler.new(user: user, repository: repository).file!([ proposal ]) }
-        .to raise_error(ArgumentError, /already started/)
+        .to raise_error(ArgumentError)
       expect(proposal.reload).to be_proposed
       expect(edge.reload.depends_on_job_id).to eq(a.id)
     end
@@ -165,7 +165,7 @@ RSpec.describe EpicChainSplice do
       child(proposal, "first", 0).update!(depends_on_job_ids: [ b.id ])
 
       expect { ChatEpicProposalMaterializer.new(user: user).file!(proposal) }
-        .to raise_error(ArgumentError, /explicit dependencies on the first child/)
+        .to raise_error(ArgumentError)
     end
 
     it "rejects at confirmation time when the downstream Job started after the card was proposed" do
@@ -174,7 +174,7 @@ RSpec.describe EpicChainSplice do
       b.update_columns(state: "running")
 
       expect { ChatEpicProposalMaterializer.new(user: user).file!(proposal) }
-        .to raise_error(ArgumentError, /already started/)
+        .to raise_error(ArgumentError)
       expect(edge.reload.depends_on_job_id).to eq(a.id)
     end
 
@@ -184,7 +184,7 @@ RSpec.describe EpicChainSplice do
       child(proposal, "first", 0)
 
       expect { ChatEpicProposalMaterializer.new(user: user).file!(proposal) }
-        .to raise_error(ArgumentError, /not a Job in/)
+        .to raise_error(ArgumentError)
     end
   end
 

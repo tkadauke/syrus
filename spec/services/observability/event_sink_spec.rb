@@ -182,12 +182,16 @@ RSpec.describe Observability::EventSink do
     end
 
     first = Thread.new { described_class.flush!(kinds: [ :operational ]) }
-    first_drain_started.pop
-    second = Thread.new { described_class.flush!(kinds: [ :operational ]) }
-    sleep 0.05
-    release_first_flush << true
-
-    [ first, second ].each(&:join)
+    begin
+      Timeout.timeout(60, Timeout::Error, "First flush never drained the buffer") { first_drain_started.pop }
+      second = Thread.new { described_class.flush!(kinds: [ :operational ]) }
+      Timeout.timeout(60, Timeout::Error, "Second flush never blocked or finished") do
+        Thread.pass while second.alive? && second.status != "sleep"
+      end
+    ensure
+      release_first_flush << true
+      [ first, second ].compact.each(&:value)
+    end
 
     expect(OperationalLogEvent.where(message: "racy durable event").count).to eq(1)
   end
@@ -268,7 +272,7 @@ RSpec.describe Observability::EventSink do
   end
 
   it "recovers stranded claiming spool files from dead processes" do
-    dir = described_class.send(:spool_dir, :operational)
+    dir = Pathname.new(ENV.fetch("SYRUS_OBSERVABILITY_SPOOL_ROOT")).join("operational", "host-a")
     FileUtils.mkdir_p(dir)
     claimed = dir.join("orphan.jsonl.12345.claiming")
     claimed.write(JSON.generate({
@@ -280,7 +284,8 @@ RSpec.describe Observability::EventSink do
       "message" => "recovered claimed spool",
       "context" => {}
     }))
-    allow(described_class).to receive(:process_alive?).with(12_345).and_return(false)
+    allow(Process).to receive(:kill).and_call_original
+    allow(Process).to receive(:kill).with(0, 12_345).and_raise(Errno::ESRCH)
 
     expect {
       described_class.flush!(kinds: [ :operational ])
@@ -289,7 +294,7 @@ RSpec.describe Observability::EventSink do
   end
 
   it "deletes successfully read spool claims with no parseable events" do
-    dir = described_class.send(:spool_dir, :operational)
+    dir = Pathname.new(ENV.fetch("SYRUS_OBSERVABILITY_SPOOL_ROOT")).join("operational", "host-a")
     FileUtils.mkdir_p(dir)
     dir.join("invalid.jsonl").write("{not-json}\n")
 

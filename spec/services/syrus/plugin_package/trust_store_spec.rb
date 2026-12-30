@@ -44,22 +44,25 @@ RSpec.describe Syrus::PluginPackage::TrustStore do
     release.archive.attach(io: StringIO.new(body), filename: "weather.archive")
     installation = PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
     path = Pathname.new(Dir.mktmpdir).join("registry", "trust-store.json")
-    attempts = 0
+    published = false
+    unavailable = true
     allow(PluginDesiredState::Publisher).to receive(:publish!) do
-      attempts += 1
-      raise "storage unavailable" if attempts == 1
+      raise IOError, "storage unavailable" if unavailable
+
+      published = true
     end
 
     expect { described_class.cache!({ "revoked_keys" => [ fingerprint ] }, path:) }
-      .to raise_error("storage unavailable")
+      .to raise_error(IOError)
     expect(path).not_to exist
     expect(described_class.reconciliation_path(path)).to exist
     expect(installation.reload).to be_fleet_quarantined
 
+    unavailable = false
     expect(described_class.cached(path:).revoked_keys).to include(fingerprint)
     expect(path).to exist
     expect(described_class.reconciliation_path(path)).not_to exist
-    expect(attempts).to eq(2)
+    expect(published).to be(true)
   ensure
     FileUtils.rm_rf(path&.dirname&.dirname)
   end

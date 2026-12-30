@@ -692,20 +692,40 @@ module App
 
       def landing_queue_entries_json
         blocker_jobs_by_id = landing_queue_blocker_jobs_by_id
+        preload_blocker_membership_counts(blocker_jobs_by_id.values)
+        blocker_statuses = dashboard_statuses_for(blocker_jobs_by_id.values)
         bundle_job_counts = landing_queue_bundle_job_counts(blocker_jobs_by_id.values)
 
         landing_queue_entries.map do |key, jobs|
           blocker_ids = jobs.flat_map { |job| Array(job.landing_queue_blocker_job_ids) }.uniq
+          blockers = blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }
+          job_ids = jobs.map(&:id)
+          # Cached dependency edges can outlive access to a blocker.
+          visible_ids = (job_ids + blockers.map(&:id)).to_set & @visible_prerequisite_job_ids
+          edges = jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq
           {
             key: key,
             position: jobs.filter_map(&:landing_queue_entry_position).min,
-            job_ids: jobs.map(&:id),
-            blocker_jobs: blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }.map { |job| landing_queue_blocker_job_json(job, key, bundle_job_counts) },
-            dependency_edges: jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq.select do |edge|
-              edge.values_at("from_job_id", "to_job_id").all? { |id| @visible_prerequisite_job_ids.include?(id) }
+            job_ids: job_ids,
+            blocker_jobs: blockers.map do |job|
+              landing_queue_blocker_job_json(job, key, bundle_job_counts, blocker_statuses.fetch(job.id))
+            end,
+            dependency_edges: edges.select do |edge|
+              visible_ids.include?(edge["from_job_id"] || edge[:from_job_id]) &&
+                visible_ids.include?(edge["to_job_id"] || edge[:to_job_id])
             end
           }
         end
+      end
+
+      # Blockers can come from repositories outside the current page.
+      def preload_blocker_membership_counts(blockers)
+        counts = @job_runtime_repository_membership_counts_by_repo_id ||= {}
+        missing = blockers.map(&:repository_id).uniq - counts.keys
+        return if missing.empty?
+
+        sizes = RepositoryMembership.where(repository_id: missing).group(:repository_id).count
+        missing.each { |id| counts[id] = sizes.fetch(id, 0) }
       end
 
       # Blocker jobs are loaded outside the paginated current-page scope, so a
@@ -732,12 +752,14 @@ module App
         accessible_jobs_scope.where(id: ids).with_latest_workflow_snapshot.includes(:epic, :repository).index_by(&:id)
       end
 
-      def landing_queue_blocker_job_json(job, entry_key, bundle_job_counts = {})
+      def landing_queue_blocker_job_json(job, entry_key, bundle_job_counts, status)
         json = {
           id: job.id,
           title: job.issue_title.presence || job.slug,
           job_path: "/jobs/#{job.id}",
           state: job.state,
+          work_status: status,
+          landing_failure_reason: job.landing_failure_reason,
           pr_number: job.pr_number || job.external_pr_number,
           pr_is_external: App::Presentation.pr_external?(job),
           pr_path: App::Presentation.job_pr_url(job) || App::Presentation.external_pr_url(job),

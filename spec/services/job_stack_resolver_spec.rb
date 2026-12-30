@@ -93,16 +93,19 @@ RSpec.describe JobStackResolver, :ci_only do
         dependencies,
         "prepared fan-in execution base"
       )
-      builder = instance_double(JobStackPreparedBaseBuilder)
-
-      expect(builder).to receive(:call).once.with(contain_exactly(dep_a, dep_b)).and_return(build)
+      builder = lambda do |parents|
+        expect(parents).to contain_exactly(dep_a, dep_b)
+        build
+      end
 
       first = described_class.new(job, workflow: workflow, prepared_base_builder: builder).resolve!
       workflow.update!(artifacts: workflow.artifacts.to_h.merge(first.artifacts))
-      second = described_class.new(job.reload, workflow: workflow.reload, prepared_base_builder: builder).resolve!
+      no_rebuild = ->(_parents) { raise "unchanged dependency heads should reuse the prepared base" }
+      second = described_class.new(job.reload, workflow: workflow.reload, prepared_base_builder: no_rebuild).resolve!
 
       expect(first).to be_ready
       expect(second).to be_ready
+      expect(first.artifacts.fetch("prepared_stack_base")).to eq(build.to_h)
       expect(second.artifacts).to eq(first.artifacts)
     end
 
@@ -137,9 +140,10 @@ RSpec.describe JobStackResolver, :ci_only do
         ],
         "prepared fan-in execution base"
       )
-      builder = instance_double(JobStackPreparedBaseBuilder)
-
-      expect(builder).to receive(:call).once.with(contain_exactly(dep_a, dep_b)).and_return(build)
+      builder = lambda do |parents|
+        expect(parents).to contain_exactly(dep_a, dep_b)
+        build
+      end
 
       result = described_class.new(job, workflow: workflow, prepared_base_builder: builder).resolve!
 

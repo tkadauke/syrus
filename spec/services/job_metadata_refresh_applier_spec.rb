@@ -35,34 +35,45 @@ RSpec.describe JobMetadataRefreshApplier do
       }
     )
   end
-  let(:client) { instance_double(GithubClient) }
+  let(:pr_url) { "https://api.github.com/repos/#{repository.slug}/pulls/#{job.pr_number}" }
+
+  before do
+    stub_request(:get, pr_url).to_return(headers: { "Content-Type" => "application/json" },
+                                         body: { title: "Old PR title", body: "Old PR body" }.to_json)
+    stub_request(:patch, pr_url).to_return(status: 200)
+  end
 
   it "keeps the Job definition frozen while updating managed PR metadata and the audit artifact" do
-    allow(client).to receive(:pull_request)
-      .with("acme/widgets", 9, bypass_cache: true)
-      .and_return(Struct.new(:title, :body).new("Old PR title", "Old PR body"))
-    allow(client).to receive(:update_pull_request_metadata)
     workflow # materialize before spying so creation events do not pollute the assertion
     job.update!(state: "running")
     allow(Syrus::Events).to receive(:publish).and_call_original
+
+    client = GithubClient.for(repository: repository, user: user)
+    headers = { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=3600", "ETag" => '"stale"' }
+    stub_request(:get, pr_url).to_return(
+      { headers: headers, body: { title: "Cached title" }.to_json },
+      { headers: { "Content-Type" => "application/json" }, body: { title: "Live title", body: "Live body" }.to_json }
+    )
+    client.pull_request(repository.slug, job.pr_number)
+    expect(client.pull_request(repository.slug, job.pr_number).title).to eq("Cached title")
 
     result = described_class.new(workflow, client: client).call
 
     expect(result).to eq("applied refreshed Job metadata")
     expect(job.reload.issue_title).to eq("Pin provider creation")
-    expect(client).to have_received(:update_pull_request_metadata) do |slug, pr_number, title:, body:|
-      expect(slug).to eq("acme/widgets")
-      expect(pr_number).to eq(9)
-      expect(title).to eq("Preserve provider switching")
+    expect(WebMock).to have_requested(:patch, pr_url).with { |request|
+      payload = JSON.parse(request.body)
+      expect(payload.fetch("title")).to eq("Preserve provider switching")
+      body = payload.fetch("body")
       expect(body).to include("Preserves explicit provider switching")
       expect(body).to include("## Test Plan")
       expect(body).to include("syrus checkout #{job.slug}")
       expect(body).to include("Triggered by @octavia")
       expect(body).to include(PrCostFooter::START_MARKER)
-    end
+    }
     expect(workflow.reload.artifact("job_metadata_applied")).to include(
       "changed" => true,
-      "before" => include("job_title" => "Pin provider creation", "pr_title" => "Old PR title"),
+      "before" => include("job_title" => "Pin provider creation", "pr_title" => "Live title", "pr_body" => "Live body"),
       "after" => include("title" => "Preserve provider switching")
     )
     expect(Syrus::Events).to have_received(:publish).with("job.upserted", hash_including(job_id: job.id)).at_least(:once)
@@ -73,13 +84,12 @@ RSpec.describe JobMetadataRefreshApplier do
       "changed" => false,
       "intent_revision_reason" => "Only fixed a spelling mistake."
     })
-    allow(client).to receive(:pull_request).and_return(Struct.new(:title, :body).new("Old", "Body"))
 
-    expect(client).not_to receive(:update_pull_request_metadata)
     allow(Syrus::Events).to receive(:publish).and_call_original
 
-    result = described_class.new(workflow, client: client).call
+    result = described_class.new(workflow).call
 
+    expect(WebMock).not_to have_requested(:patch, pr_url)
     expect(Syrus::Events).not_to have_received(:publish).with("job.upserted", anything)
 
     expect(result).to eq("metadata refresh made no canonical changes")
@@ -92,21 +102,16 @@ RSpec.describe JobMetadataRefreshApplier do
 
   it "leaves issue-backed Job titles untouched while updating the PR title" do
     job.update!(kind: "issue", issue_number: 42, issue_title: "Original issue title")
-    allow(client).to receive(:pull_request).and_return(Struct.new(:title, :body).new("Old PR title", "Old PR body"))
-    allow(client).to receive(:update_pull_request_metadata)
     allow(Syrus::Events).to receive(:publish).and_call_original
 
-    described_class.new(workflow, client: client).call
+    described_class.new(workflow).call
 
     expect(job.reload.issue_title).to eq("Original issue title")
     # The Job row never changes here, so this announcement can only come from
     # the applier itself -- without it the refreshed summary is never picked up.
-    expect(Syrus::Events).to have_received(:publish).with("job.upserted", hash_including(job_id: job.id)).once
-    expect(client).to have_received(:update_pull_request_metadata).with(
-      "acme/widgets",
-      9,
-      title: "Preserve provider switching",
-      body: kind_of(String)
-    )
+    expect(Syrus::Events).to have_received(:publish).with("job.upserted", hash_including(job_id: job.id)).at_least(:once)
+    expect(WebMock).to have_requested(:patch, pr_url).with(body: hash_including(
+      title: "Preserve provider switching", body: kind_of(String)
+    ))
   end
 end

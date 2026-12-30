@@ -473,10 +473,12 @@ RSpec.describe Steps::GraderCollect do
     expect(step.reload.details.fetch("repeated_previous_grader_result")).to include(
       "iteration" => 2,
       "previous_iteration" => 1,
-      "signature" => [
-        include("name" => "rspec", "status" => "failed", "output" => "27 failures")
-      ]
+      "failed_graders" => [ "rspec" ],
+      "signature_digest" => a_string_matching(/\A\h{64}\z/)
     )
+    # Regression: the whole signature, every failed grader's output, was
+    # stored here and grew rows past MySQL's sort buffer.
+    expect(step.details["repeated_previous_grader_result"]).not_to have_key("signature")
     expect(workflow.reload.artifact("repeated_grader_results")).to contain_exactly(
       include("iteration" => 2, "previous_iteration" => 1)
     )

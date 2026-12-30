@@ -267,7 +267,7 @@ module SyrusBrowser
       skip_or_fail_unavailable_review!(
         review_kind: "visual_review",
         reason: failure["reason"],
-        message: "runtime unavailable: #{e.message}",
+        message: e.message,
         config_required: visual_review_config&.required == true
       )
     rescue StandardError => e

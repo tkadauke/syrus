@@ -247,9 +247,16 @@ running Workflow while it lands.
 
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
-On Epic cards and in the table, a blue **Landing** badge means at least one
-child Job is landing. The blue segment of the progress bar shows the share
-of Jobs currently landing.
+
+Job cards, list rows, and landing queue entries show the same current status.
+For example, an approved Job shows **Landing** once it holds the landing lane.
+A merged external PR shows **Merged**. Closing it without merging shows **Closed**.
+Priority, queue reasons, and the latest Workflow appear separately.
+
+An Epic shows **Landing** while a visible child Job is landing. Focus, hover
+over, or tap the progress bar to see the count for each stage, including
+stages that share a color. **Cancelled** and **Closed** have separate counts.
+
 The Jobs and Epics dashboards also include a desktop-only Dependencies graph
 view for dependency relationships.
 The Jobs list supports bulk lifecycle and ownership actions. During a bulk
@@ -1372,11 +1379,12 @@ their own read/unread state. User messages record the sender so multi-person
 agent context can identify who spoke. A chat's group-ness is fixed at
 creation: the sidebar's **New group chat** picker starts a session with 2 or
 more humans from the outset, while an ordinary 1:1 chat can never gain a
-second participant later. In a group chat, the header lists every current
-participant and lets any of them add another (through the same picker,
-filtered to people not already in the chat). The owner may remove members;
-members may only remove themselves, which reads as "Leave" and takes them back
-out of the chat. The owner cannot be removed. The message list labels each
+second participant later. On desktop, the title stays on one line alongside
+the workspace tabs. Active goals and group participants appear below the
+title, above the messages. Any group participant can add another person
+through the same picker, filtered to people outside the chat. The owner can
+remove members. Members can remove only themselves by selecting "Leave"
+to exit the chat. The owner cannot be removed. The message list labels each
 human message with its sender's name so a multi-person transcript stays
 readable. Group-chat agent turns use the owner's selected provider and
 credentials, so other participants do not need to connect that provider.
@@ -1516,6 +1524,12 @@ interaction for `WF-N` and preview their type, state, and key ordered steps.
 Plugin slugs such as `DOC-N` use
 their plugin-provided preview cards. The older chat search page remains
 available for chat-specific repository, Epic, Job, and attachment filters.
+Hover previews and dependency graphs distinguish a merged Job from a Job
+closed without a known outcome. A clock marks queued work, a spinning ring
+marks running work, and a downward arrow marks landing. These icons stay
+still with reduced motion enabled. In a full Epic preview, hover over, focus,
+or tap the progress bar to read the counts for all visible Jobs.
+
 Dashboard Job and Epic lists show who proposed each item beside its owner when
 that provenance is available. The shared FilterBar can narrow either list to a
 human or plugin-provided mentionable, and saved SmartFolder views preserve that

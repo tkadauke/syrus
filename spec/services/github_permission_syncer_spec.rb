@@ -4,7 +4,7 @@ RSpec.describe GithubPermissionSyncer do
   let(:owner) { Factories.user(github_handle: "owner-handle") }
   let(:installation) { Factories.installation(user: owner) }
   let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets", installation: installation) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: owner, access_token: "installation-token") }
   let(:syncer) { described_class.new(client_factory: ->(_repository) { client }) }
 
   before do
@@ -12,22 +12,29 @@ RSpec.describe GithubPermissionSyncer do
   end
 
   def stub_collaborators(list)
-    allow(client).to receive(:collaborator_permissions).with(repository.slug).and_return(list)
+    collaborators = list.map do |entry|
+      { login: entry.fetch(:login), permissions: { admin: entry[:permission] == "admin", push: entry[:permission] == "write" } }
+    end
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/collaborators")
+      .with(query: hash_including({}))
+      .to_return(headers: { "Content-Type" => "application/json" }, body: collaborators.to_json)
   end
 
   describe "#sync" do
     it "skips repositories without an active installation" do
       repository.installation.update!(removed_at: Time.current)
-      expect(client).not_to receive(:collaborator_permissions)
 
       syncer.sync
+
+      expect(WebMock).not_to have_requested(:get, %r{/collaborators\b})
     end
 
     it "skips archived repositories" do
       repository.archive!
-      expect(client).not_to receive(:collaborator_permissions)
 
       syncer.sync
+
+      expect(WebMock).not_to have_requested(:get, %r{/collaborators\b})
     end
 
     it "syncs repositories with an active installation" do
@@ -158,7 +165,7 @@ RSpec.describe GithubPermissionSyncer do
 
   describe "#sync_repository — failure handling" do
     it "logs and continues instead of raising when GitHub API calls fail" do
-      allow(client).to receive(:collaborator_permissions).and_raise(Octokit::Unauthorized.new)
+      stub_request(:get, %r{/collaborators\b}).to_return(status: 401)
 
       expect { syncer.sync_repository(repository) }.not_to raise_error
     end

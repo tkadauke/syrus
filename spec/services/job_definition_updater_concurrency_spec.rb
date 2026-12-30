@@ -45,22 +45,35 @@ RSpec.describe "Job definition update concurrency" do
       results << e
     end
 
-    start_persisted.pop
+    raise "execution starter did not persist the start" unless start_persisted.pop(timeout: 60)
     updater = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        updater_entered << true
+      ActiveRecord::Base.connection_pool.with_connection do |connection|
+        updater_entered << connection.select_value("SELECT CONNECTION_ID()")
         JobDefinitionUpdater.new(Job.find(@job.id)).update!(title: "Late title")
       end
     rescue StandardError => e
       results << e
     end
 
-    updater_entered.pop
-    expect(updater.join(0.1)).to be_nil
+    connection_id = updater_entered.pop(timeout: 60)
+    raise "definition updater did not acquire a connection" unless connection_id
+
+    # Wait for the updater's locking read while the starter owns the row.
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
+    loop do
+      processes = ActiveRecord::Base.connection.select_all("SHOW FULL PROCESSLIST")
+      query = processes.find { |row| row["Id"].to_i == connection_id.to_i }&.fetch("Info")
+      break if query.to_s.match?(/FROM `?jobs`?.*FOR UPDATE/i)
+
+      raise "definition updater finished before execution committed" unless updater.alive?
+      raise "definition updater never reached its locking read" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+      Thread.pass
+    end
 
     release_start << true
-    starter.join
-    updater.join
+    starter.join(60) || raise("execution starter did not commit")
+    updater.join(60) || raise("definition updater did not finish")
 
     errors = []
     errors << results.pop until results.empty?
@@ -72,8 +85,8 @@ RSpec.describe "Job definition update concurrency" do
     )
   ensure
     release_start << true if starter&.alive?
-    starter&.join
-    updater&.join
+    starter&.join(60)
+    updater&.join(60)
   end
 
   def mysql?

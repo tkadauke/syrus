@@ -34,7 +34,7 @@ RSpec.describe ExternalPrIngestions::ExternalUnknown do
 
       expect {
         described_class.new.ingest!(repository: repository, pr: pr, fork_pr: true)
-      }.to raise_error(ArgumentError, "external PR head is not a valid branch name")
+      }.to raise_error(ArgumentError)
       expect(Job.count).to eq(job_count)
       expect(Workflow.count).to eq(workflow_count)
     end

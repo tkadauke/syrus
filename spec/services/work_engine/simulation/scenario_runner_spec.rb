@@ -136,21 +136,22 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   # seam on every intermediate world (DOC-44 Phase 2).
   it "calls the tick observer once per tick, before the reconciler acts" do
     ticks = []
-    observed_before_reconcile = []
-    allow(WorkEngine::Reconciler).to receive(:call).and_wrap_original do |original, **args|
-      observed_before_reconcile << ticks.last
-      original.call(**args)
-    end
-
+    pending_at_start = nil
     result = described_class.call(
-      path: SCENARIO_FIXTURE_ROOT.join("single_initial_success.yml"),
+      path: SCENARIO_FIXTURE_ROOT.join("queued_step_without_run.yml"),
       max_ticks: 50,
-      tick_observer: ->(tick) { ticks << tick }
+      tick_observer: lambda do |tick|
+        ticks << tick
+        next unless tick.zero?
+
+        pending_at_start = Step.find_by!(kind: "implement", state: "queued", workflow: Workflow.joins(:job)
+          .where(jobs: { issue_title: "Queued step without run" }))
+        expect(pending_at_start.runs).to be_empty
+      end
     )
 
-    expect(ticks).to eq((0...ticks.size).to_a)
-    expect(ticks.size).to be >= result.ticks.to_i
-    expect(observed_before_reconcile.compact.first).to eq(0)
+    expect(ticks).to eq((0...result.ticks).to_a)
+    expect(pending_at_start.reload.runs).to exist
   end
 
   # A scenario that declares its own `max_ticks` (a long outage, say) gets
@@ -182,17 +183,17 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   end
 
   it "drives a queued initial workflow to an implemented job" do
-    reconciler_scopes = []
-    allow(WorkEngine::Reconciler).to receive(:call).and_wrap_original do |original, **args|
-      reconciler_scopes << args.slice(:job_id, :work_intent_id)
-      original.call(**args)
-    end
+    # An unscoped pass would cancel this other Job's active workflow.
+    unrelated = Factories.job_with_run(state: "running", workflow_attrs: { state: "running" },
+      step_attrs: { state: "running" }, run_attrs: { state: "running" })
+    unrelated.update_columns(state: "closed", finished_at: Time.current)
 
     result = run_scenario("single_initial_success")
 
     expect(result).to be_success
     expect(Job.find(result.job_ids.first)).to be_implemented
-    expect(reconciler_scopes).to all(include(job_id: result.job_ids.first))
+    expect(unrelated.latest_workflow.reload).to be_running
+    expect(unrelated.runs.sole).to be_running
   end
 
   it "executes the recommended recovery through the Job page retry mode" do
@@ -259,20 +260,15 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   end
 
   it "waits for job dependencies before starting dependent work" do
-    dependency_propagators = []
-    allow_any_instance_of(Job).to receive(:start_dependent_jobs_after_implementation).and_wrap_original do |original, *args|
-      job = original.receiver
-      dependency_propagators << job.id
-      original.call(*args)
-    end
-
     result = run_scenario("job_dependency_success")
 
     expect(result).to be_success
     parent, child = Job.where(id: result.job_ids).order(:id).to_a
     expect(parent).to be_implemented
     expect(child).to be_implemented
-    expect(dependency_propagators).to include(parent.id)
+    implemented = StateTransition.find_by!(subject: parent, to_state: "implemented")
+    first_start = StateTransition.where(subject: child.runs, to_state: "running").minimum(:id)
+    expect(first_start).to be > implemented.id
     expect(result.events.grep(/#{child.slug}.*active lock/)).to be_empty
   end
 

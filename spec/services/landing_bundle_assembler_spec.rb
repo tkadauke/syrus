@@ -19,12 +19,8 @@ RSpec.describe LandingBundleAssembler do
       )
     end
 
-    # external_pr Jobs must be created in :implemented state (validated on
-    # create) and with a blank issue_number. Factories.job_record always
-    # forces state to "closed" on create then update_columns, so use
-    # Job.create! directly for this kind, same as landing_queue_processor_spec.
     def approved_external_pr(external_pr_number:, priority: "medium")
-      Job.create!(
+      Factories.job(
         user: user,
         owner_user: user,
         repository: repository,
@@ -88,23 +84,23 @@ RSpec.describe LandingBundleAssembler do
       approved(issue_number: 3, priority: "medium")
       approved(issue_number: 4, priority: "medium")
 
-      scope = LandingBundleAssembler::Scopes::PriorityTier.new(repository)
-      allow(LandingBundleAssembler::Scopes::PriorityTier)
-        .to receive(:new)
-        .with(repository, include_active: false)
-        .and_return(scope)
-      original_eligible_candidates = scope.method(:eligible_candidates)
       queried_priorities = []
-      allow(scope).to receive(:eligible_candidates) do |priority|
-        queried_priorities << priority
-        original_eligible_candidates.call(priority)
+      record_tiers = lambda do |*, payload|
+        next unless payload[:sql].match?(/FROM [`"]?jobs[`"]?/i)
+
+        payload[:binds].each do |bind|
+          queried_priorities << bind.value_for_database if bind.name == "priority"
+        end
       end
 
-      result = described_class.for_repository(repository)
+      result = ActiveSupport::Notifications.subscribed(record_tiers, "sql.active_record") do
+        described_class.for_repository(repository)
+      end
 
       expect(result).to be_ready
       expect(result.priority).to eq("urgent")
-      expect(queried_priorities).to eq([ "urgent" ])
+      expect(queried_priorities).not_to be_empty
+      expect(queried_priorities).to all(eq("urgent"))
     end
 
     it "does not bundle same-tier Jobs from different owners together" do

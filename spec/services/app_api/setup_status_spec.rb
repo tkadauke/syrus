@@ -4,8 +4,10 @@ RSpec.describe AppApi::SetupStatus do
   let(:readiness_payload) { { status: "ok", checks: [] } }
 
   before do
-    allow(AppApi::ReadinessChecks).to receive(:new)
-      .and_return(instance_double(AppApi::ReadinessChecks, as_json: readiness_payload))
+    allow(AppApi::ReadinessChecks).to receive(:new).and_wrap_original do |build, *args|
+      build.call(*args).tap { |checks| allow(checks).to receive(:as_json).and_return(readiness_payload) }
+    end
+    allow(App::Presentation).to receive(:agent_provider_label).and_call_original
     allow(App::Presentation).to receive(:agent_provider_label).with("claude").and_return("Claude")
   end
 
@@ -19,7 +21,6 @@ RSpec.describe AppApi::SetupStatus do
 
   it "reports a first admin before credentials or repositories are configured" do
     user = Factories.user(admin: true)
-    allow(User).to receive(:order).with(:id).and_return(User.where(id: user.id))
 
     expect(setup_status_for(user)).to include(
       state: "first_admin",

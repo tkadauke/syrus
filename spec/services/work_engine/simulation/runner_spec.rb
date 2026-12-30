@@ -8,40 +8,50 @@ RSpec.describe WorkEngine::Simulation::Runner, :reset_plugin_registry do
   end
 
   it "resolves symbolic alternate providers when the agent-provider registry is empty" do
-    runner = described_class.new(job_ids: [], scenario: "empty provider registry")
-
+    job = Factories.job_record(state: "failed")
     expect(User.agent_providers).to be_empty
 
-    provider = runner.send(:resolve_simulated_provider, "alternate")
+    described_class.call(job_ids: [ job.id ], max_ticks: 1, auto_retry_failed_jobs: false,
+      scenario_events: [ { "name" => "refresh alternate", "do" => { "refresh_provider_usage" => "alternate" } } ])
 
-    expect(provider).to eq("claude")
+    expect(ProviderAvailabilityEvidence.where(user: job.user, provider: "claude", status: "available")).to exist
     expect(User.agent_providers).to include("claude")
-    expect(AgentProviders.for(provider)).to respond_to(:refresh_stale_usage!)
+    expect(AgentProviders.for("claude")).to respond_to(:refresh_stale_usage!)
   end
 
   it "leaves a recommended closure for the operator without retrying or closing the Job" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
     workflow.steps.create!(kind: "implement", position: 1, state: "failed", details: { "failure_code" => "no_changes_produced" })
-    runner = described_class.new(job_ids: [ job.id ])
+    result = nil
+    expect {
+      result = described_class.call(job_ids: [ job.id ], max_ticks: 1, auto_retry_failed_jobs: false,
+        scenario_events: [ { "name" => "recover", "do" => { "operator_recover" => job.id } } ])
+    }.not_to change { job.workflows.count }
 
-    expect { runner.send(:operator_recover!, job.id) }.not_to change { job.workflows.count }
     expect(job.reload).to be_failed
-    expect(runner.send(:events).last).to include("operator recovery close_no_change")
+    expect(result.events).to include(a_string_including("operator recovery close_no_change", job.slug))
   end
 
   it "records runtime state from the transitioned run without reloading it" do
-    runner = described_class.new(job_ids: [], scenario: "run transition")
-    workflow = double("workflow", may_start?: false)
-    step = double("step", may_start?: false)
-    run = double("run", workflow: workflow, step: step, may_start?: true)
-    outcome = { "status" => "success" }
+    job = Factories.job_with_run(state: "running")
+    run = job.runs.sole
+    reloads = []
+    transitioned = false
+    # A reload between the transition and heartbeat adds a read per simulated Run.
+    observer = lambda do |*, payload|
+      sql = payload[:sql]
+      transitioned = true if sql.match?(/UPDATE [`"]runs[`"] SET .*[`"]state[`"]/i)
+      reloads << sql if transitioned && payload[:name] == "Run Load" && sql.match?(/WHERE [`"]runs[`"]\.[`"]id[`"] =/i)
+    end
 
-    expect(run).to receive(:start!).ordered.and_return(true)
-    expect(run).to receive(:save!).ordered
-    expect(run).not_to receive(:reload)
-    expect(runner).to receive(:record_simulated_runtime!).with(run, outcome).ordered
+    ActiveSupport::Notifications.subscribed(observer, "sql.active_record") do
+      described_class.call(job_ids: [ job.id ], max_ticks: 1, outcomes: { "default" => "pending" })
+    end
 
-    runner.send(:start_run!, run, outcome)
+    expect(transitioned).to be(true)
+    expect(run.reload).to have_attributes(state: "running", last_heartbeat_at: be_present)
+    expect(run.spawned_processes.running).to exist
+    expect(reloads).to be_empty
   end
 end

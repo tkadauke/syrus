@@ -67,7 +67,10 @@ structure WriteJson where
   b : Option Nat
   deriving ToJson, FromJson
 
-structure Input where writes : List WriteJson deriving ToJson, FromJson
+structure Input where
+  writes : List WriteJson
+  jobStatus? : Option Bool := none
+  deriving ToJson, FromJson
 
 structure Output where
   rev : Option Nat
@@ -76,12 +79,17 @@ structure Output where
   deriving ToJson, FromJson
 
 def answer (input : Input) : Output :=
-  match EntityMerge.run (input.writes.map fun w => ⟨w.rev, w.a, w.b⟩) with
+  let run := if input.jobStatus?.getD false then EntityMerge.runJobStatus else EntityMerge.run
+  match run (input.writes.map fun w => ⟨w.rev, w.a, w.b⟩) with
   | none => ⟨none, none, none⟩
   | some entity => ⟨some entity.rev, entity.a, entity.b⟩
 
-def cases : List Input := EntityMerge.triples.map fun writes =>
-  ⟨writes.map fun w => ⟨w.rev, w.a, w.b⟩⟩
+def cases : List Input :=
+  let independent := EntityMerge.triples.map fun writes =>
+    { writes := writes.map fun w => ⟨w.rev, w.a, w.b⟩ : Input }
+  let corrections := EntityMerge.writes.map fun w =>
+    { writes := [⟨1, some 1, some 1⟩, ⟨w.rev, w.a, w.b⟩], jobStatus? := some true : Input }
+  independent ++ corrections
 
 def model : Model := Model.ofFn "entity_merge" .fixture answer cases
 

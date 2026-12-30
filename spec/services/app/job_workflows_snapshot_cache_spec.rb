@@ -4,23 +4,19 @@ RSpec.describe App::JobWorkflowsSnapshotCache do
   around do |example|
     original_cache = Rails.cache
     Rails.cache = ActiveSupport::Cache::MemoryStore.new
-    original_registry = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
-    AppEvents.declare_metrics!
-    described_class.declare_metrics!
     example.run
   ensure
     Rails.cache = original_cache
-    Syrus::Metrics.instance_variable_set(:@registry, original_registry)
     RequestCoalescer.reset!
   end
 
   let(:job) { Factories.job_with_run }
   let(:workflow) { job.workflows.first }
 
-  def outcomes
-    Syrus::Metrics.counter(:syrus_detail_snapshot_requests_total).samples
-      .to_h { |labels, value| [ labels[:outcome], value ] }
+  def outcome_count(outcome)
+    Syrus::Metrics.counter(:syrus_detail_snapshot_requests_total).samples.sum do |labels, value|
+      labels[:resource] == "job_workflows" && labels[:outcome] == outcome ? value : 0
+    end
   end
 
   def fetch(admin: false, evidence_access: false, page: 1, variant: :summary, &block)
@@ -30,22 +26,26 @@ RSpec.describe App::JobWorkflowsSnapshotCache do
   it "computes and caches the block result on a miss, recording a computed outcome" do
     calls = 0
 
-    result = fetch { calls += 1; [ "built" ] }
+    result = nil
+    expect {
+      result = fetch { calls += 1; [ "built" ] }
+    }.to change { outcome_count("computed") }.by(1)
 
     expect(result).to eq([ "built" ])
     expect(calls).to eq(1)
-    expect(outcomes["computed"]).to eq(1)
   end
 
   it "reuses the cached result on a hit without calling the block again, recording a cache_hit outcome" do
     fetch { [ "built" ] }
 
     calls = 0
-    result = fetch { calls += 1; [ "rebuilt" ] }
+    result = nil
+    expect {
+      result = fetch { calls += 1; [ "rebuilt" ] }
+    }.to change { outcome_count("cache_hit") }.by(1)
 
     expect(result).to eq([ "built" ])
     expect(calls).to eq(0)
-    expect(outcomes["cache_hit"]).to eq(1)
   end
 
   it "keeps summary and detail payload variants in separate cache entries" do

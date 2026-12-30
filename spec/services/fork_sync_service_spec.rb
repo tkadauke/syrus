@@ -1,24 +1,21 @@
 require "rails_helper"
 
 RSpec.describe ForkSyncService do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   let(:upstream) { Factories.repository(user: user, owner: "upstream-org", name: "project") }
   let(:fork_repo) do
     Factories.repository(user: user, owner: "fork-user", name: "project", upstream_repository: upstream)
   end
 
-  let(:client) { instance_double(GithubClient) }
-
-  around do |example|
-    original = ForkSyncService.client_factory
-    ForkSyncService.client_factory = ->(_repo) { client }
-    example.run
-    ForkSyncService.client_factory = original
+  def stub_merge(status)
+    stub_request(:post, "https://api.github.com/repos/#{fork_repo.slug}/merge-upstream")
+      .with(body: { branch: fork_repo.default_branch })
+      .to_return(status: status, headers: { "Content-Type" => "application/json" },
+                 body: { merge_type: "fast-forward", base_branch: "main", message: "ok" }.to_json)
   end
 
   it "merges upstream into the fork's default branch and reports the merge type" do
-    result_resource = Struct.new(:merge_type, :base_branch, :message).new("fast-forward", "main", "ok")
-    expect(client).to receive(:merge_upstream).with("fork-user/project", fork_repo.default_branch).and_return(result_resource)
+    stub_merge(200)
 
     result = described_class.call(repository: fork_repo)
 
@@ -28,16 +25,16 @@ RSpec.describe ForkSyncService do
 
   it "returns :not_syncable for a repository without an in-instance upstream" do
     plain = Factories.repository(user: user, owner: "solo", name: "app")
-    expect(client).not_to receive(:merge_upstream)
 
     result = described_class.call(repository: plain)
 
     expect(result.status).to eq(:not_syncable)
     expect(result).not_to be_synced
+    expect(WebMock).not_to have_requested(:post, %r{/merge-upstream\z})
   end
 
   it "maps a merge conflict to :conflict without raising" do
-    allow(client).to receive(:merge_upstream).and_raise(Octokit::Conflict.new)
+    stub_merge(409)
 
     result = described_class.call(repository: fork_repo)
 
@@ -45,7 +42,7 @@ RSpec.describe ForkSyncService do
   end
 
   it "maps a non-syncable GitHub response (422) to :not_syncable" do
-    allow(client).to receive(:merge_upstream).and_raise(Octokit::UnprocessableEntity.new)
+    stub_merge(422)
 
     result = described_class.call(repository: fork_repo)
 
