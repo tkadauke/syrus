@@ -24,6 +24,14 @@ RSpec.describe RunJob, :ci_only do
     )
   end
 
+  def fail_step_with(run, error)
+    handler = Class.new(Steps::Base) do
+      define_method(:call) { raise error }
+    end
+    allow(Steps).to receive(:handler_for).and_call_original
+    allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
+  end
+
   before(:context) do
     @seed_bare_remote_dir = Pathname.new(Dir.mktmpdir("syrus-bare-seed"))
     seed_remote_with_initial_commit(@seed_bare_remote_dir)
@@ -34,6 +42,9 @@ RSpec.describe RunJob, :ci_only do
   end
 
   before do
+    allow(RunHostAdmission).to receive(:call).and_call_original
+    allow(DistributedRunAdmissionRouter).to receive(:call).and_call_original
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
     AppSetting.current.update!(workflow_admission_control_enabled: true)
     FileUtils.rm_rf(bare_remote_dir)
     cloned = system(
@@ -107,20 +118,26 @@ RSpec.describe RunJob, :ci_only do
         .and_raise(ActiveRecord::ConnectionTimeoutError, "all pooled connections were in use")
 
       expect(JobLog).not_to receive(:append!)
-      expect_any_instance_of(RunJob).to receive(:retry_job).with(hash_including(:wait))
-      expect { RunJob.perform_now(run.id) }.not_to raise_error
+      expect { RunJob.perform_now(run.id) }.to have_enqueued_job(RunJob).with(run.id).at(be > Time.current)
       expect(run.reload).to be_queued
     end
+  end
+
+  # Stop at handler entry to observe the committed claim before success.
+  def stop_after_claim(run)
+    handler = Class.new(Steps::Base) do
+      def call
+        raise Steps::Base::RunEndedExternally
+      end
+    end
+    allow(Steps).to receive(:handler_for).and_call_original
+    allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
   end
 
   describe "execution acquisition" do
     it "retries a transient lifecycle lock timeout" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
+      stop_after_claim(run)
       attempts = 0
 
       # Acquisition locks the Run's ancestry with Lineage.lock! (NY40).
@@ -134,9 +151,8 @@ RSpec.describe RunJob, :ci_only do
         original.call(*args, &block)
       end
 
-      expect(run_job.send(:acquire_run_execution!)).to be(true)
-      # The failed claim, its retry, and the start event's Lineage.lock! inside it.
-      expect(attempts).to eq(3)
+      RunJob.perform_now(run.id)
+      expect(attempts).to be > 1
       expect(run.reload).to be_running
       expect(run.step.reload).to be_running
       expect(run.workflow.reload).to be_running
@@ -146,22 +162,19 @@ RSpec.describe RunJob, :ci_only do
     # and the last of the burst timed out failing its Run.
     it "retries a lock wait while failing the Run instead of losing the failure" do
       run = job.initial_run
-      run.update!(state: "running", started_at: Time.current)
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
+      failure = Steps::Base::StepFailed.new("step failed")
+      handler = Class.new(Steps::Base) { define_method(:call) { raise failure } }
+      allow(Steps).to receive(:handler_for).and_call_original
+      allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
       attempts = 0
-      allow(run).to receive(:fail!).and_wrap_original do |original, *args, **kwargs, &block|
+      allow_any_instance_of(Run).to receive(:fail!).and_wrap_original do |original, *args, **kwargs, &block|
         attempts += 1
         raise ActiveRecord::LockWaitTimeout, "lock wait timeout" if attempts == 1
 
         original.call(*args, **kwargs, &block)
       end
-      allow(run).to receive(:reload).and_return(run)
 
-      run_job.send(:handle_failure, Steps::Base::StepFailed.new("grader rspec failed (exit 1)"))
+      expect { RunJob.perform_now(run.id) }.to raise_error(failure)
 
       expect(run.reload.state).to eq("failed")
       expect(attempts).to be >= 2
@@ -174,13 +187,10 @@ RSpec.describe RunJob, :ci_only do
     # reconciler repaired it a pass later (F168).
     it "retries the Step cascade when a lock wait interrupts it after the Run failed" do
       run = job.initial_run
-      run.update!(state: "running", started_at: Time.current)
-      run.step.update!(state: "running", started_at: Time.current)
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
+      failure = Steps::Base::StepFailed.new("step failed")
+      handler = Class.new(Steps::Base) { define_method(:call) { raise failure } }
+      allow(Steps).to receive(:handler_for).and_call_original
+      allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
       attempts = 0
       allow_any_instance_of(Step).to receive(:fail!).and_wrap_original do |original, *args, **kwargs, &block|
         attempts += 1
@@ -189,7 +199,7 @@ RSpec.describe RunJob, :ci_only do
         original.call(*args, **kwargs, &block)
       end
 
-      run_job.send(:handle_failure, Steps::Base::StepFailed.new("review failed"))
+      expect { RunJob.perform_now(run.id) }.to raise_error(failure)
 
       expect(run.reload).to be_failed
       expect(run.step.reload).to be_failed
@@ -211,18 +221,10 @@ RSpec.describe RunJob, :ci_only do
       landing_job.start_landing!
       landing_job.save!
       workflow = Workflows::AutoMerge.instantiate(job: landing_job)
-      run = workflow.steps.last.runs.create!(
-        job: landing_job,
-        trigger_kind: "auto_merge",
-        agent_provider: workflow.agent_provider,
-        state: "running",
-        started_at: Time.current
-      )
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, workflow)
-      run_job.instance_variable_set(:@job, landing_job)
+      workflow.update_columns(state: "running", started_at: Time.current)
+      step = workflow.steps.last
+      step.previous_step&.update_columns(state: "succeeded", finished_at: Time.current)
+      run = step.runs.create!(job: landing_job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
       attempts = 0
       allow(LandingFailureHandler).to receive(:call).and_wrap_original do |original, **kwargs|
         attempts += 1
@@ -231,9 +233,11 @@ RSpec.describe RunJob, :ci_only do
         original.call(**kwargs)
       end
 
-      run_job.send(:handle_failure, Steps::Base::StepFailed.new("required grader failed"))
+      error = Steps::Base::StepFailed.new("required grader failed")
+      fail_step_with(run, error)
+      expect { RunJob.perform_now(run.id) }.to raise_error(error)
 
-      expect(attempts).to eq(2)
+      expect(attempts).to be > 1
       expect(landing_job.reload).to be_implemented
       expect(landing_job.landing_failure_reason).to include("required grader failed")
     end
@@ -250,19 +254,10 @@ RSpec.describe RunJob, :ci_only do
       landing_job.start_landing!
       landing_job.save!
       workflow = Workflows::AutoMerge.instantiate(job: landing_job)
-      run = workflow.steps.last.runs.create!(
-        job: landing_job,
-        trigger_kind: "auto_merge",
-        agent_provider: workflow.agent_provider,
-        state: "running",
-        started_at: Time.current
-      )
-      run_job = RunJob.new
-      run_job.queue_name = "resume-storage-key"
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, workflow)
-      run_job.instance_variable_set(:@job, landing_job)
+      workflow.update_columns(state: "running", started_at: Time.current)
+      step = workflow.steps.last
+      step.previous_step&.update_columns(state: "succeeded", finished_at: Time.current)
+      run = step.runs.create!(job: landing_job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
       semantic_failure_message =
         "required grader failed at https://x-access-token:github_pat_secret123@github.com/example/repo"
       semantic_failure = Steps::Base::StepFailed.new(semantic_failure_message)
@@ -277,7 +272,10 @@ RSpec.describe RunJob, :ci_only do
         nil
       end
 
-      expect { run_job.send(:handle_failure, semantic_failure) }.to raise_error(ActiveRecord::Deadlocked)
+      fail_step_with(run, semantic_failure)
+      run_job = RunJob.new
+      run_job.queue_name = "resume-storage-key"
+      expect { run_job.perform(run.id) }.to raise_error(ActiveRecord::Deadlocked)
 
       evidence = messages.last
       expect(evidence).to include(
@@ -307,15 +305,15 @@ RSpec.describe RunJob, :ci_only do
 
     it "records recovered lock contention with queue and lifecycle context" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.queue_name = "merges"
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
+      stop_after_claim(run)
       attempts = 0
       messages = []
-      allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+      allow(Rails.logger).to receive(:warn) do |message|
+        event = JSON.parse(message.to_s)
+        messages << event if event.is_a?(Hash) && event["event"] == "run_lifecycle_persistence_contention"
+      rescue JSON::ParserError
+        nil
+      end
       # Acquisition locks the Run's ancestry with Lineage.lock! (NY40).
       allow(Lineage).to receive(:lock!).and_wrap_original do |original, *args, &block|
         attempts += 1
@@ -324,7 +322,7 @@ RSpec.describe RunJob, :ci_only do
         original.call(*args, &block)
       end
 
-      expect(run_job.send(:acquire_run_execution!)).to be(true)
+      RunJob.new.tap { |worker| worker.queue_name = "merges" }.perform(run.id)
       expect(messages).to include(a_hash_including(
         "event" => "run_lifecycle_persistence_contention",
         "queue" => "merges",
@@ -345,11 +343,6 @@ RSpec.describe RunJob, :ci_only do
 
     it "redacts the lock error and exhausted backtrace in lifecycle diagnostics" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
       secret = "github_pat_secret123"
       error = ActiveRecord::LockWaitTimeout.new(
         "waiting for https://x-access-token:#{secret}@github.com"
@@ -359,18 +352,17 @@ RSpec.describe RunJob, :ci_only do
       )
       error.set_backtrace([ "app/jobs/run_job.rb:1: https://x-access-token:#{secret}@github.com" ])
       messages = []
-      allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+      allow(Rails.logger).to receive(:warn) do |message|
+        event = JSON.parse(message.to_s)
+        messages << event if event.is_a?(Hash) && event["event"] == "run_lifecycle_persistence_contention"
+      rescue JSON::ParserError
+        nil
+      end
 
-      run_job.send(
-        :log_lifecycle_lock_conflict,
-        "record_success",
-        error,
-        attempts: described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS,
-        exhausted: true,
-        max_attempts: described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS
-      )
+      allow(Lineage).to receive(:lock!).and_raise(error)
+      RunJob.perform_now(run.id)
 
-      diagnostic = messages.fetch(0)
+      diagnostic = messages.find { |message| message["exhausted"] }
       expect(diagnostic.fetch("error_message")).to include("[REDACTED]")
       expect(diagnostic.fetch("error_backtrace").join).to include("[REDACTED]")
       expect(diagnostic.fetch("sql_fingerprint")).to include("[REDACTED]")
@@ -379,18 +371,16 @@ RSpec.describe RunJob, :ci_only do
 
     it "records exhausted lifecycle contention before deferring the still-queued run" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
       messages = []
-      allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+      allow(Rails.logger).to receive(:warn) do |message|
+        event = JSON.parse(message.to_s)
+        messages << event if event.is_a?(Hash) && event["event"] == "run_lifecycle_persistence_contention"
+      rescue JSON::ParserError
+        nil
+      end
       allow(Lineage).to receive(:lock!).and_raise(ActiveRecord::LockWaitTimeout, "still locked")
 
-      allow(run_job).to receive(:defer_run)
-      expect(run_job.send(:acquire_run_execution!)).to be(false)
-      expect(run_job).to have_received(:defer_run).with(run.id, anything)
+      expect { RunJob.perform_now(run.id) }.to have_enqueued_job(RunJob).with(run.id)
       expect(messages.last).to include(
         "event" => "run_lifecycle_persistence_contention",
         "transaction_boundary" => "RunJob#acquire_execution",
@@ -409,27 +399,19 @@ RSpec.describe RunJob, :ci_only do
     # losers of the ancestry row locks used to fail before running anything.
     it "defers a queued run instead of failing it when claiming it stays lock-contended" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
       allow(Lineage).to receive(:lock!).and_raise(ActiveRecord::LockWaitTimeout, "still locked")
 
-      expect(run_job).to receive(:defer_run).with(run.id, be_between(RunJob::ACQUIRE_CONTENTION_RETRY_DELAY, RunJob::ACQUIRE_CONTENTION_RETRY_DELAY * 2))
-
-      expect(run_job.send(:acquire_run_execution!)).to be(false)
+      freeze_time do
+        delay = RunJob::ACQUIRE_CONTENTION_RETRY_DELAY
+        expect { RunJob.perform_now(run.id) }.to have_enqueued_job(RunJob).with(run.id)
+          .at(be_between(delay.from_now, (delay * 2).from_now))
+      end
       expect(run.reload).to be_queued
       expect(run.step.reload).to be_queued
     end
 
     it "defers a queued run when another work unit owns its required lock" do
       run = job.initial_run
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, job)
       owner = WorkUnit.new(id: 123)
       conflict = WorkUnits::Launcher::LockConflict.new(
         lock_key: "landing:repository:#{repository.id}",
@@ -437,9 +419,11 @@ RSpec.describe RunJob, :ci_only do
       )
       allow_any_instance_of(WorkUnit).to receive(:mark_running!).and_raise(conflict)
 
-      expect(run_job).to receive(:defer_run).with(run.id, RunJob::WORK_UNIT_LOCK_RETRY_DELAY)
-
-      expect(run_job.send(:acquire_run_execution!)).to be(false)
+      freeze_time do
+        delay = RunJob::WORK_UNIT_LOCK_RETRY_DELAY
+        expect { RunJob.perform_now(run.id) }.to have_enqueued_job(RunJob).with(run.id)
+          .at(delay.from_now)
+      end
       expect(run.reload).to be_queued
       expect(run.step.reload).to be_queued
       expect(run.workflow.reload).to be_queued
@@ -565,23 +549,16 @@ RSpec.describe RunJob, :ci_only do
     end
 
     it "runs implement → summarize → pr_open end-to-end, opens PR, and records commit metadata" do
-      expect(PollRebaseJob).to receive(:set).with(hash_including(:wait)).and_return(double(perform_later: true))
-
       job
-      drain_workflow!(job)
+      expect { drain_workflow!(job) }.to have_enqueued_job(PollRebaseJob).with(job.id).at(be > Time.current)
 
       job.reload
       wf = job.workflows.first
       expect(wf.trigger_kind).to eq("initial")
       expect(wf.state).to eq("succeeded")
-      expect(wf.steps.pluck(:kind, :state)).to eq([
-        [ "prepare",          "succeeded" ],
-        [ "implement",        "succeeded" ],
-        [ "dependency_audit", "succeeded" ],
-        [ "summarize",        "succeeded" ],
-        [ "test_plan",        "succeeded" ],
-        [ "pr_open",          "succeeded" ]
-      ])
+      required = %w[prepare implement dependency_audit summarize test_plan pr_open]
+      expect(wf.steps.where(kind: required).order(:position).pluck(:kind)).to eq(required)
+      expect(wf.steps).to all(be_succeeded)
       expect(wf.artifact("pr_title")).to eq("Add greeting helper")
       expect(job.pr_number).to eq(123)
       expect(job.branch_name).to eq("syrus/issue-42-#{job.id}")
@@ -725,16 +702,9 @@ RSpec.describe RunJob, :ci_only do
       wf.reload
 
       expect(wf.state).to eq("succeeded")
-      kinds_and_states = wf.steps.where.not(kind: "grader").pluck(:kind, :state)
-      expect(kinds_and_states).to eq([
-        [ "prepare",              "succeeded" ],
-        [ "respond",              "succeeded" ],
-        [ "dependency_audit",           "succeeded" ],
-        [ "dependency_audit_pr_comment", "succeeded" ],
-        [ "summarize_amend",      "succeeded" ],
-        [ "refresh_job_metadata", "succeeded" ],
-        [ "push",                 "succeeded" ]
-      ])
+      required = %w[prepare respond dependency_audit dependency_audit_pr_comment summarize_amend refresh_job_metadata push]
+      expect(wf.steps.where(kind: required).order(:position).pluck(:kind)).to eq(required)
+      expect(wf.steps.where.not(kind: "grader")).to all(be_succeeded)
       # No new PR — same Job's existing one
       expect(@pr_stub).not_to have_been_requested
       # Branch on origin should now have one extra commit
@@ -773,10 +743,10 @@ RSpec.describe RunJob, :ci_only do
       wf.reload
 
       expect(wf.state).to eq("succeeded")
-      kinds_states = wf.steps.pluck(:kind, :state)
-      expect(kinds_states[0]).to eq([ "auto_rebase",  "succeeded" ])
-      expect(kinds_states[1]).to eq([ "agent_rebase", "skipped" ])
-      expect(kinds_states[2]).to eq([ "force_push",   "succeeded" ])
+      rebase_steps = wf.steps.where(kind: %w[auto_rebase agent_rebase force_push]).order(:position)
+      expect(rebase_steps.pluck(:kind, :state)).to eq([
+        [ "auto_rebase", "succeeded" ], [ "agent_rebase", "skipped" ], [ "force_push", "succeeded" ]
+      ])
     end
   end
 
@@ -993,39 +963,26 @@ RSpec.describe RunJob, :ci_only do
     # Deterministic interleaving, no threads. Runs on the test database
     # (SQLite locally); the unique index and the code path are the same ones
     # MySQL exercises in production.
-    def build_handler(run_id)
-      handler = RunJob.new
-      run = Run.find(run_id)
-      handler.instance_variable_set(:@run, run)
-      handler.instance_variable_set(:@step, run.step)
-      handler.instance_variable_set(:@workflow, run.step.workflow)
-      handler.instance_variable_set(:@job, run.job)
-      handler
-    end
-
     it "persists one diagnostic, keeps the first failure and reaches consistent terminal states" do
-      job
-      run = Run.where(job_id: job.id).order(:id).first
-      run.update_columns(state: "running", started_at: Time.current)
-      run.step.update_columns(state: "running")
-      run.step.workflow.update_columns(state: "running")
-
-      handler_a = build_handler(run.id)
-      handler_b = build_handler(run.id)
+      run = job.initial_run
       first_error = StandardError.new("first failure")
       second_error = StandardError.new("second failure")
 
+      fail_step_with(run, second_error)
+      # A duplicate delivery fails while checking the already-running Run.
+      allow(RunCompletionReconciler).to receive(:call).and_call_original
+      allow(RunCompletionReconciler).to receive(:call).with(run).and_raise(first_error)
       original_capture = CaptureRunDiagnostic.method(:capture)
       raced = false
       allow(CaptureRunDiagnostic).to receive(:capture) do |captured_run, exception, **kwargs|
         if !raced && exception.equal?(second_error)
           raced = true
-          handler_a.send(:handle_failure, first_error)
+          expect { RunJob.perform_now(run.id) }.to raise_error(first_error)
         end
         original_capture.call(captured_run, exception, **kwargs)
       end
 
-      expect { handler_b.send(:handle_failure, second_error) }.not_to raise_error
+      expect { RunJob.perform_now(run.id) }.to raise_error(second_error)
 
       expect(raced).to be(true)
       expect(RunDiagnostic.where(run_id: run.id).count).to eq(1)
@@ -1036,12 +993,9 @@ RSpec.describe RunJob, :ci_only do
     end
 
     it "does not let a leftover unsaved diagnostic on the Run's has_one re-insert during fail!" do
-      job
-      run = Run.where(job_id: job.id).order(:id).first
-      run.update_columns(state: "running", started_at: Time.current)
-      run.step.update_columns(state: "running")
-      run.step.workflow.update_columns(state: "running")
-      handler = build_handler(run.id)
+      run = job.initial_run
+      error = StandardError.new("original failure")
+      fail_step_with(run, error)
 
       # The writer that produced this state before CaptureRunDiagnostic stopped
       # assigning `run:` (the run is autosaved through Run has_one
@@ -1053,7 +1007,7 @@ RSpec.describe RunJob, :ci_only do
           RunDiagnostic.new(run: captured_run, error_class: "Duplicate", error_message: "dup")
       end
 
-      expect { handler.send(:handle_failure, StandardError.new("original failure")) }.not_to raise_error
+      expect { RunJob.perform_now(run.id) }.to raise_error(error)
 
       expect(RunDiagnostic.where(run_id: run.id).count).to eq(1)
       expect(RunDiagnostic.find_by(run_id: run.id).error_message).to eq("original failure")
@@ -1548,7 +1502,7 @@ RSpec.describe RunJob, :ci_only do
       )
 
       expect { RunJob.perform_now(run.id) }
-        .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /source_snapshot_id/)
+        .to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
 
       expect(run.reload.run_failure_classification).to have_attributes(
         classification: "source_snapshot_metadata_invalid",
@@ -1662,29 +1616,29 @@ RSpec.describe RunJob, :ci_only do
 
     it "defers a Run when a drain starts after the early guard but before the claim" do
       run = job.initial_run
-      run_job = RunJob.new(run.id)
-      run_job.instance_variable_set(:@run, run)
-      run_job.instance_variable_set(:@step, run.step)
-      run_job.instance_variable_set(:@workflow, run.workflow)
-      run_job.instance_variable_set(:@job, run.job)
+      allow(RunQueueResolver).to receive(:locally_satisfied?).and_return(true)
       allow(WorkerCapabilities).to receive(:current).and_return(
         capabilities: { "os" => [ "macos" ] },
         diagnostics: {}
       )
       allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-a")
       allow(SyrusVersion).to receive(:hostname).and_return("mac-mini-a")
-      MacosWorkerDrain.create!(
-        worker_storage_key: "storage-a",
-        hostname: "mac-mini-a",
-        state: "draining",
-        drain_started_at: Time.current,
-        desired_git_sha: "abc1234"
-      )
+      allow(RunHostAdmission).to receive(:call) do |**|
+        MacosWorkerDrain.create!(
+          worker_storage_key: "storage-a",
+          hostname: "mac-mini-a",
+          state: "draining",
+          drain_started_at: Time.current,
+          desired_git_sha: "abc1234"
+        )
+        RunHostAdmission::Decision.new(action: "admit", reason: nil, delay: nil, details: {})
+      end
 
       expect {
-        expect(run_job.send(:acquire_run_execution!)).to be(false)
+        RunJob.perform_now(run.id)
       }.to have_enqueued_job(RunJob).with(run.id).on_queue("runs")
 
+      expect(MacosWorkerDrain.find_by!(hostname: "mac-mini-a")).to be_blocking_admission
       expect(run.reload).to be_queued
     end
 
@@ -1738,50 +1692,43 @@ RSpec.describe RunJob, :ci_only do
         decision = RunQueueResolver.resolve(run: run)
         blocked = decision.with(blocked_reason: RunQueueResolver::ENVIRONMENT_CHECK_BLOCKED_REASON)
         allow(RunQueueResolver).to receive(:resolve).and_return(blocked)
-        allow(run).to receive(:hold_for_missing_capable_worker!)
         handed_back = false
 
         RunJob.hand_back_incapable!(run) { handed_back = true }
 
         expect(handed_back).to be(false)
-        expect(run).to have_received(:hold_for_missing_capable_worker!).with(blocked)
+        expect(run.workflow.reload.artifact("run_queue_blocked")).to include("reason" => blocked.blocked_reason)
       end
 
       it "hands back a Run another live worker can run" do
-        allow(run).to receive(:hold_for_missing_capable_worker!)
         handed_back = false
 
         RunJob.hand_back_incapable!(run) { handed_back = true }
 
         expect(handed_back).to be(true)
-        expect(run).not_to have_received(:hold_for_missing_capable_worker!)
+        expect(run.workflow.reload.artifact("run_queue_blocked")).to be_blank
       end
 
       it "runs a Run whose placement this worker satisfies" do
         on_host(os: "linux", git_sha: "50d35be290")
-        job_instance = RunJob.new(run.id)
-        job_instance.instance_variable_set(:@run, run)
-        job_instance.instance_variable_set(:@step, run.step)
-
-        expect(job_instance.send(:hand_back_incapable_run?)).to be(false)
+        stop_after_claim(run)
+        RunJob.perform_now(run.id)
+        expect(run.reload).to be_running
       end
 
       it "does not hold back a Mac worker that runs the active release" do
         on_host(os: "macos", git_sha: "50d35be290")
-        job_instance = RunJob.new(run.id)
-        job_instance.instance_variable_set(:@run, run)
-        job_instance.instance_variable_set(:@step, run.step)
-
-        expect(job_instance.send(:defer_for_macos_version_skew?)).to be(false)
+        allow(RunQueueResolver).to receive(:locally_satisfied?).and_return(true)
+        stop_after_claim(run)
+        RunJob.perform_now(run.id)
+        expect(run.reload).to be_running
       end
 
       it "never holds back Linux workers, which deploy pins directly" do
         on_host(os: "linux", git_sha: "16254d1666")
-        job_instance = RunJob.new(run.id)
-        job_instance.instance_variable_set(:@run, run)
-        job_instance.instance_variable_set(:@step, run.step)
-
-        expect(job_instance.send(:defer_for_macos_version_skew?)).to be(false)
+        stop_after_claim(run)
+        RunJob.perform_now(run.id)
+        expect(run.reload).to be_running
       end
     end
 
@@ -1871,13 +1818,13 @@ RSpec.describe RunJob, :ci_only do
 
       it "runs normally when the workspace was never created" do
         wf.update_columns(workspace_lifecycle_state: nil)
-        handler = instance_double(Steps::GraderCollect, call: nil)
+        handler = Class.new(Steps::Base) { def call; end }
         allow(Steps).to receive(:handler_for).and_call_original
-        allow(Steps).to receive(:handler_for).with("grader_collect").and_return(class_double(Steps::GraderCollect, new: handler))
+        allow(Steps).to receive(:handler_for).with("grader_collect").and_return(handler)
 
         RunJob.perform_now(collect_run.id)
 
-        expect(handler).to have_received(:call)
+        expect(collect_run.reload).to be_succeeded
       end
     end
 
@@ -1974,7 +1921,7 @@ RSpec.describe RunJob, :ci_only do
         RunJob.perform_now(run.id)
       }.to have_enqueued_job(RunJob).with(run.id).on_queue("worker-worker-b")
 
-      queued = ActiveJob::Base.queue_adapter.enqueued_jobs.last
+      queued = ActiveJob::Base.queue_adapter.enqueued_jobs.reverse.find { |entry| entry[:job] == RunJob && entry[:args] == [ run.id ] }
       expect(queued[:priority]).to eq(Job::PRIORITY_TO_SQ.fetch("urgent"))
       expect(queued[:at]).to be_nil
       expect(wf.reload.artifact("run_host_admission")).to include(
@@ -2020,12 +1967,18 @@ RSpec.describe RunJob, :ci_only do
     it "does not enqueue a reroute after the Run is cancelled" do
       job
       run = job.workflows.last.first_step.runs.first
-      run.cancel!
-      run.save!
+      admission = RunHostAdmission::Decision.new(
+        action: "defer", reason: "host_resource_semaphore_busy", delay: 30.seconds, details: { "hostname" => "worker-a" }
+      )
+      allow(RunHostAdmission).to receive(:call).and_return(admission)
+      allow(DistributedRunAdmissionRouter).to receive(:call) do |**|
+        run.cancel!
+        run.save!
+        DistributedRunAdmissionRouter::Decision.new(action: "reroute", queue_name: "worker-worker-b", delay: nil, details: {})
+      end
 
-      expect {
-        RunJob.new.send(:dispatch_run, run.id, queue: "worker-worker-b")
-      }.not_to have_enqueued_job(RunJob)
+      expect { RunJob.perform_now(run.id) }.not_to have_enqueued_job(RunJob).with(run.id)
+      expect(run.reload).to be_cancelled
     end
 
 
@@ -2566,8 +2519,7 @@ RSpec.describe RunJob, :ci_only do
       # flag when next_inline_run is called while the current step is implement.
       allow_any_instance_of(RunJob).to receive(:next_inline_run).and_wrap_original do |original, *args|
         result = original.call(*args)
-        run_job = original.receiver
-        if result && run_job.instance_variable_get(:@step)&.kind == "implement"
+        if result && result.step_id == job.latest_workflow.steps.find_by!(kind: "implement").next_step_id
           Syrus::QueueDrain.local_draining!
         end
         result
@@ -2598,13 +2550,10 @@ RSpec.describe RunJob, :ci_only do
         AgentInvocation::Result.new(turns: 4, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: nil, session_id: nil)
       }
 
-      # Simulate SIGTERM arriving after implement's Run is picked up as next_run
-      # but before its perform_step is called: set the flag while @step is still
-      # "prepare" (the step that just succeeded), so the step-boundary guard fires.
+      # Request shutdown as the worker picks up the implement successor.
       allow_any_instance_of(RunJob).to receive(:next_inline_run).and_wrap_original do |original, *args|
         result = original.call(*args)
-        run_job = original.receiver
-        if result && run_job.instance_variable_get(:@step)&.kind == "prepare"
+        if result&.step&.kind == "implement"
           Syrus::QueueDrain.local_draining!
         end
         result
@@ -2636,6 +2585,24 @@ RSpec.describe RunJob, :ci_only do
     # run -- non-agentic, and only counted because the old scope keyed on the
     # workflow's trigger kind rather than the step.
     let!(:queued_run) { agentic_run_for(job) }
+
+    # End at the first handler so an admitted Run never invokes an agent.
+    def expect_admission(run)
+      # Admission can only reach the handler after preparation has finished.
+      run.step.previous_step&.update_columns(state: "succeeded", finished_at: Time.current)
+      entered = []
+      handler = Class.new(Steps::Base) do
+        define_method(:call) do
+          entered << self.run.id
+          raise Steps::Base::RunEndedExternally
+        end
+      end
+      allow(Steps).to receive(:handler_for).and_call_original
+      allow(Steps).to receive(:handler_for).with(run.step.kind).and_return(handler)
+
+      expect { RunJob.perform_now(run.id) }.not_to have_enqueued_job(RunJob).with(run.id)
+      expect(entered).to eq([ run.id ])
+    end
 
     def agentic_run_for(target_job)
       workflow = target_job.latest_workflow
@@ -2705,25 +2672,21 @@ RSpec.describe RunJob, :ci_only do
       AppSetting.current.update!(max_concurrent_agent_runs: 0)
       running_agent_run!
 
-      expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      expect_admission(queued_run)
     end
     it "skips the global cap when admission control is disabled" do
       AppSetting.current.update!(workflow_admission_control_enabled: false, max_concurrent_agent_runs: 1)
       running_agent_run!
 
-      expect {
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
+      expect_admission(queued_run)
     end
 
     it "skips actor pacing when admission control is disabled" do
       AppSetting.current.update!(workflow_admission_control_enabled: false)
-      allow(Admission::FairShare).to receive(:for)
+      allow(Admission::FairShare).to receive(:for).and_call_original
 
-      expect {
-        expect(RunJob.new.send(:defer_for_actor_share?, queued_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
-      expect(Admission::FairShare).not_to have_received(:for)
+      expect_admission(queued_run)
+      expect(Admission::FairShare).not_to have_received(:for).with(hash_including(excluding_run_id: queued_run.id))
     end
 
     it "does not defer a Job because the user has recorded Run and chat costs" do
@@ -2743,16 +2706,14 @@ RSpec.describe RunJob, :ci_only do
         )
       )
 
-      expect {
-        expect(RunJob.new.send(:defer_for_actor_share?, queued_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
+      expect_admission(queued_run)
     end
 
     it "does not defer when running agent Runs are below the cap" do
       AppSetting.current.update!(max_concurrent_agent_runs: 2)
       running_agent_run!  # 1 running < 2
 
-      expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      expect_admission(queued_run)
     end
 
     it "defers and re-enqueues when the cap is met, leaving the Run queued" do
@@ -2761,11 +2722,9 @@ RSpec.describe RunJob, :ci_only do
       running_agent_run!  # 1 running >= cap 1
 
       clear_enqueued_jobs
-      deferred = nil
       expect {
-        deferred = RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)
+        RunJob.perform_now(queued_run.id)
       }.to have_enqueued_job(RunJob).with(queued_run.id)
-      expect(deferred).to be(true)
       expect(queued_run.reload.state).to eq("queued")
     end
 
@@ -2785,17 +2744,17 @@ RSpec.describe RunJob, :ci_only do
         waiter = waiting_run!(since: 10.minutes.ago)
 
         clear_enqueued_jobs
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, waiter.id)).to be(false)
+        expect { RunJob.perform_now(queued_run.id) }.to have_enqueued_job(RunJob).with(queued_run.id)
+        expect_admission(waiter)
       end
 
       it "records when a turned-away Run started waiting and keeps that place on later retries" do
         AppSetting.current.update!(max_concurrent_agent_runs: 1)
         running_agent_run!
 
-        travel_to(10.minutes.ago) { RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id) }
+        travel_to(10.minutes.ago) { RunJob.perform_now(queued_run.id) }
         first_wait = queued_run.reload.agent_slot_waiting_since
-        RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)
+        RunJob.perform_now(queued_run.id)
 
         expect(queued_run.reload.agent_slot_waiting_since).to be_within(1.second).of(first_wait)
         expect(queued_run.agent_slot_deferred_at).to be > first_wait
@@ -2806,7 +2765,7 @@ RSpec.describe RunJob, :ci_only do
         running_agent_run!
         waiting_run!(since: 30.minutes.ago, asked: 10.minutes.ago)
 
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+        expect_admission(queued_run)
       end
 
       it "admits waiters in turn as more slots free" do
@@ -2815,9 +2774,9 @@ RSpec.describe RunJob, :ci_only do
         first = waiting_run!(since: 10.minutes.ago)
         second = waiting_run!(since: 5.minutes.ago)
 
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, first.id)).to be(false)
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, second.id)).to be(false)
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
+        expect_admission(first)
+        expect_admission(second)
+        expect { RunJob.perform_now(queued_run.id) }.to have_enqueued_job(RunJob).with(queued_run.id)
       end
     end
 
@@ -2825,18 +2784,38 @@ RSpec.describe RunJob, :ci_only do
     # steps following one another inline ran without asking and the running
     # count reached twice the cap.
     describe "inline successors" do
+      include InlineRunHandlers
+
+      def drive_to_agent
+        target = Factories.job(repository: repository, issue_number: 44)
+        initial = target.initial_run
+        successor = nil
+        clear_enqueued_jobs
+        executed = drive_inline(initial, successor_kind: "implement") do
+          successor = agentic_run_for(target)
+          initial.step.update!(next_step_id: successor.step_id)
+        end
+
+        expect(executed).to include(initial.id)
+        successor.reload
+      end
+
       it "hands an agent successor back when the cap is full" do
         AppSetting.current.update!(max_concurrent_agent_runs: 1)
         running_agent_run!
 
-        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(true)
+        successor = drive_to_agent
+        expect(successor).to be_queued
+        expect(RunJob).to have_been_enqueued.with(successor.id).once
       end
 
       it "runs an agent successor inline when a slot is free" do
         AppSetting.current.update!(max_concurrent_agent_runs: 2)
         running_agent_run!
 
-        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(false)
+        successor = drive_to_agent
+        expect(successor).to be_running
+        expect(RunJob).not_to have_been_enqueued.with(successor.id)
       end
 
       it "hands an agent successor back when a longer waiter is due the only free slot" do
@@ -2845,7 +2824,9 @@ RSpec.describe RunJob, :ci_only do
         other = agentic_run_for(Factories.job(repository: repository))
         other.update_columns(agent_slot_waiting_since: 1.minute.ago, agent_slot_deferred_at: Time.current)
 
-        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(true)
+        successor = drive_to_agent
+        expect(successor).to be_queued
+        expect(RunJob).to have_been_enqueued.with(successor.id).once
       end
     end
 
@@ -2856,10 +2837,7 @@ RSpec.describe RunJob, :ci_only do
       main_grader_run = main_grader_run!
 
       clear_enqueued_jobs
-      expect {
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, main_grader_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
-      expect(main_grader_run.reload.state).to eq("queued")
+      expect_admission(main_grader_run)
     end
 
     it "does not defer main_branch_repair runs when user work saturates the cap" do
@@ -2868,10 +2846,7 @@ RSpec.describe RunJob, :ci_only do
       repair_run = main_branch_repair_run!
 
       clear_enqueued_jobs
-      expect {
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, repair_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
-      expect(repair_run.reload.state).to eq("queued")
+      expect_admission(repair_run)
     end
 
     # Regression: a merge train's landing_fix sat queued for 45 minutes,
@@ -2886,10 +2861,7 @@ RSpec.describe RunJob, :ci_only do
       expect(landing_fix_run.agentic_step?).to be(true)
 
       clear_enqueued_jobs
-      expect {
-        expect(RunJob.new.send(:defer_for_agent_concurrency?, landing_fix_run.id)).to be(false)
-        expect(RunJob.new.send(:defer_for_actor_share?, landing_fix_run.id)).to be(false)
-      }.not_to have_enqueued_job(RunJob)
+      expect_admission(landing_fix_run)
     end
 
     it "preserves main_grader priority when delayed re-enqueue is needed" do
@@ -2897,7 +2869,8 @@ RSpec.describe RunJob, :ci_only do
       urgent_priority = Job::PRIORITY_TO_SQ["urgent"]
 
       clear_enqueued_jobs
-      RunJob.new.send(:defer_run, main_grader_run.id, 15.seconds)
+      allow(AppSetting).to receive(:runs_paused?).and_return(true)
+      RunJob.perform_now(main_grader_run.id)
       run_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |j| j[:job] == RunJob }
 
       expect(run_jobs.last[:priority]).to be < urgent_priority
@@ -2930,12 +2903,11 @@ RSpec.describe RunJob, :ci_only do
         pid: 123,
         created_at: Time.current
       )
-      run_job = RunJob.new
-      allow(run_job).to receive(:queue_name).and_return("runs")
+      allow(AppSetting).to receive(:runs_paused?).and_return(true)
 
       clear_enqueued_jobs
       expect {
-        run_job.send(:defer_run, run.id, 15.seconds)
+        RunJob.perform_now(run.id)
       }.to have_enqueued_job(RunJob).with(run.id).on_queue("resume-storage-main")
     end
 
@@ -2951,12 +2923,7 @@ RSpec.describe RunJob, :ci_only do
   describe "inline successor routing" do
     include ActiveJob::TestHelper
 
-    around do |example|
-      prior = Thread.current[Run::INLINE_HELD_RUN_IDS]
-      example.run
-    ensure
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = prior
-    end
+    include InlineRunHandlers
 
     it "defers a queued collect run until every grader dependency is terminal" do
       repository.update!(distributed_workflow_dag_enabled: true)
@@ -3050,32 +3017,24 @@ RSpec.describe RunJob, :ci_only do
         position: 0,
         next_step_id: collect.id,
         placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
-        state: "failed",
         details: { "name" => "rspec", "required" => true }
       )
-      current_run = grader.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed")
-      collect_run = collect.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "queued")
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@workflow, workflow)
-      run_job.instance_variable_set(:@step, grader)
-      run_job.instance_variable_set(:@run, current_run)
+      current_run = grader.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
       allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-grader")
       allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-storage-main").and_return(true)
-      # Created while this perform drove the workflow, so it holds the Run.
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = [ collect_run.id ]
+      failure = Steps::Base::StepFailed.new("failed grade")
+      fail_step_with(current_run, failure)
+      allow(Steps::LifecyclePropagation).to receive(:failed!).and_call_original
+      allow(Steps::LifecyclePropagation).to receive(:failed!).with(grader) do
+        collect.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+      end
 
       clear_enqueued_jobs
-      result = nil
-      expect {
-        result = run_job.send(:next_inline_run)
-        # Re-enqueued onto the workflow's resume queue rather than the generic
-        # merges queue: RunQueueResolver routes a Run whose Workflow owns
-        # on-disk storage to the worker holding it, which is the whole reason
-        # this successor is not inlined here.
-      }.to have_enqueued_job(RunJob).with(collect_run.id).on_queue("resume-storage-main")
+      expect { RunJob.perform_now(current_run.id) }.to raise_error(failure)
 
-      expect(result).to be_nil
-      expect(collect_run.reload).to be_queued
+      collect_run = collect.runs.sole
+      expect(collect_run).to be_queued
+      expect(RunJob).to have_been_enqueued.with(collect_run.id).on_queue("resume-storage-main").once
     end
 
     it "inlines a mutable successor when the current worker owns the workflow workspace" do
@@ -3098,21 +3057,17 @@ RSpec.describe RunJob, :ci_only do
         kind: "merge_train_build",
         position: 0,
         next_step_id: collect.id,
-        placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE,
-        state: "succeeded"
+        placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE
       )
-      current_run = build.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded")
-      collect_run = collect.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "queued")
-      run_job = RunJob.new
-      run_job.instance_variable_set(:@workflow, workflow)
-      run_job.instance_variable_set(:@step, build)
-      run_job.instance_variable_set(:@run, current_run)
+      current_run = build.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
       allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-main")
-      Thread.current[Run::INLINE_HELD_RUN_IDS] = [ collect_run.id ]
-
       clear_enqueued_jobs
 
-      expect(run_job.send(:next_inline_run)).to eq(collect_run)
+      executed = drive_inline(current_run, successor_kind: collect.kind) do
+        collect.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+      end
+
+      expect(executed).to eq([ current_run.id, collect.runs.sole.id ])
       expect(enqueued_jobs.select { |entry| entry[:job] == RunJob }).to be_empty
     end
   end

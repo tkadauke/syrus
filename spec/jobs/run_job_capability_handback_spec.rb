@@ -22,18 +22,15 @@ RSpec.describe RunJob, "handing back a Run no live worker satisfies" do
   end
 
   before do
+    run
+    expect(workflow.reload.artifact("run_queue_blocked")).to be_blank
     allow(RunQueueResolver).to receive(:locally_satisfied?).and_return(false)
     allow(RunQueueResolver).to receive(:resolve).and_return(blocked)
   end
 
   it "blocks the Run with the resolver's reason instead of re-enqueueing it" do
-    job_instance = RunJob.new(run.id)
-    job_instance.instance_variable_set(:@run, run)
-    job_instance.instance_variable_set(:@step, run.step)
-    allow(job_instance).to receive(:compute_run?).and_return(true)
     clear_enqueued_jobs
-
-    expect(job_instance.send(:hand_back_incapable_run?)).to be(true)
+    described_class.perform_now(run.id)
 
     expect(enqueued_jobs.select { |entry| entry[:job] == RunJob }).to be_empty
     expect(run.reload).to be_queued

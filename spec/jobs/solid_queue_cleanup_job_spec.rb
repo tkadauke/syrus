@@ -1,135 +1,51 @@
 require "rails_helper"
 
 RSpec.describe SolidQueueCleanupJob do
+  before { allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original }
+
   it "clears finished SolidQueue jobs in small bounded batches" do
-    # SolidQueue::Job's table isn't loaded in this single-DB test setup
-    # (CLAUDE.md). Replace the class with a bare stand-in so we can
-    # assert the cleanup call without hitting the missing table.
-    cleanup_class = Class.new do
-      class << self
-        attr_accessor :id_batches, :deleted_job_ids, :limit_values, :finished_before_values, :order_values
-
-        def clearable(finished_before:)
-          finished_before_values << finished_before
-          self
-        end
-
-        def order(*values)
-          order_values << values
-          self
-        end
-
-        def limit(value)
-          limit_values << value
-          self
-        end
-
-        def pluck(column)
-          raise "unexpected column #{column.inspect}" unless column == :id
-
-          id_batches.shift || []
-        end
-
-        def where(id:)
-          deleted_job_ids << id
-          self
-        end
-
-        def delete_all
-          true
-        end
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+    stub_const("#{described_class}::BATCH_SIZE", 1)
+    stub_const("#{described_class}::MAX_BATCHES", 2)
+    cutoff = SolidQueue.clear_finished_jobs_after.ago
+    newest, oldest, tied, deferred, fresh = [ 1.hour, 2.hours, 2.hours, 2.hours, -1.minute ].map do |age|
+      solid_queue_job_without_execution(created_at: cutoff - 1.day).tap do |job|
+        job.update!(finished_at: cutoff - age)
       end
     end
-    cleanup_class.id_batches = [ (1..100).to_a, (101..200).to_a, [] ]
-    cleanup_class.deleted_job_ids = []
-    cleanup_class.limit_values = []
-    cleanup_class.finished_before_values = []
-    cleanup_class.order_values = []
-    stub_const("SolidQueue::Job", cleanup_class)
-    allow_any_instance_of(described_class).to receive(:sleep)
-    allow_any_instance_of(described_class).to receive(:prune_obsolete_ready_jobs)
-    allow_any_instance_of(described_class).to receive(:prune_dead_resume_ready_executions)
-    allow_any_instance_of(described_class).to receive(:prune_orphaned_jobs)
-    allow_any_instance_of(described_class).to receive(:prune_duplicate_workflow_phase_admission_jobs)
-    allow_any_instance_of(described_class).to receive(:prune_duplicate_polling_jobs)
 
     described_class.perform_now
 
-    expect(SolidQueue::Job.limit_values).to eq([ 100, 100, 100 ])
-    expect(SolidQueue::Job.order_values).to eq([ [ :finished_at, :id ], [ :finished_at, :id ], [ :finished_at, :id ] ])
-    expect(SolidQueue::Job.finished_before_values).to all(be_present)
-    expect(SolidQueue::Job.deleted_job_ids).to eq([ (1..100).to_a, (101..200).to_a ])
+    expect(SolidQueue::Job.where(id: [ oldest, tied ])).to be_empty
+    expect(SolidQueue::Job.where(id: [ deferred, newest ])).to contain_exactly(deferred, newest)
+    described_class.perform_now
+    expect(SolidQueue::Job.where(id: [ deferred, newest ])).to be_empty
+    expect(SolidQueue::Job.exists?(fresh.id)).to be(true)
+  ensure
+    clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
   end
 
   it "clears stale ready jobs from obsolete queues in bounded batches" do
-    relation = Class.new do
-      class << self
-        attr_accessor :id_batches, :limit_values
-
-        def limit(value)
-          limit_values << value
-          self
-        end
-
-        def pluck(column)
-          raise "unexpected column #{column.inspect}" unless column == :id
-
-          id_batches.shift || []
-        end
-      end
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+    stub_const("#{described_class}::BATCH_SIZE", 1)
+    stub_const("#{described_class}::MAX_BATCHES", 2)
+    stale_ids = 3.times.map do
+      solid_queue_job(arguments: {}, created_at: 8.days.ago, queue_name: "default", class_name: "IndexTestCaseSearchJob").id
     end
-    relation.id_batches = [ [ 10, 11 ], [ 12 ], [] ]
-    relation.limit_values = []
+    fresh = solid_queue_job(arguments: {}, created_at: 1.minute.ago, queue_name: "default", class_name: "IndexTestCaseSearchJob")
 
-    ready_execution_class = Class.new do
-      class << self
-        attr_accessor :deleted_job_ids
+    described_class.perform_now
 
-        def where(job_id:)
-          deleted_job_ids << job_id
-          self
-        end
-
-        def delete_all
-          true
-        end
-      end
-    end
-    ready_execution_class.deleted_job_ids = []
-
-    job_class = Class.new do
-      class << self
-        attr_accessor :deleted_job_ids
-
-        def where(id:)
-          deleted_job_ids << id
-          self
-        end
-
-        def delete_all
-          true
-        end
-      end
-    end
-    job_class.deleted_job_ids = []
-
-    stub_const("SolidQueue::ReadyExecution", ready_execution_class)
-    stub_const("SolidQueue::Job", job_class)
-
-    job = described_class.new
-    allow(job).to receive(:prune_finished_jobs)
-    allow(job).to receive(:prune_dead_resume_ready_executions)
-    allow(job).to receive(:prune_orphaned_jobs)
-    allow(job).to receive(:prune_duplicate_workflow_phase_admission_jobs)
-    allow(job).to receive(:prune_duplicate_polling_jobs)
-    allow(job).to receive(:obsolete_ready_job_scope).and_return(relation)
-    allow(job).to receive(:sleep)
-
-    job.perform
-
-    expect(relation.limit_values).to eq([ 100, 100, 100 ])
-    expect(SolidQueue::ReadyExecution.deleted_job_ids).to eq([ [ 10, 11 ], [ 12 ] ])
-    expect(SolidQueue::Job.deleted_job_ids).to eq([ [ 10, 11 ], [ 12 ] ])
+    remaining = SolidQueue::Job.where(id: stale_ids).sole
+    expect(SolidQueue::ReadyExecution.where(job_id: stale_ids).sole.job_id).to eq(remaining.id)
+    described_class.perform_now
+    expect(SolidQueue::Job.where(id: stale_ids)).to be_empty
+    expect(SolidQueue::ReadyExecution.where(job_id: stale_ids)).to be_empty
+    expect(SolidQueue::ReadyExecution.exists?(job_id: fresh.id)).to be(true)
+  ensure
+    clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
   end
 
   it "keeps one pending WorkflowPhaseAdmissionJob per workflow and step" do
@@ -143,12 +59,7 @@ RSpec.describe SolidQueueCleanupJob do
       duplicate_step = solid_queue_job(arguments: { "arguments" => [ 10153, 9 ] }, created_at: 2.minutes.ago)
       other_workflow = solid_queue_job(arguments: { "arguments" => [ 10154 ] }, created_at: 1.minute.ago)
 
-      job = described_class.new
-      allow(job).to receive(:prune_finished_jobs)
-      allow(job).to receive(:prune_obsolete_ready_jobs)
-      allow(job).to receive(:prune_duplicate_polling_jobs)
-
-      job.perform
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: [ keep_workflow.id, keep_step.id, other_workflow.id ]).pluck(:id)).to contain_exactly(keep_workflow.id, keep_step.id, other_workflow.id)
       expect(SolidQueue::Job.where(id: [ duplicate_workflow.id, duplicate_step.id ])).to be_empty
@@ -194,12 +105,7 @@ RSpec.describe SolidQueueCleanupJob do
         created_at: 1.minute.ago
       )
 
-      job = described_class.new
-      allow(job).to receive(:prune_finished_jobs)
-      allow(job).to receive(:prune_obsolete_ready_jobs)
-      allow(job).to receive(:prune_duplicate_workflow_phase_admission_jobs)
-
-      job.perform
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: [ keep_pr.id, other_pr.id, other_class.id, non_polling.id ]).pluck(:id))
         .to contain_exactly(keep_pr.id, other_pr.id, other_class.id, non_polling.id)
@@ -225,7 +131,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ 1 ] }, created_at: 2.days.ago
       )
 
-      run_only_orphan_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: orphan.id)).to be_empty
       expect(SolidQueue::Job.where(id: backed.id)).to be_present,
@@ -243,7 +149,7 @@ RSpec.describe SolidQueueCleanupJob do
 
       fresh = solid_queue_job_without_execution(created_at: 5.minutes.ago)
 
-      run_only_orphan_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: fresh.id)).to be_present
     ensure
@@ -265,10 +171,10 @@ RSpec.describe SolidQueueCleanupJob do
       orphan = solid_queue_job_without_execution(created_at: 2.days.ago)
 
       stub_const("#{described_class}::ORPHAN_BATCH_SIZE", 2)
-      run_only_orphan_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: orphan.id)).to be_empty
-      expect(SolidQueue::Job.where(id: live.map(&:id)).count).to eq(3)
+      expect(SolidQueue::Job.where(id: live.map(&:id))).to match_array(live)
     ensure
       clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
     end
@@ -293,7 +199,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ failed_run.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: stranded.id)).to be_empty
       expect(SolidQueue::ReadyExecution.where(job_id: stranded.id)).to be_empty
@@ -313,7 +219,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ failed_run.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: stranded.id)).to be_empty
     ensure
@@ -334,7 +240,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ queued_run.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: stranded.id)).to be_present
     ensure
@@ -354,7 +260,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ failed_run.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: kept.id)).to be_present
     ensure
@@ -372,7 +278,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ chat.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: stranded.id)).to be_empty
       expect(SolidQueue::ReadyExecution.where(job_id: stranded.id)).to be_empty
@@ -391,7 +297,7 @@ RSpec.describe SolidQueueCleanupJob do
         arguments: { "arguments" => [ chat.id ] }, created_at: 2.hours.ago
       )
 
-      run_only_dead_resume_sweep
+      described_class.perform_now
 
       expect(SolidQueue::Job.where(id: kept.id)).to be_present
     ensure
@@ -407,26 +313,6 @@ RSpec.describe SolidQueueCleanupJob do
       "queue" => "cleanup",
       "schedule" => "every 5 minutes"
     )
-  end
-
-  def run_only_orphan_sweep
-    job = described_class.new
-    %i[prune_finished_jobs prune_obsolete_ready_jobs prune_dead_resume_ready_executions
-       prune_duplicate_workflow_phase_admission_jobs prune_duplicate_polling_jobs].each do |method|
-      allow(job).to receive(method)
-    end
-    allow(job).to receive(:sleep)
-    job.perform
-  end
-
-  def run_only_dead_resume_sweep
-    job = described_class.new
-    %i[prune_finished_jobs prune_obsolete_ready_jobs prune_orphaned_jobs
-       prune_duplicate_workflow_phase_admission_jobs prune_duplicate_polling_jobs].each do |method|
-      allow(job).to receive(method)
-    end
-    allow(job).to receive(:sleep)
-    job.perform
   end
 
   # The absence of an execution row is what makes a job row an orphan, and
@@ -458,8 +344,8 @@ RSpec.describe SolidQueueCleanupJob do
       created_at: created_at,
       updated_at: created_at
     ).tap do |job|
-      SolidQueue::ReadyExecution.create!(
-        job_id: job.id,
+      # Solid Queue can create the ready execution during enqueue.
+      SolidQueue::ReadyExecution.find_or_initialize_by(job_id: job.id).update!(
         queue_name: queue_name,
         priority: 0,
         created_at: created_at

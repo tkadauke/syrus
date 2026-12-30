@@ -1,14 +1,23 @@
 require "rails_helper"
 
 RSpec.describe SyncGithubPermissionsJob do
-  it "delegates to the permission syncer when the GitHub App is registered" do
+  before do
+    allow_any_instance_of(Installation).to receive(:fresh_token).and_return("ghs_test")
+  end
+
+  def collaborators(repository)
+    "https://api.github.com/repos/#{repository.slug}/collaborators"
+  end
+
+  it "reads repository collaborators when the GitHub App is registered" do
     AppSetting.current.update!(github_app_id: 42)
-    syncer = instance_double(GithubPermissionSyncer, sync: nil)
-    allow(GithubPermissionSyncer).to receive(:new).and_return(syncer)
+    owner = Factories.user(github_handle: "owner-handle")
+    repository = Factories.repository(user: owner, installation: Factories.installation(user: owner))
+    request = stub_request(:get, collaborators(repository)).with(query: hash_including({})).to_return_json(body: [])
 
     described_class.perform_now
 
-    expect(syncer).to have_received(:sync)
+    expect(request).to have_been_requested.at_least_once
   end
 
   it "stamps repository membership mismatch fields when run from the scheduler" do
@@ -16,9 +25,7 @@ RSpec.describe SyncGithubPermissionsJob do
     owner = Factories.user(github_handle: "owner-handle")
     installation = Factories.installation(user: owner)
     repository = Factories.repository(user: owner, owner: "acme", name: "widgets", installation: installation)
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: repository).and_return(client)
-    allow(client).to receive(:collaborator_permissions).with(repository.slug).and_return([])
+    stub_request(:get, collaborators(repository)).with(query: hash_including({})).to_return_json(body: [])
 
     described_class.perform_now
 
@@ -35,18 +42,12 @@ RSpec.describe SyncGithubPermissionsJob do
     installation = Factories.installation(user: owner)
     first_repository = Factories.repository(user: owner, owner: "acme", name: "first", installation: installation)
     second_repository = Factories.repository(user: owner, owner: "acme", name: "second", installation: installation)
-    first_client = instance_double(GithubClient)
-    second_client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: first_repository).and_return(first_client)
-    allow(GithubClient).to receive(:for).with(repository: second_repository).and_return(second_client)
-    allow(first_client).to receive(:collaborator_permissions)
-      .with(first_repository.slug)
-      .and_raise(Faraday::ConnectionFailed.new("end of file reached"))
-    allow(second_client).to receive(:collaborator_permissions).with(second_repository.slug).and_return([])
+    failed = stub_request(:get, collaborators(first_repository)).with(query: hash_including({})).to_raise(Faraday::ConnectionFailed)
+    stub_request(:get, collaborators(second_repository)).with(query: hash_including({})).to_return_json(body: [])
 
     expect { described_class.perform_now }.not_to raise_error
 
-    expect(second_client).to have_received(:collaborator_permissions).with(second_repository.slug)
+    expect(failed).to have_been_requested.at_least_once
     expect(second_repository.repository_memberships.find_by!(user: owner).github_permission_mismatch_checked_at).to be_present
   end
 
