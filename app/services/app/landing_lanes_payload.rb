@@ -13,13 +13,14 @@ module App
     PHASE_ORDER = %w[assemble build prepare reconcile grade collect land].freeze
     TERMINAL_GRADER_STATES = %w[succeeded failed cancelled skipped blocked].freeze
 
-    def self.call(repositories:, jobs:, now: Time.current)
-      new(repositories:, jobs:, now:).call
+    def self.call(repositories:, jobs:, epics:, now: Time.current)
+      new(repositories:, jobs:, epics:, now:).call
     end
 
-    def initialize(repositories:, jobs:, now:)
+    def initialize(repositories:, jobs:, epics:, now:)
       @repositories = repositories.includes(:user).order(:id).to_a
       @jobs = jobs
+      @epics = epics
       @now = now
     end
 
@@ -41,10 +42,12 @@ module App
       units = landing_units(default_statuses + branch_statuses.values.flatten)
       visible_job_ids = visible_job_ids_for(repository, units.values)
       units.select! { |_id, unit| visible_job_ids.include?(unit.workflow&.job_id) }
+      epic_ids = units.values.filter_map { |unit| unit.workflow.job.epic_id }
+      visible_epics = @epics.where(id: epic_ids).index_by(&:id)
       prime_runtime_history(repository.id, units.values)
-      lanes = default_statuses.map { |status| lane_json(status, units:, visible_job_ids:) }
+      lanes = default_statuses.map { |status| lane_json(status, units:, visible_job_ids:, visible_epics:) }
       additional = branch_statuses.filter_map do |branch, statuses|
-        branch_lanes = statuses.map { |status| lane_json(status, units:, visible_job_ids:) }
+        branch_lanes = statuses.map { |status| lane_json(status, units:, visible_job_ids:, visible_epics:) }
         busy = branch_lanes.count { |lane| !lane[:empty] }
         { branch:, busy_lane_count: busy, lanes: branch_lanes } if busy.positive?
       end
@@ -63,7 +66,7 @@ module App
     def landing_units(statuses)
       ids = statuses.filter_map { |status| status[:work_unit_id] }
       WorkUnit.where(id: ids)
-        .includes(:work_unit_locks, workflow: [ { job: :epic }, { steps: [ :runs, :step_detail_values ] } ], work_unit_members: :job)
+        .includes(:work_unit_locks, workflow: [ :job, { steps: [ :runs, :step_detail_values ] } ], work_unit_members: :job)
         .index_by(&:id)
     end
 
@@ -84,7 +87,7 @@ module App
         end
     end
 
-    def lane_json(status, units:, visible_job_ids:)
+    def lane_json(status, units:, visible_job_ids:, visible_epics:)
       unit = units[status[:work_unit_id]]
       return { number: status[:lane], empty: true, draining: status[:draining] } unless unit&.workflow
 
@@ -95,9 +98,8 @@ module App
       # runs its workflow on the stack tip (the last member) while the unit's
       # primary member is the first, so anchoring on the primary named a Job
       # whose page shows none of the landing work.
-      primary = unit.work_unit_members.find { |member| member.role == "primary" }&.job
-      anchor = visible_job_ids.include?(workflow.job_id) ? workflow.job : primary
-      epic = anchor&.epic
+      anchor = workflow.job
+      epic = visible_epics[anchor.epic_id]
       lock = unit.work_unit_locks.find { |item| item.active_lock_key == status.fetch(:lock_key) }
       phase = phase_json(workflow)
 

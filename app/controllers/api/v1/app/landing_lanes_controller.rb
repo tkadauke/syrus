@@ -7,7 +7,8 @@ module Api
 
           render json: ::App::LandingLanesPayload.call(
             repositories: policy_scope(Repository),
-            jobs: policy_scope(Job)
+            jobs: policy_scope(Job),
+            epics: policy_scope(Epic)
           )
         end
       end
