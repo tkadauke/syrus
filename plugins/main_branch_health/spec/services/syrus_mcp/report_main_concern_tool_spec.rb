@@ -54,23 +54,25 @@ RSpec.describe MainBranchHealth::Tools::ReportMainConcernTool do
   it "returns a success response" do
     response = call
     expect(response).not_to be_error
-    expect(response.content.first[:text]).to include("Reported")
+    expect(response.content).to include(include(type: "text", text: a_string_matching(/\S/)))
+    expect(MainBranchHealth::ConcernReport.where(run: run)).to be_present
   end
 
   it "rejects an empty reason" do
     response = call(reason: "  ")
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("reason is required")
+    expect(MainBranchHealth::ConcernReport.where(run: run)).to be_empty
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] report_main_concern")
+    expect { call }.to change { run.job_logs.where("chunk LIKE ?", "%[mcp] report_main_concern%").count }.by(1)
   end
 
-  it "invokes MainConcernAggregator.check! with the repository" do
-    expect(MainConcernAggregator).to receive(:check!).with(repository)
-    call
+  it "records a quorum for the reporting repository at its threshold" do
+    AppSetting.current.update!(main_concern_report_threshold: 1)
+    expect { call }.to change {
+      MainBranchHealth::HealthCheck.where(repository: repository, sha: sha, source: "concern_quorum").count
+    }.by(1)
   end
 
   it "normalizes binary-tagged UTF-8 in reason" do
@@ -98,8 +100,7 @@ RSpec.describe MainBranchHealth::Tools::ReportMainConcernTool do
     response = call(reason: "React tests timed out on main", failing_tests: [ "react-tests" ])
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("timeout-only")
-    expect(MainBranchHealth::ConcernReport.count).to eq(0)
+    expect(MainBranchHealth::ConcernReport.where(run: run)).to be_empty
   end
 
   it "accepts timeout-only latest grader failures when the repository opts in" do

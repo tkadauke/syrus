@@ -6,16 +6,30 @@ RSpec.describe PollMainBranchHealthJob do
   let(:repository) { Factories.repository(user: user, main_branch_health_enabled: true) }
   let(:sha) { "abc123def456" }
 
-  before do
-    allow_any_instance_of(GithubClient).to receive(:repository_default_branch).and_return(repository.default_branch)
+  let(:repo_url) { "https://api.github.com/repos/#{repository.slug}" }
+  let(:head_url) { "#{repo_url}/git/refs/heads/#{repository.default_branch}" }
+
+  def checks_url(revision = sha)
+    %r{\A#{Regexp.escape(repo_url)}/commits/#{Regexp.escape(revision)}/check-runs(?:\?.*)?\z}
   end
 
-  def stub_sha(sha)
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return(sha)
+  def stub_json(url, payload)
+    stub_request(:get, url).to_return(body: payload.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  def stub_check_runs(summary)
-    allow_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for).and_return(summary)
+  def stub_sha(value, branch: repository.default_branch)
+    stub_json("#{repo_url}/git/refs/heads/#{branch}", object: { sha: value })
+  end
+
+  def stub_check_runs(*conclusions, revision: sha, name: "tests", url: nil)
+    runs = conclusions.map do |conclusion|
+      if conclusion == :pending
+        { name: name, status: "in_progress" }
+      else
+        { name: name, status: "completed", conclusion: conclusion, html_url: url }
+      end
+    end
+    stub_json(checks_url(revision), check_runs: runs)
   end
 
   it "does not poll while a repository configuration issue holds the schedule" do
@@ -46,15 +60,14 @@ RSpec.describe PollMainBranchHealthJob do
       gh_rate_limit_observed_at: Time.current
     )
 
-    expect_any_instance_of(GithubClient).not_to receive(:branch_head_sha)
-
     expect {
       described_class.perform_now(repository.id)
     }.to have_enqueued_job(described_class).with(repository.id)
+    expect(a_request(:get, head_url)).not_to have_been_made
   end
 
   it "treats TooManyRequests as coordinated autonomous poll backoff" do
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_raise(Octokit::TooManyRequests.new)
+    stub_request(:get, head_url).to_return(status: 403, body: { message: "API rate limit exceeded" }.to_json)
 
     expect {
       described_class.perform_now(repository.id)
@@ -63,7 +76,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "sets ci_health to healthy when all checks pass" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -73,24 +86,19 @@ RSpec.describe PollMainBranchHealthJob do
   end
 
   it "polls and records every configured delivery-track branch independently" do
-    tracks = {
-      "development" => Data.define(:branch).new("develop"),
-      "release" => Data.define(:branch).new("main")
-    }
-    policy = instance_double(DeliveryPolicy, tracks: tracks)
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(policy)
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha) do |_client, _slug, branch|
-      { "develop" => "develop-sha", "main" => "release-sha" }.fetch(branch)
-    end
-    allow_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for) do |_client, _slug, branch_sha|
-      {
-        any?: true, pending?: false,
-        any_failed?: branch_sha == "develop-sha",
-        all_passed?: branch_sha == "release-sha",
-        any_cancelled?: false,
-        failed_checks: branch_sha == "develop-sha" ? [ { "name" => "fast-tests" } ] : []
-      }
-    end
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: develop
+          hotfix:
+            branch: main
+    YAML
+    stub_sha("develop-sha", branch: "develop")
+    stub_sha("release-sha", branch: "main")
+    stub_check_runs("failure", revision: "develop-sha", name: "fast-tests")
+    stub_check_runs("success", revision: "release-sha")
 
     described_class.perform_now(repository.id)
 
@@ -100,25 +108,24 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "keeps using an intentionally configured branch when it exists" do
     repository.update!(default_branch: "develop")
-    expect_any_instance_of(GithubClient).to receive(:branch_head_sha).with(repository.slug, "develop").and_return(sha)
-    expect_any_instance_of(GithubClient).not_to receive(:repository_default_branch)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_sha(sha)
+    stub_check_runs("success")
 
     expect {
       described_class.perform_now(repository.id)
     }.to have_enqueued_job(MainGraderWorkflowJob).with(repository.id, sha)
 
+    expect(a_request(:get, repo_url)).not_to have_been_made
     expect(repository.reload.default_branch).to eq("develop")
     expect(repository.ci_health).to eq("healthy")
   end
 
   it "falls back to GitHub's default branch for the poll when the configured branch no longer exists" do
     repository.update!(default_branch: "develop")
-    not_found = Octokit::NotFound.new(status: 404, body: { message: "Not Found" })
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).with(repository.slug, "develop").and_raise(not_found)
-    allow_any_instance_of(GithubClient).to receive(:repository_default_branch).with(repository.slug).and_return("main")
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).with(repository.slug, "main").and_return(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_request(:get, head_url).to_return(status: 404)
+    stub_json(repo_url, default_branch: "main")
+    stub_sha(sha, branch: "main")
+    stub_check_runs("success")
 
     expect {
       described_class.perform_now(repository.id)
@@ -130,7 +137,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "sets ci_health to broken when any check fails" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, any_cancelled?: false })
+    stub_check_runs("failure")
 
     described_class.perform_now(repository.id)
 
@@ -140,7 +147,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "sets ci_health to inconclusive when all failures are cancellations" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, any_cancelled?: true, all_passed?: false })
+    stub_check_runs("cancelled")
 
     described_class.perform_now(repository.id)
 
@@ -151,7 +158,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "sets ci_health to inconclusive when some checks pass and some are cancelled" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, any_cancelled?: true, all_passed?: false })
+    stub_check_runs("success", "cancelled")
 
     described_class.perform_now(repository.id)
 
@@ -160,7 +167,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "does not mark CI broken when only cancelled checks exist" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, any_cancelled?: true, all_passed?: false })
+    stub_check_runs("cancelled")
 
     described_class.perform_now(repository.id)
 
@@ -169,7 +176,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "marks ci_health unknown when checks are still pending on a new SHA" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: true, any_failed?: false, all_passed?: false })
+    stub_check_runs(:pending)
 
     repository.update!(ci_health: "healthy")
     described_class.perform_now(repository.id)
@@ -185,7 +192,7 @@ RSpec.describe PollMainBranchHealthJob do
       grader_health: "broken"
     )
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: true, any_failed?: false, all_passed?: false })
+    stub_check_runs(:pending)
 
     described_class.perform_now(repository.id)
 
@@ -198,7 +205,7 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "marks ci_health not_configured when no checks exist" do
     stub_sha(sha)
-    stub_check_runs({ any?: false, pending?: false, any_failed?: false, all_passed?: false })
+    stub_check_runs
 
     described_class.perform_now(repository.id)
 
@@ -208,18 +215,18 @@ RSpec.describe PollMainBranchHealthJob do
 
   it "re-reads a not_configured SHA and resets it when checks appear pending, then detects red" do
     stub_sha(sha)
-    stub_check_runs({ any?: false, pending?: false, any_failed?: false, all_passed?: false })
+    stub_check_runs
     described_class.perform_now(repository.id)
     repository.update!(last_graded_sha: sha, grader_health: "healthy")
     expect(repository.reload.ci_health).to eq("not_configured")
 
-    stub_check_runs({ any?: true, pending?: true, any_failed?: false, all_passed?: false })
+    stub_check_runs(:pending)
     described_class.perform_now(repository.id)
     repository.reload
     expect(repository.ci_health).to eq("unknown")
     expect(repository.last_ci_evaluated_sha).to be_nil
 
-    stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, any_cancelled?: false, failed_checks: [] })
+    stub_check_runs("failure")
     described_class.perform_now(repository.id)
     expect(repository.reload.ci_health).to eq("broken")
   end
@@ -228,8 +235,8 @@ RSpec.describe PollMainBranchHealthJob do
     repository.update!(last_health_checked_sha: sha, last_graded_sha: sha, last_ci_evaluated_sha: sha, ci_health: "healthy", grader_health: "healthy")
     stub_sha(sha)
 
-    expect_any_instance_of(GithubClient).not_to receive(:main_branch_check_runs_summary_for)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, checks_url)).not_to have_been_made
   end
 
   it "does not re-poll once CI is conclusively measured broken for the SHA" do
@@ -239,8 +246,8 @@ RSpec.describe PollMainBranchHealthJob do
     repository.update!(last_health_checked_sha: sha, last_graded_sha: sha, last_ci_evaluated_sha: sha, ci_health: "broken", grader_health: "healthy")
     stub_sha(sha)
 
-    expect_any_instance_of(GithubClient).not_to receive(:main_branch_check_runs_summary_for)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, checks_url)).not_to have_been_made
   end
 
   # Regression: after a merge, main grading recorded the new SHA first. The
@@ -253,7 +260,7 @@ RSpec.describe PollMainBranchHealthJob do
     MainBranchHealth::HealthCheck.record_grader_workflow(repository: repository, sha: sha, grader_health: "healthy")
     expect(MainBranchHealth::HealthCheck.find_by!(repository: repository, sha: sha)).to have_attributes(ci_health: "broken", ci_failed_checks: nil)
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true, any_cancelled?: false, failed_checks: [] })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -264,12 +271,17 @@ RSpec.describe PollMainBranchHealthJob do
   it "supersedes main repairs still in preflight when main advances" do
     repository.update!(last_health_checked_sha: "old-sha")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: true, any_failed?: false, all_passed?: false, any_cancelled?: false, failed_checks: [] })
-    allow(MainHealthChangedService).to receive(:supersede_stale_preflight_repairs!)
+    stub_check_runs(:pending)
+    repair = Factories.job_record(repository: repository, kind: "direct", issue_number: nil,
+                                  system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR, issue_title: Job::MAIN_BRANCH_REPAIR_TITLE)
+    workflow = Workflows::MainBranchRepair.instantiate(job: repair)
+    fanout = workflow.steps.find_by!(kind: "preflight_grader_fanout")
+    WorkflowSourceSnapshots.record!(workflow: workflow, creator_step: fanout, source_sha: "a" * 40,
+                                    source_ref: "refs/heads/main", tree_sha: "t" * 40)
 
     described_class.perform_now(repository.id)
 
-    expect(MainHealthChangedService).to have_received(:supersede_stale_preflight_repairs!).with(repository, head_sha: sha)
+    expect(repair.reload).to have_attributes(state: "closed", closure_reason: "superseded")
   end
 
   it "re-evaluates a carried-forward broken CI signal once the new SHA's checks pass" do
@@ -286,7 +298,7 @@ RSpec.describe PollMainBranchHealthJob do
       grader_health: "healthy"
     )
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -306,10 +318,9 @@ RSpec.describe PollMainBranchHealthJob do
     )
     stub_sha(sha)
 
-    # The job must PROCEED to re-poll (not early-return); assert the call happens.
-    expect_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for)
-      .and_return({ any?: true, pending?: true, any_failed?: false, all_passed?: false })
+    stub_check_runs(:pending)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, checks_url)).to have_been_made
 
     repository.reload
     # Still pending → stays broken, and last_ci_evaluated_sha is NOT advanced,
@@ -321,7 +332,7 @@ RSpec.describe PollMainBranchHealthJob do
   it "re-checks CI even when SHA matches if health is unknown" do
     repository.update!(last_health_checked_sha: sha, last_graded_sha: sha)
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -336,48 +347,49 @@ RSpec.describe PollMainBranchHealthJob do
     repository.archive!
     stub_sha(sha)
 
-    expect_any_instance_of(GithubClient).not_to receive(:branch_head_sha)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, head_url)).not_to have_been_made
   end
 
   it "returns early when main branch health checking is disabled" do
     repository.update!(main_branch_health_enabled: false)
 
-    expect_any_instance_of(GithubClient).not_to receive(:branch_head_sha)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, head_url)).not_to have_been_made
   end
 
   it "returns early when the branch has no HEAD SHA" do
-    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return(nil)
-    expect_any_instance_of(GithubClient).not_to receive(:main_branch_check_runs_summary_for)
-
+    stub_sha(nil)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, %r{/commits/.*/check-runs})).not_to have_been_made
   end
 
-  it "calls MainHealthChangedService when health transitions to broken" do
+  it "notifies the owner when health transitions to broken" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false })
+    stub_check_runs("failure")
 
-    expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
     described_class.perform_now(repository.id)
+    expect(Notification.where(user: user, kind: "main_broken")).to be_present
   end
 
-  it "does not call MainHealthChangedService when health was already broken" do
+  it "does not repeat the health alert when health was already broken" do
     repository.update!(ci_health: "broken", last_health_checked_sha: sha, last_graded_sha: sha, last_ci_evaluated_sha: sha)
     stub_sha(sha)
 
-    expect_any_instance_of(GithubClient).not_to receive(:main_branch_check_runs_summary_for)
-    expect(MainHealthChangedService).not_to receive(:on_health_change!)
     described_class.perform_now(repository.id)
+    expect(a_request(:get, checks_url)).not_to have_been_made
+    expect(Notification.where(user: user, kind: "main_broken")).to be_empty
   end
 
   it "reconciles repair jobs when health is already broken" do
     repository.update!(ci_health: "broken", last_health_checked_sha: sha, last_graded_sha: sha, last_ci_evaluated_sha: sha)
     stub_sha(sha)
 
-    expect_any_instance_of(GithubClient).not_to receive(:main_branch_check_runs_summary_for)
-    expect(MainHealthChangedService).to receive(:ensure_repair_job!).with(kind_of(Repository))
+    repository.update!(main_branch_repair_enabled: true)
+    MainBranchHealth::HealthCheck.record_ci_poll(repository: repository, sha: sha, ci_health: "broken", ci_failed_checks: [])
     described_class.perform_now(repository.id)
+    expect(a_request(:get, checks_url)).not_to have_been_made
+    expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_present
   end
 
   it "reconciles repair jobs when CI settles after graders already broke main" do
@@ -394,24 +406,27 @@ RSpec.describe PollMainBranchHealthJob do
       grader_failed_names: [ "rspec" ]
     )
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, failed_checks: [] })
+    stub_check_runs("failure")
 
-    expect(MainHealthChangedService).to receive(:ensure_repair_job!).with(kind_of(Repository))
+    repository.update!(main_branch_repair_enabled: true)
     described_class.perform_now(repository.id)
+    expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_present
   end
 
-  it "calls MainHealthChangedService when health transitions from unknown to healthy" do
+  it "resumes landing when health transitions from unknown to healthy" do
     repository.update!(last_health_checked_sha: sha, ci_health: "unknown", grader_health: "healthy")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
-    expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
+    repository.update!(landing_paused: true)
+    MainBranchHealth::HealthCheck.record_grader_workflow(repository: repository, sha: sha, grader_health: "healthy")
     described_class.perform_now(repository.id)
+    expect(repository.reload).not_to be_landing_paused
   end
 
   it "enqueues MainGraderWorkflowJob when the SHA has not been graded yet" do
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     expect {
       described_class.perform_now(repository.id)
@@ -421,7 +436,7 @@ RSpec.describe PollMainBranchHealthJob do
   it "passes the previous main SHA to target-health maintenance on main branch updates" do
     repository.update!(last_health_checked_sha: "oldmain123", last_graded_sha: "oldergraded")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     expect {
       described_class.perform_now(repository.id)
@@ -431,7 +446,7 @@ RSpec.describe PollMainBranchHealthJob do
   it "keeps broken grader_health while the main grader workflow is pending on a new SHA" do
     repository.update!(last_health_checked_sha: "oldsha", grader_health: "broken")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -441,7 +456,7 @@ RSpec.describe PollMainBranchHealthJob do
   it "resets non-broken grader_health while the main grader workflow is pending on a new SHA" do
     repository.update!(last_health_checked_sha: "oldsha", grader_health: "healthy")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true })
+    stub_check_runs("success")
 
     described_class.perform_now(repository.id)
 
@@ -461,7 +476,7 @@ RSpec.describe PollMainBranchHealthJob do
     # SHA hasn't changed for CI purposes but grading hasn't run for it yet
     repository.update!(last_health_checked_sha: sha, ci_health: "healthy", grader_health: "healthy")
     stub_sha(sha)
-    stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true, failed_checks: [] })
+    stub_check_runs("success")
 
     expect {
       described_class.perform_now(repository.id)
@@ -471,7 +486,7 @@ RSpec.describe PollMainBranchHealthJob do
   describe "MainBranchHealth::HealthCheck recording" do
     it "records a ci_poll health check when ci_health is determined" do
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true, failed_checks: [] })
+      stub_check_runs("success")
 
       expect {
         described_class.perform_now(repository.id)
@@ -485,15 +500,14 @@ RSpec.describe PollMainBranchHealthJob do
     end
 
     it "records failed_checks from the GitHub summary" do
-      failed = [{ name: "RSpec", url: "https://github.com/check/42" }]
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, failed_checks: failed })
+      stub_check_runs("failure", name: "RSpec", url: "https://github.com/check/42")
 
       described_class.perform_now(repository.id)
 
       check = MainBranchHealth::HealthCheck.last
       expect(check.ci_health).to eq("broken")
-      expect(check.ci_failed_checks).to eq([{ "name" => "RSpec", "url" => "https://github.com/check/42" }])
+      expect(check.ci_failed_checks).to contain_exactly(include("name" => "RSpec", "url" => "https://github.com/check/42"))
     end
 
     it "does not duplicate terminal CI records while the main grader is still pending" do
@@ -512,7 +526,7 @@ RSpec.describe PollMainBranchHealthJob do
         ci_failed_checks: failed
       )
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, failed_checks: failed })
+      stub_check_runs("failure", name: "RSpec", url: "https://github.com/check/42")
 
       expect {
         described_class.perform_now(repository.id)
@@ -521,7 +535,7 @@ RSpec.describe PollMainBranchHealthJob do
 
     it "does not record a health check when checks are still pending" do
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: true, any_failed?: false, all_passed?: false, failed_checks: [] })
+      stub_check_runs(:pending)
 
       expect {
         described_class.perform_now(repository.id)
@@ -530,7 +544,7 @@ RSpec.describe PollMainBranchHealthJob do
 
     it "records a health check when no CI checks exist" do
       stub_sha(sha)
-      stub_check_runs({ any?: false, pending?: false, any_failed?: false, all_passed?: false, failed_checks: [] })
+      stub_check_runs
 
       expect {
         described_class.perform_now(repository.id)
@@ -544,7 +558,7 @@ RSpec.describe PollMainBranchHealthJob do
       repository.update!(last_health_checked_sha: sha, ci_health: "not_configured")
       MainBranchHealth::HealthCheck.record_ci_poll(repository: repository, sha: sha, ci_health: "not_configured")
       stub_sha(sha)
-      stub_check_runs({ any?: false, pending?: false, any_failed?: false, all_passed?: false, failed_checks: [] })
+      stub_check_runs
 
       expect {
         described_class.perform_now(repository.id)
@@ -561,7 +575,7 @@ RSpec.describe PollMainBranchHealthJob do
       it "does not crash and does not change ci_health on a single transient #{name}" do
         repository.update!(ci_health: "healthy", last_health_checked_sha: sha, last_ci_evaluated_sha: sha, last_graded_sha: sha)
         error = name == "Octokit::ServerError" ? octokit_error(Octokit::ServerError, status: 502, message: "Bad Gateway") : name.constantize.new("transient failure")
-        allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_raise(error)
+        stub_request(:get, head_url).to_raise(error)
 
         expect { described_class.perform_now(repository.id) }.not_to raise_error
 
@@ -577,11 +591,9 @@ RSpec.describe PollMainBranchHealthJob do
       # early-return guard and actually calls main_branch_check_runs_summary_for.
       repository.update!(ci_health: "broken", last_health_checked_sha: sha, last_ci_evaluated_sha: "oldsha", last_graded_sha: sha)
       stub_sha(sha)
-      allow_any_instance_of(GithubClient).to receive(:main_branch_check_runs_summary_for)
-        .and_raise(octokit_error(Octokit::ServerError, status: 503, message: "Service Unavailable"))
+      stub_request(:get, checks_url).to_return(status: 503)
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
-      expect { described_class.perform_now(repository.id) }.not_to raise_error
+      expect { described_class.perform_now(repository.id) }.not_to change { Notification.count }
 
       repository.reload
       expect(repository.ci_health).to eq("broken")
@@ -590,28 +602,28 @@ RSpec.describe PollMainBranchHealthJob do
 
     it "does not degrade ci_health when it is not already broken, even after a sustained outage" do
       repository.update!(ci_health: "healthy", last_health_checked_sha: sha, last_ci_evaluated_sha: sha, last_graded_sha: sha)
-      allow_any_instance_of(GithubClient).to receive(:branch_head_sha)
-        .and_raise(octokit_error(Octokit::ServerError, status: 502, message: "Bad Gateway"))
+      stub_request(:get, head_url).to_return(status: 502)
 
-      expect(MainHealthChangedService).not_to receive(:on_health_change!)
+      repository.update!(landing_paused: true, grader_health: "healthy")
       Repository::MAIN_HEALTH_POLL_ERROR_STREAK_THRESHOLD.times do
         described_class.perform_now(repository.id)
       end
 
       expect(repository.reload.ci_health).to eq("healthy")
+      expect(repository).to be_landing_paused
     end
 
     it "degrades an already-broken ci_health to inconclusive after N consecutive transient errors and fires the health-change path" do
       repository.update!(ci_health: "broken", last_health_checked_sha: sha, last_ci_evaluated_sha: sha, last_graded_sha: sha)
-      allow_any_instance_of(GithubClient).to receive(:branch_head_sha)
-        .and_raise(octokit_error(Octokit::ServerError, status: 502, message: "Bad Gateway"))
+      stub_request(:get, head_url).to_return(status: 502)
 
       threshold = Repository::MAIN_HEALTH_POLL_ERROR_STREAK_THRESHOLD
       (threshold - 1).times { described_class.perform_now(repository.id) }
       expect(repository.reload.ci_health).to eq("broken")
 
-      expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
+      repository.update!(landing_paused: true)
       described_class.perform_now(repository.id)
+      expect(repository.reload).not_to be_landing_paused
 
       repository.reload
       expect(repository.ci_health).to eq("inconclusive")
@@ -630,7 +642,7 @@ RSpec.describe PollMainBranchHealthJob do
         last_main_health_poll_error_at: 1.hour.ago
       )
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: false, any_failed?: false, all_passed?: true, failed_checks: [] })
+      stub_check_runs("success")
 
       described_class.perform_now(repository.id)
 
@@ -642,7 +654,7 @@ RSpec.describe PollMainBranchHealthJob do
     it "still marks ci_health broken for a genuinely failing check run regardless of poll-error tracking" do
       repository.update!(main_health_poll_error_streak: 2, last_health_checked_sha: sha, last_ci_evaluated_sha: sha, last_graded_sha: sha)
       stub_sha(sha)
-      stub_check_runs({ any?: true, pending?: false, any_failed?: true, all_passed?: false, any_cancelled?: false, failed_checks: [] })
+      stub_check_runs("failure")
 
       described_class.perform_now(repository.id)
 

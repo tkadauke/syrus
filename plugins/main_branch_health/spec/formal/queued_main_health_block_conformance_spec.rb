@@ -26,7 +26,7 @@ RSpec.describe "Main-health queued-block release model conformance" do
         user: user,
         risk_profile: "production",
         main_branch_health_enabled: true,
-        main_branch_repair_blocks_work: true,
+        main_branch_repair_blocks_work: gate,
         landing_paused: true,
         ci_health: "broken",
         grader_health: "healthy"
@@ -34,7 +34,7 @@ RSpec.describe "Main-health queued-block release model conformance" do
       job = Factories.job_record(repository: repository, user: user, state: "queued")
       workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
       if has_run
-        Run.create!(
+        Factories.run(
           job: job,
           user: user,
           step: workflow.first_step,
@@ -44,31 +44,27 @@ RSpec.describe "Main-health queued-block release model conformance" do
       end
       workflow.update_columns(state: queued ? "queued" : "running")
 
-      gate_open = gate
-      allow(StepDispatcher).to receive(:main_health_blocking?) { gate_open }
-      allow(WorkflowPhaseAdmissionJob).to receive(:enqueue_once).and_call_original
       service = MainHealthChangedService.new(repository)
-
-      service.send(:record_queued_work_unit_main_health_block!, workflow)
-
+      freeze_time do
+        wake = have_enqueued_job(WorkflowPhaseAdmissionJob).with(workflow.id)
+        if expected_wake
+          expect { service.on_health_change! }.to wake.at(StepDispatcher::START_BLOCKED_BACKOFF.from_now).once
+        else
+          expect { service.on_health_change! }.not_to wake
+        end
+      end
       expect(workflow.work_unit.reload.blocked?).to eq(expected_placed)
-      expect(WorkflowPhaseAdmissionJob).to have_received(:enqueue_once).with(
-        workflow.id,
-        hash_including(wait: StepDispatcher::START_BLOCKED_BACKOFF)
-      ).exactly(expected_wake ? 1 : 0).times
 
       if expected_placed
         release_result = nil
         case trigger
         when "admission"
-          gate_open = false
           repository.update!(ci_health: "healthy", landing_paused: false)
           workflow.job.reload.association(:repository).reset
           travel_to(StepDispatcher::START_BLOCKED_BACKOFF.from_now + 1.second) do
             release_result = WorkUnits::Launcher.start!(workflow.reload)
           end
         when "recovery"
-          gate_open = false
           repository.update!(ci_health: "healthy")
           workflow.job.reload.association(:repository).reset
           service.recovered!

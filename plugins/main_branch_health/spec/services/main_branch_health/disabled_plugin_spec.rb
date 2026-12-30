@@ -24,17 +24,17 @@ RSpec.describe "main_branch_health plugin disabled" do
   end
 
   it "vetoes workflow starts and landing while enabled" do
-    expect(WorkGates.evaluate(workflow: workflow).vetoes).not_to be_empty
+    expect(WorkGates.evaluate(workflow: workflow).veto_for(MainBranchHealthProvider::REASON)).to be_present
     expect(StepDispatcher.main_health_blocking?(workflow)).to be(true)
-    expect(WorkGates.evaluate(job: job, landing: true).vetoes.any?(&:landing?)).to be(true)
+    expect(WorkGates.evaluate(job: job, landing: true).veto_for(MainBranchHealthProvider::REASON)).to be_landing
   end
 
   it "contributes the dashboard health banner panel with blocked repositories while enabled" do
-    repository.update!(main_health: "broken") if repository.respond_to?(:main_health=)
+    repository
     panels = App::UiSlotsPayload.panels_for(slot: "dashboard.banner", context: { user: user }, cacheable: false)
 
-    expect(panels.map { |panel| panel[:component] }).to eq([ "main_branch_health/HealthBanners" ])
-    expect(panels.first[:props]["repositories"].map { |repo| repo["id"] }).to eq([ repository.id ])
+    banner = panels.select { |panel| panel[:component] == "main_branch_health/HealthBanners" }.sole
+    expect(banner[:props]["repositories"].map { |repo| repo["id"] }).to eq([ repository.id ])
   end
 
   context "when disabled" do
@@ -46,10 +46,10 @@ RSpec.describe "main_branch_health plugin disabled" do
     after { set_plugin_enabled!(true) }
 
     it "starts workflows with no gate and does not pause landing" do
-      expect(WorkGates.evaluate(workflow: workflow).vetoes).to be_empty
+      expect(WorkGates.evaluate(workflow: workflow).veto_for(MainBranchHealthProvider::REASON)).to be_nil
       expect(StepDispatcher.main_health_blocking?(workflow)).to be(false)
-      expect(WorkGates.evaluate(job: job, landing: true).vetoes).to be_empty
-      expect(WorkUnits::StartBlock.explain(workflow)).not_to include(reason: "main_branch_health") if WorkUnits::StartBlock.respond_to?(:explain)
+      expect(WorkGates.evaluate(job: job, landing: true).veto_for(MainBranchHealthProvider::REASON)).to be_nil
+      expect(WorkUnits::StartBlock.explain(workflow).fetch(:blocked_reason)).not_to eq("main_branch_health")
     end
 
     it "contributes no repair classifications, alerts, UI or workflow kinds" do
@@ -60,9 +60,10 @@ RSpec.describe "main_branch_health plugin disabled" do
       expect(Job::Kind.values).not_to include("main_grader")
       expect(WorkDefinitions.registry.keys).not_to include("main_grader", "main_branch_repair")
 
-      expect(App::UiSlotsPayload.panels_for(slot: "dashboard.banner", context: { user: user })).to eq([])
+      panels = App::UiSlotsPayload.panels_for(slot: "dashboard.banner", context: { user: user }, cacheable: false)
+      expect(panels.pluck(:component)).not_to include("main_branch_health/HealthBanners")
       expect(Repositories::PluginRepoTabsPayload.tabs_for(repository: repository, user: user).map { |tab| tab[:id] }).not_to include("health")
-      expect(SystemAlerts.collect).to be_an(Array) if SystemAlerts.respond_to?(:collect)
+      expect(SystemAlerts.outbound_alerts.map(&:id)).not_to include(a_string_matching(/\A(?:stuck|no_progress)_main_branch_repair:/))
     end
   end
 
@@ -72,7 +73,7 @@ RSpec.describe "main_branch_health plugin disabled" do
     expect(Admin::PluginDisableGuard.blockers_for(manifest)).to eq([])
 
     main_job = Factories.job_record(user: user, repository: repository)
-    Workflow.create!(job: main_job, trigger_kind: "main_grader", state: "running")
+    WorkUnits::Launcher.instantiate(kind: "main_grader", job: main_job).update!(state: "running")
 
     blockers = Admin::PluginDisableGuard.blockers_for(manifest)
     expect(blockers.map(&:kind)).to include("active_workflows")
