@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { getJson, postJson } from "@app/api/client"
+import { getJson, postForm, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
 import { Card, Skeleton } from "@app/components/Card"
 import { Input } from "@app/components/Input"
@@ -10,7 +10,10 @@ import { Textarea } from "@app/components/Textarea"
 import { Markdown } from "@app/lib/Markdown"
 import { useT } from "@app/hooks/useT"
 
+import { FilePreview, useAttachment, type Attachment } from "./Media"
+
 type Item = {
+  media?: Attachment
   operation: string
   outcome?: string
   entry_id?: number
@@ -37,6 +40,12 @@ type Item = {
 type Page = { items: Item[]; next_before?: string; responding: boolean; can_redact: boolean; readers: number }
 type Draft = { operation: string; entry_id?: number; version?: number; parent_id?: number }
 
+type GalleryPage = {
+  items: (Attachment & Pick<Item, "entry_id" | "actor_kind" | "user_id" | "run_id" | "coworker_id" | "recorded_at"> & { caption: string })[]
+  next_before?: number
+  readers: number
+}
+
 export function Evidence({ value, path = "" }: { value: string; path?: string }) {
   const id = /^timeline:([1-9]\d*)$/.exec(value)?.[1]
   return id ? (
@@ -55,28 +64,43 @@ export function Timeline({ reference }: { reference: string }) {
   const [draft, setDraft] = useState<Draft>({ operation: "comment" })
   const client = useQueryClient()
   const endpoint = "/api/v1/app/incidents/" + reference + "/timeline"
+  const mediaEndpoint = "/api/v1/app/incidents/" + reference + "/media"
+  const gallery = params.has("media")
+  const attachment = useAttachment()
   const thread = params.get("entry")
   const digest = params.has("digest")
   const query = new URLSearchParams()
   if (thread) query.set("entry_id", thread)
   if (digest) query.set("digest", "1")
   if (params.has("cursor")) query.set("before", params.get("cursor")!)
-  const url = endpoint + "?" + query
+  const url = (gallery ? mediaEndpoint : endpoint) + "?" + query
   const { data, isError } = useQuery({
     queryKey: ["incidents", "timeline", url],
-    queryFn: ({ signal }) => getJson<Page>(url, { signal }),
+    queryFn: async ({ signal }): Promise<Page> => {
+      if (!gallery) return getJson<Page>(url, { signal })
+      const result = await getJson<GalleryPage>(url, { signal })
+      return {
+        readers: result.readers,
+        responding: false,
+        can_redact: false,
+        next_before: result.next_before?.toString(),
+        items: result.items.map((file) => ({ ...file, operation: "media", media: file, body: file.caption, occurred_at: file.recorded_at }))
+      }
+    },
     retry: false,
     gcTime: 0,
     refetchInterval: 15000
   })
   function navigate(next: Record<string, string>) {
+    attachment.reset()
     setDraft({ operation: "comment" })
     setParams(next, { preventScrollReset: true })
     document.getElementById("timeline")?.scrollIntoView?.()
   }
   const change = useMutation({
     gcTime: 0,
-    mutationFn: (body: Draft & { body?: FormDataEntryValue; reason?: FormDataEntryValue | null; occurred_at?: string }) => postJson(endpoint, body),
+    mutationFn: (body: Draft & { upload?: FormData; body?: FormDataEntryValue; reason?: FormDataEntryValue | null; occurred_at?: string }) =>
+      body.upload ? postForm(mediaEndpoint, body.upload) : postJson(endpoint, body),
     onSuccess: async (_, variables) => {
       if (variables.operation === "highlight" || variables.operation === "unhighlight") return
       if (variables.operation === "redact") {
@@ -85,7 +109,7 @@ export function Timeline({ reference }: { reference: string }) {
       }
       client.removeQueries({ queryKey: ["incidents", "timeline"], type: "inactive" })
       setPosted((n) => n + 1)
-      navigate({})
+      navigate(gallery ? { media: "1" } : {})
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["incidents"] })
   })
@@ -98,10 +122,18 @@ export function Timeline({ reference }: { reference: string }) {
     const form = new FormData(event.currentTarget)
     const time = form.get("occurred_at")
     const body = form.get("body")
-    change.mutate({ ...draft, ...(body ? { body } : { reason: form.get("reason") }), ...(time ? { occurred_at: new Date(String(time)).toISOString() } : {}) })
+    const upload = draft.operation === "comment" ? attachment.form(String(body), draft.parent_id) : undefined
+    if (gallery && !upload) return
+    change.mutate({
+      ...draft,
+      upload,
+      ...(body ? { body } : { reason: form.get("reason") }),
+      ...(time ? { occurred_at: new Date(String(time)).toISOString() } : {})
+    })
   }
   function compose(next: Draft) {
     change.reset()
+    attachment.reset()
     setDraft(next)
     document.getElementById("timeline")?.scrollIntoView?.()
   }
@@ -109,18 +141,26 @@ export function Timeline({ reference }: { reference: string }) {
   return (
     <section id="timeline" className="min-w-0 space-y-3 scroll-mt-16">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{t("timeline")}</h2>
+        <h2 className="font-semibold">{t(gallery ? "media" : "timeline")}</h2>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" aria-pressed={!digest && !thread} onClick={() => navigate({})}>
+          <Button variant="secondary" aria-pressed={!gallery && !digest && !thread} onClick={() => navigate({})}>
             {t("allEntries")}
           </Button>
           <Button variant="secondary" aria-pressed={digest} onClick={() => navigate({ digest: "1" })}>
             {t("digest")}
           </Button>
+          <Button variant="secondary" aria-pressed={gallery} onClick={() => navigate({ media: "1" })}>
+            {t("media")}
+          </Button>
         </div>
       </div>
       <Card>
-        <form className="space-y-2" key={posted + JSON.stringify(draft)} onSubmit={submit}>
+        <form
+          {...(draft.operation === "comment" ? attachment.handlers : {})}
+          className="min-w-0 space-y-2"
+          key={posted + JSON.stringify(draft)}
+          onSubmit={submit}
+        >
           <p className="text-sm text-text-secondary">{t("shareEvidence", { count: data.readers })}</p>
           {stale ? (
             <p role="alert">{t("responseFailed")}</p>
@@ -143,18 +183,19 @@ export function Timeline({ reference }: { reference: string }) {
                 </label>
               ) : (
                 <label className="block">
-                  {t("markdown")}
+                  {t(gallery ? "caption" : "markdown")}
                   <Textarea name="body" rows={3} required defaultValue={active?.body ?? ""} />
                 </label>
               )}
+              {draft.operation === "comment" && attachment.picker}
               {draft.operation === "event" && (
                 <label className="block">
                   {t("occurred")}
                   <Input type="datetime-local" name="occurred_at" step="1" />
                 </label>
               )}
-              <Button type="submit" disabled={change.isPending}>
-                {t(draft.operation)}
+              <Button type="submit" disabled={change.isPending || attachment.invalid || (gallery && !attachment.selected)}>
+                {t(gallery ? "attachFile" : draft.operation)}
               </Button>
             </>
           )}
@@ -169,11 +210,11 @@ export function Timeline({ reference }: { reference: string }) {
               {t("cancel")}
             </Button>
           )}
-          {change.isError && <p role="alert">{t("responseFailed")}</p>}
+          {change.isError && <p role="alert">{t(attachment.selected ? "uploadFailed" : "responseFailed")}</p>}
         </form>
       </Card>
-      {!data.items.length && <p>{t("noEntries")}</p>}
-      <ol className="divide-y divide-border">
+      {!data.items.length && <p>{t(gallery ? "noMedia" : "noEntries")}</p>}
+      <ol className={gallery ? "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2" : "divide-y divide-border"}>
         {data.items.map((item, index) => {
           const { entry_id, version } = item
           const actor = item.coworker_id
@@ -185,7 +226,10 @@ export function Timeline({ reference }: { reference: string }) {
             </button>
           )
           return (
-            <li key={index} className={`min-w-0 space-y-2 py-3 [overflow-wrap:anywhere] ${item.parent_id ? "ml-4 border-l border-border pl-3" : ""}`}>
+            <li
+              key={item.media ? "file-" + item.media.id : index}
+              className={`${gallery ? "rounded-lg border border-border px-3" : ""} min-w-0 space-y-2 py-3 [overflow-wrap:anywhere] ${item.parent_id ? "ml-4 border-l border-border pl-3" : ""}`}
+            >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <strong>{actor}</strong>
                 {t(item.operation)} {item.outcome && t(item.outcome)} {entry_id && link(entry_id)} {item.target_id && link(item.target_id)} {item.target}
@@ -203,6 +247,7 @@ export function Timeline({ reference }: { reference: string }) {
                   <Markdown text={item.previous_body} linkifySlugs={false} highlightCode={false} />
                 </details>
               )}
+              {item.media && <FilePreview file={item.media} endpoint={mediaEndpoint} />}
               {item.body && <Markdown text={item.body} linkifySlugs={false} highlightCode={false} />}
               {item.body === null && <em>{t("redacted")}</em>}
               {item.reason && <p>{item.operation === "redact" ? t(item.reason) : item.reason}</p>}
@@ -216,7 +261,12 @@ export function Timeline({ reference }: { reference: string }) {
                   {t("fields.evidence")} · <Evidence value={item.evidence} />
                 </p>
               )}
-              {entry_id && (
+              {gallery && (
+                <a className="text-brand hover:underline" href={`?entry=${entry_id}#timeline`}>
+                  {t("sourceEntry")}
+                </a>
+              )}
+              {!gallery && entry_id && (
                 <div className="flex flex-wrap gap-2 text-sm">
                   <Button variant="secondary" onClick={() => compose({ operation: "comment", parent_id: entry_id })}>
                     {t("reply")}
