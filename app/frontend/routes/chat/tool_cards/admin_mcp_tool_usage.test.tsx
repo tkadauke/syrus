@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChatToolGroupItem } from "../../../api/chats"
 import i18n from "../../../i18n"
@@ -271,8 +271,10 @@ describe("admin_mcp_tool_usage tool card", () => {
     expect(screen.getByText("No high-error tools in this window.")).toBeInTheDocument()
     expect(screen.getByText("No missing or weak card gaps in this window.")).toBeInTheDocument()
     for (const heading of ["Missing high-volume cards", "Weak or missing error cards", "Unused advertised tools", "Unclassified advertised tools"]) {
-      const emptyBucket = heading + "No card coverage gaps in this bucket."
-      expect(screen.getByText((_, node) => node?.textContent === emptyBucket)).toBeInTheDocument()
+      // Skip heading-only wrappers so a neighboring bucket cannot supply the message.
+      let bucket = screen.getByText(heading)
+      while (bucket.parentElement && bucket.textContent?.trim() === heading) bucket = bucket.parentElement
+      expect(within(bucket).getByText("No card coverage gaps in this bucket.")).toBeVisible()
     }
     expect(screen.getByText("Provider: all")).toBeInTheDocument()
     expect(screen.getByText("Server: all")).toBeInTheDocument()

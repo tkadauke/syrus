@@ -17,9 +17,16 @@ import retryFromCurrentPrBranchCard from "./tool_cards/retry_from_current_pr_bra
 import retryJobCard from "./tool_cards/retry_job"
 import runVisualReviewCard from "../../../../plugins/browser/app/frontend/tool_cards/run_visual_review"
 
-function expectField(label: string, value: string) {
-  // Rows have no accessible group name. Match the visible label and value together.
-  expect(screen.getByText((_, node) => node?.textContent?.trim() === label + value)).toBeInTheDocument()
+function expectFields(labels: string[], value: string) {
+  for (const label of labels) {
+    // Rows have no group role. Skip wrappers that contain only the label.
+    let row = screen.getByText(label)
+    while (row.parentElement && row.textContent?.trim() === label) row = row.parentElement
+    for (const other of labels) {
+      if (other !== label) expect(within(row).queryByText(other), label + " must have its own value").toBeNull()
+    }
+    expect(within(row).getByText(value)).toBeVisible()
+  }
 }
 
 function context(parsedResult: unknown, livePendingAction: ChatPendingActionInline | null = null, input?: Record<string, unknown>): ToolCardContext {
@@ -440,9 +447,7 @@ describe("override_landing_blocker_once tool card", () => {
   it("labels every unavailable request field when input is missing", () => {
     render(<>{overrideLandingBlockerOnceCard.renderExpanded(normalizedContext(standardPayload()))}</>)
 
-    expectField("Job", "Not provided")
-    expectField("Blocker key", "Not provided")
-    expectField("Audit reason", "Not provided")
+    expectFields(["Job", "Blocker key", "Audit reason"], "Not provided")
   })
 })
 
@@ -561,9 +566,7 @@ describe("reconcile_job_state tool card", () => {
   it("labels every unavailable request field when input is missing", () => {
     render(<>{reconcileJobStateCard.renderExpanded(normalizedContext(standardPayload()))}</>)
 
-    expectField("Mode", "Not provided")
-    expectField("Jobs", "Not provided")
-    expectField("Reason", "Not provided")
+    expectFields(["Mode", "Jobs", "Reason"], "Not provided")
   })
 })
 
@@ -772,8 +775,7 @@ describe("delegate_issue tool card", () => {
   it("calls out missing input instead of inferring issue identity from the message", () => {
     render(<>{delegateIssueCard.renderExpanded(normalizedContext(standardPayload({ message: "Delegate issue #73 in tkadauke/syrus to Syrus?" })))}</>)
 
-    expectField("Repository", "Not provided")
-    expectField("GitHub issue", "Not provided")
+    expectFields(["Repository", "GitHub issue"], "Not provided")
     expect(screen.queryByRole("link", { name: "#73" })).not.toBeInTheDocument()
   })
 })
@@ -1154,8 +1156,7 @@ describe("cancel_stale_work pending action card", () => {
     const toolContext = cancelContext(standardPayload(), { input: { job_id: 4222, reason: "Nothing selected." } })
     render(<>{cancelStaleWorkCard.renderExpanded(toolContext)}</>)
 
-    expectField("Workflows", "None")
-    expectField("Runs", "None")
+    expectFields(["Workflows", "Runs"], "None")
     expect(screen.getByText("Yes (default)")).toBeInTheDocument()
   })
 })
