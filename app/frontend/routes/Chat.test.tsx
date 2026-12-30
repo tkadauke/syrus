@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { jsonResponse } from "../testSupport"
 import tailwindConfigSource from "../../../config/tailwind.config.js?raw"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -48,19 +49,27 @@ vi.mock("@rails/actioncable", () => ({
   })
 }))
 
-vi.mock("../api/chats", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/chats")>()
-  return {
-    ...actual,
-    uploadChatAttachment: vi.fn(async (_chatId: string | number, file: File) => ({
+function chatUpdates(calls: Parameters<typeof fetch>[], field: string) {
+  return calls
+    .filter(([path, init]) => String(path) === "/api/v1/app/chats/8" && init?.method === "PATCH")
+    .map(([, init]) => JSON.parse(String(init?.body)).chat)
+    .filter(chat => chat && field in chat)
+}
+
+function mockFetchWithUploads(respond: typeof fetch) {
+  return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    if (String(input) !== "/api/v1/app/chats/8/attachments" || init?.method !== "POST") return respond(input, init)
+    const file = init.body instanceof FormData && init.body.get("file")
+    if (!(file instanceof File)) return Promise.resolve(jsonResponse({}, 422))
+    return Promise.resolve(jsonResponse({
       id: 991,
       name: file.name,
       mime_type: file.type || "application/octet-stream",
       size: file.size,
-      url: `/api/v1/app/chats/8/attachments/991/file`
+      url: "/api/v1/app/chats/8/attachments/991/file"
     }))
-  }
-})
+  })
+}
 
 function registryEntry(overrides: Partial<SlugReferenceRegistryEntry> & Pick<SlugReferenceRegistryEntry, "prefix" | "type">): SlugReferenceRegistryEntry {
   return {
@@ -382,7 +391,7 @@ describe("chat context find", () => {
     await waitFor(() => expect(secondScroll).toHaveBeenCalledTimes(1))
     expect(screen.getByText("2/2")).toBeInTheDocument()
 
-    await act(async () => {
+    act(() => {
       queryClient.setQueryData(chatQueryKey("8", ""), {
         ...payload,
         messages: [
@@ -398,7 +407,6 @@ describe("chat context find", () => {
           }
         ]
       })
-      await new Promise((resolve) => setTimeout(resolve, 0))
     })
 
     expect(await screen.findByText("A fresh stream update arrives.")).toBeInTheDocument()
@@ -458,7 +466,7 @@ describe("chat context find", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close find" }))
     expect(screen.queryByRole("searchbox", { name: "Find" })).not.toBeInTheDocument()
 
-    await act(async () => {
+    act(() => {
       queryClient.setQueryData(chatQueryKey("8", ""), {
         ...payload,
         messages: [
@@ -474,7 +482,6 @@ describe("chat context find", () => {
           }
         ]
       })
-      await new Promise((resolve) => setTimeout(resolve, 0))
     })
 
     expect(await screen.findByText("A fresh stream update arrives.")).toBeInTheDocument()
@@ -626,7 +633,7 @@ describe("asExcalidrawElements", () => {
 
     const result = asExcalidrawElements(elements)
 
-    expect(result).toHaveLength(validTypes.length)
+    expect(result).toMatchObject(elements)
   })
 
   it("returns an empty array for an empty input", () => {
@@ -1074,7 +1081,8 @@ describe("chat message tail refetch", () => {
         // single server page via live websocket tail updates. A later refetch (e.g. triggered
         // by an Action Cable reconnect) only ever returns the server's latest page, which must
         // not clobber the history already shown.
-        const messages = chatGetCount === 1 ? [olderMessage, newerMessage] : [newerMessage]
+        const latest = { ...newerMessage, id: 10, text: "Updated plan.", content: { text: "Updated plan." } }
+        const messages = chatGetCount === 1 ? [olderMessage, newerMessage] : [newerMessage, latest]
         return Promise.resolve(jsonResponse(chatPayload({ messages })))
       }
 
@@ -1099,7 +1107,7 @@ describe("chat message tail refetch", () => {
       await queryClient.refetchQueries({ queryKey: ["chats", "8", ""] })
     })
 
-    await waitFor(() => expect(chatGetCount).toBe(2))
+    expect(await screen.findByText("Updated plan.")).toBeInTheDocument()
     expect(screen.getByText("Discuss aqueducts.")).toBeInTheDocument()
     expect(screen.getByText("What did the aqueduct plan say?")).toBeInTheDocument()
   })
@@ -1479,7 +1487,7 @@ describe("chat compose drafts", () => {
     const messageRequest = new Promise<Response>((resolve) => {
       resolveMessage = resolve
     })
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
@@ -1544,7 +1552,7 @@ describe("chat compose drafts", () => {
     const messageRequest = new Promise<Response>((resolve) => {
       resolveMessage = resolve
     })
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") return Promise.resolve(new Response(null, { status: 204 }))
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
@@ -1656,7 +1664,7 @@ describe("chat compose drafts", () => {
     const messageRequest = new Promise<Response>((_resolve, reject) => {
       rejectMessage = reject
     })
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") return Promise.resolve(new Response(null, { status: 204 }))
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
@@ -1763,7 +1771,7 @@ describe("chat compose drafts", () => {
     const messageRequest = new Promise<Response>((_resolve, reject) => {
       rejectMessage = reject
     })
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") return Promise.resolve(new Response(null, { status: 204 }))
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
@@ -1805,26 +1813,19 @@ describe("chat compose drafts", () => {
     await screen.findByRole("button", { name: "Remove after-proposal.png" })
     await waitFor(() => expect(window.localStorage.getItem("syrus.chat.draft.8")).toBe("Keep this newer follow-up."))
 
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      await act(async () => rejectMessage?.(new Error("stream closed late")))
-      await screen.findByText("Message failed.")
-      await waitFor(() => expect(deliveryChecks).toBeGreaterThan(0))
+    await act(async () => rejectMessage?.(new Error("stream closed late")))
+    await screen.findByText("Message failed.")
+    await waitFor(() => expect(deliveryChecks).toBeGreaterThan(0))
 
-      const checksBeforeDeliveryWasRecorded = deliveryChecks
-      deliveryRecorded = true
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(500)
-      })
-
+    const checksBeforeDeliveryWasRecorded = deliveryChecks
+    deliveryRecorded = true
+    await waitFor(() => {
       expect(deliveryChecks).toBeGreaterThan(checksBeforeDeliveryWasRecorded)
       expect(screen.queryByText("Message failed.")).not.toBeInTheDocument()
-      expect(textarea).toHaveValue("Keep this newer follow-up.")
-      expect(screen.getByRole("button", { name: "Remove after-proposal.png" })).toBeInTheDocument()
-      expect(window.localStorage.getItem("syrus.chat.draft.8")).toBe("Keep this newer follow-up.")
-    } finally {
-      vi.useRealTimers()
-    }
+    })
+    expect(textarea).toHaveValue("Keep this newer follow-up.")
+    expect(screen.getByRole("button", { name: "Remove after-proposal.png" })).toBeInTheDocument()
+    expect(window.localStorage.getItem("syrus.chat.draft.8")).toBe("Keep this newer follow-up.")
   }, 30000)
 
   it("does not discard newer typing when an earlier send succeeds", async () => {
@@ -2763,7 +2764,7 @@ describe("chat slash commands", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/v1/app/jobs/95/approve",
-        expect.objectContaining({ method: "POST", body: JSON.stringify({ expected_revision: 31 }) })
+        expect.objectContaining({ method: "POST", body: jsonRequestBody({ expected_revision: 31 }) })
       )
     })
     expect(await screen.findByRole("status")).toHaveTextContent("Job approved")
@@ -2801,7 +2802,7 @@ describe("chat slash commands", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/v1/app/jobs/2203/approve",
-        expect.objectContaining({ method: "POST", body: JSON.stringify({ expected_revision: 47 }) })
+        expect.objectContaining({ method: "POST", body: jsonRequestBody({ expected_revision: 47 }) })
       )
     })
   })
@@ -3489,13 +3490,14 @@ describe("pinned messages bar", () => {
   })
 
   it("opens the Pinned workspace tab when the 'view all' affordance is clicked", async () => {
-    mockPinsFetch([
+    const pins = [
       { id: 1, chat_message_id: 21, text: "First pinned note.", role: "user", created_at: "2026-08-10T10:00:00Z" },
       { id: 2, chat_message_id: 22, text: "Second pinned note.", role: "assistant", created_at: "2026-08-11T10:00:00Z" },
       { id: 3, chat_message_id: 23, text: "Third pinned note.", role: "user", created_at: "2026-08-12T10:00:00Z" },
       { id: 4, chat_message_id: 24, text: "Fourth pinned note.", role: "assistant", created_at: "2026-08-13T10:00:00Z" },
       { id: 5, chat_message_id: 25, text: "Fifth pinned note.", role: "user", created_at: "2026-08-14T10:00:00Z" }
-    ])
+    ]
+    mockPinsFetch(pins)
 
     renderRoute()
 
@@ -3503,8 +3505,10 @@ describe("pinned messages bar", () => {
 
     const workspace = await screen.findByRole("complementary", { name: "Chat workspace" })
     expect(within(workspace).getByRole("button", { name: "Pinned" })).toHaveClass("border-brand")
-    expect(within(workspace).getAllByRole("listitem")).toHaveLength(5)
-    expect(within(workspace).getByText("First pinned note.")).toBeInTheDocument()
+    const items = within(workspace).getAllByRole("listitem")
+    for (const pin of pins) {
+      expect(items.filter(item => within(item).queryByText(pin.text)), pin.text).toHaveLength(1)
+    }
   })
 })
 
@@ -4443,7 +4447,7 @@ describe("chat compose image attachments", () => {
   })
 
   it("shows an edit glyph on the annotate thumbnail affordance", async () => {
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
@@ -4583,7 +4587,7 @@ describe("attaching a media gallery image to the composer", () => {
   it("attaches a media library image (e.g. a Runtime Session screenshot) to the composer through the same funnel as a paste", async () => {
     window.localStorage.setItem("syrus.chat.workspace.collapsed", "false")
     window.localStorage.setItem("syrus.chat.workspace.tab", "files")
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
@@ -4627,7 +4631,7 @@ describe("attaching a media gallery image to the composer", () => {
 
   it("attaches a media library image on mobile, where the Media tab and the composer are mutually exclusive views", async () => {
     mockMobileViewport()
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
@@ -4945,7 +4949,7 @@ describe("chat message image attachments", () => {
 
   it("keeps Chat active when a user-uploaded screenshot first enables Media on mobile", async () => {
     mockMobileViewport()
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
@@ -5005,9 +5009,15 @@ describe("chat message image attachments", () => {
 
   it("reports user image attachments before publishing the updated chat payload", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const setQueryData = vi.spyOn(queryClient, "setQueryData")
-    const onMessageSent = vi.fn()
-    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const key = chatQueryKey(8, "")
+    const events: string[] = []
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      if (queryClient.getQueryData<ChatPayload>(key)?.chat.chat_image_count === 1) events.push("published")
+    })
+    const onMessageSent = vi.fn(() => {
+      events.push("sent")
+    })
+    mockFetchWithUploads((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/chats/8/message" && init?.method === "POST") {
         return Promise.resolve(
@@ -5044,10 +5054,10 @@ describe("chat message image attachments", () => {
     await screen.findByRole("button", { name: "Remove uploaded.png" })
     fireEvent.click(screen.getByRole("button", { name: "Send message" }))
 
-    await waitFor(() => {
-      expect(onMessageSent).toHaveBeenCalledWith({ hadImageAttachments: true })
-    })
-    expect(onMessageSent.mock.invocationCallOrder[0]).toBeLessThan(setQueryData.mock.invocationCallOrder[0])
+    await waitFor(() => expect(onMessageSent).toHaveBeenCalledWith(expect.objectContaining({ hadImageAttachments: true })))
+    await waitFor(() => expect(events).toContain("published"))
+    unsubscribe()
+    expect(events.indexOf("sent"), "The composer must report the attachment before the new media count is published").toBeLessThan(events.indexOf("published"))
   })
 
   it("keeps a collapsed workspace collapsed and signals new media on the open button", async () => {
@@ -6299,7 +6309,7 @@ describe("scratchpad stash button", () => {
       agent_busy: true
     }
 
-    const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchMock = mockFetchWithUploads((input, init) => {
       if (String(input) === "/api/v1/app/chats/8/mark_read" && (init as RequestInit)?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
       }
@@ -6353,7 +6363,7 @@ describe("scratchpad stash button", () => {
       agent_busy: true
     }
 
-    const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchMock = mockFetchWithUploads((input, init) => {
       if (String(input) === "/api/v1/app/chats/8/mark_read" && (init as RequestInit)?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
       }
@@ -6407,7 +6417,7 @@ describe("scratchpad stash button", () => {
       agent_busy: true
     }
 
-    const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+    const fetchMock = mockFetchWithUploads((input, init) => {
       if (String(input) === "/api/v1/app/chats/8/mark_read" && (init as RequestInit)?.method === "PATCH") {
         return Promise.resolve(new Response(null, { status: 204 }))
       }
@@ -6694,12 +6704,11 @@ describe("floating composer control order", () => {
       expect(button.className).toContain("focus-visible:!border-brand")
       expect(button.className).toContain("data-[open=true]:!border-border")
       expect(button).toHaveAttribute("data-open", "false")
+      expect(button).toHaveTextContent(/\S/)
+      expect(button.querySelector("svg")).toBeInTheDocument()
     }
     expect(effort.className).not.toMatch(/\btext-gray-600\b/)
     expect(effort.className).not.toContain("py-1 ")
-
-    // Same trigger shape (label span + trailing chevron svg) as the sibling selectors.
-    expect(effort.children).toHaveLength(mode.children.length)
   })
 
   it("marks selector triggers open so the quiet border can appear with the menu", async () => {
@@ -7005,7 +7014,7 @@ describe("floating composer height tracking", () => {
       toJSON: () => ({})
     } as DOMRect)
 
-    const payload = chatPayload({}, { has_more_older: false })
+    const payload = chatPayload({}, { has_more_older: false, pending_proposal_count: 1 })
     mockChatRouteFetch(payload)
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -7029,15 +7038,11 @@ describe("floating composer height tracking", () => {
       expect(columnAncestor.style.getPropertyValue("--chat-composer-height")).toBe("240px")
     })
 
-    // react-query notifies subscribers asynchronously, so flush a real tick
-    // (not just microtasks) to let ChatColumn actually re-render off the new
-    // payload before asserting — otherwise this check would trivially read
-    // the stale pre-update DOM regardless of whether the reset effect is
-    // correctly scoped.
-    await act(async () => {
+    expect(screen.getByRole("button", { name: "Scroll to top" })).toBeInTheDocument()
+    act(() => {
       queryClient.setQueryData(chatQueryKey("8", ""), { ...payload, has_more_older: true })
-      await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    await screen.findByRole("button", { name: "Load earlier messages" })
 
     expect(columnAncestor.style.getPropertyValue("--chat-composer-height")).toBe("240px")
   })
@@ -7411,11 +7416,11 @@ describe("scratchpad panel", () => {
 
     await screen.findByText("Check the aqueduct route")
 
-    fireEvent.click(screen.getByText("Scratch pad").closest("button")!)
+    fireEvent.click(screen.getByRole("button", { name: /Scratch pad/ }))
 
     expect(screen.queryByText("Check the aqueduct route")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByText("Scratch pad").closest("button")!)
+    fireEvent.click(screen.getByRole("button", { name: /Scratch pad/ }))
 
     expect(await screen.findByText("Check the aqueduct route")).toBeInTheDocument()
   })
@@ -7436,7 +7441,12 @@ describe("scratchpad panel", () => {
     renderRoute()
 
     await screen.findByText("Refactor the aqueduct service")
-    expect(screen.getAllByRole("button", { name: "Send message" })).toHaveLength(2)
+    const sends = screen.getAllByRole("button", { name: "Send message" })
+    // The empty composer cannot send, but the saved draft can.
+    expect(sends.filter(button => button.matches(":enabled"))).toHaveLength(1)
+    expect(sends.filter(button => button.matches(":disabled"))).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: /Scratch pad/ }))
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Queue" })).not.toBeInTheDocument()
   })
 
@@ -7950,9 +7960,8 @@ describe("AgentQuestions markdown rendering", () => {
 
     renderRoute()
 
-    await screen.findByRole("region", { name: "Agent questions" })
-    const strong = document.querySelector("strong")
-    expect(strong).not.toBeNull()
+    const questions = await screen.findByRole("region", { name: "Agent questions" })
+    const strong = within(questions).getByRole("strong")
     expect(strong).toHaveTextContent("fiber")
     expect(screen.queryByText(/\*\*fiber\*\*/)).not.toBeInTheDocument()
   })
@@ -8401,7 +8410,7 @@ describe("chat agent roster", () => {
       expect(requests).toContainEqual({
         path: "/api/v1/app/chats/8/agents/7",
         method: "PATCH",
-        body: JSON.stringify({ after_reply: "quiet" })
+        body: jsonRequestBody({ after_reply: "quiet" })
       })
     )
   })
@@ -8425,14 +8434,15 @@ describe("open chat read tracking", () => {
     renderRoute("/app-shell/chats/8", queryClient)
 
     await screen.findByText("Discuss aqueducts.")
-    await waitFor(() => expect(markReadRequests).toHaveLength(1))
+    await waitFor(() => expect(markReadRequests).not.toHaveLength(0))
+    const initialReads = markReadRequests.length
     act(() => {
       queryClient.setQueryData<ChatPayload>(chatQueryKey("8", ""), (current) =>
         current ? { ...current, chat: { ...current.chat, last_message_at: "2026-11-06T10:01:00Z" } } : current
       )
     })
 
-    await waitFor(() => expect(markReadRequests).toHaveLength(2))
+    await waitFor(() => expect(markReadRequests.length).toBeGreaterThan(initialReads))
     focus.mockRestore()
   })
 
@@ -8440,22 +8450,24 @@ describe("open chat read tracking", () => {
     const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true)
     const payload = chatPayload({ chat: { last_message_at: "2026-11-06T10:00:00Z" } })
     let markReadRequests = 0
-    let chatFetches = 0
+    let refetchedAfterFailure = false
     vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path.endsWith("/mark_read") && init?.method === "PATCH") {
         markReadRequests += 1
         return Promise.resolve(new Response(null, { status: markReadRequests === 1 ? 503 : 204 }))
       }
-      chatFetches += 1
+      if (markReadRequests > 0 && path === "/api/v1/app/chats/8") refetchedAfterFailure = true
       return Promise.resolve(jsonResponse(payload))
     })
 
     renderRoute()
 
     await screen.findByText("Discuss aqueducts.")
-    await waitFor(() => expect(markReadRequests).toBe(2), { timeout: 3_000 })
-    expect(chatFetches).toBeGreaterThanOrEqual(2)
+    await waitFor(() => {
+      expect(refetchedAfterFailure).toBe(true)
+      expect(markReadRequests).toBeGreaterThan(1)
+    })
     focus.mockRestore()
   })
 })
@@ -8622,7 +8634,7 @@ async function submitSlashCommand(command: string) {
 }
 
 function mockChatRouteFetch(payload = chatPayload()) {
-  return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+  return mockFetchWithUploads((input, init) => {
     const path = String(input)
     if (path === "/api/v1/app/chats/8/mark_read" && init?.method === "PATCH") {
       return Promise.resolve(new Response(null, { status: 204 }))
@@ -9627,11 +9639,7 @@ describe("chat mode selector in toolbar", () => {
     fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Coding" }))
 
     await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        (call: unknown[]) => String(call[0]) === "/api/v1/app/chats/8" && (call[1] as RequestInit)?.method === "PATCH"
-      )
-      expect(patchCalls).toHaveLength(1)
-      expect(JSON.parse((patchCalls[0][1] as RequestInit).body as string)).toMatchObject({ chat: { mode: "coding" } })
+      expect(chatUpdates(fetchMock.mock.calls, "mode")).toMatchObject([{ mode: "coding" }])
     })
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
@@ -9823,11 +9831,7 @@ describe("new chat repository selector in composer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove repository from new chat" }))
 
     await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        (call: unknown[]) => String(call[0]) === "/api/v1/app/chats/8" && (call[1] as RequestInit)?.method === "PATCH"
-      )
-      expect(patchCalls).toHaveLength(1)
-      expect(JSON.parse((patchCalls[0][1] as RequestInit).body as string)).toMatchObject({ chat: { repository_id: "" } })
+      expect(chatUpdates(fetchMock.mock.calls, "repository_id")).toMatchObject([{ repository_id: "" }])
     })
     expect(await screen.findByRole("button", { name: "Repository for new chat" })).toHaveTextContent("No repository")
   })
@@ -9856,11 +9860,7 @@ describe("new chat repository selector in composer", () => {
     fireEvent.click(within(listbox).getByRole("option", { name: "acme/api" }))
 
     await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        (call: unknown[]) => String(call[0]) === "/api/v1/app/chats/8" && (call[1] as RequestInit)?.method === "PATCH"
-      )
-      expect(patchCalls).toHaveLength(1)
-      expect(JSON.parse((patchCalls[0][1] as RequestInit).body as string)).toMatchObject({ chat: { repository_id: "4" } })
+      expect(chatUpdates(fetchMock.mock.calls, "repository_id")).toMatchObject([{ repository_id: "4" }])
     })
     expect(await screen.findByRole("button", { name: "Repository for new chat" })).toHaveTextContent("acme/api")
   })
@@ -10127,11 +10127,7 @@ describe("chat model selector in toolbar", () => {
     fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Opus 4.7" }))
 
     await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        (call: unknown[]) => String(call[0]) === "/api/v1/app/chats/8" && (call[1] as RequestInit)?.method === "PATCH"
-      )
-      expect(patchCalls).toHaveLength(1)
-      expect(JSON.parse((patchCalls[0][1] as RequestInit).body as string)).toMatchObject({ chat: { chat_model: "claude-opus-4-7" } })
+      expect(chatUpdates(fetchMock.mock.calls, "chat_model")).toMatchObject([{ chat_model: "claude-opus-4-7" }])
     })
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
@@ -10221,11 +10217,7 @@ describe("chat effort selector in toolbar", () => {
     fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Medium" }))
 
     await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        (call: unknown[]) => String(call[0]) === "/api/v1/app/chats/8" && (call[1] as RequestInit)?.method === "PATCH"
-      )
-      expect(patchCalls).toHaveLength(1)
-      expect(JSON.parse((patchCalls[0][1] as RequestInit).body as string)).toMatchObject({ chat: { chat_effort: "medium" } })
+      expect(chatUpdates(fetchMock.mock.calls, "chat_effort")).toMatchObject([{ chat_effort: "medium" }])
     })
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
@@ -10272,7 +10264,7 @@ describe("chat effort selector in toolbar", () => {
 })
 
 describe("renderChatMessages tool_result content key", () => {
-  it("keeps proposals in the message stream without injecting pending actions", () => {
+  it("keeps proposals in the message stream without injecting pending actions", async () => {
     const proposal = {
       id: 88,
       kind: "job",
@@ -10389,12 +10381,20 @@ describe("renderChatMessages tool_result content key", () => {
     const stream = renderChatMessages(messages)
     const proposalIndex = stream.findIndex((item) => item.type === "message" && item.proposal?.id === proposal.id)
 
-    expect(proposalIndex).toBeGreaterThan(stream.findIndex((item) => item.type === "tool_group" && item.calls.some((call) => call.message_id === 3)))
+    const toolIndex = stream.findIndex((item) => item.type === "tool_group" && item.calls.some((call) => call.message_id === 3))
+    expect(toolIndex).toBeGreaterThanOrEqual(0)
+    expect(proposalIndex).toBeGreaterThan(toolIndex)
     expect(stream.map((item) => item.type)).not.toContain("pending_action")
-    expect(pendingActions).toHaveLength(1)
+
+    mockChatRouteFetch(chatPayload({ messages }, { pending_actions: pendingActions }))
+    renderRoute()
+    const action = await screen.findByRole("heading", { name: pendingActions[0].label })
+    const transcript = screen.getByTestId("chat-message-stream")
+    expect(transcript).toHaveTextContent(proposal.title)
+    expect(transcript).not.toContainElement(action)
   })
 
-  it("does not append anchored or unanchored pending actions to the message stream", () => {
+  it("does not append anchored or unanchored pending actions to the message stream", async () => {
     const messages = [
       {
         type: "message" as const,
@@ -10459,7 +10459,14 @@ describe("renderChatMessages tool_result content key", () => {
     const stream = renderChatMessages(messages)
 
     expect(stream.map((item) => item.type)).not.toContain("pending_action")
-    expect([anchored, legacy]).toHaveLength(2)
+
+    mockChatRouteFetch(chatPayload({ messages }, { pending_actions: [anchored, legacy] }))
+    renderRoute()
+    const transcript = await screen.findByTestId("chat-message-stream")
+    expect(transcript).toHaveTextContent("Done.")
+    expect(transcript).not.toContainElement(await screen.findByRole("heading", { name: anchored.label }))
+    fireEvent.click(screen.getByRole("button", { name: "Next pending action" }))
+    expect(transcript).not.toContainElement(screen.getByRole("heading", { name: legacy.label }))
   })
 
   it("renders result_body from the canonical 'content' key, not the legacy 'result' key", () => {

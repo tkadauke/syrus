@@ -81,17 +81,19 @@ describe("EpicProgressBar", () => {
   })
 
   it("renders one colored segment per non-zero state", () => {
-    const { container } = render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { approved: 1, implemented: 2 } })} />)
+    const counts = { approved: 1, implemented: 2, queued: 0 }
+    const total = 4
+    render(<EpicProgressBar epic={epicItem({ jobs_count: total, job_state_counts: counts })} />)
     const bar = screen.getByRole("progressbar")
-    const segments = bar.querySelectorAll("div")
-    expect(segments).toHaveLength(2)
+    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), segment => segment.style.width).filter(Boolean)
+    const expected = Object.values(counts).filter(count => count > 0).map(count => `${count / total * 100}%`)
+    expect(widths.sort()).toEqual(expected.sort())
   })
 
   it("sets segment widths proportional to jobs_count", () => {
-    const { container } = render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { implemented: 2 } })} />)
+    render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { implemented: 2 } })} />)
     const bar = screen.getByRole("progressbar")
-    const segment = bar.querySelector("div") as HTMLElement
-    expect(segment.style.width).toBe("50%")
+    expect(bar.querySelector("[style]")).toHaveStyle({ width: "50%" })
   })
 })
 
