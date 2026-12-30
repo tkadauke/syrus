@@ -9,12 +9,13 @@ RSpec.describe ChatWorkspacePrepareJob do
   let(:chat_session) { ChatSession.create!(user: user) }
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     @data_root = Dir.mktmpdir("syrus-chatws-prep")
     ENV["SYRUS_DATA_ROOT"] = @data_root
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(@data_root) if @data_root
   end
 
@@ -25,6 +26,12 @@ RSpec.describe ChatWorkspacePrepareJob do
   def make_checkout_path
     path = checkout_path
     FileUtils.mkdir_p(path.join(".git").to_s)
+    path
+  end
+
+  def prepare_checkout(commands)
+    path = make_checkout_path
+    path.join(".syrus.yml").write({ "prepare" => commands }.to_yaml)
     path
   end
 
@@ -83,9 +90,7 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "no-ops when the plan has no commands" do
-    make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: "opted out")
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    prepare_checkout([])
 
     expect(ProcessRunner).not_to receive(:new)
     expect { described_class.perform_now(chat_session.id, repository.id) }.not_to raise_error
@@ -95,9 +100,7 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "marks checkout prepare failed when explicit prepare config is invalid" do
-    make_checkout_path
-    plan = RepoPrepPlan::Result.error(source: ".syrus.yml", message: "prepare: must be an array of strings (got String)")
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    prepare_checkout("invalid")
 
     expect(ProcessRunner).not_to receive(:new)
     expect(Rails.logger).to receive(:error).with(/invalid prepare configuration/)
@@ -109,18 +112,20 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "refreshes relay credentials after a successful prepare" do
-    chat_session.update!(repository: repository)
-    make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: "opted out")
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    chat_session.chat_attachments.create!(attachable: repository)
+    prepare_checkout([])
 
-    expect(ChatWorkspace).to receive(:refresh_relay_credentials!).with(chat_session, repository)
+    allow(ChatWorkspaceRelay).to receive(:ensure_running!).and_return("127.0.0.1:9283")
 
     described_class.perform_now(chat_session.id, repository.id)
+
+    expect(chat_session.reload.coding_relay_address).to eq("127.0.0.1:9283")
+    expect(chat_session.coding_relay_token).to be_present
   end
 
   it "promotes a deferred goal continuation after successful prepare" do
-    chat_session.update!(repository: repository, mode: "coding")
+    chat_session.chat_attachments.create!(attachable: repository)
+    chat_session.update!(mode: "coding")
     ChatGoal.create!(
       chat_session: chat_session,
       user: user,
@@ -128,9 +133,7 @@ RSpec.describe ChatWorkspacePrepareJob do
       prompt: "Keep implementing",
       mode_snapshot: { "mode" => "coding", "repository_id" => repository.id }
     )
-    make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: "opted out")
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    prepare_checkout([])
     chat_session.chat_queued_messages.create!(
       content: {
         "text" => "Goal continuation started.",
@@ -149,7 +152,8 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "records a readiness notice without waking the agent when prepare fails before a goal continuation" do
-    chat_session.update!(repository: repository, mode: "coding")
+    chat_session.chat_attachments.create!(attachable: repository)
+    chat_session.update!(mode: "coding")
     ChatGoal.create!(
       chat_session: chat_session,
       user: user,
@@ -157,11 +161,8 @@ RSpec.describe ChatWorkspacePrepareJob do
       prompt: "Keep implementing",
       mode_snapshot: { "mode" => "coding", "repository_id" => repository.id }
     )
-    make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [ "npm ci" ], source: ".syrus.yml", note: nil)
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
-    runner_double = double("ProcessRunner", run: failure_result)
-    allow(ProcessRunner).to receive(:new).and_return(runner_double)
+    prepare_checkout([ "npm ci" ])
+    capture_commands(failure_result)
     allow(Rails.logger).to receive(:error)
     queued = chat_session.chat_queued_messages.create!(
       content: {
@@ -186,9 +187,7 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "runs each prep command with a scrubbed env, bash wrapper, and 10-minute timeout" do
-    path = make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [ "bundle install" ], source: ".syrus.yml", note: nil)
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    path = prepare_checkout([ "bundle install" ])
 
     runner_double = double("ProcessRunner", run: success_result)
     expect(ProcessRunner).to receive(:new).with(
@@ -206,10 +205,8 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "does not finish preparation or recreate relay state when deleted during a running command" do
-    chat_session.update!(repository: repository)
-    path = make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [ "bundle install" ], source: ".syrus.yml", note: nil)
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    chat_session.chat_attachments.create!(attachable: repository)
+    path = prepare_checkout([ "bundle install" ])
     runner_double = double("ProcessRunner")
     allow(runner_double).to receive(:run) do
       chat_session.soft_delete_by!(user)
@@ -231,9 +228,8 @@ RSpec.describe ChatWorkspacePrepareJob do
   end
 
   it "forwards :step_environment plugin-contributed env keys into the prepare subprocess" do
-    path = make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [ "bundle install" ], source: ".syrus.yml", note: nil)
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    prepare_checkout([ "bundle install" ])
+    previous_key = ENV["SYRUS_TEST_STEP_ENV_KEY"]
     ENV["SYRUS_TEST_STEP_ENV_KEY"] = "chat-prep-value"
 
     fake_provider = Class.new do
@@ -258,19 +254,18 @@ RSpec.describe ChatWorkspacePrepareJob do
     expect(captured_env["SYRUS_TEST_STEP_ENV_KEY"]).to eq("chat-prep-value")
     expect(captured_env["SYRUS_TEST_STEP_ENV_SCOPE"]).to eq("chat:#{chat_session.id}")
   ensure
-    ENV.delete("SYRUS_TEST_STEP_ENV_KEY")
+    ENV["SYRUS_TEST_STEP_ENV_KEY"] = previous_key
   end
 
   it "runs all commands when each succeeds" do
-    make_checkout_path
-    plan = RepoPrepPlan::Result.new(commands: [ "bundle install", "npm ci" ], source: ".syrus.yml", note: nil)
-    allow(RepoPrepPlan).to receive(:for).and_return(plan)
+    commands = [ "bundle install", "npm ci" ]
+    prepare_checkout(commands)
 
     executed = capture_commands(success_result)
 
     described_class.perform_now(chat_session.id, repository.id)
 
-    expect(executed).to eq(plan.commands)
+    expect(executed).to eq(commands)
   end
 
   context "with a guessed (auto-detected) plan" do
@@ -285,8 +280,7 @@ RSpec.describe ChatWorkspacePrepareJob do
     end
 
     it "logs a warning on failure and does not raise" do
-      runner_double = double("ProcessRunner", run: failure_result)
-      allow(ProcessRunner).to receive(:new).and_return(runner_double)
+      capture_commands(failure_result)
 
       expect(Rails.logger).to receive(:warn).with(/guessed setup command failed/)
       expect { described_class.perform_now(chat_session.id, repository.id) }.not_to raise_error
@@ -313,18 +307,11 @@ RSpec.describe ChatWorkspacePrepareJob do
 
   context "with an explicit .syrus.yml plan" do
     before do
-      make_checkout_path
-      plan = RepoPrepPlan::Result.new(
-        commands: [ "bundle install" ],
-        source: ".syrus.yml",
-        note: nil
-      )
-      allow(RepoPrepPlan).to receive(:for).and_return(plan)
+      prepare_checkout([ "bundle install" ])
     end
 
     it "logs an error on failure and does not raise" do
-      runner_double = double("ProcessRunner", run: failure_result)
-      allow(ProcessRunner).to receive(:new).and_return(runner_double)
+      capture_commands(failure_result)
 
       expect(Rails.logger).to receive(:error).with(/explicit .syrus.yml command failed/)
       expect { described_class.perform_now(chat_session.id, repository.id) }.not_to raise_error
@@ -333,19 +320,15 @@ RSpec.describe ChatWorkspacePrepareJob do
     end
 
     it "stops running further commands after an explicit failure" do
-      two_cmd_plan = RepoPrepPlan::Result.new(
-        commands: [ "bundle install", "npm ci" ],
-        source: ".syrus.yml",
-        note: nil
-      )
-      allow(RepoPrepPlan).to receive(:for).and_return(two_cmd_plan)
+      commands = [ "bundle install", "npm ci" ]
+      prepare_checkout(commands)
 
       executed = capture_commands(failure_result)
 
       allow(Rails.logger).to receive(:error)
       described_class.perform_now(chat_session.id, repository.id)
 
-      expect(executed).to eq([ two_cmd_plan.commands.first ])
+      expect(executed).to eq([ commands.first ])
     end
   end
 end

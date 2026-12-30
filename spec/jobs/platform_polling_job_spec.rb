@@ -30,10 +30,10 @@ RSpec.describe PlatformPollingJob do
   end
 
   describe "#perform" do
-    it "calls poll_once when configured and not a duplicate" do
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(false)
-      allow(concrete_class).to receive(:perform_later)
+    before { ensure_solid_queue_test_tables! }
+    after { clear_solid_queue_test_tables! }
 
+    it "calls poll_once when configured and not a duplicate" do
       concrete_class.new.perform
 
       expect(concrete_class.poll_calls_collector).to eq([:poll])
@@ -41,7 +41,6 @@ RSpec.describe PlatformPollingJob do
 
     it "skips poll_once when not configured" do
       concrete_class.configured_flag = false
-      allow(concrete_class).to receive(:perform_later)
 
       concrete_class.new.perform
 
@@ -49,8 +48,9 @@ RSpec.describe PlatformPollingJob do
     end
 
     it "skips poll_once when duplicate_running? is true" do
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(true)
-      allow(concrete_class).to receive(:perform_later)
+      2.times do
+        SolidQueue::Job.create!(class_name: concrete_class.name, queue_name: "default", arguments: "{}")
+      end
 
       concrete_class.new.perform
 
@@ -58,8 +58,6 @@ RSpec.describe PlatformPollingJob do
     end
 
     it "re-enqueues itself in ensure when configured" do
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(false)
-
       expect { concrete_class.new.perform }.to have_enqueued_job(concrete_class)
     end
 
@@ -70,7 +68,7 @@ RSpec.describe PlatformPollingJob do
     end
 
     it "logs errors from poll_once and re-enqueues after a delay" do
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(false)
+      freeze_time
       allow_any_instance_of(concrete_class).to receive(:poll_once).and_raise(RuntimeError, "oops")
 
       expect(Rails.logger).to receive(:error).with(include("oops"))
@@ -81,12 +79,12 @@ RSpec.describe PlatformPollingJob do
     end
 
     it "re-enqueues with a subclass-provided delay" do
+      freeze_time
       concrete_class.class_eval do
         private
 
         def polling_restart_delay = 30.seconds
       end
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(false)
 
       expect {
         concrete_class.new.perform
@@ -99,29 +97,28 @@ RSpec.describe PlatformPollingJob do
 
         def continue_polling? = false
       end
-      allow_any_instance_of(concrete_class).to receive(:duplicate_running?).and_return(false)
 
       expect { concrete_class.new.perform }.not_to have_enqueued_job(concrete_class)
     end
   end
 
-  describe "#duplicate_running?" do
+  describe "duplicate polling prevention" do
     context "with SolidQueue tables available" do
       before { ensure_solid_queue_test_tables! }
       after  { clear_solid_queue_test_tables! }
 
-      it "returns false when only one unfinished job exists" do
+      it "polls when only one unfinished job exists" do
         SolidQueue::Job.create!(
           class_name: concrete_class.name,
           queue_name: "default",
           priority: 0,
           arguments: "{}"
         )
-        instance = concrete_class.new
-        expect(instance.send(:duplicate_running?)).to be false
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to include(:poll)
       end
 
-      it "returns true when more than one unfinished job exists" do
+      it "skips polling when more than one unfinished job exists" do
         2.times do
           SolidQueue::Job.create!(
             class_name: concrete_class.name,
@@ -130,8 +127,8 @@ RSpec.describe PlatformPollingJob do
             arguments: "{}"
           )
         end
-        instance = concrete_class.new
-        expect(instance.send(:duplicate_running?)).to be true
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to be_empty
       end
 
       it "ignores finished jobs in the count" do
@@ -148,8 +145,8 @@ RSpec.describe PlatformPollingJob do
           priority: 0,
           arguments: "{}"
         )
-        instance = concrete_class.new
-        expect(instance.send(:duplicate_running?)).to be false
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to include(:poll)
       end
 
       it "ignores failed jobs in the count" do
@@ -167,7 +164,8 @@ RSpec.describe PlatformPollingJob do
           arguments: "{}"
         )
 
-        expect(concrete_class.new.send(:duplicate_running?)).to be false
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to include(:poll)
       end
 
       it "ignores jobs claimed by a deregistered process" do
@@ -187,19 +185,20 @@ RSpec.describe PlatformPollingJob do
           arguments: "{}"
         )
 
-        expect(concrete_class.new.send(:duplicate_running?)).to be false
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to include(:poll)
       end
     end
 
     context "when SolidQueue tables are unavailable" do
-      it "returns false rather than raising" do
+      it "continues polling without queue tables" do
         # The stub simulates the missing tables; verifying it loads
         # SolidQueue::Job's schema, so create the tables first rather than
         # depending on an earlier example having cached it.
         ensure_solid_queue_test_tables!
         allow(SolidQueue::Job).to receive(:where).and_raise(ActiveRecord::StatementInvalid)
-        instance = concrete_class.new
-        expect(instance.send(:duplicate_running?)).to be false
+        concrete_class.perform_now
+        expect(concrete_class.poll_calls_collector).to include(:poll)
       end
     end
   end

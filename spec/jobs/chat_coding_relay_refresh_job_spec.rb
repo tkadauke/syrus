@@ -6,12 +6,13 @@ RSpec.describe ChatCodingRelayRefreshJob do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     @data_root = Dir.mktmpdir("syrus-relay-refresh-data")
     ENV["SYRUS_DATA_ROOT"] = @data_root
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(@data_root) if @data_root
   end
 
@@ -36,30 +37,30 @@ RSpec.describe ChatCodingRelayRefreshJob do
   end
 
   context "when the checkout exists on this worker's disk" do
+    before { allow(ChatWorkspaceRelay).to receive(:ensure_running!).and_return("127.0.0.1:9283") }
+
     it "refreshes relay credentials for the attached repository" do
       chat_session = ChatSession.create!(user: user, repository: repository)
       path = ChatWorkspace.repo_path_for(chat_session, repository)
       FileUtils.mkdir_p(path.join(".git"))
 
-      expect(ChatWorkspace).to receive(:refresh_relay_credentials!).with(chat_session, repository) do
-        chat_session.update_columns(coding_relay_address: "127.0.0.1:9283", coding_relay_token: "fresh-token")
-      end
       stub_request(:get, "http://127.0.0.1:9283/workspace/files")
-        .with(query: { "session_id" => chat_session.id.to_s }, headers: { "Authorization" => "Bearer fresh-token" })
+        .with(query: { "session_id" => chat_session.id.to_s })
         .to_return(status: 200, body: { files: [] }.to_json)
 
       described_class.perform_now(chat_session.id)
 
       expect(chat_session.reload.coding_relay_refresh_status).to eq("succeeded")
       expect(chat_session.coding_relay_refresh_attempt).to eq(1)
+      expect(chat_session.coding_relay_token).to be_present
+      expect(WebMock).to have_requested(:get, "http://127.0.0.1:9283/workspace/files").with(
+        query: { "session_id" => chat_session.id.to_s }, headers: { "Authorization" => "Bearer #{chat_session.coding_relay_token}" }
+      )
     end
 
     it "retains a bounded failure when relay readiness cannot be read back" do
       chat_session = ChatSession.create!(user: user, repository: repository)
       FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat_session, repository).join(".git"))
-      allow(ChatWorkspace).to receive(:refresh_relay_credentials!) do
-        chat_session.update_columns(coding_relay_address: "127.0.0.1:9283", coding_relay_token: "fresh-token")
-      end
       stub_request(:get, "http://127.0.0.1:9283/workspace/files")
         .with(query: { "session_id" => chat_session.id.to_s })
         .to_return(status: 503, body: {}.to_json)

@@ -2,10 +2,10 @@ require "rails_helper"
 
 RSpec.describe PollDeployPushJob do
   include ActiveJob::TestHelper
+  include DeployBranchHead
 
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:github_client) { instance_double(GithubClient) }
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
   def stub_syrus_yml(content)
@@ -14,8 +14,7 @@ RSpec.describe PollDeployPushJob do
 
   before do
     allow(Rails).to receive(:cache).and_return(cache)
-    allow(GithubClient).to receive(:for).and_return(github_client)
-    allow(github_client).to receive(:branch_head_sha).and_return("sha1")
+    stub_head("sha1")
   end
 
   it "triggers deploy admission when the head moves, once per new head" do
@@ -24,7 +23,7 @@ RSpec.describe PollDeployPushJob do
     expect { described_class.perform_now(repository.id) }.to have_enqueued_job(MaybeDeployJob).with(repository.id)
     expect { described_class.perform_now(repository.id) }.not_to have_enqueued_job(MaybeDeployJob)
 
-    allow(github_client).to receive(:branch_head_sha).and_return("sha2")
+    stub_head("sha2")
     expect { described_class.perform_now(repository.id) }.to have_enqueued_job(MaybeDeployJob)
   end
 
@@ -32,7 +31,7 @@ RSpec.describe PollDeployPushJob do
     stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n")
 
     expect { described_class.perform_now(repository.id) }.not_to have_enqueued_job(MaybeDeployJob)
-    expect(github_client).not_to have_received(:branch_head_sha)
+    expect(a_request(:get, branch_ref_url)).not_to have_been_made
   end
 end
 

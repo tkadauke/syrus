@@ -2,10 +2,10 @@ require "rails_helper"
 
 RSpec.describe MaybeDeployJob do
   include ActiveJob::TestHelper
+  include DeployBranchHead
 
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
-  let(:github_client) { instance_double(GithubClient) }
   let(:sha) { "abc123def456" }
 
   # `.syrus.yml` is read through RepositoryContent (RepoDefaultBranchSyrusYml),
@@ -24,8 +24,7 @@ RSpec.describe MaybeDeployJob do
 
   before do
     allow(StepDispatcher).to receive(:start_workflow)
-    allow(GithubClient).to receive(:for).and_return(github_client)
-    allow(github_client).to receive(:branch_head_sha).and_return(sha)
+    stub_head(sha)
   end
 
   it "does nothing when the repository does not exist" do
@@ -146,7 +145,7 @@ RSpec.describe MaybeDeployJob do
 
     it "does nothing when the default-branch HEAD sha cannot be resolved" do
       configure_continuous_deploy!
-      allow(github_client).to receive(:branch_head_sha).and_return(nil)
+      stub_head(nil)
 
       expect { described_class.perform_now(repository.id) }.not_to change(Job, :count)
     end
@@ -200,7 +199,7 @@ RSpec.describe MaybeDeployJob do
     end
 
     it "does not retry a failed deploy when HEAD has not advanced" do
-      allow(github_client).to receive(:branch_head_sha).and_return("previous")
+      stub_head("previous")
       @active_workflow.update!(state: "failed", finished_at: Time.current)
 
       expect do

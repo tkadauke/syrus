@@ -18,55 +18,56 @@ RSpec.describe ChatWakeupFireJob do
 
   it "runs the wakeup turn and marks the wakeup fired" do
     wakeup = create_wakeup
-    turn = instance_double(ChatSession::WakeupTurn, run: true)
 
-    expect(ChatSession::WakeupTurn).to receive(:new).with(wakeup).and_return(turn)
+    expect { described_class.perform_now(wakeup.id) }.to have_enqueued_job(ChatTurnJob)
 
-    described_class.perform_now(wakeup.id)
-
+    expect(chat_session.messages.sole.content).to include("text" => wakeup.prompt, "wakeup_id" => wakeup.id)
     expect(wakeup.reload).to be_fired
   end
 
   it "skips cancelled wakeups" do
     wakeup = create_wakeup(state: "cancelled")
 
-    expect(ChatSession::WakeupTurn).not_to receive(:new)
-
-    described_class.perform_now(wakeup.id)
+    expect { described_class.perform_now(wakeup.id) }.not_to have_enqueued_job(ChatTurnJob)
+    expect(chat_session.messages).to be_empty
 
     expect(wakeup.reload).to be_cancelled
   end
 
   it "locks the chat before the pending wakeup" do
     wakeup = create_wakeup
-    turn = instance_double(ChatSession::WakeupTurn, run: true)
-    allow(ChatSession::WakeupTurn).to receive(:new).and_return(turn)
-
-    expect(ChatSession).to receive(:lock).ordered.and_call_original
-    expect(ChatWakeup).to receive(:pending).ordered.and_call_original
+    locks = []
+    allow(ChatSession).to receive(:lock).and_wrap_original do |original, *args|
+      locks << :chat
+      original.call(*args)
+    end
+    allow(ChatWakeup).to receive(:pending).and_wrap_original do |original, *args|
+      locks << :wakeup
+      original.call(*args)
+    end
 
     described_class.perform_now(wakeup.id)
+
+    expect(locks.uniq).to eq([ :chat, :wakeup ])
   end
 
   it "cancels a still-pending wakeup when its chat was soft-deleted" do
     wakeup = create_wakeup
     chat_session.update_column(:deleted_at, Time.current)
 
-    expect(ChatSession::WakeupTurn).not_to receive(:new)
-
-    described_class.perform_now(wakeup.id)
+    expect { described_class.perform_now(wakeup.id) }.not_to have_enqueued_job(ChatTurnJob)
+    expect(chat_session.messages).to be_empty
 
     expect(wakeup.reload).to be_cancelled
   end
 
   it "does not fire the same wakeup twice after it leaves pending" do
     wakeup = create_wakeup
-    turn = instance_double(ChatSession::WakeupTurn, run: true)
-
-    expect(ChatSession::WakeupTurn).to receive(:new).once.with(wakeup).and_return(turn)
-
     described_class.perform_now(wakeup.id)
-    described_class.perform_now(wakeup.id)
+    chat_session.update!(turn_in_flight: false)
+
+    expect { described_class.perform_now(wakeup.id) }.not_to have_enqueued_job(ChatTurnJob)
+    expect(chat_session.messages.sole.content).to include("wakeup_id" => wakeup.id)
   end
 
   it "leaves a wakeup pending while the chat is busy and delivers it after the turn clears" do
