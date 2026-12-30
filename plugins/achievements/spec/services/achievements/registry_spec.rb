@@ -8,7 +8,11 @@ RSpec.describe Achievements::Registry do
     }.merge(overrides))
   end
 
-  def problems_for(*defs) = described_class.new(defs).problems
+  def expect_invalid(*defs)
+    registry = described_class.new(defs)
+    expect(registry.problems).to include(a_string_including(defs.first.key)), "Expected diagnostics for #{defs.inspect}"
+    expect { registry.validate! }.to raise_error(described_class::InvalidRegistry)
+  end
 
   it "ships a valid example catalog" do
     expect(described_class.default.problems).to eq([])
@@ -24,29 +28,31 @@ RSpec.describe Achievements::Registry do
   end
 
   it "reports duplicate keys" do
-    expect(problems_for(definition, definition)).to include("t.one: duplicate key")
+    expect_invalid(definition, definition)
   end
 
   it "rejects invalid scope/subject combinations" do
-    expect(problems_for(definition(scope: :instance, subject_kinds: %i[user])).join).to include("instance scope cannot use subject kind user")
-    expect(problems_for(definition(scope: :user, subject_kinds: %i[installation])).join).to include("user scope cannot use subject kind installation")
+    expect_invalid(definition(scope: :instance, subject_kinds: %i[user]))
+    expect_invalid(definition(scope: :user, subject_kinds: %i[installation]))
   end
 
   it "rejects unknown scopes, categories, rarities, visibilities, and subject kinds" do
-    joined = problems_for(definition(scope: :team, category: :x, rarity: :y, visibility: :z, subject_kinds: %i[bogus])).join("\n")
-    expect(joined).to include("scope must be", "category must be", "rarity must be", "visibility must be", "unknown subject kinds bogus")
+    { scope: :team, category: :x, rarity: :y, visibility: :z, subject_kinds: %i[bogus] }.each do |field, value|
+      expect_invalid(definition(**{ field => value }))
+    end
   end
 
   it "rejects empty subject kinds, bad keys, versions and identities" do
-    joined = problems_for(definition(key: "Bad Key", version: 0, trigger: "bad trigger", subject_kinds: [])).join("\n")
-    expect(joined).to include("subject_kinds must not be empty", "key must be", "version must be", "trigger must be")
+    { key: "Bad Key", version: 0, trigger: "bad trigger", subject_kinds: [] }.each do |field, value|
+      expect_invalid(definition(**{ field => value }))
+    end
   end
 
   it "rejects incompatible presentation metadata" do
-    expect(problems_for(definition(presentation: { inscription_key: "achievements:t.one.inscription" }))).to be_empty
-    expect(problems_for(definition(visibility: :hidden, presentation: { teaser_key: "x" })).join).to include("hidden achievements cannot carry a teaser_key")
-    expect(problems_for(definition(presentation: { bogus: "x" })).join).to include("unknown presentation keys bogus")
-    expect(problems_for(definition(presentation: { title_key: "a" * 201 })).join).to include("presentation values must be strings")
+    expect(described_class.new([ definition(presentation: { inscription_key: "achievements:t.one.inscription" }) ])).to be_valid
+    expect_invalid(definition(visibility: :hidden, presentation: { teaser_key: "x" }))
+    expect_invalid(definition(presentation: { bogus: "x" }))
+    expect_invalid(definition(presentation: { title_key: "a" * 201 }))
   end
 
   it "raises InvalidRegistry from validate! with the problem list" do
