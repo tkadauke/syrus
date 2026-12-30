@@ -22,6 +22,16 @@ RSpec.describe ChatAgentQuestion do
     chat_session.agent_questions.create!(questions: questions, asked_at: Time.current)
   end
 
+  it "records an unmentioned group answer without starting a turn" do
+    chat_session.chat_participants.create!(user: Factories.user, role: "member")
+    question = build_question(chat_session, [ { "question" => "Continue?" } ])
+    expect {
+      expect(question.answer_and_record!([ "Yes" ], sender_user: user)).to be(true)
+    }.not_to have_enqueued_job(ChatTurnJob)
+    expect(chat_session.messages.sole.content["text"]).to include("Yes")
+    expect(chat_session.reload).not_to be_turn_in_flight
+  end
+
   it "answers a single active question once" do
     question = build_question(chat_session, [ { "question" => "Deploy now?", "options" => [ "Yes", "No" ], "multiple" => false } ])
 

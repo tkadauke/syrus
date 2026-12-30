@@ -14,6 +14,38 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def linked_incidents
+          records = ::Incidents::ChatLink.context(@human, params[:group_id]).order(id: :desc)
+          render json: { incidents: records.map { |row|
+            { display_id: row.display_id, title: ::Incidents::SharedText.redact(row.title), level: row.level, web_path: row.web_path }
+          } }
+        end
+
+        def chat
+          render json: ::Incidents::GroupChat.new(params[:id]).status
+        end
+
+        def connect_chat
+          render json: ::Incidents::GroupChat.new(params[:id]).connect(group_id: params[:group_id],
+            member_id: params[:member_id], idempotency_key: params[:idempotency_key])
+        end
+
+        def chat_messages
+          before = Integer(params[:before], 10) if params[:before]
+          render json: ::Incidents::GroupChat.new(params[:id]).choices(before: before)
+        rescue ArgumentError, TypeError
+          raise ::Incidents::Decisions::Invalid
+        end
+
+        def chat_preview
+          render json: ::Incidents::GroupChat.new(params[:id]).preview(message_id: params[:message_id], attachment_id: params[:attachment_id])
+        end
+
+        def promote
+          render json: ::Incidents::GroupChat.new(params[:id]).promote(message_id: params[:message_id],
+            attachment_id: params[:attachment_id], revision: params[:revision], confirmed: params[:confirmed])
+        end
+
         def media
           before = Integer(params[:before], 10) if params[:before]
           render json: ::Incidents::Media.new(params[:id]).list(before: before)
