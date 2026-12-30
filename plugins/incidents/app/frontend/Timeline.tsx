@@ -76,9 +76,10 @@ export function Timeline({ reference }: { reference: string }) {
   }
   const change = useMutation({
     gcTime: 0,
-    mutationFn: (body: object) => postJson(endpoint, body),
+    mutationFn: (body: Draft & { body?: FormDataEntryValue; reason?: FormDataEntryValue | null; occurred_at?: string }) => postJson(endpoint, body),
     onSuccess: async (_, variables) => {
-      if ("operation" in variables && variables.operation === "redact") {
+      if (variables.operation === "highlight" || variables.operation === "unhighlight") return
+      if (variables.operation === "redact") {
         await client.cancelQueries({ queryKey: ["incidents", "timeline"] })
         client.setQueriesData<Page>({ queryKey: ["incidents", "timeline"] }, (page) => page && { ...page, items: [] })
       }
@@ -126,9 +127,9 @@ export function Timeline({ reference }: { reference: string }) {
           ) : (
             <>
               {draft.parent_id && <p>{t("replyTo", { id: draft.parent_id })}</p>}
-              {draft.operation === "redact" ? (
+              {draft.operation === "redact" && active ? (
                 <label className="block">
-                  {t("erase")}
+                  {t("erase", { id: active.entry_id, time: date(active.occurred_at) })}
                   <Select name="reason" required defaultValue="">
                     <option disabled value="">
                       {t("chooseReason")}
