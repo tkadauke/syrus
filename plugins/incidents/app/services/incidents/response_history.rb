@@ -48,7 +48,7 @@ module Incidents
     end
 
     def payload
-      { version: @version, fields: @fields, peak_level: @peak, intervals: @intervals, state: @state,
+      { version: @version, fields: SharedText.fields(@fields), peak_level: @peak, intervals: @intervals, state: @state,
         revision: @policy.response_revision(@snapshot), readers: @audience.last.size,
         lead_user_id: @incident.lead_user_id, lead_coworker_id: @incident.lead_coworker_id }
     end
