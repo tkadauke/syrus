@@ -685,6 +685,10 @@ class ProcessRunner
                  resource_attribution: {},
                  backend: self.class.backend)
     @env = RuntimeImages::OciRegistry::WorkloadEnvironment.scrub(env, inherit: !unsetenv_others)
+    if run && %w[agent prepare grader].include?(kind)
+      @env = ManualAgenticRun::GithubAccess.workload_environment(@env,
+        agent_run: (run if kind == "agent"), inherit: !unsetenv_others)
+    end
     @command = command
     @mounts = self.class.normalize_mounts(mounts)
     @chdir = @mounts.workdir

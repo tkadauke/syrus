@@ -4,17 +4,11 @@
 The decision starts after Enqueuer validates the request and selects a workflow.
 Its validation, artifact writes, audit, manual chain construction, checkpoint
 publication, summary, push and GitHub outcome verification are tracked for
-drift because they carry the repair kind. They cannot decide worker membership
-or the budget at a checkpoint, so their side effects and failures are excluded.
-
-`repair` is the dedicated step registry binding (role and worker class), even
-on retry. Other roles, including the execution gate's candidate and fallback,
-are equivalent here because none activates this budget. `workflow` is the
-template's class requirement. `distributed` is the existing immutable target
-decision. Queue subscription, affinity, liveness, platform compatibility,
-drain and version checks are assumed satisfied for the candidate under test.
-`healthy` means no blocking smoke or observed gap for that step, including
-the Ruby policy for missing reports. Only explicit broker membership counts.
+drift because they carry the repair kind. Placement uses ordinary queues
+and capacity. Assume one otherwise eligible worker, a reported gh result
+and no repository-specific gh requirement. A GitHub grant requires gh on
+agentic steps only. The broker exposes wrappers only for a granted repair
+step. Process isolation and credential transport are outside the model.
 
 Elapsed time is whole seconds since the recorded start (or initialization
 when absent), since ceil(deadline - now) <= 0 exactly at expiry. Calls are
@@ -26,10 +20,11 @@ latency, termination, cleanup and external effects are outside these decisions.
 -/
 namespace SyrusModel.BreakGlass
 
-def needsBroker (distributed repair workflow : Bool) :=
-  !distributed && (repair || workflow)
+def needsGh (agentic granted : Bool) := agentic && granted
 
-def eligible (required broker healthy : Bool) := (!required || broker) && healthy
+def eligible (required gh healthy : Bool) := (!required || gh) && healthy
+
+def brokerEnabled (repair granted : Bool) := repair && granted
 
 def remaining (elapsed calls : Nat) : Bool := elapsed < 900 && calls < 100
 
@@ -40,16 +35,15 @@ def failure (timedOut : Bool) (elapsed calls : Nat) : String :=
   if timedOut || elapsed >= 900 then "time"
   else if calls >= 100 then "tool_calls" else "none"
 
-theorem independent_target (repair workflow : Bool) :
-    needsBroker true repair workflow = false := by simp [needsBroker]
+theorem authenticated_requires_gh (gh healthy : Bool)
+    (h : eligible (needsGh true true) gh healthy) :
+    gh = true ∧ healthy = true := by simpa [needsGh, eligible] using h
 
-theorem repair_requires_broker (workflow broker healthy : Bool)
-    (h : eligible (needsBroker false true workflow) broker healthy) :
-    broker = true ∧ healthy = true := by simpa [needsBroker, eligible] using h
+theorem ordinary_placement (agentic gh healthy : Bool) :
+    eligible (needsGh agentic false) gh healthy = healthy := by simp [eligible, needsGh]
 
-theorem workspace_requires_broker (repair broker healthy : Bool)
-    (h : eligible (needsBroker false repair true) broker healthy) :
-    broker = true ∧ healthy = true := by simpa [needsBroker, eligible] using h
+theorem broker_scoped (repair granted : Bool) (h : brokerEnabled repair granted) :
+    repair = true ∧ granted = true := by simpa [brokerEnabled] using h
 
 theorem bounded (elapsed calls : Nat) (requested : Bool)
     (h : stop requested elapsed calls = false) :

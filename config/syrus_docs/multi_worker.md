@@ -192,8 +192,8 @@ the repository's prepare succeeds there.
 
 Worker health shows each failed check with its reason: a warning when it only
 keeps the worker off the work that needs it, critical when every Run needs it.
-`gh` is advisory: the Linux worker image leaves it out on purpose, so its
-failure gates break-glass GitHub access without raising worker health. The
+Standard Linux workers include `gh`. A failed `gh` check blocks authenticated
+repair work without raising a general worker health warning. The
 admin version endpoint reports each worker's `environment_smoke` status and
 failed checks.
 

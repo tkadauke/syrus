@@ -245,14 +245,9 @@ Confirmation starts a `break_glass_repair` Workflow. Its repair agent stops
 after 15 minutes or 100 provider-reported tool calls per Run, whichever comes
 first. Exhausting either budget requires operator review.
 
-Run a separate worker built from your matching worker image with
-`docker build -f Dockerfile.break-glass --build-arg WORKER_IMAGE=<worker-image> -t syrus-worker-break-glass .`.
-This image installs the GitHub CLI and advertises `toolchain:gh_broker`.
-Keep that token if you override `SYRUS_WORKER_CAPABILITIES`. Without a live
-broker worker, the repair waits. A failed `gh` check blocks the repair agent.
-Distributed graders keep their own platform and toolchain requirements. For
-example, a Linux broker can run the repair while a regular macOS worker runs
-a macOS grader.
+Standard Linux workers include the GitHub CLI. Repairs use the usual worker
+queues and capacity limits. A failed `gh` check blocks authenticated agent
+steps. Ordinary agents receive no GitHub login or repair broker access.
 
 Syrus mints a short-lived credential for that Run and repository only, exposes
 authenticated repository-scoped `gh api` and Git transport only inside the

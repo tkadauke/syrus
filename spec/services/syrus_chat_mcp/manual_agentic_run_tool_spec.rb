@@ -133,5 +133,11 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
       "destructive_github_operations" => false,
       "expected_outcomes" => { "remote_branch" => { "name" => job.branch_name, "sha" => "a" * 40 } }
     )
+
+    expect { expect(action.confirm!).to be true }
+      .to change { job.workflows.where(trigger_kind: "break_glass_repair").count }.by(1)
+    workflow = action.reload.result
+    expect(workflow.artifact("manual_agentic_run_github_access")).to be(true)
+    expect(workflow.steps.pluck(:kind)).to include("break_glass_repair")
   end
 end

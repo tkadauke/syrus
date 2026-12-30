@@ -273,26 +273,10 @@ class RunQueueResolver
       workflow&.planned_execution_capabilities
     end
 
-    requirements = WorkerCapabilities.normalize(raw.presence || DEFAULT_RUN_CAPABILITIES)
-    return requirements unless required_toolchain
-
-    requirements.merge("toolchain" => Array(requirements["toolchain"]) | [ required_toolchain ])
-  end
-
-  def required_toolchain
-    return @required_toolchain if defined?(@required_toolchain)
-
-    # Immutable targets have their own placement contract and never share
-    # the repair workspace. A retried repair still carries its step contract.
-    @required_toolchain = unless target_step_requirements?
-      Step::Kind.by_kind[step&.kind]&.required_toolchain ||
-        (Workflows.for(trigger_kind: trigger_kind).required_toolchain if trigger_kind.present?)
-    end
+    WorkerCapabilities.normalize(raw.presence || DEFAULT_RUN_CAPABILITIES)
   end
 
   def capability_queue_name(requirements)
-    return "#{base_queue_name}_#{required_toolchain}" if required_toolchain
-
     return nil unless capability_specific_requirements?(requirements)
 
     os = single_token(requirements["os"])
@@ -321,7 +305,6 @@ class RunQueueResolver
   end
 
   def defaulted_requirements?(requirements)
-    return false if required_toolchain
     return true if default_step_requirements?
     return false if explicit_target_requirements?
     return true if requirements == DEFAULT_RUN_CAPABILITIES
@@ -466,7 +449,6 @@ class RunQueueResolver
   end
 
   def value_satisfied?(dimension, worker_values, required)
-    return worker_values.include?(required) if dimension == "toolchain" && required == required_toolchain
     required = required.to_s
     return true if required == TargetGraph::ExecutionCapabilities::CONFLICTING_WILDCARD
     return true if worker_values.include?(TargetGraph::ExecutionCapabilities::CONFLICTING_WILDCARD)

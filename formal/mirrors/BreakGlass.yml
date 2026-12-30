@@ -5,22 +5,13 @@ models:
     oracle: break_glass
     spec: spec/formal/break_glass_conformance_spec.rb
     domain: >-
-      A Linux broker queue and an independent macOS grader queue. Vary
-      explicit broker membership and environment failures for the repair,
-      retry, prepare and distributed grader. Separately sample process polls,
+      Standard Linux placement with varying GitHub grants, step roles,
+      GitHub CLI and git smoke results. Separately sample process polls,
       provider timeouts and budget classification at both boundaries.
       Additional hashes track callers carrying the repair kind through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
   mirrors:
-  - path: app/models/step/kind.rb
-    owner: Entry
-    method: initialize
-    sha: 9fb32bf2af88e843
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: target_step_requirements?
-    sha: 746b845d1a94a52e
   - path: app/services/manual_agentic_run/budget.rb
     owner: Budget
     constant: SECONDS
@@ -64,35 +55,7 @@ models:
   - path: app/services/process_runner.rb
     owner: ProcessRunner
     method: initialize
-    sha: 1772f690063bb580
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: required_capabilities
-    sha: 769c87dacd011257
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: required_toolchain
-    sha: cd9bba8d9ee32aa2
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: defaulted_requirements?
-    sha: 794929f1246ba73a
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: capability_queue_name
-    sha: 3b423c70db797169
-  - path: app/services/run_queue_resolver.rb
-    owner: RunQueueResolver
-    method: value_satisfied?
-    sha: d8ae91485a75d672
-  - path: app/services/worker_capabilities.rb
-    owner: WorkerCapabilities
-    method: queue_names_for
-    sha: a6749c9822759cba
-  - path: app/services/workflows/base.rb
-    owner: Base
-    method: self.required_toolchain
-    sha: 3e226154fd80f5cc
+    sha: 3cc858183bae5539
   - path: app/services/workflows/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: self.steps_for
@@ -101,10 +64,6 @@ models:
     owner: BreakGlassRepair
     method: self.trigger_kind
     sha: 9f8ce284977230d5
-  - path: app/services/workflows/break_glass_repair.rb
-    owner: BreakGlassRepair
-    method: self.required_toolchain
-    sha: 5fe10e0e1a80c51b
   - path: app/services/manual_agentic_run.rb
     owner: ManualAgenticRun
     constant: REPAIR_KINDS
@@ -168,8 +127,52 @@ models:
   - path: app/models/step/kind.rb
     owner: Kind
     constant: BUILT_IN_ENTRIES
-    sha: 9152b385dd130132
+    sha: a0aac3aa52c5f488
   - path: app/models/workflow/trigger_kind.rb
     owner: TriggerKind
     constant: BUILT_IN_ENTRIES
     sha: 9df499de8c9d9745
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: self.workload_environment
+    sha: 0320b938fcf34dd2
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: self.cleanup
+    sha: bd6998b7a63077ea
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: environment
+    sha: daccbb68c43c73d5
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: write_wrapper
+    sha: ee4dbd7b1b01aed6
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: initialize
+    sha: c2952dede44e3e0a
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: stop
+    sha: dfc5ba87ba7e29ad
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: execute
+    sha: 035378ec9422b9ed
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: command_environment
+    sha: dee48f5b67c564c1
+  - path: app/services/worker_environment_smoke/requirements.rb
+    owner: Requirements
+    method: for
+    sha: c2cf2c25c88398c9
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: required_environment_checks
+    sha: 62f31d054b6b5e2f
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: environment_checks_block_queue?
+    sha: 7145b33b2175aff6

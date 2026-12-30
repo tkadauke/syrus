@@ -49,6 +49,39 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect(access.collect_audit!.to_json).not_to include("ghs_top_secret")
   end
 
+  def workload_env(subject_run, env, kind: "agent")
+    ProcessRunner.new(env:, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
+      network: "agent", timeout: 1, kind:, run: subject_run).instance_variable_get(:@env)
+  end
+
+  it "isolates cached logins and rejects concurrent and stale wrapper access" do
+    step.update!(kind: "break_glass_repair")
+    ordinary_step = Step.create!(workflow: workflow, kind: "summarize_amend", position: 1)
+    ordinary = Run.create!(job:, step: ordinary_step, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
+    granted = workload_env(run, access.environment)
+    wrapper = File.join(granted.fetch("PATH").split(":").first, "gh")
+    expect(Open3.capture3(granted, wrapper, "api", "/repos/acme/widgets").last).to be_success
+
+    Dir.mktmpdir do |cache|
+      File.write(File.join(cache, "hosts.yml"), "github.com: {oauth_token: cached}")
+      forwarded = granted.merge("GH_CONFIG_DIR" => cache, "GH_TOKEN" => "ambient", "GITHUB_TOKEN" => "ambient",
+        "GH_ENTERPRISE_TOKEN" => "ambient", "GITHUB_ENTERPRISE_TOKEN" => "ambient")
+      %w[prepare grader].each do |kind|
+        expect(workload_env(run, forwarded, kind:).values).not_to include("ambient", cache, granted.fetch("SYRUS_GITHUB_BROKER_TOKEN"))
+      end
+      isolated = workload_env(ordinary, forwarded)
+      expect(isolated.values).not_to include("ambient", cache, granted.fetch("SYRUS_GITHUB_BROKER_TOKEN"))
+      expect(File.exist?(File.join(isolated.fetch("GH_CONFIG_DIR"), "hosts.yml"))).to be(false)
+      expect(Open3.capture3(isolated, wrapper, "api", "/repos/acme/widgets").last.exitstatus).to eq(77)
+
+      described_class.cleanup(ordinary)
+      expect(File.executable?(wrapper)).to be(true)
+      described_class.cleanup(run)
+      expect(File.exist?(wrapper)).to be(false)
+      expect(workload_env(ordinary, forwarded)).not_to have_key("SYRUS_GITHUB_BROKER_TOKEN")
+    end
+  end
+
   it "keeps the real credential out of provider subprocess environments" do
     Dir.mktmpdir do |dir|
       proxy = described_class::CredentialProxy.new(dir:, token: "ghs_top_secret", repository: repository.slug, destructive: false).start

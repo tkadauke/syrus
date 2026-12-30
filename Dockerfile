@@ -487,8 +487,8 @@ ARG MULL_APT_GPG_FINGERPRINT=6975C1E8A078A727081F4B7541DB35380DE6BD6F
 # C++ / CMake / Qt 6 / Xvfb are included so repos like tkadauke/raytracer
 # can run `cmake --preset release && ctest` inside `.syrus.yml` graders
 # without sudo apt-get in `prepare:` (the worker runs as uid 1000 with
-# no sudo capability). Keep GitHub mutation tools like `gh` out of the
-# worker image; PR operations should go through Syrus service code.
+# no sudo capability). The GitHub CLI ships without a login. Confirmed
+# repair agents authenticate through the run-scoped broker.
 #
 # Mull is included here rather than split to a separate worker capability
 # image because the recurring mutation-testing task is still scheduled on the
@@ -506,11 +506,12 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       default-libmysqlclient-dev libpq-dev libsqlite3-dev \
       libbenchmark-dev libgtest-dev libxkbcommon-dev libxkbcommon-x11-dev \
       sqlite3 postgresql-client default-mysql-client \
-      wget unzip zstd openssh-client jq ripgrep fd-find less vim \
+      wget unzip zstd openssh-client gh jq ripgrep fd-find less vim \
       python3 python3-pip python3-venv \
       cmake ninja-build \
       qt6-base-dev qt6-declarative-dev libgl1-mesa-dev xvfb xauth \
       doxygen graphviz lcov gcovr \
+    && gh --version \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
 # Mull comes from the mull-project's own Cloudsmith repository, which is the

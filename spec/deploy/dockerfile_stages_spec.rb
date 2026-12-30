@@ -43,6 +43,12 @@ RSpec.describe Deploy::DockerfileStages do
     end
   end
 
+  it "installs and tests the GitHub CLI in standard worker dependencies" do
+    dockerfile = File.read(File.expand_path("../../Dockerfile", __dir__))
+    worker = dockerfile.split(/^FROM .* AS worker-deps$/).fetch(1).split(/^FROM /).first
+    expect(worker).to match(/apt-get install[^&]*\bgh\b[^&]*&& gh --version/)
+  end
+
   it "reads the repository's own Dockerfile under a US-ASCII default encoding" do
     previous = Encoding.default_external
     begin

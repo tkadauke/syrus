@@ -14,9 +14,8 @@ class WorkerEnvironmentSmoke
   # check (gh, the MySQL client) is degraded and keeps taking the work that does
   # not need it.
   #
-  # `advisory` checks gate the rare work that needs them but are not worth an
-  # operator's attention when they fail: gh, which the Linux worker image
-  # leaves out on purpose and only break-glass GitHub access uses.
+  # A failed advisory check such as gh blocks authenticated work without
+  # raising a general worker health warning.
   module Checks
     DEFAULT_MIN_FREE_BYTES = 5 * 1024 * 1024 * 1024
     MIN_FREE_BYTES_ENV = "SYRUS_WORKER_SMOKE_MIN_FREE_BYTES".freeze
