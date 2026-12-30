@@ -57,16 +57,29 @@ export function Evidence({ value, path = "" }: { value: string; path?: string })
   )
 }
 
-export function Timeline({ reference }: { reference: string }) {
+// The detail page can temporarily hide the whole timeline while offline.
+// Keep the pending upload and its reply target together across that remount.
+export function useTimelineComposer() {
+  const [draft, setDraft] = useState<Draft>({ operation: "comment" })
+  const [comment, setComment] = useState("")
+  const attachment = useAttachment()
+  function reset(next: Draft) {
+    attachment.reset()
+    setComment("")
+    setDraft(next)
+  }
+  return { draft, comment, setComment, attachment, reset }
+}
+
+export function Timeline({ reference, composer }: { reference: string; composer: ReturnType<typeof useTimelineComposer> }) {
   const { t } = useT("incidents")
   const [params, setParams] = useSearchParams()
   const [posted, setPosted] = useState(0)
-  const [draft, setDraft] = useState<Draft>({ operation: "comment" })
+  const { draft, comment, setComment, attachment, reset } = composer
   const client = useQueryClient()
   const endpoint = "/api/v1/app/incidents/" + reference + "/timeline"
   const mediaEndpoint = "/api/v1/app/incidents/" + reference + "/media"
   const gallery = params.has("media")
-  const attachment = useAttachment()
   const thread = params.get("entry")
   const digest = params.has("digest")
   const query = new URLSearchParams()
@@ -92,8 +105,7 @@ export function Timeline({ reference }: { reference: string }) {
     refetchInterval: 15000
   })
   function navigate(next: Record<string, string>) {
-    attachment.reset()
-    setDraft({ operation: "comment" })
+    reset({ operation: "comment" })
     setParams(next, { preventScrollReset: true })
     document.getElementById("timeline")?.scrollIntoView?.()
   }
@@ -133,8 +145,7 @@ export function Timeline({ reference }: { reference: string }) {
   }
   function compose(next: Draft) {
     change.reset()
-    attachment.reset()
-    setDraft(next)
+    reset(next)
     document.getElementById("timeline")?.scrollIntoView?.()
   }
   const date = (value: string) => new Date(value).toLocaleString()
@@ -184,7 +195,11 @@ export function Timeline({ reference }: { reference: string }) {
               ) : (
                 <label className="block">
                   {t(gallery ? "caption" : "markdown")}
-                  <Textarea name="body" rows={3} required defaultValue={active?.body ?? ""} />
+                  {draft.operation === "comment" ? (
+                    <Textarea name="body" rows={3} required value={comment} onChange={(event) => setComment(event.target.value)} />
+                  ) : (
+                    <Textarea name="body" rows={3} required defaultValue={active?.body ?? ""} />
+                  )}
                 </label>
               )}
               {draft.operation === "comment" && attachment.picker}
