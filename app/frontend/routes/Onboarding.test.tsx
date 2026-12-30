@@ -313,12 +313,14 @@ describe("OnboardingRoute — revisiting completed steps", () => {
   })
 
   it("polls an active execution probe until its terminal result arrives", async () => {
+    let probeStatus = "running"
     vi.mocked(window.fetch).mockImplementation((input) => {
       const probeRead = String(input).endsWith("/readiness_probe")
-      const active = !probeRead
+      const status = probeRead ? probeStatus : "queued"
+      const active = status !== "succeeded"
       const executionProbe = {
         id: 9,
-        status: active ? "queued" : "succeeded",
+        status,
         revision: active ? null : "abc123",
         warning_override: false,
         started_at: null,
@@ -350,6 +352,8 @@ describe("OnboardingRoute — revisiting completed steps", () => {
 
     renderOnboarding(bootstrap({ setup_status: { ...bootstrap().setup_status!, onboarding_repository_id: 7 } }))
     fireEvent.click(await screen.findByRole("button", { name: "Ready" }))
+    expect(await screen.findByText("running")).toBeInTheDocument()
+    probeStatus = "succeeded"
     expect(await screen.findByText(/Prepare and bounded grader probe succeeded/)).toBeInTheDocument()
     expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/repositories/7/readiness_probe", expect.anything())
   })
