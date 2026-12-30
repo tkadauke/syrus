@@ -86,9 +86,6 @@ RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
 
   it "classifies every ordinary insight chat tool in the coworker catalog" do
     enable!(true)
-    allow(McpToolContext).to receive(:from_chat_session).with(chat_session).and_return(
-      instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT)
-    )
 
     names = AgentInsights::ChatToolSet::TOOL_CLASSES.map(&:tool_name)
     descriptors = Mcp::CoworkerToolCatalog.all(chat_session: chat_session)
