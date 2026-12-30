@@ -70,7 +70,13 @@
     "rollback_plan": "Rollback plan",
     "success_criteria": "Success criteria",
     "outcome": "Outcome",
-    "new_readers": "New readers"
+    "new_readers": "New readers",
+    "summary": "Verified findings and current work",
+    "hypotheses": "Hypotheses",
+    "next_action": "Next action",
+    "next_update": "Next update",
+    "intervention": "Intervention",
+    "previous_level": "Previous level"
   },
   "expand_audience": "Share incident history with another repository",
   "preview": "Preview filing",
@@ -119,5 +125,22 @@
   "exposure": "New readers can see earlier comments, reviews and uploads. A human responder with write access to the new repository must confirm in Decisions.",
   "request": "Request confirmation",
   "teamError": "Change unavailable. Check your access, hand over the lead before leaving and keep at least one human responder.",
-  "teamChanged": "Incident participation updated."
+  "teamChanged": "Incident participation updated.",
+  "update": "Update response",
+  "recorded": "Recorded",
+  "activate": "Start planned event",
+  "complete": "Complete planned event",
+  "completed": "Completed",
+  "mitigate": "Mark mitigated",
+  "reactivate": "Return to Active",
+  "mitigated": "Mitigated",
+  "peak": "Peak {{level}}",
+  "intervals": "Impact intervals",
+  "ongoing": "Ongoing",
+  "unknownTime": "Unknown time",
+  "intake": "Original report",
+  "saveResponse": "Save response",
+  "responseVersion": "Response revision {{version}}",
+  "responseTimes": "Use local time. Leave unknown start times blank.",
+  "responseFailed": "Check the times and your access. If the incident changed, cancel and start again."
 }

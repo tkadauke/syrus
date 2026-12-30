@@ -19,6 +19,8 @@ module Api
           incident = policy.find!(params[:id])
           repositories = policy.repositories_for(incident).order(:id).map { |repo| { id: repo.id, slug: repo.slug } }
           render json: { incident: summary(incident).merge(
+            response: ::Incidents::ResponseHistory.new(incident).payload.merge(
+              responding: ::Incidents::Responder.exists?(incident: incident, user_id: Syrus::Host::Current.interactive_user&.id)),
             intake: incident.intake, lead_user_id: incident.lead_user_id,
             impact: incident.impact, objective: incident.objective, repositories: repositories
           ) }

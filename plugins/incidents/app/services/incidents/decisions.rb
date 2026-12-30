@@ -11,7 +11,7 @@ module Incidents
     end
 
     # Trusted workflow callers supply a Run, never an acting user or an approval.
-    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil, preview_revision: nil)
+    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil, preview_revision: nil, response_revision: nil)
       raise Forbidden unless Incidents.enabled?
       raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? && s.bytesize <= 60_000 }
 
@@ -23,7 +23,9 @@ module Incidents
       DecisionRequest.transaction do
         incident = Incident.lock.find(incident_id) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
-        raise Invalid unless policy.proposable? && policy.requires_incident? == incident.present?
+        raise Invalid unless policy.requires_incident? == incident.present?
+        raise Invalid unless policy.proposable? || (policy.direct? && response_revision && agent)
+        raise Invalid if response_revision && !agent
         policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
         agent&.authorize!(policy)
@@ -38,6 +40,7 @@ module Incidents
         end
         raise Forbidden if run && !policy.workflow_scope?(run.job.repository_id)
 
+        snapshot = nil
         request = DecisionRequest.create_or_find_by!(idempotency_key: idempotency_key) do |row|
           row.assign_attributes(attrs)
           snapshot = policy.snapshot
@@ -48,12 +51,17 @@ module Incidents
           row.revision = revision(row, snapshot)
         end
         if request.previously_new_record?
+          raise Conflict if response_revision && policy.response_revision(snapshot) != response_revision
           policy.validate!
           if replaces
             DecisionEvent.create!(**actor, decision_request: replaces, outcome: "superseded", terminal: true)
           end
           DecisionEvent.create!(**actor, decision_request: request, outcome: "requested", terminal: false)
-          if incident && policy.eligible?(user)
+          if policy.direct?
+            record = policy.apply!(user)
+            DecisionEvent.create!(**actor, decision_request: request, outcome: "recorded", terminal: true, result_incident_id: record&.id)
+            supersede!(request, actor)
+          elsif incident && policy.eligible?(user)
             supersede!(request, actor, policy.replacements(DecisionRequest.where(action: action)))
           end
         elsif request.slice(*attrs.keys) != attrs.stringify_keys || request.requester.slice(*actor.keys) != actor.stringify_keys
@@ -76,6 +84,10 @@ module Incidents
       end
     end
     private_class_method :supersede!
+
+    def self.invalidate_resolution!(request, actor)
+      supersede!(request, actor, DecisionRequest.where(action: "resolve"))
+    end
 
     def self.revision(request, snapshot)
       Digest::SHA256.hexdigest(JSON.generate([

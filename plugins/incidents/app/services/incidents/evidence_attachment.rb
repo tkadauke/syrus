@@ -20,7 +20,7 @@ module Incidents
     end
 
     def preview
-      raise Decisions::Conflict if @original&.decision || @incident.planned? || @incident.decision_state != "active"
+      raise Decisions::Conflict if @original&.decision || @incident.planned? || !%w[active mitigated].include?(@incident.decision_state)
 
       snapshot = @policy.snapshot
       { revision: Decisions.revision(@draft, [ @original&.id, @original&.revision, snapshot ]),
@@ -53,6 +53,7 @@ module Incidents
         actor = { actor_kind: "human", user_id: @user.id }
         DecisionEvent.create!(**actor, decision_request: @original, terminal: true, outcome: "superseded") if @original
         DecisionEvent.create!(**actor, decision_request: @draft, terminal: false, outcome: "requested")
+        Decisions.invalidate_resolution!(@draft, actor)
         DecisionEvent.create!(**actor, decision_request: @draft, terminal: true, outcome: "attached", result_incident_id: @incident.id)
       end
     end

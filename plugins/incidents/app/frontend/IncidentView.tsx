@@ -1,3 +1,4 @@
+import { ResponsePanel, type LiveResponse } from "./ResponsePanel"
 import { Participants } from "./Participants"
 import { useState } from "react"
 import { Filing } from "./Filing"
@@ -18,6 +19,7 @@ type Summary = {
 }
 
 type Detail = Summary & {
+  response?: LiveResponse
   intake?: Record<string, string>
   lead_user_id?: number
   planned: boolean
@@ -136,15 +138,6 @@ export function IncidentDetail({ reference }: { reference: string }) {
         <h2 className="font-semibold">{record.planned ? t("objective") : t("impact")}</h2>
         <p className="mt-2 whitespace-pre-wrap">{record.planned ? record.objective : record.impact}</p>
       </Card>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        {Object.entries(record.intake ?? {}).map(([key, value]) => (
-          <div key={key} className="min-w-0">
-            <dt className="text-sm text-text-secondary">{t("fields." + key)}</dt>
-            <dd className="whitespace-pre-wrap">{key === "template" ? t(value) : value}</dd>
-          </div>
-        ))}
-      </dl>
-      {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       <h2 className="font-semibold">{t("repositories")}</h2>
       <ul>
         {record.repositories.map((repo) => (
@@ -155,8 +148,21 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
-      <Participants key={record.display_id} reference={record.display_id} repositories={record.repositories} />
+      {record.response && <ResponsePanel key={record.display_id} record={record} live={record.response} />}
+      <details>
+        <summary className="cursor-pointer font-semibold">{t("intake")}</summary>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {Object.entries(record.intake ?? {}).map(([key, value]) => (
+            <div key={key} className="min-w-0">
+              <dt className="text-sm text-text-secondary">{t("fields." + key)}</dt>
+              <dd className="whitespace-pre-wrap">{key === "template" ? t(value) : value}</dd>
+            </div>
+          ))}
+        </dl>
+        {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
+      </details>
       <Decisions reference={record.display_id} />
+      <Participants key={record.display_id} reference={record.display_id} repositories={record.repositories} />
     </article>
   )
 }

@@ -56,6 +56,23 @@ module Incidents
       { request_id: row.id, status: row.decision&.outcome || "pending" }
     end
 
+    UPDATES = %w[update mitigate reactivate activate].freeze
+    REQUESTS = %w[resolve reopen complete].freeze
+
+    def response!(operation:, proposal:, rationale:, evidence:, idempotency_key:, revision:)
+      raise Decisions::Invalid unless (UPDATES + REQUESTS).include?(operation) &&
+        revision.is_a?(String) && revision.present? && idempotency_key.is_a?(String) && idempotency_key.present?
+
+      row = Decisions.propose!(action: operation, incident_id: @incident.id, proposal: proposal,
+        response_revision: revision, rationale: rationale, evidence: evidence, agent: self,
+        idempotency_key: Digest::SHA256.hexdigest([ @actor, idempotency_key ].to_json))
+      { request_id: row.id, status: row.decision&.outcome || "pending" }
+    end
+
+    def response_status
+      ResponseHistory.new(@incident).payload.merge(impact: @incident.impact, level: @incident.level, responding: responding?)
+    end
+
     attr_reader :actor, :user
 
     # Decisions calls this with the incident locked, including on retries.
@@ -63,8 +80,9 @@ module Incidents
       raise Decisions::Forbidden unless policy.incident == @incident
 
       policy.lock_access!(@user)
-      authorize_agent_write!
-      raise Decisions::Forbidden unless writable.exists?(id: policy.target_id) && responding?
+      authorize_agent_write! if @agent
+      raise Decisions::Forbidden unless responding? && @scope.scope.exists?(id: @incident.id)
+      raise Decisions::Forbidden if policy.is_a?(DecisionPolicy::Expansion) && !writable.exists?(id: policy.target_id)
     end
 
     def roster

@@ -224,3 +224,31 @@ it("withholds approval when the server omits the source incident", async () => {
   expect(await screen.findByText("Incidents unavailable.")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
 })
+
+it("approves the shared resolution in chat using the viewer's current decision revision", async () => {
+  const { default: card } = await import("./request_incident_decision")
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () =>
+    jsonResponse({
+      decision: {
+        id: 34,
+        action: "resolve",
+        revision: "current",
+        source: { display_id: "INC-7", title: "Checkout", web_path: "/incidents/INC-7" },
+        proposal: { verification: "Probes passed" },
+        requester: { actor_kind: "agent", user_id: 3, created_at: "2026-01-01T12:00:00Z" },
+        rationale: "Recovered",
+        evidence: "Trace",
+        can_decide: true,
+        decision: null
+      }
+    })
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>{card.renderExpanded({ toolName: card.toolName, resultBody: "", resultError: false, parsedResult: { request_id: 34 } })}</MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Probes passed")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }))
+  await waitFor(() => expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/34/decide"))?.[1]?.body).toContain('"revision":"current"'))
+})

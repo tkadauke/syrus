@@ -14,6 +14,14 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def respond
+          team = ::Incidents::Participation.new(params[:id])
+          args = params.permit(:operation, :rationale, :evidence, :revision, :idempotency_key, proposal: {}).to_h
+          render json: team.response!(**args.symbolize_keys.with_defaults(proposal: {}))
+        rescue ArgumentError
+          raise ::Incidents::Decisions::Invalid
+        end
+
         def participants
           team = ::Incidents::Participation.new(params[:id])
           render json: team.roster.merge(team.options)
@@ -47,7 +55,7 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience], id: params[:id])
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience resolve reopen complete update mitigate reactivate activate], id: params[:id])
           raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
 
           decision = serialize(row.filed_revision(@human))
