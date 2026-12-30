@@ -106,6 +106,8 @@ module Api
             raise ActiveRecord::RecordNotFound if requests.length != ids.length
             items = PendingActionItem.where(chat_pending_action_id: ids).order(:id).lock.to_a
             if params.key?(:snapshot)
+              ActiveRecord::Associations::Preloader.new(records: requests, associations: [ :origin, :subject, :user ]).call
+              ActiveRecord::Associations::Preloader.new(records: items, associations: :prerequisites).call
               by_request = items.group_by(&:chat_pending_action_id)
               requests.each { |request| request.association(:authorization_items).target = by_request.fetch(request.id, []) }
             end

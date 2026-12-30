@@ -17,9 +17,13 @@ module Permissions
       @arguments = arguments.to_h
       @purpose = purpose
       @action = action
-      @payload = payload
+      @payload = force_request ? payload.merge("requires_individual_review" => true) : payload
       @force_request = force_request
       @request_on_ask = request_on_ask
+    end
+
+    def self.individual_review?(request)
+      request.payload["requires_individual_review"] || request.payload["autonomy_refusal_reason"].present?
     end
 
     def call
@@ -67,7 +71,7 @@ module Permissions
     def create_request(decision)
       key = deduplication_key(decision, fingerprint)
       existing = ChatPendingAction.find_equivalent(key)
-      return existing if existing
+      return preserve_review_requirement(existing) if existing
 
       ChatPendingAction.transaction do
         request = ChatPendingAction.create_or_find_authorization_request!(
@@ -76,8 +80,19 @@ module Permissions
           requested_by: "agent", deduplication_key: key, purpose:, payload:
         )
         request.authorization_items.create!(item_attributes(decision)) if request.authorization_items.empty?
-        request
+        preserve_review_requirement(request)
       end
+    end
+
+    # An exact duplicate can acquire a stricter confirmation requirement.
+    # Keep the original invocation and checkpoint, including after a create race.
+    def preserve_review_requirement(request)
+      if force_request && !self.class.individual_review?(request)
+        request.with_lock do
+          request.update!(payload: request.payload.merge("requires_individual_review" => true)) if request.pending?
+        end
+      end
+      request
     end
 
     def item_attributes(decision)

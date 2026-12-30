@@ -10,7 +10,7 @@ models:
       real conformance spec races those callers through separate database
       connections and the request row lock. Denials, non-actionable or
       non-operation items, uncovered/revoked rules, invalid requests,
-      transaction and queue failures, prerequisite graphs, and permission-only
+      forced individual reviews, transaction and queue failures, prerequisite graphs, and permission-only
       requests are outside the model. Those Ruby branches fail closed and do
       not execute the request. The model treats dispatch as the start of the
       existing PendingActionOnce protocol, whose separate proof and
@@ -26,11 +26,15 @@ models:
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: reconcile
-    sha: cf41fcd3a81cdbd7
+    sha: 81f3a0ea27686806
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: covered_items
-    sha: a8177bae6197c194
+    sha: de68d940a7ab90c2
+  - path: app/services/permissions/authorization_request.rb
+    owner: AuthorizationRequest
+    method: self.individual_review?
+    sha: f789a9600aa9b7e0
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: ready_for_authorized_invocation?
