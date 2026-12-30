@@ -198,7 +198,11 @@ function LaneSlug({ href, id, kind, slug }: { href: string; id: number; kind: "j
       href={path}
       slug={slug}
       tone="default"
-      wrapLink={(link) => <SlugHoverCard href={path} id={id} kind={kind}>{link}</SlugHoverCard>}
+      wrapLink={(link) => (
+        <SlugHoverCard href={path} id={id} kind={kind}>
+          {link}
+        </SlugHoverCard>
+      )}
     />
   )
 }
@@ -318,13 +322,19 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
       <button
         aria-describedby={tooltipId}
         aria-label={t("landing_lanes.status_details")}
-        className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
+        className={classes(
+          "inline-flex h-4 w-4 items-center justify-center rounded-full border border-current",
+          "text-[10px] font-semibold text-muted hover:text-default focus:text-default"
+        )}
         type="button"
       >
         ?
       </button>
       <Surface
-        className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
+        className={classes(
+          "invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3",
+          "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible"
+        )}
         id={tooltipId}
         role="tooltip"
       >
@@ -396,7 +406,12 @@ function EnabledLandingLanesStrip({ prefix = "", status = null, fallback = null 
                           progress={lane.progress ?? 0}
                         />
                       </div>
-                      <span className={classes("col-start-2 row-start-2 flex flex-wrap justify-end gap-x-3 text-muted", "@[52rem]:col-auto @[52rem]:row-auto @[52rem]:justify-start")}>
+                      <span
+                        className={classes(
+                          "col-start-2 row-start-2 flex flex-wrap justify-end gap-x-3 text-muted",
+                          "@[52rem]:col-auto @[52rem]:row-auto @[52rem]:justify-start"
+                        )}
+                      >
                         {lane.started_at ? <LaneElapsed startedAt={lane.started_at} /> : null}
                         <span>{t("landing_lanes.best_case", { minutes: bestCaseMinutes(lane.best_case_remaining_seconds) })}</span>
                       </span>
