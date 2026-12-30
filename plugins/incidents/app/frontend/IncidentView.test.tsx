@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { stubScrollIntoView } from "@app/test/app/domGlobals"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
 import Incidents from "./routes/Incidents"
@@ -476,6 +477,25 @@ it("shows one responsive media card per upload, links to its source and accepts 
   fireEvent.drop(caption, { dataTransfer: { files: [new File(["clip"], "recording.mp4")] } })
   fireEvent.click(screen.getByRole("button", { name: "Attach file" }))
   await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.body instanceof FormData && init.body.get("body") === "Recording")).toBe(true))
+})
+
+it("scrolls to the source comment when its thread loads and stays put on refresh", async () => {
+  const scroll = stubScrollIntoView()
+  const client = new QueryClient()
+  const source = { entry_id: 9, operation: "comment", body: "Observed spike", user_id: 1, occurred_at: "2026-01-01T12:00:00Z" }
+  const reply = { ...source, entry_id: 10, parent_id: 9, body: "Investigating" }
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ readers: 2, items: [source, reply] }))
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/incidents/INC-7?entry=9#timeline"]}>
+        <TestTimeline />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const row = (await screen.findByText("Observed spike")).closest("li")
+  expect(scroll.mock.contexts).toEqual([row])
+  await client.invalidateQueries({ queryKey: ["incidents"] })
+  expect(scroll).toHaveBeenCalledTimes(1)
 })
 
 it("retries the same reply upload after a lost response and failed incident refreshes", async () => {

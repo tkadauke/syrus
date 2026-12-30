@@ -57,6 +57,12 @@ export function Evidence({ value, path = "" }: { value: string; path?: string })
   )
 }
 
+// The browser can resolve the fragment before the thread arrives. A stable
+// ref scrolls when the source mounts without moving readers on each poll.
+function scrollToSource(row: HTMLLIElement | null) {
+  row?.scrollIntoView({ block: "start" })
+}
+
 // The detail page can temporarily hide the whole timeline while offline.
 // Keep the pending upload and its reply target together across that remount.
 export function useTimelineComposer() {
@@ -242,8 +248,9 @@ export function Timeline({ reference, composer }: { reference: string; composer:
           )
           return (
             <li
+              ref={!gallery && entry_id && String(entry_id) === thread ? scrollToSource : undefined}
               key={item.media ? "file-" + item.media.id : index}
-              className={`${gallery ? "rounded-lg border border-border px-3" : ""} min-w-0 space-y-2 py-3 [overflow-wrap:anywhere] ${item.parent_id ? "ml-4 border-l border-border pl-3" : ""}`}
+              className={`${gallery ? "rounded-lg border border-border px-3" : ""} min-w-0 scroll-mt-16 space-y-2 py-3 [overflow-wrap:anywhere] ${item.parent_id ? "ml-4 border-l border-border pl-3" : ""}`}
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <strong>{actor}</strong>
