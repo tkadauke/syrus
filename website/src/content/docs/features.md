@@ -1319,6 +1319,8 @@ Because the
 agent only replies to a group chat message that resolves an exact structured
 mention of `@syrus` or an agent on the chat roster, the composer shows a
 lightweight reminder whenever more than one human is currently in the chat.
+When a turn ends, queued messages appear in order. Messages without an agent
+mention don’t delay the next queued request to an agent.
 Mentions of people are highlighted and send
 the mentioned participant an in-app notification, but do not start an agent
 turn. Saved mentions follow the person's current handle after a rename. Platform-origin

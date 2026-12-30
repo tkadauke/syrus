@@ -26,12 +26,16 @@ models:
       Queued-message delivery models unique message ids, FIFO insertion, the
       controller's post-insert promotion call, the promoter's row-locked idle
       decision and head selection, and the turn-finish hook's post-release
-      promotion call. It covers arbitrary finite sequences of completed
-      enqueue and finish operations, including either ordering at their idle
-      boundary. Each public operation's final promoter call is assumed to run;
+      promotion call. Inserts, releases and locked promotions interleave
+      arbitrarily. FIFO order holds after every step and the idle property
+      holds after every promotion. Each public operation's final promoter call is assumed to run;
       process death, database errors, retry exhaustion, messages intentionally
       held by readiness gates, system-notice batching, loop-message discard,
-      and non-turn-triggering group messages are outside this delivery domain.
+      and stops are outside this delivery domain. For ready user rows the
+      locked drain includes any number of non-triggering messages before
+      the first triggering row. Each live trigger decision is an arbitrary
+      input per unique id, abstracting mention resolution and membership.
+      Receipt linkage, provider pinning and broadcasts do not select rows.
       Message ids are unique; idempotent replay is modeled as a no-op. The
       interleaving spec forces the real controller enqueue to retain a stale
       busy snapshot until the real turn-finish hook has released the chat and
@@ -100,4 +104,20 @@ models:
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
     method: deliver_one_if_idle!
-    sha: d104fe4eb8c045e5
+    sha: cfa6d6c3e8f27fbb
+  - path: app/services/chat_queued_message_promoter.rb
+    owner: ChatQueuedMessagePromoter
+    method: promote!
+    sha: 548e2c91d28e78c5
+  - path: app/services/chat_queued_message_promoter.rb
+    owner: ChatQueuedMessagePromoter
+    method: next_promotable_messages
+    sha: ce0bd2c2e09c18d5
+  - path: app/services/chat_queued_message_promoter.rb
+    owner: ChatQueuedMessagePromoter
+    method: queued_messages_to_promote
+    sha: 4fcc3e17c2d848c6
+  - path: app/services/chat_queued_message_promoter.rb
+    owner: ChatQueuedMessagePromoter
+    method: turn_triggered?
+    sha: 0466b5a77d045d29
