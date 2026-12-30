@@ -70,8 +70,8 @@ RSpec.describe Ios::Simulator::CompanionManager do
 
   it "serializes concurrent starts for the same device" do
     checking = Queue.new
-    second_started = Queue.new
-    addresses = Queue.new
+    contender = Queue.new
+    events = Queue.new
     concurrent = described_class.new(
       spawner: ->(argv) { spawned << argv; 101 },
       killer: ->(_pid) { },
@@ -79,7 +79,11 @@ RSpec.describe Ios::Simulator::CompanionManager do
       health_check: lambda { |_host, _port|
         unless checking.closed?
           checking.close
-          second_started.pop
+          # Hold the first probe until the other caller blocks or completes.
+          # Without serialization it can return the still-unverified address.
+          waiting = contender.pop
+          Thread.pass until waiting.stop?
+          events << :first_probe_passed
         end
         true
       },
@@ -87,16 +91,17 @@ RSpec.describe Ios::Simulator::CompanionManager do
     )
 
     callers = [
-      ->(_) { addresses << concurrent.ensure_running("U1") },
+      ->(_) { events << concurrent.ensure_running("U1") },
       lambda do |_|
         checking.pop
-        second_started << true
-        addresses << concurrent.ensure_running("U1")
+        contender << Thread.current
+        events << concurrent.ensure_running("U1")
       end
     ]
     run_concurrent_writers(callers, timeout: 60, checkout_connections: false)
 
-    expect(callers.map { addresses.pop(true) }).to all(eq("localhost:9001"))
+    expect(events.pop(true)).to eq(:first_probe_passed), "a caller returned before the first health probe passed"
+    expect(callers.map { events.pop(true) }).to all(eq("localhost:9001"))
     expect(spawned.sole).to include("--udid", "U1")
   end
 
