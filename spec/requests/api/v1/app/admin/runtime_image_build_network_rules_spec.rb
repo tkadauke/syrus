@@ -24,8 +24,9 @@ RSpec.describe "App API: admin runtime-image build-network rules", type: :reques
     delete "#{path}/#{created.fetch('id')}"
     expect(response).to have_http_status(:no_content)
 
-    audits = AdminAction.where(user: admin).order(:id).last(3)
-    expect(audits.map(&:action)).to eq(%w[create_runtime_image_build_network_rule update_runtime_image_build_network_rule delete_runtime_image_build_network_rule])
+    actions = %w[create update delete].map { |verb| "#{verb}_runtime_image_build_network_rule" }
+    audits = AdminAction.where(user: admin, action: actions).order(:id)
+    expect(audits.map(&:action)).to eq(actions)
     expect(audits[0].params).to include("rule_id" => created.fetch("id"), "before" => nil)
     expect(audits[0].params.dig("after", "host")).to eq("mirror.internal")
     expect(audits[1].params.dig("before", "enabled")).to be(true)

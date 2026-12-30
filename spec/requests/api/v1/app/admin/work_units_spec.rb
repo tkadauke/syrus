@@ -131,17 +131,9 @@ RSpec.describe "API: /api/v1/app/admin/work_units", type: :request do
   end
 
   it "sorts and pages over narrow rows, loading full intents only for the page" do
-    sign_in_as(admin)
     fixtures = Array.new(3) { |i| work_unit_fixture(user: user, repository: repo, issue_number: 20 + i, kind: "initial") }
     fixtures.each_with_index { |fixture, i| fixture.fetch(:intent).update_columns(requested_at: (10 - i).minutes.ago) }
-    sorted_selects = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-      sql = payload[:sql].to_s
-      sorted_selects << sql if sql.include?("FROM \"work_intents\"") && sql.include?("ORDER BY")
-    end
-
-    get "/api/v1/app/admin/work_units", params: { per_page: 2, page: 1 }
-    ActiveSupport::Notifications.unsubscribe(subscriber)
+    sorted_selects = sorted_intent_queries(per_page: 2, page: 1)
 
     expect(response).to have_http_status(:ok)
     expected = fixtures.map { |fixture| fixture.fetch(:intent).id }.reverse.first(2)
@@ -149,7 +141,7 @@ RSpec.describe "API: /api/v1/app/admin/work_units", type: :request do
     # The ORDER BY query must not drag the JSON payload columns through the
     # sort; MySQL ran out of sort memory doing that on deep pages.
     expect(sorted_selects).not_to be_empty
-    expect(sorted_selects).to all(satisfy { |sql| !sql.include?("work_intents\".*") && !sql.include?("payload_artifacts") })
+    expect(sorted_selects).to all(satisfy { |sql| !sql.include?("work_intents.*") && !sql.include?("payload_artifacts") })
   end
 
   it "filters by job membership" do
@@ -165,27 +157,37 @@ RSpec.describe "API: /api/v1/app/admin/work_units", type: :request do
   end
 
   it "does not force distinct sorting for the unfiltered listing" do
-    sql = Admin::WorkUnitsPayload.new(params: {}).send(:relation).to_sql
+    queries = sorted_intent_queries
 
-    expect(sql).not_to match(/\bDISTINCT\b/i)
-    expect(sql).to include("ORDER BY work_intents.requested_at desc, work_intents.id desc")
+    expect(queries).to all(satisfy { |sql| !sql.match?(/\bDISTINCT\b/i) })
+    expect(queries).to include(a_string_matching(/ORDER BY work_intents.requested_at desc, work_intents.id desc/i))
   end
 
   it "paginates with a narrow projection before hydrating intent payloads" do
-    sql = Admin::WorkUnitsPayload.new(params: { page: 30, per_page: 100 }).send(:page_relation).to_sql
+    queries = sorted_intent_queries(page: 30, per_page: 100)
 
-    expect(sql).to include("SELECT work_intents.id, work_intents.requested_at")
-    expect(sql).not_to include("work_intents.*")
-    expect(sql).to include("LIMIT 100 OFFSET 2900")
+    expect(queries).to all(satisfy { |sql| !sql.match?(/\*|payload_artifacts/i) })
+    expect(queries).to include(a_string_matching(/SELECT work_intents.id, work_intents.requested_at/i))
+    expect(queries).to include(a_string_matching(/LIMIT 100 OFFSET 2900/i))
+    expect(parse_body.fetch("pagination")).to include("page" => 30, "per_page" => 100)
   end
 
   it "keeps distinct when joined filters can duplicate intents" do
     q = Filters::QueryParam.encode("and" => [ { "field" => "unit_state", "op" => "is", "value" => "running" } ])
 
-    sql = Admin::WorkUnitsPayload.new(params: { q: q }).send(:relation).to_sql
+    expect(sorted_intent_queries(q: q)).to include(a_string_matching(/SELECT DISTINCT .*JOIN work_units/i))
+  end
 
-    expect(sql).to match(/\bDISTINCT\b/i)
-    expect(sql).to include("work_units")
+  def sorted_intent_queries(params = {})
+    sign_in_as(admin)
+    # Include limit and offset values even on adapters that normally bind them.
+    metrics = ActiveRecord::Base.connection_pool.with_connection do |connection|
+      connection.unprepared_statement do
+        capture_performance_budget { get "/api/v1/app/admin/work_units", params: params }
+      end
+    end
+    expect(response).to have_http_status(:ok)
+    metrics.fetch(:queries).map { |sql| sql.delete('"`') }.grep(/FROM work_intents\b.*ORDER BY/i)
   end
 
   it "loads joined unit filters without duplicate counts" do
@@ -215,11 +217,11 @@ RSpec.describe "API: /api/v1/app/admin/work_units", type: :request do
   end
 
   def work_unit_fixture(user:, repository:, issue_number:, kind:)
-    job = Factories.job_record(user: user, repository: repository, issue_number: issue_number, issue_title: "Do #{kind}")
-    workflow = Workflow.create!(job: job, user: user, trigger_kind: kind, state: "running", agent_provider: "claude")
-    intent = WorkIntent.create!(kind: kind, state: "requested", repository: repository, scope_type: "job", scope_id: job.id, actor: user)
-    unit = WorkUnit.create!(work_intent: intent, workflow: workflow, kind: kind, state: "running", repository: repository, scope_type: "job", scope_id: job.id, started_at: Time.current)
-    WorkUnitMember.create!(work_unit: unit, job: job, role: "primary")
+    job = Factories.job_with_run(user:, repository:, issue_number:, issue_title: "Do #{kind}",
+      workflow_attrs: { trigger_kind: kind, state: "running", agent_provider: "claude", started_at: Time.current })
+    workflow = job.workflows.sole
+    unit = attach_work_unit(workflow, kind:)
+    intent = unit.work_intent
     { job: job, workflow: workflow, intent: intent, unit: unit }
   end
 end

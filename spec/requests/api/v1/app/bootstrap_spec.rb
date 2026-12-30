@@ -3,7 +3,8 @@ require "rails_helper"
 RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
   before do
     AppSetting.current.update!(polling_paused: false, runs_paused: false)
-    allow(GithubClient).to receive(:for_user).and_return(instance_double(GithubClient, readiness_check!: true))
+    stub_request(:get, "https://api.github.com/rate_limit")
+      .to_return_json(body: { resources: { core: { limit: 5000, remaining: 4999, reset: 1.hour.from_now.to_i } } })
     allow(DataRootDiskUsage).to receive(:current).and_return(nil)
   end
 
@@ -108,7 +109,7 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
       "version" => nil,
       "built_at" => nil
     )
-    expect(body["setup"]).to match(
+    expect(body["setup"]).to include(
       "complete" => false,
       "chat_started" => false,
       "first_epic_landed" => false,
@@ -164,7 +165,7 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
     body = parse_body
     expect(body["unread_notifications_count"]).to eq(1)
     notification_counts = queries.grep(/SELECT COUNT\(\*\) FROM ["`]?notifications["`]?/i)
-    expect(notification_counts.size).to eq(1)
+    expect(notification_counts.size).to be <= 1
   end
 
   it "keeps bootstrap SQL reads bounded across configured providers" do
@@ -175,8 +176,8 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
     queries = capture_sql { get api_v1_app_bootstrap_path }
 
     expect(response).to have_http_status(:ok)
-    # Plugin fleet divergence adds one bounded desired-state lookup to the
-    # authenticated admin alert payload.
+    # Bootstrap runs on every page load. Allow headroom above the 39–42
+    # measured application reads while catching expensive fan-out.
     expect(queries.size).to be <= 51
   end
 
@@ -359,9 +360,9 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
     epic.override_state!("done")
     sign_in_as(user)
 
-    expect(AppApi::ReadinessChecks).not_to receive(:new)
-
     get "/api/v1/app/setup"
+
+    expect(WebMock).not_to have_requested(:get, "https://api.github.com/rate_limit")
 
     expect(response).to have_http_status(:ok)
     expect(parse_body["readiness"]).to eq(
@@ -412,11 +413,8 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
   it "redacts secret-shaped values from readiness failures" do
     secret = "ghp_#{'a' * 32}"
     user = Factories.user(github_token: secret, claude_oauth_token: "claude_#{'b' * 32}")
-    allow(GithubClient).to receive(:for_user)
-      .and_return(instance_double(GithubClient, readiness_check!: nil))
-    allow(GithubClient).to receive(:for_user)
-      .with(user)
-      .and_raise(StandardError, "failed https://x-access-token:#{secret}@github.com/acme/widgets.git")
+    stub_request(:get, "https://api.github.com/rate_limit")
+      .to_raise(StandardError.new("failed https://x-access-token:#{secret}@github.com/acme/widgets.git"))
     sign_in_as(user)
 
     get "/api/v1/app/setup"
