@@ -11,7 +11,9 @@ module MigrationWorkspace
     end
 
     def initialize(env:, command:, mounts:, **)
-      @env, @command, @directory = env, command, mounts.workdir
+      # Keep unrelated database URLs from the host out of the fixture app.
+      @env = ENV.keys.grep(/_DATABASE_URL\z/).index_with(nil).merge(env)
+      @command, @directory = command, mounts.workdir
     end
 
     def capture
@@ -48,13 +50,14 @@ module MigrationWorkspace
     root.join("bin/rails").write(<<~RUBY)
       #!#{RbConfig.ruby}
       require "json"
+      urls = ENV.select { |key, _| key.end_with?("_DATABASE_URL") }
       case ARGV.first
       when "db:create"
         File.write("created", JSON.generate({
           tasks: ARGV, schema: File.basename(ENV.fetch("SCHEMA")), format: ENV.fetch("SCHEMA_FORMAT"),
           migrations: JSON.parse(ENV.fetch("SYRUS_ARTIFACT_MIGRATIONS")),
           databases: JSON.parse(ENV.fetch("SYRUS_ARTIFACT_DATABASES")),
-          urls: ENV.slice("PRIMARY_DATABASE_URL", "CACHE_DATABASE_URL", "ANALYTICS_DATABASE_URL")
+          urls: urls
         }))
         File.write("pending-drop", "")
       when "db:drop"
@@ -64,6 +67,8 @@ module MigrationWorkspace
         abort unless ENV.fetch("DATABASE_URL").start_with?("sqlite3:")
         require "active_record"
         module Rails; def self.env = "development"; end
+        databases = urls.to_h { |key, url| [key.delete_suffix("_DATABASE_URL").downcase, { url: url }] }
+        ActiveRecord::Base.configurations = { Rails.env => databases }
         ActiveRecord::Migrator.migrations_paths = #{paths.inspect}
         ActiveRecord::Base.establish_connection(ENV.fetch("DATABASE_URL"))
         if ENV.fetch("SCHEMA_FORMAT") == "sql"

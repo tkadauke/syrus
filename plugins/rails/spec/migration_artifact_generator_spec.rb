@@ -141,7 +141,12 @@ RSpec.describe SyrusRails::MigrationArtifactGenerator do
           adapter: sqlite3
           database: storage/analytics.sqlite3
     YAML
-    expect(migrate).to include("status" => "success")
+    result = migrate(body: <<~RUBY)
+      configured = ActiveRecord::Base.configurations.configs_for(env_name: Rails.env)
+      abort "missing analytics sandbox" unless configured.any? { |config| config.name == "analytics" }
+      create_table :widgets
+    RUBY
+    expect(result).to include("status" => "success")
     urls = created.fetch("urls")
     expect(urls.fetch("PRIMARY_DATABASE_URL")).not_to eq(urls.fetch("ANALYTICS_DATABASE_URL"))
     expect(created.fetch("databases")).to match_array(urls.values.map { |url| URI.parse(url).path.delete_prefix("/") })
