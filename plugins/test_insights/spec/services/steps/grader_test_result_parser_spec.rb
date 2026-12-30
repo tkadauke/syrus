@@ -33,27 +33,35 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
   def handler_for(step)
     run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: step.iteration)
     h = Steps::Grader.new(run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-    allow(h).to receive(:workspace).and_return(fake_ws)
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive(:path).and_return(@ws_path)
+    allow(workspace).to receive(:setup) # The temporary checkout is already prepared.
+    allow(h).to receive(:workspace).and_return(workspace)
     [ h, run ]
   end
 
   def stub_parsed_run(total: 3, passed: 2, failed: 1, skipped: 0, errors: 0)
-    case_double = double(
+    test_case = JunitXmlParser::ParsedCase.new(
       name: "TestFoo", suite_name: "go_pkg", file_path: nil,
       status: "failed", duration_ms: 42,
       output: nil, failure_message: "assertion failed", failure_backtrace: nil
     )
-    double(
+    JunitXmlParser::ParsedRun.new(
       total_count: total, passed_count: passed, failed_count: failed,
       skipped_count: skipped, error_count: errors,
       duration_ms: 150,
-      cases: [ case_double ]
+      cases: [ test_case ]
     )
   end
 
   def parser_provider
-    Class.new { include TestInsights::Parser }
+    Class.new do
+      def self.can_parse?(**) = false
+      def self.call(**) = nil
+    end.tap do |provider|
+      allow(provider).to receive(:can_parse?).and_call_original
+      allow(provider).to receive(:call).and_call_original
+    end
   end
 
   def register_parser(name, provider)
@@ -79,7 +87,7 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
       step = make_step
       handler, run = handler_for(step)
 
-      expect { handler.call rescue nil }
+      expect { handler.call }
         .to change(TestInsights::TestRun, :count).by(1)
         .and change(TestInsights::TestCase, :count).by(1)
 
@@ -105,8 +113,9 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
       step = make_step
       handler, run = handler_for(step)
 
-      expect(JunitXmlParser).not_to receive(:parse)
-      expect { handler.call rescue nil }.not_to raise_error
+      handler.call
+      expect(TestInsights::TestRun.find_by!(run: run).test_cases.sole.name).to eq("TestFoo")
+      expect(run.job_logs.pluck(:chunk).join).not_to include("JunitXmlParser")
     end
 
     [
@@ -120,8 +129,8 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
         FileUtils.mkdir_p(output_path.dirname)
         output_path.binwrite(content.encode(Encoding::UTF_8))
 
-        expect(plugin).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(true)
-        expect(plugin).to receive(:call).with(hash_including(output_path: output_path)).and_return(parsed)
+        allow(plugin).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(true)
+        allow(plugin).to receive(:call).with(hash_including(output_path: output_path)).and_return(parsed)
         register_parser("text-parser", plugin)
 
         step = make_step(junit_output: "output/results.txt")
@@ -162,8 +171,6 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
         </testsuites>
       XML
 
-      expect(plugin).not_to receive(:can_parse?)
-      expect(plugin).not_to receive(:call)
       register_parser("text-parser", plugin)
 
       step = make_step(junit_output: "output/rspec-junit.xml")
@@ -173,6 +180,8 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
         .to change(TestInsights::TestRun, :count).by(1)
         .and change(TestInsights::TestCase, :count).by(3)
 
+      expect(plugin).not_to have_received(:can_parse?).with(hash_including(output_path: output_path))
+      expect(plugin).not_to have_received(:call).with(hash_including(output_path: output_path))
       test_run = TestInsights::TestRun.find_by!(run: run, grader_name: "go-tests")
       expect(test_run).to have_attributes(total_count: 3, passed_count: 2, failed_count: 1)
       expect(test_run.test_cases.failed.sole).to have_attributes(
@@ -195,16 +204,18 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
           <testcase classname="Suite" name="passes" time="0.1"/>
         </testsuite>
       XML
-      output_path.write(junit_xml)
+      # A leading comment bypasses XML sniffing so the plugin actually declines.
+      output_path.write("<!-- report -->\n#{junit_xml}")
 
       allow(plugin).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(false)
-      expect(plugin).not_to receive(:call)
       register_parser("test-parser", plugin)
 
       step = make_step
       handler, run = handler_for(step)
 
       expect { handler.call }.to change(TestInsights::TestRun, :count).by(1)
+      expect(plugin).not_to have_received(:call).with(hash_including(output_path: output_path))
+      expect(plugin).to have_received(:can_parse?).with(hash_including(output_path: output_path)).at_least(:once)
       expect(TestInsights::TestRun.find_by!(run: run, grader_name: "go-tests").total_count).to eq(1)
     end
   end
@@ -228,11 +239,11 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
       step = make_step
       handler, run = handler_for(step)
 
-      expect(JunitXmlParser).not_to receive(:parse)
       expect { handler.call }.not_to raise_error
       expect(TestInsights::TestRun.where(run: run, grader_name: "go-tests")).not_to exist
 
       log_text = run.reload.job_logs.order(:sequence).pluck(:chunk).join
+      expect(log_text).not_to include("JunitXmlParser")
       expect(log_text).to include("BadContractParser")
       expect(log_text).to include("NoMethodError")
     end
@@ -244,6 +255,7 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
 
       plugin_a = parser_provider
       plugin_b = parser_provider
+      plugin_c = parser_provider
 
       output_path = @ws_path.join("output/results.json")
       FileUtils.mkdir_p(output_path.dirname)
@@ -252,16 +264,20 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
       allow(plugin_a).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(false)
       allow(plugin_b).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(true)
       allow(plugin_b).to receive(:call).with(hash_including(output_path: output_path)).and_return(parsed)
-      expect(plugin_a).not_to receive(:call)
+      allow(plugin_c).to receive(:can_parse?).with(hash_including(output_path: output_path)).and_return(true)
+      allow(plugin_c).to receive(:call).with(hash_including(output_path: output_path)).and_return(stub_parsed_run)
 
       register_parser("parser-a", plugin_a)
       register_parser("parser-b", plugin_b)
+      register_parser("parser-c", plugin_c)
 
       step = make_step
       handler, run = handler_for(step)
 
-      expect { handler.call rescue nil }.to change(TestInsights::TestRun, :count).by(1)
+      expect { handler.call }.to change(TestInsights::TestRun, :count).by(1)
       expect(TestInsights::TestRun.find_by!(run: run, grader_name: "go-tests").total_count).to eq(5)
+      expect(plugin_a).not_to have_received(:call).with(hash_including(output_path: output_path))
+      expect(plugin_c).not_to have_received(:call).with(hash_including(output_path: output_path))
     end
   end
 
@@ -288,8 +304,8 @@ RSpec.describe "Steps::Grader :test_result_parser plugin integration" do
 
   describe "JUnit XML detection" do
     it "treats an unexpected read failure as non-XML" do
-      path = instance_double(Pathname)
-      allow(path).to receive(:binread).with(2048).and_raise(IOError, "read failed")
+      path = @ws_path.join("unreadable.txt")
+      allow(path).to receive(:binread).and_raise(IOError, "read failed")
 
       expect(TestInsights::Subscribers.junit_xml?(path, "txt")).to be(false)
     end

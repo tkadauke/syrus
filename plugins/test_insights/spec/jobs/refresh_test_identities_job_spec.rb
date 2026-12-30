@@ -1,21 +1,24 @@
 require "rails_helper"
+require_relative "../support/test_insights_examples"
 
 RSpec.describe RefreshTestIdentitiesJob do
+  include TestInsightsExamples
   include ActiveJob::TestHelper
 
   it "refreshes the requested identities, then indexes them for search" do
-    allow(TestInsights::TestIdentity).to receive(:refresh_many!)
+    first, second, other = ingest_identities(3)
 
-    expect { described_class.perform_now([ 3, 3, 7, nil ]) }
-      .to have_enqueued_job(IndexTestIdentitiesJob).with([ 3, 7 ]).on_queue("plugin_test_insights")
-    expect(TestInsights::TestIdentity).to have_received(:refresh_many!).with([ 3, 7 ])
+    expect { described_class.perform_now([ first, first, second, nil ]) }
+      .to have_enqueued_job(IndexTestIdentitiesJob).with([ first, second ]).on_queue("plugin_test_insights")
+    expect(TestInsights::TestIdentity.where(id: [ first, second ]).pluck(:last_status)).to eq(%w[passed passed])
+    expect(TestInsights::TestIdentity.find(other).last_status).to be_nil
   end
 
   it "does nothing without identities" do
-    allow(TestInsights::TestIdentity).to receive(:refresh_many!)
-
-    expect { described_class.perform_now([]) }.not_to have_enqueued_job(IndexTestIdentitiesJob)
-    expect(TestInsights::TestIdentity).not_to have_received(:refresh_many!)
+    reads = insight_queries do
+      expect { described_class.perform_now([]) }.not_to have_enqueued_job(IndexTestIdentitiesJob)
+    end
+    expect(reads).to be_empty
   end
 
   it "runs on the plugin queue, off the compute workers that run graders" do

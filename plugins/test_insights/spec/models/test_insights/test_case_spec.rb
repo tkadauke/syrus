@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::TestCase do
+  include TestInsightsExamples
+
   include ActiveJob::TestHelper
 
   let(:job)      { Factories.job }
@@ -374,7 +377,7 @@ RSpec.describe TestInsights::TestCase do
 
       result = TestInsights::TestCase.runtime_percentiles(repository: repo, suite_name: "MySpec", name: "it does the thing")
 
-      expect(result[:total_count] || result.values.length).to be >= 1
+      expect(result).to include(p50: 100, p95: 200)
       expect(result[:avg]).to eq(150)
     end
   end
@@ -448,9 +451,9 @@ RSpec.describe TestInsights::TestCase do
       create_case(name: "flaky", suite_name: "S", status: "failed", duration_ms: 200)
       backfill_test_identities
 
-      expect_any_instance_of(TestInsights::TestIdentity).not_to receive(:recent_stats)
-
-      test = TestInsights::TestCase.top_flaky_tests(repository: repo).first
+      test = nil
+      reads = insight_queries { test = TestInsights::TestCase.top_flaky_tests(repository: repo).first }
+      expect(reads).to be_empty
       expect(test[:name]).to eq("flaky")
       expect(test[:avg_duration_ms]).to eq(150)
     end

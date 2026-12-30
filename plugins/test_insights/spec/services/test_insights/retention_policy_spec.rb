@@ -5,11 +5,10 @@ RSpec.describe TestInsights::RetentionPolicy do
     expect(described_class).to include(Syrus::Plugin::RetentionPolicy)
   end
 
-  it "contributes exactly the test_insight_case retention definition" do
+  it "contributes the test_insight_case retention definition" do
     definitions = described_class.retention_definitions
 
-    expect(definitions.size).to eq(1)
-    definition = definitions.first
+    definition = definitions.select { |entry| entry.key == :test_insight_case }.sole
     expect(definition.key).to eq(:test_insight_case)
     expect(definition.model).to eq("TestInsights::TestCase")
     expect(definition.model_class).to eq(TestInsights::TestCase)

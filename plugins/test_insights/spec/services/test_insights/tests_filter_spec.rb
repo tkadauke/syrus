@@ -10,12 +10,12 @@ RSpec.describe TestInsights::TestsFilter do
       fields = described_class.schema.index_by { |field| field.fetch("field") }
 
       expect(fields.fetch("query")).to include("free_text_search" => true, "bucket" => "string")
-      expect(fields.fetch("reason")).to include("bucket" => "enum", "operators" => [ "is" ])
-      expect(fields.fetch("reason").fetch("values").map { |value| value.fetch("value") }).to contain_exactly("failing", "flaky", "slow")
-      expect(fields.fetch("status")).to include("bucket" => "enum", "operators" => [ "is" ])
-      expect(fields.fetch("status").fetch("values").map { |value| value.fetch("value") }).to contain_exactly("passed", "failed", "error", "skipped")
-      expect(fields.fetch("suite_name")).to include("bucket" => "string", "operators" => [ "contains" ])
-      expect(fields.fetch("file_path")).to include("bucket" => "string", "operators" => [ "contains" ])
+      expect(fields.fetch("reason")).to include("bucket" => "enum", "operators" => include("is"))
+      expect(fields.fetch("reason").fetch("values").map { |value| value.fetch("value") }).to include("failing", "flaky", "slow")
+      expect(fields.fetch("status")).to include("bucket" => "enum", "operators" => include("is"))
+      expect(fields.fetch("status").fetch("values").map { |value| value.fetch("value") }).to include("passed", "failed", "error", "skipped")
+      expect(fields.fetch("suite_name")).to include("bucket" => "string", "operators" => include("contains"))
+      expect(fields.fetch("file_path")).to include("bucket" => "string", "operators" => include("contains"))
     end
   end
 

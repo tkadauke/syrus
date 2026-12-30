@@ -12,6 +12,11 @@ RSpec.describe TestInsights::DataCleanup do
     )
   end
 
+  def create_identity
+    test_case = TestInsights::TestCase.new(suite_name: "AuthSpec", name: "signs in")
+    TestInsights::TestIdentity.ensure_for_cases!(repository: repository, cases: [ test_case ])
+  end
+
   it "removes a run's test results when the run is destroyed" do
     job = Factories.job(user: user, repository: repository)
     run = job.initial_run
@@ -21,7 +26,7 @@ RSpec.describe TestInsights::DataCleanup do
   end
 
   it "removes a repository's test identities when the repository is destroyed" do
-    TestInsights::TestIdentity.create!(repository: repository, suite_name: "AuthSpec", name: "signs in", fingerprint: "auth-signs-in")
+    create_identity
 
     expect { repository.destroy! }.to change(TestInsights::TestIdentity, :count).by(-1)
   end
@@ -31,13 +36,13 @@ RSpec.describe TestInsights::DataCleanup do
   # delete the rows, so the rows must still go when their parent does.
   it "still cleans up while the plugin is disabled" do
     PluginRecord.find_or_create_by!(name: "test_insights").update!(enabled: false, disableable: true)
-    TestInsights::TestIdentity.create!(repository: repository, suite_name: "AuthSpec", name: "signs in", fingerprint: "auth-signs-in")
+    create_identity
 
     expect { repository.destroy! }.to change(TestInsights::TestIdentity, :count).by(-1)
   end
 
   it "removes a repository's isolated repro attempts when the repository is destroyed" do
-    TestInsights::IsolatedReproAttempt.create!(
+    TestInsights::TestEvidence.record_isolated_repro!(
       repository: repository, grader_name: "rspec", suite_name: "spec/foo_spec.rb", name: "does the thing",
       sha: "c" * 40, reproduced: false, command: "bundle exec rspec", output: "ok"
     )

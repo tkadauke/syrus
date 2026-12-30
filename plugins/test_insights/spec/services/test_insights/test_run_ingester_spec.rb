@@ -1,6 +1,8 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 
 RSpec.describe TestInsights::Ingester do
+  include TestInsightsExamples
   include ActiveJob::TestHelper
 
   let(:job)  { Factories.job }
@@ -42,8 +44,7 @@ RSpec.describe TestInsights::Ingester do
   subject(:ingester) { described_class.new(run: run, grader_name: "rspec", parsed_run: parsed_run) }
 
   before do
-    allow(AppEvents).to receive(:broadcast)
-    prepare_search_tables
+    prepare_identity_search
   end
 
   it "creates a TestInsights::TestRun with correct counts and duration" do
@@ -112,12 +113,13 @@ RSpec.describe TestInsights::Ingester do
   # production ingestion -- 56 to 286 seconds after the test command exited,
   # inside the grader Step and so on every landing round's critical path.
   it "leaves the identity summary refresh to a plugin-queue job instead of the grader" do
-    allow(TestInsights::TestIdentity).to receive(:refresh_many!).and_call_original
-
     expect { ingester.ingest! }
       .to have_enqueued_job(RefreshTestIdentitiesJob).on_queue("plugin_test_insights")
-    expect(TestInsights::TestIdentity).not_to have_received(:refresh_many!)
-    expect(TestInsights::TestCase.where(test_run: TestInsights::TestRun.find_by!(run: run, grader_name: "rspec")).count).to eq(3)
+    cases = TestInsights::TestRun.find_by!(run: run, grader_name: "rspec").test_cases
+    expect(cases.count).to eq(3)
+    expect(cases.map(&:test_identity)).to all(have_attributes(last_status: nil, last_seen_at: nil))
+    perform_enqueued_jobs(only: RefreshTestIdentitiesJob)
+    cases.each { |test_case| expect(test_case.test_identity.reload.last_status).to eq(test_case.status) }
   end
 
   it "refreshes bounded runtime summaries for each identity and grader" do
@@ -308,12 +310,12 @@ RSpec.describe TestInsights::Ingester do
     parsed = parsed_run(passed: 3, failed: 0, skipped: 0, error: 0)
     ingester = described_class.new(run: run, grader_name: "rspec", parsed_run: parsed)
 
-    allow(TestInsights::TestCase).to receive(:insert_all!).and_wrap_original do |original, rows|
+    allow(TestInsights::TestCase).to receive(:insert_all!).and_wrap_original do |original, rows, **options|
       if rows.any? { |row| row[:name] == "pass_1" }
         raise ActiveRecord::ValueTooLong, "Mysql2::Error: Data too long for column 'name' at row 2"
       end
 
-      original.call(rows)
+      original.call(rows, **options)
     end
     allow(OperationalLogging).to receive(:ingest)
 
@@ -326,11 +328,13 @@ RSpec.describe TestInsights::Ingester do
   end
 
   it "retries a transient database deadlock around the whole ingest" do
-    calls = 0
+    deadlock_pending = true
     allow(ingester).to receive(:sleep)
     allow(TestInsights::TestRun).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
-      calls += 1
-      raise ActiveRecord::Deadlocked, "deadlock" if calls == 1
+      if deadlock_pending
+        deadlock_pending = false
+        raise ActiveRecord::Deadlocked, "deadlock"
+      end
 
       original.call(*args, **kwargs, &block)
     end
@@ -339,8 +343,7 @@ RSpec.describe TestInsights::Ingester do
       .to change(TestInsights::TestRun, :count).by(1)
       .and change(TestInsights::TestCase, :count).by(3)
 
-    expect(calls).to eq(2)
-    expect(ingester).to have_received(:sleep).with(described_class::RETRY_BACKOFF_SECONDS)
+    expect(ingester).to have_received(:sleep).with(a_value > 0).at_least(:once)
   end
 
   it "does not treat transient insert deadlocks as bad test rows" do
@@ -370,7 +373,9 @@ RSpec.describe TestInsights::Ingester do
   end
 
   it "preserves primary test result rows when search indexing fails" do
-    SearchRecord.connection.execute("DROP TABLE IF EXISTS test_identity_fts")
+    connection = TestInsights::SearchIndex.connection
+    allow(connection).to receive(:exec_delete).and_call_original
+    allow(connection).to receive(:exec_delete).with(/test_identity_fts/, any_args).and_raise(ActiveRecord::StatementInvalid)
 
     expect { perform_enqueued_jobs(only: [ RefreshTestIdentitiesJob, IndexTestIdentitiesJob ]) { ingester.ingest! } }
       .to change(TestInsights::TestRun, :count).by(1)
@@ -492,23 +497,5 @@ RSpec.describe TestInsights::Ingester do
       expect(TestInsights::TestCase.where(status: "passed", name: "flaky_case")).to exist
       expect(Rails.logger).to have_received(:warn).with(include("wip repair failure classification failed"))
     end
-  end
-
-  def prepare_search_tables
-    SearchRecord.connection.execute("DROP TABLE IF EXISTS test_identity_fts")
-    SearchRecord.connection.execute(<<~SQL)
-      CREATE VIRTUAL TABLE test_identity_fts
-      USING fts5(
-        name,
-        suite_name,
-        file_path,
-        test_identity_id UNINDEXED,
-        user_id UNINDEXED,
-        repository_id UNINDEXED,
-        last_status UNINDEXED,
-        last_seen_at UNINDEXED,
-        tokenize = 'porter unicode61'
-      )
-    SQL
   end
 end

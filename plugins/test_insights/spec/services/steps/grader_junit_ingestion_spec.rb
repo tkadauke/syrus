@@ -1,33 +1,15 @@
 require "rails_helper"
+require_relative "../../support/test_insights_examples"
 require "tmpdir"
 
 RSpec.describe "Steps::Grader JUnit XML ingestion" do
+  include TestInsightsExamples
   include ActiveJob::TestHelper
 
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.last }
 
-  before do
-    prepare_search_tables
-  end
-
-  def prepare_search_tables
-    SearchRecord.connection.execute("DROP TABLE IF EXISTS test_identity_fts")
-    SearchRecord.connection.execute(<<~SQL)
-      CREATE VIRTUAL TABLE test_identity_fts
-      USING fts5(
-        name,
-        suite_name,
-        file_path,
-        test_identity_id UNINDEXED,
-        user_id UNINDEXED,
-        repository_id UNINDEXED,
-        last_status UNINDEXED,
-        last_seen_at UNINDEXED,
-        tokenize = 'porter unicode61'
-      )
-    SQL
-  end
+  before { prepare_identity_search }
 
   def make_step(junit_output: nil)
     Step.create!(
@@ -55,8 +37,10 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
   def handler_for(step)
     run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: step.iteration)
     h = Steps::Grader.new(run)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-    allow(h).to receive(:workspace).and_return(fake_ws)
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive(:path).and_return(@ws_path)
+    allow(workspace).to receive(:setup) # The temporary checkout is already prepared.
+    allow(h).to receive(:workspace).and_return(workspace)
     [ h, run ]
   end
 
@@ -137,7 +121,7 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
       @ws_path.join("tmp/results.xml").write(failing_xml)
 
       handler, run = handler_for(step)
-      handler.call rescue nil
+      handler.call
 
       tr = TestInsights::TestRun.find_by!(run: run, grader_name: "tests")
       failing_case = tr.test_cases.find_by!(name: "fails")
@@ -178,12 +162,9 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
 
       step2 = make_step(junit_output: "results.xml")
       @ws_path.join("results.xml").write(failing_xml)
-      run2 = step2.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running")
-      h2 = Steps::Grader.new(run2)
-      fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-      allow(h2).to receive(:workspace).and_return(fake_ws)
+      h2, run2 = handler_for(step2)
 
-      expect { h2.call rescue nil }
+      expect { h2.call }
         .to change { TestInsights::TestRun.where(run: run2, grader_name: "tests").count }.from(0).to(1)
 
       expect(TestInsights::TestRun.where(run: run, grader_name: "tests").count).to eq(1)
@@ -303,11 +284,8 @@ RSpec.describe "Steps::Grader JUnit XML ingestion" do
 
       step2 = make_step(junit_output: "results.xml")
       @ws_path.join("results.xml").write(flaky_failing_xml)
-      run2 = step2.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running")
-      handler2 = Steps::Grader.new(run2)
-      fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
-      allow(handler2).to receive(:workspace).and_return(fake_ws)
-      handler2.call rescue nil
+      handler2, run2 = handler_for(step2)
+      handler2.call
 
       expect(TestInsights::TestCase.where(name: "is flaky", suite_name: "MySpec").pluck(:status))
         .to contain_exactly("passed", "failed")
