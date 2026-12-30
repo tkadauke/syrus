@@ -356,13 +356,11 @@ describe("video walkthrough analysis tool cards", () => {
   })
 
   it("exports catalog examples for full, empty, segment, and failure states", () => {
-    expect(fullAnalysisExamples.map((example) => example.id)).toEqual(expect.arrayContaining(["full_analysis", "empty_analysis", "pending_analysis", "failed_analysis"]))
-    expect(segmentExamples.map((example) => example.id)).toEqual(expect.arrayContaining([
-      "segment_analysis",
-      "segment_quota_failure",
-      "segment_key_failure",
-      "segment_pruned_failure",
-      "segment_empty"
-    ]))
+    expect(fullAnalysisExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["full_analysis", "empty_analysis", "pending_analysis", "failed_analysis"])
+    )
+    expect(segmentExamples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["segment_analysis", "segment_quota_failure", "segment_key_failure", "segment_pruned_failure", "segment_empty"])
+    )
   })
 })
