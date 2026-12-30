@@ -394,11 +394,15 @@ RSpec.describe "App API runtime sessions", type: :request do
 
     it "does not treat an agent input lease as permission for user input" do
       sign_in_as(user)
-      session = build_runtime_session
+      run = Factories.run
+      session = build_runtime_session(job: run.job, workflow: run.workflow, run: run)
       RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "agent typing")
 
-      post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/input",
-        params: { event: { type: "text", text: "hello" } }
+      # The provider can also return a validation error. Only rejection before dispatch records this audit event.
+      expect {
+        post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/input",
+          params: { event: { type: "text", text: "hello" } }
+      }.to change { RuntimeControlLease.input_rejected_for_run?(run) }.from(false).to(true)
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
