@@ -5,8 +5,8 @@ module Incidents
     ROLES = (Syrus::Host::AgentRole::CHAT_ROLES + Syrus::Host::AgentRole::WORKFLOW_ROLES + ProposalAgent::COWORKERS).uniq.freeze
     CAPABILITY = "incidents.records@v1"
 
-    READS = %w[list_incidents read_incident incident_proposal_status].freeze
-    TOOLS = %w[update_incident request_incident_decision manage_incident_participants propose_incident revise_incident_proposal withdraw_incident_proposal incident_proposal_status].freeze
+    READS = %w[read_incident_timeline list_incidents read_incident incident_proposal_status].freeze
+    TOOLS = %w[write_incident_timeline update_incident request_incident_decision manage_incident_participants propose_incident revise_incident_proposal withdraw_incident_proposal incident_proposal_status].freeze
 
     (READS | TOOLS).each do |name|
       read = READS.include?(name)

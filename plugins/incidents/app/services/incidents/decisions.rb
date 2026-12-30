@@ -54,6 +54,7 @@ module Incidents
         if request.previously_new_record?
           raise Conflict if response_revision && policy.response_revision(snapshot) != response_revision
           policy.validate!
+          TimelineEntry.validate_evidence!(incident, request.evidence) if response_revision
           if replaces
             DecisionEvent.create!(**actor, decision_request: replaces, outcome: "superseded", terminal: true)
           end
