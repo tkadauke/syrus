@@ -18,7 +18,7 @@ RSpec.describe Epics::Filter do
 
     it "ANDs q= with the active smart folder's tree" do
       folder_tree = { "and" => [ { "field" => "state", "op" => "is", "value" => "in_progress" } ] }
-      smart_folder = instance_double(SmartFolder, filter: folder_tree)
+      smart_folder = SmartFolder.new(filter: folder_tree)
       extra = { "and" => [ { "field" => "title", "op" => "contains", "value" => "auth" } ] }
       q = Filters::QueryParam.encode(extra)
 

@@ -112,9 +112,9 @@ RSpec.describe JobClosure do
 
   describe ".request!" do
     it "defers to an active landing Workflow working on the Job and closes it when that finishes" do
-      landing = job.reload.workflows.order(:id).last
+      job = Factories.job_record(state: "landing")
+      landing = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: job)
       expect(landing.work_unit).to be_active
-      allow_any_instance_of(Workflow).to receive(:landing_workflow?) { |workflow| workflow.id == landing.id }
 
       expect(described_class.request!(job, "pr_merged")).to eq(:deferred)
       expect(job.reload).not_to be_closed

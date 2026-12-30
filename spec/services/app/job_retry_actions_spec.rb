@@ -60,36 +60,36 @@ RSpec.describe App::JobRetryActions do
 
   it "builds failed-step executions for branch and work-unit recovery" do
     job = Factories.job_record(user: user, repository: repo, state: "failed")
-    service = described_class.new(job)
-    base = { key: "retry_failed_step", label: "Retry", path: "/retry_step" }
-    allow(service).to receive(:failed_step_action).and_return(base)
+    workflow, = build_failed_workflow(job)
+    allow(RecoveryDecision).to receive(:for).and_call_original
 
     %w[run_branch rebuild_unit].each do |action|
-      allow(service).to receive(:recovery_decision).and_return(recovery_decision(action))
+      allow(RecoveryDecision).to receive(:for).with(hash_including(job: job)).and_return(recovery_decision(action))
 
-      expect(service.send(:recovery_action)).to include(
-        key: action, path: "/retry_step", body: { recovery_action: action }
+      expect(actions_for(job).fetch(:recovery)).to include(
+        key: action, path: "/api/v1/app/jobs/#{job.id}/workflows/#{workflow.id}/retry_step", body: { recovery_action: action }
       )
     end
   end
 
   it "does not route a resume-like recovery without a source run to failed-step retry" do
-    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
-    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question", source_run_id: nil))
-    allow(service).to receive(:failed_step_action).and_return(path: "/retry_step")
+    job = Factories.job_record(user: user, repository: repo, state: "failed")
+    build_failed_workflow(job)
+    allow(RecoveryDecision).to receive(:for).and_call_original
+    allow(RecoveryDecision).to receive(:for).with(hash_including(job: job)).and_return(recovery_decision("answer_question", source_run_id: nil))
+    expect(actions_for(job).fetch(:failed_step)).to be_present
 
-    expect(service.send(:recovery_action)).to be_nil
+    expect(actions_for(job).fetch(:recovery)).to be_nil
   end
 
   it "routes answer-question recovery to the live parked question" do
-    job = Factories.job_record(user: user, repository: repo, state: "failed")
-    workflow, step = build_failed_workflow(job)
-    run = step.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "failed")
+    job = Factories.job_with_run(user:, repository: repo,
+      workflow_attrs: { state: "blocked", artifacts: { "cannot_proceed" => { "question" => "Which database?" } } },
+      step_attrs: { state: "blocked" }, run_attrs: { state: "blocked" })
+    run = job.runs.sole
     question = AgentQuestion.create!(run:, questions: [ { "question" => "Which database?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
-    service = described_class.new(job)
-    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question", source_run_id: run.id))
 
-    expect(service.send(:recovery_action)).to include(
+    expect(actions_for(job).fetch(:recovery)).to include(
       path: "/api/v1/app/agent_questions/#{question.id}/answer", body: { answer_question: true }
     )
   end
@@ -218,21 +218,21 @@ RSpec.describe App::JobRetryActions do
   it "preserves the recovery decision while active work temporarily blocks its action" do
     job = Factories.job_record(user: user, repository: repo, state: "failed")
     workflow, = build_failed_workflow(job)
-    blocker = RetryFailedStepEnqueuer::Blocker.new(
-      reason_code: "active_work_lock", workflow_id: 123, workflow_slug: "WF-123", work_unit_id: 456
-    )
-    allow(RetryFailedStepEnqueuer).to receive(:preflight).with(workflow: workflow).and_return(blocker)
+    owner = Factories.job_record(user:, repository: repo)
+    active = owner.workflows.create!(trigger_kind: "initial", state: "running")
+    unit = attach_work_unit(active)
+    lock = unit.work_unit_locks.create!(lock_key: "job:#{job.id}")
 
     actions = actions_for(job)
 
     expect(actions[:failed_step]).to be_nil
     expect(actions[:failed_step_blocker]).to include(
-      reason_code: "active_work_lock", workflow_slug: "WF-123", work_unit_id: 456,
-      message: "Available after WF-123 finishes."
+      reason_code: "active_work_lock", workflow_slug: active.slug, work_unit_id: unit.id,
+      message: a_string_including(active.slug)
     )
     expect(actions[:recovery_decision]).to be_present
 
-    allow(RetryFailedStepEnqueuer).to receive(:preflight).with(workflow: workflow).and_return(nil)
+    lock.release!
     expect(actions_for(job)[:failed_step]).to include(workflow_id: workflow.id)
   end
 

@@ -166,7 +166,7 @@ RSpec.describe DiffReviewCommentFeedbackSubmission do
     expect {
       result = described_class.call(job: job, comment_ids: [], actor: user)
       expect(result).not_to be_success
-      expect(result.error).to include("Select at least one")
+      expect(result).to have_attributes(workflow: nil, comments: be_empty)
     }.not_to change { job.workflows.count }
   end
 
@@ -176,7 +176,7 @@ RSpec.describe DiffReviewCommentFeedbackSubmission do
     result = described_class.call(job: job, comment_ids: [ comment.id ], actor: user)
 
     expect(result).not_to be_success
-    expect(result.error).to include("No pending or retryable diff comments")
+    expect(result).to have_attributes(workflow: nil, comments: be_empty)
     expect(job.workflows.where(trigger_kind: "chat_feedback")).to be_empty
   end
 
@@ -187,8 +187,8 @@ RSpec.describe DiffReviewCommentFeedbackSubmission do
     result = described_class.call(job: job, comment_ids: [ comment.id ], actor: user)
 
     expect(result).not_to be_success
-    expect(result.error).to include("No pending or retryable diff comments")
-    expect(job.workflows.where(trigger_kind: "chat_feedback").count).to eq(1)
+    expect(result).to have_attributes(workflow: nil, comments: be_empty)
+    expect(job.workflows.where(trigger_kind: "chat_feedback").sole).to eq(workflow)
   end
 
   it "allows submitted comments to be retried after their feedback workflow fails" do
@@ -203,15 +203,15 @@ RSpec.describe DiffReviewCommentFeedbackSubmission do
   end
 
   it "rejects duplicate active chat feedback workflows through the shared guard" do
-    create_comment
+    comment = create_comment
     active = Workflow.create!(job: job, user: user, trigger_kind: "chat_feedback", state: "running")
     attach_work_unit(active, kind: "chat_feedback", state: "running")
 
     result = described_class.call(job: job, comment_ids: job.diff_review_comments.pluck(:id), actor: user)
 
     expect(result).not_to be_success
-    expect(result.error).to eq("a chat_feedback workflow is already queued or running for this job")
-    expect(job.workflows.where(trigger_kind: "chat_feedback").count).to eq(1)
+    expect(result).to have_attributes(workflow: nil, comments: [ comment ])
+    expect(job.workflows.where(trigger_kind: "chat_feedback").sole).to eq(active)
   end
 
   it "unapproves approved jobs through ChatFeedbackSubmission" do

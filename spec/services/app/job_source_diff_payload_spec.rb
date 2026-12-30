@@ -532,9 +532,11 @@ RSpec.describe App::JobSourceDiffPayload do
     )
     stub_repository_history(repo, base: "main", head: "syrus/issue-42", commits: [], merge_base_sha: "old-main-base")
     forbid_repository_changes!
-    expect(Rails.logger).to receive(:warn).with(/#{job.slug}.*branch history returned no commits/)
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     payload = described_class.build(job: job, user: user)
+
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(job.slug, "no commits")).at_least(:once)
 
     expect(payload).to include(
       base_ref: "main",
@@ -592,9 +594,11 @@ RSpec.describe App::JobSourceDiffPayload do
     expect(version).not_to eq(step_version)
     stub_repository_content_failure(repo, RepositoryContent::Unavailable.new("GitHub unavailable"))
     forbid_repository_changes!
-    expect(Rails.logger).to receive(:warn).with(/#{job.slug}.*RepositoryContent::Unavailable.*GitHub unavailable/)
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     payload = described_class.build(job: job, user: user)
+
+    expect(Rails.logger).to have_received(:warn).with(a_string_including(job.slug, RepositoryContent::Unavailable.name, "GitHub unavailable")).at_least(:once)
 
     expect(payload[:diff_error]).to be_nil
     expect(payload.dig(:version, :id)).to eq(version.id)
@@ -928,9 +932,11 @@ RSpec.describe App::JobSourceDiffPayload do
 
     it "returns fixture-backed file/patch data in development without touching GitHub" do
       allow(Rails.env).to receive(:development?).and_return(true)
-      expect(GithubClient).not_to receive(:for)
-
+      reads = FakeRepositoryContentProvider.calls.dup
       payload = described_class.build(job: job, user: user)
+
+      expect(FakeRepositoryContentProvider.calls).to eq(reads)
+      expect(WebMock).not_to have_requested(:any, %r{https://api.github.com/})
 
       expect(payload).to include(
         job_id: job.id,

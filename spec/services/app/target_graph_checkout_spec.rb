@@ -3,39 +3,29 @@ require "rails_helper"
 RSpec.describe App::TargetGraphCheckout do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:git) { instance_double(GitRunner) }
-  let(:clone_path) { Pathname.new("/tmp/target-graph-checkout.git") }
-  let(:clone) { instance_double(RepositoryBareClone, sync!: true, path: clone_path) }
 
   it "fetches explicit remote refs before exporting them" do
-    checkout = described_class.new(repository: repository, user: user, git: git)
     ref = "refs/syrus/checkpoints/runs/123"
-    url = "https://example.test/acme/widgets.git"
+    Dir.mktmpdir do |dir|
+      remote = File.join(dir, "remote")
+      git = GitRunner.new
+      git.run("init", "-b", "main", remote)
+      git.run("-C", remote, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "main")
+      File.write(File.join(remote, ".syrus.yml"), "prepare: []\n")
+      git.run("-C", remote, "add", ".syrus.yml")
+      git.run("-C", remote, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "checkpoint")
+      revision = git.run("-C", remote, "rev-parse", "HEAD").strip
+      git.run("-C", remote, "update-ref", ref, revision)
+      git.run("-C", remote, "update-ref", "refs/heads/main", "HEAD^")
 
-    allow(RepositoryBareClone).to receive(:new).with(repository, git: git).and_return(clone)
-    allow(GithubAuthenticatedGit).to receive(:run)
-      .with(repository: repository, user: user, git: git, operation_type: "git_target_graph_fetch_ref")
-      .and_yield(url)
-    expect(git).to receive(:run)
-      .with(
-        "fetch",
-        url,
-        "+#{ref}:#{ref}",
-        chdir: clone_path.to_s,
-        env: { "GIT_TERMINAL_PROMPT" => "0" }
-      )
-    expect(git).to receive(:run)
-      .with("--git-dir=#{clone_path}", "rev-parse", "#{ref}^{commit}")
-      .and_return("#{'a' * 40}\n")
+      allow(WorkflowWorkspace).to receive(:data_root).and_return(Pathname.new(dir))
+      allow(GithubAuthenticatedGit).to receive(:run).and_call_original
+      allow(GithubAuthenticatedGit).to receive(:run).with(hash_including(repository: repository)).and_yield(remote)
 
-    allow(checkout).to receive(:export_ref!) do |_source, exported_ref, destination|
-      expect(exported_ref).to eq(ref)
-      File.write(File.join(destination, ".syrus.yml"), "prepare: []\n")
-    end
-
-    checkout.with_ref(ref) do |path, revision|
-      expect(path.join(".syrus.yml")).to exist
-      expect(revision).to eq("a" * 40)
+      result = described_class.with_ref(repository: repository, user: user, ref: ref) do |path, sha|
+        [ sha, path.join(".syrus.yml").read ]
+      end
+      expect(result).to eq([ revision, "prepare: []\n" ])
     end
   end
 end

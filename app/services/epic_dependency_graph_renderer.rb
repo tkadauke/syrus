@@ -18,7 +18,9 @@ class EpicDependencyGraphRenderer
 
   Edge = Struct.new(:from, :to, keyword_init: true)
 
-  def initialize(epic)
+  def initialize(epic, jobs:, epics:)
+    @jobs = jobs
+    @epics = epics
     @epic = epic
   end
 
@@ -30,25 +32,26 @@ class EpicDependencyGraphRenderer
       node_count: nodes.size,
       epic_dependency_count: epic_dependencies.size,
       job_blocker_count: external_blocker_jobs.size,
-      nodes: nodes.values.map { |n| n.slice(:id, :kind, :label, :state, :epic_id, :url, :is_focal) },
+      nodes: nodes.values,
       edges: edges.map { |e| { from_id: e.from, to_id: e.to } }
     )
   end
 
   private
 
-  attr_reader :epic
+  attr_reader :epic, :jobs, :epics
 
   def graph_nodes
     nodes = {}
-    add_epic_node(nodes, epic)
-
-    related_epics.each do |epic_record|
-      add_epic_node(nodes, epic_record)
+    records = [ epic, *related_epics ]
+    landing_ids = App::GraphWorkStatus.landing_ids(jobs, records.map(&:id))
+    records.each do |epic_record|
+      add_epic_node(nodes, epic_record, landing: landing_ids.include?(epic_record.id))
     end
 
+    statuses = App::WorkStatus.jobs_by_id(external_blocker_jobs)
     external_blocker_jobs.each do |job|
-      add_job_node(nodes, job)
+      add_job_node(nodes, job, statuses.fetch(job.id))
     end
 
     nodes
@@ -65,14 +68,14 @@ class EpicDependencyGraphRenderer
 
     external_job_dependencies.each do |dependency|
       edges << Edge.new(
-        from: job_node_id(dependency.depends_on_job),
+        from: job_node_id(dependency.depends_on_job_id),
         to: epic_node_id(epic)
       )
     end
 
     epic_job_dependencies.each do |dependency|
       edges << Edge.new(
-        from: job_node_id(dependency.depends_on_job),
+        from: job_node_id(dependency.depends_on_job_id),
         to: epic_node_id(epic)
       )
     end
@@ -93,16 +96,15 @@ class EpicDependencyGraphRenderer
     @epic_dependencies ||= EpicDependency.effective(EpicDependency
       .includes(:epic, :depends_on_epic)
       .where("epic_id = :id OR depends_on_epic_id = :id", id: epic.id)
-      .where.not(depends_on_epic_id: nil)
+      .where(epic_id: epics.select(:id), depends_on_epic_id: epics.select(:id))
       .order(:id)
       .to_a)
   end
 
   def epic_job_dependencies
     @epic_job_dependencies ||= EpicDependency
-      .includes(depends_on_job: [ :repository, :epic ])
       .where(epic_id: epic.id)
-      .where.not(depends_on_job_id: nil)
+      .where(depends_on_job_id: jobs.select(:id))
       .order(:id)
       .to_a
   end
@@ -114,9 +116,7 @@ class EpicDependencyGraphRenderer
       else
         JobDependency
           .resolved
-          .includes(depends_on_job: [ :repository, :epic ])
-          .joins(:job)
-          .where(jobs: { epic_id: epic.id })
+          .where(job_id: current_job_ids, depends_on_job_id: jobs.select(:id))
           .where.not(depends_on_job_id: current_job_ids)
           .order(:id)
           .to_a
@@ -125,34 +125,36 @@ class EpicDependencyGraphRenderer
   end
 
   def external_blocker_jobs
-    @external_blocker_jobs ||= (external_job_dependencies + epic_job_dependencies)
-      .filter_map(&:depends_on_job)
-      .uniq(&:id)
-      .sort_by(&:id)
+    @external_blocker_jobs ||= begin
+      ids = (external_job_dependencies + epic_job_dependencies).map(&:depends_on_job_id)
+      App::GraphWorkStatus.jobs(jobs.where(id: ids).preload(:epic).order(:id))
+    end
   end
 
   def current_job_ids
-    @current_job_ids ||= epic.jobs.order(:id).pluck(:id)
+    @current_job_ids ||= jobs.where(epic_id: epic.id).pluck(:id)
   end
 
-  def add_epic_node(nodes, epic_record)
+  def add_epic_node(nodes, epic_record, landing:)
     nodes[epic_node_id(epic_record)] = {
       id: epic_node_id(epic_record),
       label: "#{epic_record.slug} #{epic_record.title}",
       kind: "epic",
       state: epic_record.state,
+      work_status: App::WorkStatus.epic(epic_record.state, landing:),
       epic_id: epic_record.id,
       url: "/epics/#{epic_record.slug}",
       is_focal: epic_record.id == epic.id
     }
   end
 
-  def add_job_node(nodes, job)
-    nodes[job_node_id(job)] = {
-      id: job_node_id(job),
+  def add_job_node(nodes, job, status)
+    nodes[job_node_id(job.id)] = {
+      id: job_node_id(job.id),
       label: job_label(job),
       kind: "job",
       state: job.state,
+      work_status: status,
       epic_id: job.epic_id,
       url: "/jobs/#{job.slug}",
       is_focal: false
@@ -167,8 +169,8 @@ class EpicDependencyGraphRenderer
     "#{job.epic&.slug || 'No Epic'} / #{base}"
   end
 
-  def job_node_id(job)
-    "job_#{job.id}"
+  def job_node_id(id)
+    "job_#{id}"
   end
 
   def epic_node_id(epic_record)

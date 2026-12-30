@@ -5,6 +5,15 @@ RSpec.describe Remediation::Resolver do
   let(:workflow) { job.workflows.first }
   let(:step) { workflow.steps.first }
 
+  def stub_policy(kind: workflow.trigger_kind, **answers)
+    definition = WorkDefinitions.for(kind)
+    policy = definition.retry_policy
+    allow(policy).to receive_messages(answers)
+    allow(definition).to receive(:retry_policy).and_return(policy)
+    allow(WorkDefinitions).to receive(:for).and_call_original
+    allow(WorkDefinitions).to receive(:for).with(kind).and_return(definition)
+  end
+
   describe "the resolution rule" do
     # step override -> template override -> step declaration -> problem default,
     # with the work definition gating declared recovery.
@@ -34,9 +43,7 @@ RSpec.describe Remediation::Resolver do
     end
 
     it "lets the work definition veto a declared recovery without replacing its action" do
-      policy = instance_double("retry_policy", allows_recovery?: false)
-      allow(WorkDefinitions).to receive(:for).with(workflow.trigger_kind)
-        .and_return(instance_double("work_definition", retry_policy: policy))
+      stub_policy(allows_recovery?: false)
 
       result = described_class.call(problem: Problem[:timeout], step: step, workflow: workflow)
 
@@ -60,13 +67,6 @@ RSpec.describe Remediation::Resolver do
   end
 
   describe "work definition policies" do
-    # WorkDefinitions.for builds a fresh object per call, so the double has to
-    # be returned by that lookup rather than stubbed on one instance of it.
-    def stub_policy(kind: workflow.trigger_kind, **answers)
-      policy = instance_double("retry_policy", **answers)
-      allow(WorkDefinitions).to receive(:for).with(kind).and_return(instance_double("work_definition", retry_policy: policy))
-    end
-
     it "resumes the step for a policy that treats it as a continuation" do
       stub_policy(rebuild_unit?: false, continuation?: true, new_attempt?: false)
 
@@ -74,7 +74,7 @@ RSpec.describe Remediation::Resolver do
     end
 
     it "rebuilds the unit for a merge-train shaped policy" do
-      stub_policy(rebuild_unit?: true, continuation?: false, new_attempt?: true)
+      stub_policy(rebuild_unit?: true, continuation?: false, new_attempt?: true, allows_recovery?: true)
 
       expect(described_class.call(step: step, workflow: workflow).action).to eq(:rebuild_unit)
     end
@@ -102,13 +102,14 @@ RSpec.describe Remediation::Resolver do
     # ask the WorkUnit's kind first, matching what WorkEngine::RepairPlanner
     # relied on before this tier delegated to the resolver.
     it "prefers the owning WorkUnit's kind over the workflow's own trigger_kind" do
-      allow(workflow).to receive(:work_unit).and_return(instance_double(WorkUnit, kind: "job_bundle"))
+      allow(workflow).to receive(:work_unit).and_return(WorkUnit.new(kind: "job_bundle"))
       stub_policy(kind: "job_bundle", rebuild_unit?: true, continuation?: false, new_attempt?: true)
 
       expect(described_class.call(step: step, workflow: workflow).action).to eq(:rebuild_unit)
     end
 
     it "still uses the declaration when the resolved work-definition kind is unknown" do
+      allow(WorkDefinitions).to receive(:for).and_call_original
       allow(WorkDefinitions).to receive(:for).with(workflow.trigger_kind).and_raise(WorkDefinitions::UnknownKind)
 
       result = described_class.call(problem: Problem[:rate_limited], step: step, workflow: workflow)

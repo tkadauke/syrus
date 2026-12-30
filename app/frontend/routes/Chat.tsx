@@ -2162,7 +2162,8 @@ function ChatColumn({
   const landing = payload.messages.length === 0 && !hasSentFirstMessage && !activeGoal
   const title = chatDisplayTitle(payload.chat)
   const showsLocalConnection = payload.local_mode_enabled && payload.chat.mode === "local" && payload.chat.local_daemon_state === "connected"
-  const alignPlainPlanningHeader = payload.chat.mode === "planning" && !activeGoal && !showsLocalConnection
+  const mobileGap = payload.chat.mode === "planning" && !activeGoal && !showsLocalConnection ? "gap-1 sm:gap-4" : "gap-1 sm:gap-2"
+  const columnLayout = landing ? "items-center justify-center gap-6 px-4" : isDesktop ? "chat-column gap-2" : mobileGap
 
   useEffect(() => {
     setHasSentFirstMessage(false)
@@ -2196,25 +2197,15 @@ function ChatColumn({
 
   return (
     <section
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col transition-all duration-500 ${landing ? "items-center justify-center gap-6 px-4" : alignPlainPlanningHeader ? "gap-1 sm:gap-4" : "gap-1 sm:gap-2"}`}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col transition-all duration-500 ${columnLayout}`}
       onFocusCapture={onSurfaceActive}
       onPointerDownCapture={onSurfaceActive}
       style={composerHeight != null ? ({ "--chat-composer-height": `${composerHeight}px` } as CSSProperties) : undefined}
     >
       <ChatTour />
       <ChatShareDialog chatId={payload.chat.id} open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} />
-      {payload.chat.read_only ? (
-        <div
-          className="mx-2 mt-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-control)] border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary sm:mx-0 sm:mt-0"
-          role="note"
-        >
-          <span className="font-semibold text-text-primary lg:hidden">{title}</span>
-          <span className="font-medium text-text-primary">{t("shared_chat_read_only_label")}</span>
-          <span>{t("shared_chat_read_only_description")}</span>
-        </div>
-      ) : null}
       {!landing && isDesktop ? (
-        <header className="flex min-w-0 shrink-0 items-center gap-2 pl-1">
+        <header className="chat-title-row -ml-2 flex min-w-0 items-center gap-2 border-b border-gray-200 pl-3 xl:-mr-1 xl:pr-1 dark:border-gray-700">
           <button
             aria-label={t("chat_settings")}
             className="shrink-0 rounded p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300"
@@ -2242,21 +2233,35 @@ function ChatColumn({
               </span>
               <ProviderAvailabilityWarning availability={payload.chat.provider_availability} className="mt-1" />
             </h1>
-            {showsLocalConnection ? (
-              <div className="mt-1 flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>{t("local_daemon_connected", { repo: payload.chat.local_daemon_repo ?? "", branch: payload.chat.local_daemon_branch ?? "" })}</span>
-              </div>
-            ) : null}
-            {payload.chat.opened_by_coworker ? (
-              <div className="mt-1 text-sm text-text-secondary">{t("opened_by_coworker", { handle: payload.chat.opened_by_coworker.handle })}</div>
-            ) : null}
-            {payload.chat.conversation_kind === "group" ? (
-              <GroupChatParticipants payload={payload} prefix={prefix} queryKey={queryKey} onNotice={onNotice} />
-            ) : null}
-            <ChatAgentRoster payload={payload} queryKey={queryKey} onNotice={onNotice} />
           </div>
         </header>
+      ) : null}
+      {payload.chat.read_only ? (
+        <div
+          className="mx-2 mt-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-control)] border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary sm:mx-0 sm:mt-0"
+          role="note"
+        >
+          <span className="font-semibold text-text-primary lg:hidden">{title}</span>
+          <span className="font-medium text-text-primary">{t("shared_chat_read_only_label")}</span>
+          <span>{t("shared_chat_read_only_description")}</span>
+        </div>
+      ) : null}
+      {!landing && isDesktop ? (
+        <>
+          {showsLocalConnection ? (
+            <div className="mt-1 flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span>{t("local_daemon_connected", { repo: payload.chat.local_daemon_repo ?? "", branch: payload.chat.local_daemon_branch ?? "" })}</span>
+            </div>
+          ) : null}
+          {payload.chat.opened_by_coworker ? (
+            <div className="mt-1 text-sm text-text-secondary">{t("opened_by_coworker", { handle: payload.chat.opened_by_coworker.handle })}</div>
+          ) : null}
+          {payload.chat.conversation_kind === "group" ? (
+            <GroupChatParticipants payload={payload} prefix={prefix} queryKey={queryKey} onNotice={onNotice} />
+          ) : null}
+          <ChatAgentRoster payload={payload} queryKey={queryKey} onNotice={onNotice} />
+        </>
       ) : null}
       {!landing && !isDesktop && (payload.agent_roster?.length ?? 0) > 0 ? (
         <section
@@ -2275,7 +2280,7 @@ function ChatColumn({
       {!landing ? <PinnedMessagesBar payload={payload} queryKey={queryKey} onSelectMessage={onSelectMessage} onViewAll={onOpenPinnedMessages} /> : null}
       {!landing ? <AttachedCodingJobStrip payload={payload} queryKey={queryKey} onNotice={onNotice} /> : null}
       <div
-        className={`relative min-h-0 overflow-hidden rounded-none border-0 border-gray-200 bg-white transition-all duration-500 ease-out xl:rounded-t xl:border xl:border-b-0 dark:border-gray-700 dark:bg-gray-950 ${landing ? "h-0 w-full max-w-2xl opacity-0" : "flex-1 opacity-100"}`}
+        className={`chat-message-list relative min-h-0 overflow-hidden rounded-none border-0 border-gray-200 bg-white transition-all duration-500 ease-out dark:border-gray-700 dark:bg-gray-950 ${landing ? "xl:rounded-t xl:border xl:border-b-0 h-0 w-full max-w-2xl opacity-0" : "flex-1 opacity-100 xl:border-x"}`}
         data-tour="chat-message-list"
       >
         <div data-tour="chat-message-list-top" className="absolute inset-x-0 top-0 h-0" />

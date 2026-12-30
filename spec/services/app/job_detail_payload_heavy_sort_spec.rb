@@ -28,19 +28,22 @@ RSpec.describe App::JobDetailPayload do
     user = Factories.user
     job = Factories.job(user: user)
     workflow = job.workflows.first
+    detail_reads = lambda do
+      statements = []
+      capture = ->(*, event) { statements << event[:sql] if event[:sql].match?(/FROM ["`]?step_detail_values["`]?/i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        described_class.workflows(job: job.reload, user: user)
+      end
+      statements.size
+    end
+    one = nil
     3.times do |n|
       workflow.steps.create!(kind: "grader", position: 70 + n, state: "failed", finished_at: 1.minute.ago,
                              details: { "name" => "g#{n}", "output" => "out #{n}" })
+      one = detail_reads.call if n.zero?
     end
 
-    statements = []
-    sub = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, p| statements << p[:sql] }
-    begin
-      described_class.workflows(job: job, user: user)
-    ensure
-      ActiveSupport::Notifications.unsubscribe(sub)
-    end
-
-    expect(statements.grep(/FROM "step_detail_values"/i).size).to be <= 1
+    # A single batch must cover every grader, even on a cold read.
+    expect(detail_reads.call).to be <= [ one, 1 ].min
   end
 end

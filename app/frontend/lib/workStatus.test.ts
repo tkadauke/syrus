@@ -33,13 +33,22 @@ describe("Job presentation", () => {
     ["too_many_failures", "gave_up"],
     ["too_many_workflows", "gave_up"],
     ["replaced", "closed"],
-    ["operator_cancelled", "closed"],
+    ["operator_cancelled", "cancelled"],
+    ["cancelled", "cancelled"],
     ["deploy", "closed"],
     ["obsolete", "closed"],
     ["future", "closed"],
     [null, "closed"]
   ])("resolves legacy closure %s before stale activity", (closure_reason, key) => {
     expect(resolveJobStatus({ state: "closed", closure_reason, active_repair_work: {}, summary_state: "preempted" }).key).toBe(key)
+  })
+
+  it("preserves a neutral cancellation even when the row omits the closure reason", () => {
+    expect(resolveJobStatus({ work_status: { state: "closed", effective_state: "cancelled", outcome: "neutral" } })).toMatchObject({
+      key: "cancelled",
+      tone: "neutral",
+      motion: "still"
+    })
   })
 
   it("trusts registry outcomes and discards restricted evidence", () => {

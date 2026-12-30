@@ -20,7 +20,7 @@ RSpec.describe EmergencyLand::Lander do
       issue_title: "Fix the incident"
     )
   end
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: owner, access_token: "ghp_test") }
 
   def stub_ahead_commits(commits: [ { sha: "abc123" } ])
     stub_repository_history(repository, base: "main", head: "syrus/emergency-1", commits: commits, merge_base_sha: "base")
@@ -140,7 +140,7 @@ RSpec.describe EmergencyLand::Lander do
       stub_open_pr(number: 9)
       stub_mergeable_pr(number: 9)
       stub_merge(number: 9)
-      unit = instance_double(WorkUnit, reload: nil, terminal?: false)
+      unit = WorkUnit.new(state: "running")
       allow(unit).to receive(:reload).and_return(unit)
       allow(unit).to receive(:mark_terminal!).and_raise(ActiveRecord::StatementInvalid, "database unavailable")
       lander = described_class.new(job: job, user: owner, client: client)
@@ -149,7 +149,9 @@ RSpec.describe EmergencyLand::Lander do
 
       expect {
         lander.land
-      }.to raise_error(EmergencyLand::Lander::MergeCompletedError, /merge.*releasing its merge lock failed/i)
+      }.to raise_error(EmergencyLand::Lander::MergeCompletedError) do |error|
+        expect(error.cause).to be_a(ActiveRecord::StatementInvalid)
+      end
       expect(client).to have_received(:merge_pull_request)
     end
   end
@@ -180,7 +182,8 @@ RSpec.describe EmergencyLand::Lander do
       expect(job.emergency_landed_by_user_id).to eq(owner.id)
       expect(job.emergency_landed_by_membership_tier).to eq("admin")
       expect(job.emergency_land_source_sha).to eq("headsha123")
-      expect(job.emergency_land_skipped_controls).to eq(%w[graders adversarial_review security_review visual_review admission_control normal_worker_queue])
+      expect(job.emergency_land_skipped_controls).to match_array(described_class::SKIPPED_CONTROLS)
+      expect(job.emergency_land_skipped_controls).to include(*%w[graders adversarial_review security_review visual_review admission_control normal_worker_queue])
     end
 
     it "reuses an already-open PR instead of opening a duplicate" do
@@ -243,11 +246,12 @@ RSpec.describe EmergencyLand::Lander do
     end
 
     it "retires queued zero-run ownership only after safety validation passes" do
-      workflow = instance_double(Workflow, queued?: true, runs: instance_double(ActiveRecord::Associations::CollectionProxy, exists?: false))
-      unit = instance_double(WorkUnit, workflow: workflow, running?: false, active?: true)
-      allow(WorkUnits::Ownership).to receive(:active_units_for_job).with(job).and_return([ unit ], [ unit ], [ unit ], [])
+      workflow = Workflow.create!(job:, trigger_kind: "initial", state: "queued")
+      unit = WorkUnit.new(workflow:, state: "queued")
+      allow(WorkUnits::Ownership).to receive(:active_units_for_job).and_call_original
+      allow(WorkUnits::Ownership).to receive(:active_units_for_job).with(job) { unit.active? ? [ unit ] : [] }
       allow(WorkUnits::WorkflowCancellation).to receive(:cancel!)
-      allow(unit).to receive(:preempt!)
+      allow(unit).to receive(:preempt!) { unit.state = "cancelled" }
       stub_ahead_commits
       stub_open_pr(number: 9)
       stub_mergeable_pr(number: 9)
@@ -283,7 +287,9 @@ RSpec.describe EmergencyLand::Lander do
 
       expect {
         described_class.land(job: job, user: owner, client: client, expected_sha: "headsha123")
-      }.to raise_error(EmergencyLand::Lander::MergeCompletedError, /PR #4 merged.*recording.*failed/)
+      }.to raise_error(EmergencyLand::Lander::MergeCompletedError) do |error|
+        expect(error.cause).to be_a(ActiveRecord::StatementInvalid)
+      end
       expect(client).to have_received(:merge_pull_request)
     end
   end
@@ -424,8 +430,8 @@ RSpec.describe EmergencyLand::Lander do
     end
 
     it "does not retire queued zero-run ownership when a non-mutating safety check refuses landing" do
-      workflow = instance_double(Workflow, queued?: true, runs: instance_double(ActiveRecord::Associations::CollectionProxy, exists?: false))
-      unit = instance_double(WorkUnit, workflow: workflow, running?: false, active?: true)
+      workflow = Workflow.create!(job:, trigger_kind: "initial", state: "queued")
+      unit = WorkUnit.new(workflow:, state: "queued")
       allow(WorkUnits::Ownership).to receive(:active_units_for_job).with(job).and_return([ unit ])
       allow(WorkUnits::WorkflowCancellation).to receive(:cancel!)
       allow(unit).to receive(:preempt!)
@@ -445,11 +451,18 @@ RSpec.describe EmergencyLand::Lander do
     it "retries a 500 response and succeeds on the next PR create attempt" do
       error = Octokit::InternalServerError.new(status: 500, body: { message: "down" })
       stub_ahead_commits
-      allow(client).to receive(:open_pull_request_for_head).and_return(nil)
-      create_attempts = 0
+      ambiguous = false
+      checked_after_failure = false
+      allow(client).to receive(:open_pull_request_for_head) do
+        checked_after_failure = true if ambiguous
+        nil
+      end
       allow(client).to receive(:create_pull_request) do
-        create_attempts += 1
-        raise error if create_attempts == 1
+        unless ambiguous
+          ambiguous = true
+          raise error
+        end
+        expect(checked_after_failure).to be(true)
 
         OpenStruct.new(number: 9)
       end
@@ -460,8 +473,8 @@ RSpec.describe EmergencyLand::Lander do
         retry_randomizer: retry_randomizer)
 
       expect(result).to be_success
-      expect(client).to have_received(:create_pull_request).twice
-      expect(client).to have_received(:open_pull_request_for_head).exactly(3).times
+      expect(job.reload.pr_number).to eq(9)
+      expect(checked_after_failure).to be(true)
       expect(sleeper).to have_received(:call).with(1.second).once
     end
 

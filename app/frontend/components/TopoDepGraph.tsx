@@ -1,3 +1,4 @@
+import type { DashboardGraphNode } from "../api/dashboard"
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { CopyableSlug } from "./CopyableSlug"
@@ -5,17 +6,7 @@ import { EpicCompactCard } from "./EpicPreviewCard"
 import { JobCompactCard } from "./JobPreviewCard"
 import { SlugHoverCard } from "./SlugHoverCard"
 
-export type GraphNode = {
-  id: string
-  kind: "epic" | "job"
-  label?: string
-  slug?: string
-  title?: string
-  state: string
-  epic_id: number | null
-  url?: string
-  is_focal: boolean
-}
+export type GraphNode = DashboardGraphNode
 
 export type GraphEdge = {
   from_id: string
@@ -370,6 +361,7 @@ export function TopoDepGraph({ nodes, edges, className }: { nodes: GraphNode[]; 
                     else nodeRefs.current.delete(node.id)
                   }}
                   state={node.state}
+                  workStatus={node.work_status}
                 />
               ) : (
                 <JobCompactCard
@@ -384,6 +376,7 @@ export function TopoDepGraph({ nodes, edges, className }: { nodes: GraphNode[]; 
                     else nodeRefs.current.delete(node.id)
                   }}
                   state={node.state}
+                  workStatus={node.work_status}
                 />
               )
             )}

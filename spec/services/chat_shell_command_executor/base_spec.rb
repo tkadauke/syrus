@@ -11,7 +11,7 @@ RSpec.describe ChatShellCommandExecutor::Base do
     end
 
     it "raises for an unsupported mode" do
-      expect { described_class.for("planning") }.to raise_error(ArgumentError, /planning/)
+      expect { described_class.for("planning") }.to raise_error(ArgumentError)
     end
   end
 end

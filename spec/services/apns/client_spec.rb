@@ -25,7 +25,7 @@ RSpec.describe Apns::Client do
   end
 
   it "uses the ActivityKit token and liveactivity topic for activity updates" do
-    activity = instance_double(LiveActivity, push_token: "cd" * 32, mobile_device: device)
+    activity = LiveActivity.new(push_token: "cd" * 32, mobile_device: device)
     result = described_class.new(configuration: config, transport: transport).deliver_live_activity(
       activity: activity, payload: { aps: { event: "update" } }
     )

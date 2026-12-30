@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe GraderLoopProgress do
+  before { allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_call_original }
+
   def add_repair(workflow, iteration:, head_sha:)
     step = workflow.steps.create!(kind: "implement", position: iteration * 10, iteration:, loop_id: "grade-loop",
       state: "succeeded")

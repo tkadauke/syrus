@@ -3,7 +3,15 @@ require "tmpdir"
 
 RSpec.describe GitMergeDrivers do
   let(:root) { Pathname.new(Dir.mktmpdir("git-merge-drivers")) }
-  let(:git) { instance_double(GitRunner, run: "") }
+  let(:git) { GitRunner.new.tap { |runner| runner.run("init", "-q", chdir: root.to_s) } }
+
+  def config(key)
+    git.run("config", "--local", "--get-all", key, chdir: root.to_s).lines.map(&:chomp)
+  end
+
+  def merge_config
+    git.run("config", "--local", "--list", chdir: root.to_s).lines.grep(/\Amerge\./)
+  end
 
   after { FileUtils.rm_rf(root) }
 
@@ -26,7 +34,7 @@ RSpec.describe GitMergeDrivers do
     result = described_class.register!(git: git, path: root)
 
     expect(result).to be_registered("ruby_schema")
-    expect(git).to have_received(:run).with("config", "merge.ruby_schema.driver", "#{path_prefix} #{path.expand_path} %O %A %B", chdir: root.to_s)
+    expect(config("merge.ruby_schema.driver")).to eq([ "#{path_prefix} #{path.expand_path} %O %A %B" ])
   end
 
   # Regression: git runs with a cleared environment, so a driver whose
@@ -74,24 +82,27 @@ RSpec.describe GitMergeDrivers do
 
     described_class.register!(git: git, path: root)
 
-    expect(git).to have_received(:run).with("config", "merge.custom_name.driver", "#{path_prefix} #{exact.expand_path} %O %A %B", chdir: root.to_s)
+    expect(config("merge.custom_name.driver")).to eq([ "#{path_prefix} #{exact.expand_path} %O %A %B" ])
   end
 
   it "warns with the attribute and candidate paths when the executable is missing" do
     attributes("file merge=missing_driver\n")
 
-    expect(Rails.logger).to receive(:warn).with(include("merge=missing_driver", "merge-missing_driver", "merge-missing-driver"))
+    allow(Rails.logger).to receive(:warn).and_call_original
+
     expect(described_class.register!(git: git, path: root).drivers).to be_empty
-    expect(git).not_to have_received(:run)
+    expect(Rails.logger).to have_received(:warn).with(include("merge=missing_driver", "merge-missing_driver", "merge-missing-driver"))
+    expect(merge_config).to be_empty
   end
 
   it "rejects driver names that could escape the clone or alter the config key" do
     attributes("a merge=foo/../../../../tmp/evil\nb merge=foo.bar\n")
-    expect(Rails.logger).to receive(:warn).with(include("merge=foo/../../../../tmp/evil", "invalid driver name"))
-    expect(Rails.logger).to receive(:warn).with(include("merge=foo.bar", "invalid driver name"))
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     expect(described_class.register!(git: git, path: root).drivers).to be_empty
-    expect(git).not_to have_received(:run)
+    expect(Rails.logger).to have_received(:warn).with(include("merge=foo/../../../../tmp/evil", "invalid driver name"))
+    expect(Rails.logger).to have_received(:warn).with(include("merge=foo.bar", "invalid driver name"))
+    expect(merge_config).to be_empty
   end
 
   it "does not register a non-executable script" do
@@ -104,7 +115,7 @@ RSpec.describe GitMergeDrivers do
 
   it "does nothing without .gitattributes" do
     expect(described_class.register!(git: git, path: root).drivers).to be_empty
-    expect(git).not_to have_received(:run)
+    expect(merge_config).to be_empty
   end
 
   it "registers multiple distinct attributes" do
@@ -119,9 +130,12 @@ RSpec.describe GitMergeDrivers do
     attributes("file merge=stable\n")
     script("merge-stable")
 
-    2.times { described_class.register!(git: git, path: root) }
+    described_class.register!(git: git, path: root)
+    original = merge_config
+    described_class.register!(git: git, path: root)
 
-    expect(git).to have_received(:run).with("config", "merge.stable.name", anything, chdir: root.to_s).twice
-    expect(git).to have_received(:run).with("config", "merge.stable.driver", anything, chdir: root.to_s).twice
+    expect(config("merge.stable.name").sole).to be_present
+    expect(config("merge.stable.driver").sole).to include("merge-stable")
+    expect(merge_config).to eq(original)
   end
 end

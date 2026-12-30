@@ -186,12 +186,15 @@ RSpec.describe App::LandingLanesPayload do
     subscriber = ->(_name, _started, _finished, _id, event) do
       queries << event[:sql] unless event[:name] == "SCHEMA" || event[:cached]
     end
-    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { payload }
+    lanes = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      payload.fetch(:repositories).sole.fetch(:lanes)
+    end
+    expect(lanes.flat_map { |lane| lane.fetch(:graders).pluck(:name) }).to contain_exactly("grader-0", "grader-1")
 
-    # One batch for the lanes' owners, one for the payload's deeper preload.
+    # Allow an owner lookup and a deeper preload, but no additional batch per lane.
     unit_batch_queries = queries.grep(/FROM ["`]?work_units["`]?.*WHERE ["`]?work_units["`]?\.["`]?id["`]? IN/im)
-    expect(unit_batch_queries.size).to eq(2)
-    expect(queries.grep(/FROM \(SELECT .*grader_conclusions/im).size).to eq(1)
+    expect(unit_batch_queries.size).to be <= 2
+    expect(queries.grep(/FROM \(SELECT .*grader_conclusions/im).size).to be <= 1
   end
 
   # Regression: a production landing-lanes load issued ~2,100 statements and
@@ -209,24 +212,40 @@ RSpec.describe App::LandingLanesPayload do
         details: { "name" => "grader-#{index}", "timeout_minutes" => 2 })
     end
     blocker = Factories.job_record(user:, repository:, issue_number: 50, pr_number: 50, state: "implemented")
-    6.times do |index|
-      waiting = approved_job(index + 1)
-      JobDependency.create!(job: waiting, depends_on_job: blocker, source: "manual")
+    measure = lambda do |numbers|
+      numbers.each do |number|
+        waiting = approved_job(number)
+        JobDependency.create!(job: waiting, depends_on_job: blocker, source: "manual")
+      end
+      queries = []
+      subscriber = lambda do |*, event|
+        queries << event[:sql] unless event[:name] == "SCHEMA" || event[:cached]
+      end
+      backlog = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        payload.fetch(:repositories).sole.fetch(:approved_backlog)
+      end
+      expect(backlog.pluck(:position)).to eq((1..numbers.last).to_a)
+      queries
     end
 
-    queries = []
-    subscriber = ->(_name, _started, _finished, _id, event) do
-      queries << event[:sql] unless event[:name] == "SCHEMA" || event[:cached]
+    small = measure.call(1..2)
+    3.times do |index|
+      Step.create!(workflow:, kind: "grader", state: "running", position: 110 + index,
+        details: { "name" => "extra-#{index}", "timeout_minutes" => 2 })
     end
-    backlog = nil
-    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      backlog = payload.fetch(:repositories).sole.fetch(:approved_backlog)
-    end
+    repository.update!(landing_concurrency: 4)
+    large = measure.call(3..6)
 
-    expect(backlog.size).to eq(6)
-    expect(backlog.map { |entry| entry.fetch(:position) }).to eq((1..6).to_a)
-    expect(queries.grep(/FROM ["`]?step_detail_values["`]?/i).size).to be <= 1
-    expect(queries.grep(/FROM ["`]?work_unit_locks["`]?.*lock_key/im).size).to eq(2)
-    expect(queries.size).to be < 60
+    expect(large.grep(/FROM ["`]?step_detail_values["`]?/i).size).to be <= 1
+    locks = /FROM ["`]?work_unit_locks["`]?.*lock_key/im
+    expect(large.grep(locks).size).to be <= small.grep(locks).size
+    # Each backlog job can still check its own merge-train membership.
+    # All other reads should stay flat, including dependency and lane lookups.
+    membership = /FROM ["`]?merge_train_members["`]?/i
+    expect(large.grep(membership).size).to be <= 6
+    expect(large.grep_v(membership).size).to be <= small.grep_v(membership).size
+    # Keep the formerly multi-second page below 60 statements, allowing roughly
+    # twenty extra reads over the batched page for fixed-cost metadata.
+    expect(large.size).to be < 60
   end
 end

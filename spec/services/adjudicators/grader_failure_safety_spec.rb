@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe Adjudicators::GraderFailureSafety do
   describe ".failure_explained_by_tests?" do
-    let(:run) { instance_double(Run) }
+    let(:run) { Factories.run }
     let(:test_cases) { [ { "suite_name" => "Widget", "name" => "works" } ] }
 
     def grader_step(details)
-      instance_double(Step, details: details)
+      Step.new(details: details)
     end
 
     def stub_providers(*providers)
@@ -68,7 +68,7 @@ RSpec.describe Adjudicators::GraderFailureSafety do
   end
 
   describe ".changed_test_files" do
-    let(:workflow) { instance_double(Workflow) }
+    let(:workflow) { Factories.job.workflows.last }
     let(:workspace) { Pathname.new(Dir.mktmpdir) }
     let(:test_cases) do
       [
@@ -82,7 +82,7 @@ RSpec.describe Adjudicators::GraderFailureSafety do
     after { FileUtils.remove_entry(workspace) if workspace.exist? }
 
     it "returns only failing test files changed from the base revision" do
-      git = instance_double(GitRunner)
+      git = GitRunner.new
       allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(workspace)
       allow(GitRunner).to receive(:new).and_return(git)
       allow(git).to receive(:run)
@@ -110,7 +110,7 @@ RSpec.describe Adjudicators::GraderFailureSafety do
         workflow: workflow, base_sha: "a" * 40, test_cases: test_cases
       )
 
-      git = instance_double(GitRunner)
+      git = GitRunner.new
       allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(workspace)
       allow(GitRunner).to receive(:new).and_return(git)
       git_error = GitRunner::GitError.new([ "git", "diff" ], 1, "diff failed")

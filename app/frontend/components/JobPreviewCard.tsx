@@ -3,16 +3,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { fetchJobDetail, type JobDetailPayload, type JobRecord } from "../api/jobs"
 import { useT } from "../hooks/useT"
+import { resolveJobStatus, type WorkStatusPayload } from "../lib/workStatus"
 import { entityHasFields, normalizeJobDetailPayload, useEntitySelector } from "../lib/entityStore"
 import { renderLightMarkdown } from "../lib/Markdown"
 import { Card, Skeleton } from "./Card"
 import { CopyableSlug } from "./CopyableSlug"
 import { DeploymentStagePipeline } from "./DeploymentStagePipeline"
 import { StartBlockedReasonPill } from "./StartBlockedReasonPill"
-import { StatusPill } from "./StatusPill"
+import { WorkStatusPill, WorkStatusAttention } from "./WorkStatus"
 
-export function JobPreviewCard({ id, compact = false }: { id: number; compact?: boolean }) {
-  const { t } = useT("jobs")
+export function useJobPreview(id: number, { requireMergeability = false } = {}) {
   const cachedJob = useEntitySelector<JobRecord & { deployment_stages?: JobDetailPayload["deployment_stages"] }, JobPreviewFields | null>(
     "jobs",
     id,
@@ -20,27 +20,40 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
     shallowPreviewEqual
   )
   const hasPreviewFields = entityHasFields("jobs", id, PREVIEW_JOB_FIELDS)
-  const { data, isPending } = useQuery({
+  const { data, isPending, isFetching } = useQuery({
     queryKey: ["jobs", String(id)],
     queryFn: async ({ signal }) => normalizeJobDetailPayload(await fetchJobDetail(String(id), "", { signal }), "job_preview"),
     initialData: hasPreviewFields && cachedJob ? previewInitialData(id, cachedJob) : undefined,
     initialDataUpdatedAt: hasPreviewFields && cachedJob ? Date.now() : undefined,
-    staleTime: 30_000
+    // A Job hover may already have seeded this query without PR details.
+    staleTime: (query) => (requireMergeability && !hasMergeability(query.state.data?.job) ? 0 : 30_000)
   })
 
   const job = cachedJob ?? (data ? previewFields({ ...data.job, deployment_stages: data.deployment_stages }) : null)
 
+  return { job, isPending: isPending || (requireMergeability && isFetching && !hasMergeability(job)) }
+}
+
+function hasMergeability(job: JobPreviewFields | null | undefined) {
+  return job?.pr_mergeable !== undefined && job.pr_mergeable_checked_at !== undefined
+}
+
+export function JobPreviewCard({ id, compact = false }: { id: number; compact?: boolean }) {
+  const { t } = useT("jobs")
+  const { job, isPending } = useJobPreview(id)
   if (!job && isPending) return <JobPreviewSkeleton />
   if (!job) return null
 
   const body = job.issue_body ?? ""
+  const status = resolveJobStatus(job)
   const title = job.issue_title ?? (job.title_pending ? t("preview_generating_title") : "")
 
   return (
     <Card compact={compact} variant="preview">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2 [&_[data-work-tone]]:whitespace-normal">
         <CopyableSlug className="text-xs" slug={`JOB-${id}`} />
-        <StatusPill state={job.state} />
+        <WorkStatusPill status={status} />
+        <WorkStatusAttention status={status} />
         {job.state === "queued" && job.start_blocked_reason ? (
           <StartBlockedReasonPill
             count={job.start_blocked_count}
@@ -52,15 +65,12 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
         ) : null}
       </div>
       {title && (
-        <Link
-          to={`/jobs/${id}`}
-          className={`mb-2 block text-sm font-medium text-gray-900 hover:underline dark:text-gray-100 ${compact ? "line-clamp-1" : "line-clamp-2"}`}
-        >
+        <Link to={`/jobs/${id}`} className={`mb-2 text-sm font-medium text-text-primary hover:underline ${compact ? "line-clamp-1" : "line-clamp-2"}`}>
           {title}
         </Link>
       )}
       {!compact && job.deployment_stages?.length ? <DeploymentStagePipeline stages={job.deployment_stages} /> : null}
-      {!compact && body && <div className="mb-3 line-clamp-6 break-words text-xs text-gray-600 dark:text-gray-400">{renderLightMarkdown(body)}</div>}
+      {!compact && body && <div className="mb-3 line-clamp-6 break-words text-xs text-text-secondary">{renderLightMarkdown(body)}</div>}
       {!compact && (
         <Link className="text-xs text-brand hover:underline dark:text-brand-emphasis" to={`/jobs/${id}`}>
           {t("preview_see_more")}
@@ -72,6 +82,7 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
 
 const PREVIEW_JOB_FIELDS = [
   "state",
+  "work_status",
   "start_blocked_reason",
   "start_blocked_count",
   "start_blocked_details",
@@ -94,7 +105,7 @@ type JobPreviewFields = Pick<
   | "title_pending"
   | "issue_body"
 > &
-  Partial<Pick<JobRecord, "work_status" | "closure_reason" | "summary_state">> & {
+  Partial<Pick<JobRecord, "pr_mergeable" | "pr_mergeable_checked_at" | "needs_attention" | "work_status" | "closure_reason" | "summary_state">> & {
     deployment_stages?: JobDetailPayload["deployment_stages"]
   }
 
@@ -102,6 +113,9 @@ function previewFields(job: Partial<JobRecord> & { deployment_stages?: JobDetail
   return {
     state: job.state ?? "unknown",
     work_status: job.work_status,
+    needs_attention: job.needs_attention,
+    pr_mergeable: job.pr_mergeable,
+    pr_mergeable_checked_at: job.pr_mergeable_checked_at,
     closure_reason: job.closure_reason,
     summary_state: job.summary_state,
     start_blocked_reason: job.start_blocked_reason ?? null,
@@ -128,7 +142,9 @@ function shallowPreviewEqual(left: JobPreviewFields | null, right: JobPreviewFie
   if (!left || !right) return false
 
   return (
-    left.work_status === right.work_status &&
+    left.pr_mergeable === right.pr_mergeable &&
+    left.pr_mergeable_checked_at === right.pr_mergeable_checked_at &&
+    left.needs_attention === right.needs_attention &&
     left.closure_reason === right.closure_reason &&
     left.summary_state === right.summary_state &&
     PREVIEW_JOB_FIELDS.every((field) => left[field] === right[field]) &&
@@ -144,8 +160,16 @@ function shallowPreviewEqual(left: JobPreviewFields | null, right: JobPreviewFie
 // Epicless jobs (epicId === null) get a gray left accent.
 export const JobCompactCard = forwardRef<
   HTMLDivElement,
-  { label: string; state: string; epicId?: number | null; isFocal?: boolean; onClick?: () => void; renderSlug?: (slug: string) => ReactNode }
->(({ label, state, epicId = null, isFocal = false, onClick, renderSlug }, ref) => {
+  {
+    label: string
+    state: string
+    workStatus?: WorkStatusPayload
+    epicId?: number | null
+    isFocal?: boolean
+    onClick?: () => void
+    renderSlug?: (slug: string) => ReactNode
+  }
+>(({ label, state, workStatus, epicId = null, isFocal = false, onClick, renderSlug }, ref) => {
   const slashIdx = label.indexOf(" / ")
   const jobPart = slashIdx === -1 ? label : label.slice(slashIdx + 3)
   const spaceInJob = jobPart.indexOf(" ")
@@ -169,9 +193,9 @@ export const JobCompactCard = forwardRef<
   return (
     <div
       className={[
-        "w-48 cursor-pointer rounded-lg border bg-white p-3 text-left shadow-sm transition-shadow hover:shadow-md dark:bg-gray-900",
-        isFocal ? "border-gray-900 ring-2 ring-gray-900 dark:border-gray-100 dark:ring-gray-100" : "border-gray-200 dark:border-gray-700",
-        epicId === null ? "border-l-4 border-l-gray-400 dark:border-l-gray-600" : ""
+        "w-48 cursor-pointer rounded-lg border bg-surface p-3 text-left shadow-sm transition-shadow hover:shadow-md",
+        isFocal ? "border-text-primary ring-2 ring-text-primary" : "border-border",
+        epicId === null ? "border-l-4 border-l-neutral" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -180,11 +204,11 @@ export const JobCompactCard = forwardRef<
       ref={ref}
       {...interactiveProps}
     >
-      <div className="mb-1 flex items-center gap-1.5 overflow-hidden">
-        {renderSlug ? renderSlug(slug) : <span className="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">{slug}</span>}
-        <StatusPill state={state} />
+      <div className="mb-1 flex flex-wrap items-center gap-1.5 [&_[data-work-tone]]:whitespace-normal">
+        {renderSlug ? renderSlug(slug) : <span className="shrink-0 font-mono text-xs text-text-muted">{slug}</span>}
+        <WorkStatusPill status={resolveJobStatus({ state, work_status: workStatus })} />
       </div>
-      {title && <p className="truncate text-xs text-gray-700 dark:text-gray-300">{title}</p>}
+      {title && <p className="truncate text-xs text-text-secondary">{title}</p>}
     </div>
   )
 })

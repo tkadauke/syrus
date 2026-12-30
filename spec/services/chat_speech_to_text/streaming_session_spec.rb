@@ -49,8 +49,10 @@ RSpec.describe ChatSpeechToText::StreamingSession do
 
     expect {
       started.accept_chunk(sequence: 2, audio_base64: Base64.strict_encode64("late"))
-    }.to raise_error(ChatSpeechToText::Providers::TranscriptionError, /Expected 1, got 2/)
-    expect(provider_stream.audio).to eq([])
+    }.to raise_error(ChatSpeechToText::Providers::TranscriptionError)
+    expect(provider_stream.audio).to be_empty
+    started.accept_chunk(sequence: 1, audio_base64: Base64.strict_encode64("first"))
+    expect(provider_stream.audio).to eq([ "first" ])
   end
 
   it "marks idle sessions as timed out" do
