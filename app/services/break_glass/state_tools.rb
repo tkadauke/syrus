@@ -96,6 +96,12 @@ module BreakGlass
       def ownership_snapshot(unit)
         return {} unless unit
 
+        # Both cancellation and retirement can terminalize the locked owner.
+        # Its after-commit cleanup can cancel children on a different Job.
+        if unit.child_work_units.where(state: WorkUnits::Ownership::ACTIVE_STATES).exists?
+          raise Refused.new(:ineligible)
+        end
+
         {
           owner: projection(unit, :id, :state, :active_dedup_key, :finished_at, :blocked_at, :blocked_until,
             :blocked_by_user_id, :blocked_reason, :blocked_details, :preemption_reason, :preempted_by_work_unit_id),
@@ -168,12 +174,16 @@ module BreakGlass
       def reversible_cancellation?
         # Custom hooks can write outside the locked subtree, for example
         # updating source comments. A process kill has no database inverse.
-        template = Workflows.for(trigger_kind: subject.trigger_kind)
+        template = cancellation_template
         template.respond_to?(:after_cancel) && template.method(:after_cancel).owner == Workflows::Base.singleton_class &&
           subject.pending_job_closures_by_id.empty? && !subject.active_spawned_processes? &&
           !subject.job_chat_feedbacks.pending.exists?
+      end
+
+      def cancellation_template
+        Workflows.for(trigger_kind: subject.trigger_kind)
       rescue ArgumentError
-        false
+        nil
       end
 
       def cancellation_snapshot

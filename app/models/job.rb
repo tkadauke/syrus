@@ -994,12 +994,14 @@ class Job < ApplicationRecord
   after_commit :reopen_recent_closed_epic, if: :saved_change_to_epic_id?
   after_commit :suggest_stale_closed_epic_assignment, if: :stale_closed_epic_assignment?
 
-  after_update_commit :rebase_stack_children_after_successful_parent_close, if: :saved_change_to_stack_parent_resolved_terminal?
-  after_update_commit :start_dependent_jobs_after_implementation, if: :saved_change_to_implemented?
-  after_update_commit :refresh_execution_ready_dependent_epics, if: :saved_change_to_implemented?
-  after_update_commit :enqueue_deferred_visual_diff_work_after_implementation, if: :saved_change_to_implemented?
-  after_update_commit :promote_queued_chat_pending_actions, if: :saved_change_to_implemented?
-  after_update_commit :auto_approve_main_branch_repair_after_implementation, if: :saved_change_to_implemented_main_branch_repair?
+  with_options unless: :break_glass_transition? do
+    after_update_commit :rebase_stack_children_after_successful_parent_close, if: :saved_change_to_stack_parent_resolved_terminal?
+    after_update_commit :start_dependent_jobs_after_implementation, if: :saved_change_to_implemented?
+    after_update_commit :refresh_execution_ready_dependent_epics, if: :saved_change_to_implemented?
+    after_update_commit :enqueue_deferred_visual_diff_work_after_implementation, if: :saved_change_to_implemented?
+    after_update_commit :promote_queued_chat_pending_actions, if: :saved_change_to_implemented?
+    after_update_commit :auto_approve_main_branch_repair_after_implementation, if: :saved_change_to_implemented_main_branch_repair?
+  end
   # Domain events are published from an after_*_commit hook, not from inside
   # the AASM transition, so a subscriber never observes a state that a later
   # rollback undoes.
@@ -1009,29 +1011,31 @@ class Job < ApplicationRecord
   before_save :assign_source_ref, if: -> { new_record? || will_save_change_to_issue_number? || will_save_change_to_external_pr_number? }
 
   after_create_commit :publish_job_created_event
-  after_update_commit :publish_job_closed_event, if: :saved_change_to_closed?
-  after_update_commit :publish_job_approved_event, if: :saved_change_to_approved?
-  after_update_commit :publish_job_state_changed_event, if: :state_changed_in_transaction?
-  after_update_commit :publish_deterministic_chat_outcome, if: :state_changed_in_transaction?
-  after_update_commit :cancel_queued_chat_pending_actions, if: :saved_change_to_closed?
-  after_update_commit :finish_stale_work_units_after_close, if: :saved_change_to_closed?
-  after_update_commit :cancel_stale_work_intents_after_close, if: :saved_change_to_closed?
-  after_update_commit :enqueue_runtime_session_cleanup, if: :saved_change_to_terminal_state?
-  after_update_commit :enqueue_close_external_pr, if: :saved_change_to_closed_external_pr_to_close?
-  after_update_commit :enqueue_abandoned_work_cleanup, if: :saved_change_to_closed_abandoned_work?
-  after_update_commit :ensure_main_branch_repair_after_close, if: :saved_change_to_closed_main_branch_repair?
-  after_update_commit :enqueue_urgent_job_closed, if: :saved_change_to_closed_urgent_job?
-  after_update_commit :start_dependent_jobs_after_successful_close, if: :saved_change_to_successful_closed_dependency?
-  after_update_commit :refresh_dependent_epics_after_successful_close, if: :saved_change_to_successful_closed_dependency?
-  after_update_commit :start_dependent_jobs_after_approval, if: :saved_change_to_approved?
-  after_update_commit :cancel_queued_retry_workflows_after_approval, if: :saved_change_to_approved?
-  after_update_commit :cancel_deferred_visual_diff_work_after_approval, if: :saved_change_to_approved?
-  after_update_commit :poll_pr_checks_after_approval, if: :saved_change_to_approved?
-  after_update_commit :dispatch_upstream_export_after_approval, if: :saved_change_to_approved?
-  after_update_commit :enqueue_landing_queue_processor, if: :saved_change_needs_landing_queue_processor?
-  after_update_commit :publish_goal_implemented_event, if: :saved_change_to_implemented?
-  after_update_commit :publish_goal_approved_event, if: :saved_change_to_approved?
-  after_update_commit :publish_goal_closed_event, if: :saved_change_to_closed?
+  with_options unless: :break_glass_transition? do
+    after_update_commit :publish_job_closed_event, if: :saved_change_to_closed?
+    after_update_commit :publish_job_approved_event, if: :saved_change_to_approved?
+    after_update_commit :publish_job_state_changed_event, if: :state_changed_in_transaction?
+    after_update_commit :publish_deterministic_chat_outcome, if: :state_changed_in_transaction?
+    after_update_commit :cancel_queued_chat_pending_actions, if: :saved_change_to_closed?
+    after_update_commit :finish_stale_work_units_after_close, if: :saved_change_to_closed?
+    after_update_commit :cancel_stale_work_intents_after_close, if: :saved_change_to_closed?
+    after_update_commit :enqueue_runtime_session_cleanup, if: :saved_change_to_terminal_state?
+    after_update_commit :enqueue_close_external_pr, if: :saved_change_to_closed_external_pr_to_close?
+    after_update_commit :enqueue_abandoned_work_cleanup, if: :saved_change_to_closed_abandoned_work?
+    after_update_commit :ensure_main_branch_repair_after_close, if: :saved_change_to_closed_main_branch_repair?
+    after_update_commit :enqueue_urgent_job_closed, if: :saved_change_to_closed_urgent_job?
+    after_update_commit :start_dependent_jobs_after_successful_close, if: :saved_change_to_successful_closed_dependency?
+    after_update_commit :refresh_dependent_epics_after_successful_close, if: :saved_change_to_successful_closed_dependency?
+    after_update_commit :start_dependent_jobs_after_approval, if: :saved_change_to_approved?
+    after_update_commit :cancel_queued_retry_workflows_after_approval, if: :saved_change_to_approved?
+    after_update_commit :cancel_deferred_visual_diff_work_after_approval, if: :saved_change_to_approved?
+    after_update_commit :poll_pr_checks_after_approval, if: :saved_change_to_approved?
+    after_update_commit :dispatch_upstream_export_after_approval, if: :saved_change_to_approved?
+    after_update_commit :enqueue_landing_queue_processor, if: :saved_change_needs_landing_queue_processor?
+    after_update_commit :publish_goal_implemented_event, if: :saved_change_to_implemented?
+    after_update_commit :publish_goal_approved_event, if: :saved_change_to_approved?
+    after_update_commit :publish_goal_closed_event, if: :saved_change_to_closed?
+  end
   # One declaration for both: Rails keeps only the last commit callback
   # registered under a method name, so separate create and update lines left
   # new Jobs unannounced (and unindexed until their first update).
