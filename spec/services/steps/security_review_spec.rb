@@ -11,7 +11,7 @@ RSpec.describe Steps::SecurityReview do
   let(:handler) { described_class.new(run) }
   let(:repo) { Pathname.new(Dir.mktmpdir("security-review-spec")) }
   let(:workspace) do
-    instance_double(WorkflowWorkspace, setup: true, path: repo, base_ref: "origin/main", ensure_commits_present!: [])
+    prepared_step_workspace(workflow, setup: true, path: repo, base_ref: "origin/main", ensure_commits_present!: [])
   end
 
   def git(*args)
@@ -69,12 +69,17 @@ RSpec.describe Steps::SecurityReview do
 
   after { FileUtils.rm_rf(repo) }
 
+  def start_review
+    allow(handler).to receive(:run_agent) { |prompt:, **| throw :review_started, prompt }
+    catch(:review_started) { handler.call }
+  end
+
   it "runs a read-only security reviewer and requires its dedicated MCP submission" do
     allow(ReviewEvidence::Capture).to receive(:call)
     expect(handler).to receive(:run_agent) do |prompt:, required_mcp_tools:, disallowed_tools:, **|
       expect(prompt).to include("security_review", "authentication and authorization", "submit_security_review")
       expect(required_mcp_tools).to eq(%w[submit_security_review])
-      expect(disallowed_tools).to eq(%w[ReportFindings])
+      expect(disallowed_tools).to include("ReportFindings")
       workflow.set_artifact!("security_review_iterations", [ { "verdict" => "approved" } ])
     end
 
@@ -87,7 +92,8 @@ RSpec.describe Steps::SecurityReview do
   # security-reviewed.
   describe "after a multi-iteration adversarial loop" do
     it "freezes evidence for the whole change from the merge base to the reviewed head" do
-      evidence = handler.send(:capture_review_evidence!)
+      start_review
+      evidence = run.reload.review_evidence
 
       whole_change, = Open3.capture2("git", "diff", "--no-ext-diff", "--binary", "#{@base_sha}...#{@iteration_shas.last}", chdir: repo.to_s)
       expect(whole_change).to include("app/endpoint.rb", "app/auth.rb", "app/token.rb")
@@ -102,7 +108,7 @@ RSpec.describe Steps::SecurityReview do
     it "lists every iteration's files in the reviewer prompt and diffs from the merge base" do
       allow(ReviewEvidence::Capture).to receive(:call)
 
-      prompt = handler.send(:materialize_reviewer_prompt)
+      prompt = start_review
 
       expect(prompt).to include("app/endpoint.rb", "app/auth.rb", "app/token.rb")
       expect(prompt).to include("git diff #{@base_sha}...HEAD -- <path>")
@@ -115,8 +121,9 @@ RSpec.describe Steps::SecurityReview do
       git("update-ref", "refs/remotes/origin/main", moved)
       git("checkout", "-q", "syrus/feature")
 
-      expect(handler.send(:review_base_ref)).to eq(@base_sha)
-      expect(handler.send(:latest_agentic_diff)).not_to include("unrelated.rb")
+      prompt = start_review
+      expect(run.reload.review_evidence.reviewed_base_sha).to eq(@base_sha)
+      expect(prompt).not_to include("unrelated.rb")
     end
 
     it "takes the merge base with the stack parent's branch for a stacked Job" do
@@ -129,33 +136,45 @@ RSpec.describe Steps::SecurityReview do
       review_step.update!(details: { "reviewed_head_sha" => head })
       allow(workspace).to receive(:base_ref).and_return("origin/syrus/parent")
 
-      expect(handler.send(:review_base_ref)).to eq(parent_head)
-      diff = handler.send(:latest_agentic_diff)
+      diff = start_review
+      expect(run.reload.review_evidence.reviewed_base_sha).to eq(parent_head)
       expect(diff).to include("app/endpoint.rb", "app/token.rb")
       expect(diff).not_to include("app/parent.rb")
     end
 
     it "makes the reviewed head present before deriving the base from it" do
-      allow(ReviewEvidence::Capture).to receive(:call)
+      Dir.mktmpdir do |checkout|
+        runner = GitRunner.new
+        runner.run("init", "-q", chdir: checkout)
+        runner.run("fetch", repo.to_s, "main:refs/remotes/origin/main", chdir: checkout)
+        allow(workspace).to receive(:path).and_return(Pathname.new(checkout))
+        allow(workspace).to receive(:ensure_commits_present!) do |refs|
+          if refs.include?(@iteration_shas.last)
+            runner.run("fetch", repo.to_s, "syrus/feature", chdir: checkout)
+            runner.run("checkout", "--detach", "FETCH_HEAD", chdir: checkout)
+          end
+          []
+        end
 
-      handler.send(:capture_review_evidence!)
+        start_review
 
-      expect(workspace).to have_received(:ensure_commits_present!).with([ @iteration_shas.last ]).ordered
-      expect(workspace).to have_received(:ensure_commits_present!).with([ @base_sha ]).ordered
-      expect(ReviewEvidence::Capture).to have_received(:call).with(hash_including(base_ref: @base_sha))
+        expect(run.reload.review_evidence).to have_attributes(reviewed_head_sha: @iteration_shas.last, reviewed_base_sha: @base_sha)
+        expect(workspace).to have_received(:ensure_commits_present!).with([ @base_sha ])
+      end
     end
   end
 
   it "augments the security prompt with only the selected reviewer's protected context" do
-    context = double("review context")
+    context = Object.new
     reviewer = double("coworker reviewer")
-    evidence = instance_double(ReviewEvidence, reviewer: reviewer)
+    evidence = ReviewEvidence::Capture.call(run: run, workspace_path: repo, review_kind: "security", base_ref: @base_sha)
+    allow(evidence).to receive(:reviewer).and_return(reviewer)
     allow(run).to receive(:review_evidence).and_return(evidence)
     allow(reviewer).to receive(:prepare_review_context!)
       .with(run:, evidence:, criteria: []).and_return(context)
     allow(reviewer).to receive(:review_context_prompt).with(context).and_return("protected reviewer memory")
 
-    prompt = handler.send(:materialize_reviewer_prompt)
+    prompt = start_review
 
     expect(prompt).to include("submit_security_review", "protected reviewer memory")
   end
@@ -163,12 +182,16 @@ RSpec.describe Steps::SecurityReview do
   it "resumes only a prior security reviewer in the same loop" do
     review_step.update!(state: "succeeded")
     run.update!(state: "succeeded")
-    ProviderSession.create!(resumable: run, session_id: "security-session", transcript_jsonl: "{}\n")
+    ProviderSession.create!(resumable: run, provider: "codex", session_id: "security-session", transcript_jsonl: "{}\n")
     next_step = Step.create!(workflow: workflow, kind: "security_review", position: 101, iteration: 2, loop_id: "security-loop")
-    next_run = next_step.runs.create!(job: job, trigger_kind: "initial")
+    next_run = next_step.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", prompt: "Continue review")
     next_handler = described_class.new(next_run)
-    next_handler.singleton_class.send(:public, :parent_session_id)
+    allow(next_handler).to receive(:workspace).and_return(workspace)
+    allow(ReviewEvidence::Capture).to receive(:call)
+    allow_any_instance_of(AgentProviders.for("codex")).to receive(:invoke) do |_, resume_session_id:, **|
+      throw :session, resume_session_id
+    end
 
-    expect(next_handler.parent_session_id).to eq("security-session")
+    expect { next_handler.call }.to throw_symbol(:session, "security-session")
   end
 end

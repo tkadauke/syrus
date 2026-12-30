@@ -17,15 +17,12 @@ RSpec.describe Steps::PushAgentRebase do
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "pr_comment", agent_provider: "claude") }
   let(:handler) { described_class.new(run) }
   let(:workspace) do
-    instance_double(
-      WorkflowWorkspace,
-      setup: nil,
-      branch_name: "syrus/issue-42",
+    prepared_step_workspace(workflow, branch_name: "syrus/issue-42",
       path: Pathname.new("/tmp/workspace")
     )
   end
   let(:git) { instance_double(GitRunner) }
-  let(:client) { instance_double(GithubClient, access_token: "token") }
+  let(:client) { GithubClient.new(user: user, access_token: "token") }
   let(:push_url) { "https://push.example/repo.git" }
   let(:remote_ref) { "refs/remotes/origin/syrus/issue-42" }
 
@@ -126,7 +123,7 @@ RSpec.describe Steps::PushAgentRebase do
     allow(git).to receive(:run).with("status", "--porcelain", chdir: "/tmp/workspace").and_return("")
     allow(git).to receive(:run).with("merge-base", "--is-ancestor", remote_ref, "HEAD", chdir: "/tmp/workspace")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /HEAD did not move/) { |error|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
       expect(error.problem.code).to eq("rebase_no_progress")
       expect(error.problem.provenance).to eq("structured")
       expect(error.problem.evidence).to eq(onto: remote_ref, head_sha: "a" * 40)

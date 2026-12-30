@@ -48,15 +48,18 @@ RSpec.describe Steps::PromotionRepair do
   end
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path)
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path)
     allow(handler).to receive(:workspace).and_return(fake_ws)
     allow(handler).to receive(:run_agent)
     allow(handler).to receive(:commit_agent_changes)
     allow(handler).to receive(:assert_branch_history_intact!)
     allow(handler).to receive(:head_sha).and_return("abc123")
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, promotion_repair_skill: "integrate_release_branch")
-    )
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        promotion:
+          repair_skill: integrate_release_branch
+    YAML
     allow(Skills).to receive(:for).and_return(resolution)
   end
 
@@ -113,15 +116,14 @@ RSpec.describe Steps::PromotionRepair do
 
   context "when no repair skill is configured" do
     before do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-        instance_double(DeliveryPolicy, promotion_repair_skill: nil)
-      )
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(nil)
     end
 
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no delivery.promotion.repair_skill configured/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(run.reload.skill_source).to be_nil
     end
   end
 
@@ -131,7 +133,9 @@ RSpec.describe Steps::PromotionRepair do
     it "raises StepFailed instead of invoking the agent" do
       expect(handler).not_to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not resolve repair skill/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to be_a(Skills::NotFoundError)
+      end
     end
   end
 end

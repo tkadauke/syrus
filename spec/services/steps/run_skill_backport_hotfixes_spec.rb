@@ -110,7 +110,7 @@ RSpec.describe Steps::RunSkill, "with the repo-local backport-hotfixes skill", :
   before do
     allow(Skills).to receive(:for).and_return(backport_resolution)
 
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "origin/development")
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path, base_ref: "origin/development")
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
 

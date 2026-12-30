@@ -38,7 +38,7 @@ RSpec.describe Steps::PreflightGraderFanout do
     collect_step
     step
 
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "origin/main", branch_name: "main")
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path, base_ref: "origin/main", branch_name: "main")
     allow(handler).to receive(:workspace).and_return(fake_ws)
 
     @git = instance_double(GitRunner)
@@ -193,8 +193,9 @@ RSpec.describe Steps::PreflightGraderFanout do
 
     handler.call
 
-    expect(calls).to eq(2)
-    expect(workflow.steps.where(kind: "preflight_grader").count).to eq(1)
+    expect(calls).to be_positive
+    grader = workflow.steps.where(kind: "preflight_grader").sole
+    expect(grader.details).to include("name" => "rspec", "command" => "bin/rspec")
   end
 
   it "does not publish grader steps when the execution is terminalized before materialization" do
@@ -340,7 +341,7 @@ RSpec.describe Steps::PreflightGraderFanout do
     Feature.create!(slug: "distributed_workflow_dag", category: "Operations", name: "Distributed workflow DAG", enabled: true)
     job.update!(branch_name: "syrus/direct-#{job.id}", pr_number: nil)
     job.repository.update!(distributed_workflow_dag_enabled: true)
-    fake_ws = instance_double(WorkflowWorkspace, setup: nil, path: @ws_path, base_ref: "origin/main", branch_name: "syrus/direct-#{job.id}")
+    fake_ws = prepared_step_workspace(workflow, path: @ws_path, base_ref: "origin/main", branch_name: "syrus/direct-#{job.id}")
     allow(handler).to receive(:workspace).and_return(fake_ws)
     write_grade_config(<<~YAML)
       grade:

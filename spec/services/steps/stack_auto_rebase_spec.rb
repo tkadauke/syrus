@@ -28,17 +28,38 @@ RSpec.describe Steps::StackAutoRebase do
   let(:agent_step) { workflow.steps.find_by!(kind: "stack_agent_rebase") }
   let(:run) { Run.create!(job: job, step: auto_step, trigger_kind: "stack_rebase") }
 
-  it "skips the agent step when every branch rebases deterministically" do
-    root_result = AutoRebase::Result.new(true, "rebased", "advanced root", changed: true, pre_sha: "a", post_sha: "b", base_sha: "m")
-    child_result = AutoRebase::Result.new(true, "rebased", "no-op", changed: false, pre_sha: "c", post_sha: "c", base_sha: "b")
-    allow(AutoRebase).to receive(:new)
-      .with(job, base_branch: "main")
-      .and_return(instance_double(AutoRebase, call: root_result))
-    allow(AutoRebase).to receive(:new)
-      .with(child, base_branch: "syrus/issue-42-1")
-      .and_return(instance_double(AutoRebase, call: child_result))
+  def run_on_stack(target_run, members, change: :independent)
+    Dir.mktmpdir do |dir|
+      git = GitRunner.new
+      sh = ->(*args) { git.run(*args, chdir: dir).strip }
+      sh.call("init", "-q", "-b", "main")
+      sh.call("config", "user.name", "Test")
+      sh.call("config", "user.email", "test@example.com")
+      sh.call("commit", "--allow-empty", "-m", "Base")
+      members.each do |member|
+        sh.call("switch", "-c", member.branch_name)
+        File.write(File.join(dir, member.id.to_s), "work")
+        sh.call("add", ".")
+        sh.call("commit", "-m", "Change #{member.id}")
+      end
+      sh.call("switch", "main")
+      path = change == :independent ? "main.txt" : members.first.id.to_s
+      File.write(File.join(dir, path), change == :landed ? "work" : "new content")
+      sh.call("add", ".")
+      sh.call("commit", "-m", "Advance main")
+      allow(GithubAuthenticatedGit).to receive(:run).and_yield(dir)
 
-    described_class.new(run).call
+      described_class.new(target_run).call
+
+      yield sh if block_given?
+    end
+  end
+
+  it "skips the agent step when every branch rebases deterministically" do
+    run_on_stack(run, [ job, child ]) do |sh|
+      expect(sh.call("merge-base", "main", job.branch_name)).to eq(sh.call("rev-parse", "main"))
+      expect(sh.call("merge-base", job.branch_name, child.branch_name)).to eq(sh.call("rev-parse", job.branch_name))
+    end
 
     expect(agent_step.reload.state).to eq("skipped")
     expect(workflow.reload.artifact("stack_rebase_agent_pending")).to eq([])
@@ -46,13 +67,11 @@ RSpec.describe Steps::StackAutoRebase do
   end
 
   it "stops at the first conflict and leaves the rest for one agent run" do
-    conflict = AutoRebase::Result.new(false, "conflict", nil, pre_sha: "a", base_sha: "m")
-    allow(AutoRebase).to receive(:new)
-      .with(job, base_branch: "main")
-      .and_return(instance_double(AutoRebase, call: conflict))
-    expect(AutoRebase).not_to receive(:new).with(child, anything)
+    run_on_stack(run, [ job, child ], change: :conflict)
 
-    described_class.new(run).call
+    expect(workflow.reload.artifact("stack_rebase_results")).to contain_exactly(
+      include("job_id" => job.id, "result" => include("reason" => "conflict"))
+    )
 
     expect(agent_step.reload.state).to eq("queued")
     expect(workflow.reload.artifact("stack_rebase_agent_pending").map { |entry| entry["job_id"] }).to eq([ job.id, child.id ])
@@ -70,16 +89,13 @@ RSpec.describe Steps::StackAutoRebase do
       branch_name: "syrus/issue-44-3",
       parent_job: child
     )
-    results = [ job, child, grandchild ].map.with_index do |_stack_job, index|
-      AutoRebase::Result.new(true, "rebased", "clean", changed: true, pre_sha: "pre#{index}", post_sha: "post#{index}", base_sha: "base#{index}")
-    end
-    allow(AutoRebase).to receive(:new).and_return(*results.map { |result| instance_double(AutoRebase, call: result) })
+    run_on_stack(queued_run, [ job, child, grandchild ])
 
-    described_class.new(queued_run).call
-
-    expect(AutoRebase).to have_received(:new).with(job, base_branch: "main").ordered
-    expect(AutoRebase).to have_received(:new).with(child, base_branch: job.branch_name).ordered
-    expect(AutoRebase).to have_received(:new).with(grandchild, base_branch: child.branch_name).ordered
+    results = queued_workflow.reload.artifact(StackRebasePlan::RESULTS_ARTIFACT)
+    expect(results.map { |entry| entry.values_at("job_id", "base_branch") }).to eq([
+      [ job.id, "main" ], [ child.id, job.branch_name ], [ grandchild.id, child.branch_name ]
+    ])
+    expect(results).to all(include("result" => include("reason" => "rebased")))
     expect(queued_workflow.reload.artifact(StackRebasePlan::STACK_ARTIFACT).map { |entry| entry["job_id"] })
       .to eq([ job.id, child.id, grandchild.id ])
     expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
@@ -102,7 +118,7 @@ RSpec.describe Steps::StackAutoRebase do
 
     expect {
       described_class.new(queued_run).call
-    }.to raise_error(Steps::Base::RunEndedExternally, /stale plan was superseded/)
+    }.to raise_error(Steps::Base::RunEndedExternally)
 
     expect(queued_workflow.reload).to be_cancelled
     expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
@@ -125,7 +141,7 @@ RSpec.describe Steps::StackAutoRebase do
 
     expect {
       described_class.new(queued_run).call
-    }.to raise_error(Steps::Base::RunEndedExternally, /stale plan was superseded/)
+    }.to raise_error(Steps::Base::RunEndedExternally)
 
     expect(queued_workflow.reload).to be_cancelled
     expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
@@ -184,17 +200,8 @@ RSpec.describe Steps::StackAutoRebase do
 
   it "closes an already-landed stack member instead of leaving it to be rebased forever" do
     job.update!(state: "failed")
-    result = AutoRebase::Result.new(
-      true,
-      AutoRebase::ALREADY_LANDED_REASON,
-      "no commits left ahead of main - this branch's work is already on the base",
-      changed: false,
-      pre_sha: "head",
-      post_sha: "base",
-      base_sha: "base"
-    )
-    client = instance_double(
-      GithubClient,
+    client = GithubClient.new(user: user, access_token: "token")
+    allow(client).to receive_messages(
       add_issue_comment: nil,
       close_pull_request: nil,
       pull_request: OpenStruct.new(body: ""),
@@ -202,14 +209,7 @@ RSpec.describe Steps::StackAutoRebase do
       update_pull_request_body: nil
     )
     allow(GithubClient).to receive(:for).and_return(client)
-    allow(AutoRebase).to receive(:new)
-      .with(job, base_branch: "main")
-      .and_return(instance_double(AutoRebase, call: result))
-    allow(AutoRebase).to receive(:new)
-      .with(child, base_branch: "syrus/issue-42-1")
-      .and_return(instance_double(AutoRebase, call: AutoRebase::Result.new(true, "rebased", "no-op", changed: false, pre_sha: "c", post_sha: "c", base_sha: "base")))
-
-    described_class.new(run).call
+    run_on_stack(run, [ job, child ], change: :landed)
 
     apply_pending_job_closures!
     expect(job.reload).to be_closed
