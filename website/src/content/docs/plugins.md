@@ -520,7 +520,8 @@ without creating another incident or adding a responder.
 From a Job or Monitor Failure, choose **Link to incident** or **Propose
 incident**. In **Work**, responders can distinguish suspected and confirmed
 causes, identify a primary Job and connect investigations, fixes and
-prevention work. Link several failures to one incident and optionally show
+prevention work. Each linked Monitor Failure shows its number, monitor,
+step and outcome so you can tell repeated failures apart. You can also show
 when each monitor recovered. Recovery never resolves the incident.
 Readers see linked targets and backlinks only while they have access.
 Responders can replace a deleted primary Job. Opening a linked Failure
