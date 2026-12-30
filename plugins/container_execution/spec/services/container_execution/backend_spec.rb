@@ -101,22 +101,21 @@ RSpec.describe ContainerExecution::Backend do
     command = captured.fetch(:command)
     expect(command.first(2)).to eq([ fake_docker_path, "run" ])
     expect(command.last(4)).to eq([ "syrus-worker:test", "bash", "-c", "bin/rspec" ])
-    options = command[2...-4]
-    expect(options).to include("--rm", "--init")
-    values = ->(flag) { options.each_cons(2).filter_map { |key, value| value if key == flag } }
+    options = docker_options(command[2...-4])
+    %w[--rm --init].each { |flag| expect(options.fetch(flag)).to eq(["true"]) }
     {
       "--name" => "syrus-exec-test", "--network" => "none", "--user" => "1000:1000",
       "--memory" => "268435456", "--cpu-quota" => "50000", "--cpu-period" => "100000",
       "--blkio-weight" => "200", "--workdir" => "/workspace/app"
     }.each do |flag, value|
-      expect(values.call(flag)).to eq([ value ]), "wrong Docker option #{flag}"
+      expect(options.fetch(flag)).to eq([ value ]), "wrong Docker option #{flag}"
     end
-    expect(values.call("--label")).to include("io.syrus.execution=true")
-    expect(values.call("--cap-drop")).to include("ALL")
-    expect(options).not_to include("--privileged", "--cap-add", "--device")
-    expect(values.call("--security-opt")).to contain_exactly("no-new-privileges", "seccomp=builtin")
-    expect(values.call("--env")).to contain_exactly("CI", "SYRUS_PERSISTENT_MCP_SOCKET")
-    expect(values.call("--mount")).to contain_exactly(
+    expect(options.fetch("--label")).to include("io.syrus.execution=true")
+    expect(options.fetch("--cap-drop")).to contain_exactly("ALL")
+    expect(options.keys).not_to include("--privileged", "--cap-add", "--device", "--volume", "--volumes-from", "--env-file")
+    expect(options.fetch("--security-opt")).to contain_exactly("no-new-privileges", "seccomp=builtin")
+    expect(options.fetch("--env")).to contain_exactly("CI", "SYRUS_PERSISTENT_MCP_SOCKET")
+    expect(options.fetch("--mount")).to contain_exactly(
       "type=bind,src=#{@host_workspace},dst=/workspace",
       "type=bind,src=#{@workspace}/cache,dst=/cache,readonly",
       "type=bind,src=#{File.join(@host_workspace, "artifacts")},dst=/artifacts",
@@ -423,6 +422,26 @@ RSpec.describe ContainerExecution::Backend do
     expect(described_class.available_for?(request(kind: "agent", chat_session: chat, workload_policy: policy,
       chdir: @workspace, mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home),
       env: { "HOME" => agent_home }))).to be(false)
+  end
+
+  # Preserve repeated flags and embedded '=' in bind mounts and environment values.
+  def docker_options(arguments)
+    aliases = { "--net" => "--network", "-u" => "--user", "-m" => "--memory", "-w" => "--workdir",
+                "-l" => "--label", "-e" => "--env", "-v" => "--volume" }
+    options = {}
+    arguments.each_with_index do |token, index|
+      next unless token.start_with?("-")
+
+      flag, value = token.split("=", 2)
+      if aliases.key?(token.first(2)) && token.length > 2
+        flag = token.first(2)
+        value = token[2..].delete_prefix("=")
+      end
+      flag = aliases.fetch(flag, flag)
+      value ||= %w[--rm --init --privileged].include?(flag) ? "true" : arguments[index + 1]
+      (options[flag] ||= []) << value
+    end
+    options
   end
 
   # Observe launches at the Docker boundary, including cleanup via capture.

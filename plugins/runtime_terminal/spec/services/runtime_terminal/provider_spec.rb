@@ -501,12 +501,49 @@ RSpec.describe RuntimeTerminal::Provider do
       expect(details.last).to include("data" => "whoami\n")
     end
 
-    def wait_for_blocked_takeover(takeover, takeover_started)
-      expect(takeover_started.pop(timeout: 60)).to be(true), "operator takeover never started"
-      Timeout.timeout(60, Timeout::Error, "takeover never blocked on delivery") do
-        Thread.pass while takeover.status == "run"
+    # Transactional specs share a pinned connection. Check it out before delivery
+    # so the takeover competes for the transaction lock, even on SQLite.
+    def deliver_during_takeover(event, &write)
+      ready = Queue.new
+      start = Queue.new
+      attempts = Queue.new
+      takeover = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do |connection|
+          ready << connection.lock
+          next unless start.pop
+
+          RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
+        ensure
+          attempts << :finished
+        end
       end
-      expect(takeover).to be_alive
+      lock = ready.pop(timeout: 60)
+      expect(lock).to be_present, "takeover never checked out its connection"
+      expect(lock).to be(RuntimeControlLease.connection.lock)
+      allow(lock).to receive(:synchronize).and_wrap_original do |synchronize, &block|
+        attempts << :attempted if Thread.current == takeover
+        synchronize.call(&block)
+      end
+
+      allow_any_instance_of(RuntimeTerminal::RelayClient).to receive(:input).and_wrap_original do |original, input|
+        # A reconnect retries the write under the same pending takeover.
+        next write.call(original, input) if start.closed?
+
+        expect(RuntimeControlLease.current_transaction).to be_open, "relay delivery escaped the lease transaction"
+        start << true
+        start.close
+        expect(attempts.pop(timeout: 60)).to eq(:attempted), "takeover did not attempt the delivery lock"
+        expect(takeover).to be_alive
+        write.call(original, input)
+      end
+
+      result = provider.input(runtime_session.id, event)
+      start.close
+      Timeout.timeout(60, Timeout::Error, "takeover remained blocked after delivery") { takeover.value }
+      result
+    ensure
+      start&.close
+      takeover&.join(60)
     end
 
     it "serializes relay delivery with operator takeover" do
@@ -521,29 +558,9 @@ RSpec.describe RuntimeTerminal::Provider do
       )
       RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
       RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input")
-      delivery_started = Queue.new
-      finish_delivery = Queue.new
-      takeover_started = Queue.new
-      takeover_finished = Queue.new
-      allow_any_instance_of(RuntimeTerminal::RelayClient).to receive(:input).and_wrap_original do |original, event|
-        delivery_started << true
-        finish_delivery.pop
-        original.call(event)
-      end
 
-      delivery = Thread.new { provider.input(runtime_session.id, type: "key", key: "Enter") }
-      expect(delivery_started.pop(timeout: 60)).to be(true), "relay delivery never started"
-      takeover = Thread.new do
-        takeover_started << true
-        RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
-        takeover_finished << true
-      end
-      wait_for_blocked_takeover(takeover, takeover_started)
-      expect(takeover_finished).to be_empty
-      finish_delivery.close
-      expect(delivery.value).to eq(delivered: true)
-      takeover.value
-      expect(takeover_finished.pop).to be(true)
+      result = deliver_during_takeover(type: "key", key: "Enter") { |original, event| original.call(event) }
+      expect(result).to eq(delivered: true)
       expect(runtime_session.active_agent_input_lease).to be_nil
       expect(provider.input(runtime_session.id, type: "key", key: "Enter")).to include(error: "lease_required")
       expect(relay.next_control).to eq("type" => "input", "data" => "\r")
@@ -551,9 +568,6 @@ RSpec.describe RuntimeTerminal::Provider do
       expect(provider.input(runtime_session.id, type: "stdin", data: "sentinel")).to eq(delivered: true)
       expect(relay.next_control(timeout: 60)).to eq("type" => "input", "data" => "sentinel")
     ensure
-      finish_delivery&.close
-      delivery&.join
-      takeover&.join
       relay&.stop
     end
 
@@ -569,31 +583,13 @@ RSpec.describe RuntimeTerminal::Provider do
       )
       RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
       RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input")
-      write_started = Queue.new
-      timeout_write = Queue.new
-      allow_any_instance_of(RuntimeTerminal::RelayClient).to receive(:input) do
-        write_started << true
-        timeout_write.pop
+
+      result = deliver_during_takeover(type: "key", key: "Enter") do
         raise RuntimeTerminal::RelayClient::ConnectionError, "terminal relay write timed out"
       end
-
-      delivery = Thread.new { provider.input(runtime_session.id, type: "key", key: "Enter") }
-      expect(write_started.pop(timeout: 60)).to be(true), "relay write never started"
-      takeover_started = Queue.new
-      takeover = Thread.new do
-        takeover_started << true
-        RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
-      end
-
-      wait_for_blocked_takeover(takeover, takeover_started)
-      timeout_write.close
-      expect(delivery.value).to include(error: "connection_error", message: "terminal relay write timed out")
-      Timeout.timeout(60, Timeout::Error, "takeover remained blocked after relay timeout") { takeover.value }
+      expect(result).to include(error: "connection_error", message: "terminal relay write timed out")
       expect(runtime_session.active_agent_input_lease).to be_nil
     ensure
-      timeout_write&.close
-      delivery&.join
-      takeover&.join
       relay&.stop
     end
   end
