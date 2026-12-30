@@ -542,7 +542,8 @@ with `@user-42` using their user number. Responders can record an earlier
 event and see both its occurrence and recording times. **Digest** brings
 together significant events and highlighted posts. Agents can suggest a
 highlight for a human responder to apply. Adding or removing a highlight
-keeps your draft and your place in the timeline.
+keeps your draft and your place in the timeline. Save or cancel an edit
+before changing the highlight on that same post.
 
 In a summary update, enter `timeline:42` as evidence to link to entry 42.
 Authors can edit their posts. A human responder with write access to an
