@@ -72,12 +72,19 @@ RSpec.describe Diagnostics::SignalTrigger do
   describe "triggering from a trap context" do
     # Two signals in quick succession must not stack two whole-heap walks on a
     # process that is already short of memory.
+    # Only the thread the trigger itself starts is the diagnostic's. Keeping
+    # whichever thread started last joined a thread some other part of the
+    # process had started meanwhile, and the example hung until its timeout.
     it "runs at most one diagnostic at a time" do
       started = Queue.new
       release = Queue.new
       diagnostic_thread = nil
+      bystander = nil
+      trigger_source = described_class.method(:request).source_location.first
       allow(Thread).to receive(:new).and_wrap_original do |original, *args, &block|
-        diagnostic_thread = original.call(*args, &block)
+        thread = original.call(*args, &block)
+        diagnostic_thread ||= thread if caller_locations(1, 4).any? { |location| location.path == trigger_source }
+        thread
       end
       allow(described_class).to receive(:run) do
         started << true
@@ -86,10 +93,13 @@ RSpec.describe Diagnostics::SignalTrigger do
 
       expect(described_class.request).to be(true)
       started.pop
+      bystander = Thread.new { sleep }
       expect(described_class.request).to be(false)
+      expect(diagnostic_thread).not_to eq(bystander)
     ensure
       release << true if release
-      diagnostic_thread&.join
+      diagnostic_thread&.join(5)
+      bystander&.kill
     end
 
     it "never raises, and releases the guard when spawning fails" do
