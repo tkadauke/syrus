@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { stubVirtualizerMeasurementsForTest } from "../test/virtualizerMeasurements"
 import { App } from "./App"
+// Load the route during collection so Vite transforms don't consume the first render timeout.
+import "./JobDetail"
 import { actionCable } from "../test/app/appMocks"
 import { jobDetailPayload, jobTimelinePayload } from "../test/app/jobPayloads"
 import { mockClipboardWrite, setScrollMetrics } from "../test/app/viewport"
