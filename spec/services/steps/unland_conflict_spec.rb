@@ -14,7 +14,7 @@ RSpec.describe Steps::UnlandConflict do
       agent_provider: workflow.agent_provider, state: "running")
   end
   let(:path) { Pathname.new(Dir.mktmpdir("unland-conflict")) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: true, path: path) }
+  let(:workspace) { prepared_step_workspace(workflow, setup: true, path: path) }
   let(:git) { instance_double(GitRunner) }
   subject(:handler) { described_class.new(run) }
 
@@ -39,6 +39,7 @@ RSpec.describe Steps::UnlandConflict do
   it "fails instead of grading when conflict resolution leaves the sequencer active" do
     FileUtils.touch(path.join(".git/REVERT_HEAD"))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /left a revert in progress/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(path.join(".git/REVERT_HEAD")).to exist
   end
 end

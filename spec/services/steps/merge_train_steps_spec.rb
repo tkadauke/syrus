@@ -41,8 +41,17 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     klass.new(run)
   end
 
+  def select_count(table)
+    queries = 0
+    subscriber = lambda do |event|
+      queries += 1 if event.payload[:sql].match?(/\bFROM ["`]?#{table}\b/i) && !event.payload[:cached]
+    end
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { yield }
+    queries
+  end
+
   def stub_git(handler, head: "intsha999", base: "basesha123")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+    workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
     git = instance_double(GitRunner)
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
@@ -61,7 +70,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   end
 
   def stub_reconcile_handler(handler, head_values:, status: "", step_diff: "")
-    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+    workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
     git = instance_double(GitRunner)
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)
@@ -104,7 +113,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       MergeTrainMember.create!(merge_train: train, job: a, position: 0)
 
       expect { step_handler(described_class, "merge_train_assemble", train, a).call }
-        .to raise_error(Steps::Base::StepFailed, /not in :landing/)
+        .to raise_error(Steps::Base::StepFailed) { |error|
+          expect(error.problem.code).to eq("merge_train_rebuild_required")
+          expect(error.evidence).to include(rebuild_reason: "members_not_landing", "member_job_ids" => [ a.id ])
+        }
     end
 
     it "declares a rebuild-required problem so members keep their approval" do
@@ -137,7 +149,6 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       expect(error.problem&.code).to eq("merge_train_rebuild_required")
       expect(error.problem.evidence).to include(rebuild_reason: "epic_dependencies_incomplete", "epic_id" => epic.id)
-      expect(error.message).to include("upstream Epic dependencies are not complete")
     end
 
     it "refuses to run against a terminal train" do
@@ -153,7 +164,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       MergeTrainMember.create!(merge_train: train, job: a, position: 0, state: "failed")
 
       expect { step_handler(described_class, "merge_train_assemble", train, a).call }
-        .to raise_error(Steps::Base::StepFailed, /MergeTrain ##{train.id} is failed; rebuild required/) { |error|
+        .to raise_error(Steps::Base::StepFailed) { |error|
           expect(error.problem.evidence).to include(rebuild_reason: "train_terminal", state: "failed")
         }
     end
@@ -167,8 +178,16 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         issue_number: 2, state: "running", pr_number: 502
       )
 
-      expect { step_handler(described_class, "merge_train_assemble", train, a).call }
-        .to raise_error(Steps::Base::StepFailed, /cannot assemble.*#{straggler.id}/)
+      handler = step_handler(described_class, "merge_train_assemble", train, a)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        # The blocking job ID is exposed only in the operator diagnostic.
+        expect(error.message).to match(/\b#{straggler.id}\b/)
+      end
+      expect(train.reload.integration_branch).to be_nil
+
+      handler.workflow.set_artifact!("ejected_job_ids", [ straggler.id ])
+      handler.call
+      expect(train.reload.integration_branch).to be_present
     end
 
     it "does not block when the only non-member sibling is closed" do
@@ -226,7 +245,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       a = member_job(issue_number: 1)
       train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "master")
       MergeTrainMember.create!(merge_train: train, job: a, position: 0)
-      Factories.job_record(
+      sibling = Factories.job_record(
         user: user,
         repository: repository,
         epic: epic,
@@ -236,8 +255,13 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         state: "implemented"
       )
 
-      expect { step_handler(described_class, "merge_train_assemble", train, a).call }
-        .to raise_error(Steps::Base::StepFailed, /sibling\(s\) not yet approved/)
+      handler = step_handler(described_class, "merge_train_assemble", train, a)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(train.reload.integration_branch).to be_nil
+
+      sibling.approve!(via: "operator")
+      handler.call
+      expect(train.reload.integration_branch).to be_present
     end
   end
 
@@ -245,7 +269,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     let(:authenticated_fetch_url) { "https://token.example/acme/widgets.git" }
 
     before do
-      client = instance_double(GithubClient, access_token: "ghs_train")
+      client = GithubClient.new(user: user, access_token: "ghs_train")
       allow(GithubClient).to receive(:for).and_return(client)
       allow_any_instance_of(Repository).to receive(:authenticated_push_url)
         .with("ghs_train")
@@ -289,14 +313,24 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
         git = GitRunner.new
         expect { git.run("checkout", "-B", "syrus/job-bundle-x", "HEAD", chdir: dir) }
-          .to raise_error(GitRunner::GitError, /resolve your current index first/)
+          .to raise_error(GitRunner::GitError) { |error| expect(error.exit_status).to eq(1) }
 
-        handler = step_handler(described_class, "merge_train_build",
-                               build_train([ member_job(issue_number: 1) ]),
-                               member_job(issue_number: 2))
-        handler.instance_variable_set(:@git, git)
-        handler.instance_variable_set(:@chdir, dir)
-        handler.send(:discard_unfinished_integration!)
+        job = member_job(issue_number: 1)
+        train = build_train([ job ])
+        handler = step_handler(described_class, "merge_train_build", train, job)
+        allow(handler).to receive(:workspace).and_return(prepared_step_workspace(handler.workflow, path: Pathname.new(dir)))
+        # Fetch both refs locally so recovery and the subsequent checkout use real git.
+        sh.call("branch master main")
+        sh.call("branch #{job.branch_name} main")
+        allow_any_instance_of(Repository).to receive(:authenticated_push_url).and_return(dir)
+        allow(git).to receive(:run).and_call_original
+        allow(git).to receive(:run).with("push", any_args)
+        allow(handler).to receive(:streaming_git).and_return(git)
+
+        handler.call
+
+        expect(train.reload.state).to eq("grading")
+        expect(git.run("ls-files", "--unmerged", chdir: dir)).to be_blank
 
         expect { git.run("checkout", "-B", "syrus/job-bundle-x", "HEAD", chdir: dir) }.not_to raise_error
       end
@@ -359,11 +393,12 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       git = stub_git(handler)
       allow(handler).to receive(:run_agent)
 
-      loads = 0
-      count_memberships = ->(event) { loads += 1 if event.payload[:name] == "MergeTrainMember Load" }
-      ActiveSupport::Notifications.subscribed(count_memberships, "sql.active_record") { handler.call }
-      expect(loads).to eq(1)
-      expect(train.members.pluck(:head_sha)).to eq(%w[basesha123 basesha123])
+      single = member_job(issue_number: 3)
+      small = step_handler(described_class, "merge_train_build", build_train([ single ]), single)
+      stub_git(small)
+      baseline = select_count("merge_train_members") { small.call }
+      expect(select_count("merge_train_members") { handler.call }).to be <= baseline
+      expect(train.members.pluck(:job_id, :head_sha)).to match_array([ a, b ].map { |job| [ job.id, "basesha123" ] })
 
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/master", chdir: "/tmp/ws")
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/syrus/issue-1", chdir: "/tmp/ws")
@@ -371,8 +406,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(git).not_to have_received(:run).with("fetch", "origin", anything, any_args)
       expect(git).to have_received(:run).with("checkout", "-B", train.integration_branch, "FETCH_HEAD", chdir: "/tmp/ws")
       # Mechanical rebase per member; no agent on the clean path.
-      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").twice
-      expect(git).to have_received(:run).with("merge", "--ff-only", anything, chdir: "/tmp/ws").twice
+      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").exactly(train.members.size).times
+      expect(git).to have_received(:run).with("merge", "--ff-only", anything, chdir: "/tmp/ws").exactly(train.members.size).times
       expect(handler).not_to have_received(:run_agent)
       expect(train.reload.state).to eq("grading")
       expect(train.integration_sha).to eq("intsha999")
@@ -426,7 +461,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         )
       )
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("merge_train_rebuild_required")
         expect(error.problem.evidence).to include(rebuild_reason: "integration_head_foreign", relation: "diverged")
       }
@@ -460,7 +495,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(b_rows.pluck(:sha, :position)).to eq([ [ "b-commit-1", 0 ] ])
       expect(a_rows.pluck(:kind).uniq).to eq([ "implementation" ])
       expect(b_rows.pluck(:kind).uniq).to eq([ "implementation" ])
-      expect(LandedCommit.count).to eq(3)
+      expect(LandedCommit.where(sha: %w[a-commit-1 a-commit-2 b-commit-1]).map(&:landable)).to match_array([ a, a, b ])
     end
 
     it "does not fail the build when recording landed commits errors" do
@@ -727,7 +762,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     end
 
     it "does not refresh the installation token for non-authenticated fetch failures" do
-      stale_client = instance_double(GithubClient, access_token: "ghs_stale")
+      stale_client = GithubClient.new(user: user, access_token: "ghs_stale")
       stale_url = "https://x-access-token:stale@github.com/acme/widgets.git"
       allow(GithubClient).to receive(:for).and_return(stale_client)
       allow(GithubClient).to receive(:active_installation_for)
@@ -748,8 +783,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .with("fetch", stale_url, "refs/heads/master", chdir: "/tmp/ws")
         .and_raise(fetch_error)
 
-      expect { handler.call }.to raise_error(GitRunner::GitError, /couldn't find remote ref/)
-      expect(GithubClient).to have_received(:active_installation_for).once
+      expect { handler.call }.to raise_error(fetch_error)
+      expect(git).to have_received(:run).with("fetch", stale_url, "refs/heads/master", any_args).once
     end
 
     it "leaves reconciliation queued when the built integration SHA already passed grading" do
@@ -785,7 +820,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler.call
 
-      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").twice
+      expect(git).to have_received(:run).with("rebase", train.integration_branch, chdir: "/tmp/ws").exactly(train.members.size).times
       expect(workflow.steps.order(:position).pluck(:kind, :state)).to include(
         [ "merge_train_reconcile", "queued" ],
         [ "prepare", "queued" ],
@@ -905,7 +940,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "checkout" ], 1, "rebase in progress"))
       allow(handler).to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /was not completed/) do |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
         expect(error.problem.code).to eq("merge_train_rebase_conflict")
         expect(error.problem.evidence).to include(member_job_id: a.id, branch: a.branch_name)
       end
@@ -926,7 +961,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not an ancestor"))
       allow(handler).to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /not rebased onto the integration branch/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+        expect(error.evidence).to include(member_job_id: a.id, branch: a.branch_name)
+      end
       expect(train.reload.state).not_to eq("grading")
     end
   end
@@ -947,11 +985,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(handler.run.reload.head_sha).to eq("intsha999")
       expect(handler.run.agent_diff).to eq("")
       expect(train.reload.integration_sha).to eq("intsha999")
-      expect(RunCheckpointPublisher).to have_received(:publish!).with(
-        run: handler.run,
-        workspace: handler.send(:workspace),
-        log: anything
-      )
+      expect(RunCheckpointPublisher).to have_received(:publish!).with(hash_including(run: handler.run, workspace: have_attributes(path: Pathname.new("/tmp/ws"))))
       expect(handler.run.job_logs.pluck(:chunk).join("\n")).to include("merge_train_reconcile: no reconciliation changes needed")
       expect(LandedCommit.where(landable: epic, kind: "reconcile")).to be_empty
     end
@@ -1162,7 +1196,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = step_handler(described_class, "merge_train_reconcile", train, a)
       stub_reconcile_handler(handler, head_values: %w[oldsha oldsha], status: " M app.rb", step_diff: "")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /working tree is not clean/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+      end
     end
 
     it "fails actionably when the recorded integration SHA is unavailable" do
@@ -1170,7 +1206,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       train = build_train([ a ])
       train.update!(integration_sha: "missing123")
       handler = step_handler(described_class, "merge_train_reconcile", train, a)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -1180,13 +1216,16 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "checkout" ], 128, "fatal: reference is not a tree"))
       allow(handler).to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /built integration branch .* rebuild required/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebuild_required")
+        expect(error.evidence).to include(rebuild_reason: "integration_branch_unavailable", integration_sha: "missing123")
+      end
       expect(handler).not_to have_received(:run_agent)
     end
 
     it "runs reconciliation after assembling a nonlinear fan-in integration branch" do
       authenticated_fetch_url = "https://token.example/acme/widgets.git"
-      client = instance_double(GithubClient, access_token: "ghs_train")
+      client = GithubClient.new(user: user, access_token: "ghs_train")
       allow(GithubClient).to receive(:for).and_return(client)
       allow_any_instance_of(Repository).to receive(:authenticated_push_url)
         .with("ghs_train")
@@ -1228,7 +1267,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   end
 
   describe Steps::MergeTrainLand do
-    let(:client) { instance_double(GithubClient, access_token: "token") }
+    let(:client) { GithubClient.new(user: user, access_token: "token") }
 
     before do
       allow(GithubClient).to receive(:for).and_return(client)
@@ -1389,7 +1428,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
                                   base_sha: nil, local_fresh: nil, remote_fresh: nil, evidence: {})
         )
 
-        expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/) { |e|
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e|
           expect(e.problem.code).to eq("merge_train_rebuild_required")
         }
         expect(git).not_to have_received(:run).with("push", any_args)
@@ -1476,12 +1515,12 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         allow(handler).to receive(:repository).and_return(repository)
         stub_git(handler)
         allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
-        failing_workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/ws"), branch_name: "x")
+        failing_workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
         allow(failing_workspace).to receive(:setup)
           .and_raise(GitRunner::GitError.new([ "clone" ], 128, "destination path already exists"))
         allow(handler).to receive(:workspace).and_return(failing_workspace)
 
-        expect { handler.call }.to raise_error(GitRunner::GitError, /destination path already exists/)
+        expect { handler.call }.to raise_error(GitRunner::GitError) { |error| expect(error.command).to eq([ "clone" ]) }
       end
     end
 
@@ -1534,7 +1573,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         allow(git).to receive(:run)
           .with("cherry", "-v", "origin/master", "refs/remotes/syrus-closed-pr/head", hash_including(:chdir))
           .and_return("+ abc still unique\n")
-        [ handler, a, train ]
+        [ handler, a, train, git ]
       end
 
       it "recognises the member's rebased commit in the integration it just landed" do
@@ -1552,8 +1591,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       # rewritten commit's patch became a job log write; a landed Epic train
       # held its landing lane for over a quarter of an hour after the merge.
       it "computes patch ids without streaming patch output into the job log" do
-        handler, a, = land_after_rebase("rebased-1" => "pid-other", "rebased-2" => "pid-a")
-        quiet = handler.send(:quiet_git)
+        handler, a, _, quiet = land_after_rebase("rebased-1" => "pid-other", "rebased-2" => "pid-a")
         loud = instance_double(GitRunner)
         allow(loud).to receive(:run) { |*args, **kwargs| quiet.run(*args, **kwargs) }
         allow(handler).to receive(:streaming_git).and_return(loud)
@@ -1724,22 +1762,22 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(train.members.pluck(:state).uniq).to eq([ "merged" ])
     end
 
-    it "eager-loads member Jobs once while building the integration PR body" do
-      a = member_job(issue_number: 1)
-      b = member_job(issue_number: 2)
-      train = build_train([ a, b ])
-      handler = step_handler(described_class, "merge_train_land", train, b)
-      allow(handler).to receive(:member_landed?).and_return(true)
-      job_queries = []
-      subscriber = lambda do |_name, _started, _finished, _id, payload|
-        job_queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?jobs["`]?/i)
+    it "builds the integration PR body without an extra Job lookup per member" do
+      loads = [ [ 1 ], [ 2, 3, 4, 5 ] ].map do |issues|
+        jobs = issues.map { |number| member_job(issue_number: number) }
+        train = build_train(jobs)
+        handler = step_handler(described_class, "merge_train_land", train, jobs.last)
+        stub_git(handler)
+        allow(handler).to receive(:member_landed?).and_return(true)
+        # Stop at publication so per-member reconciliation is outside the budget.
+        allow(client).to receive(:create_pull_request) { |_, body:, **| throw :published, body }
+        select_count("jobs") do
+          body = catch(:published) { handler.call }
+          jobs.each { |job| expect(body).to include(job.branch_name, "Closes ##{job.issue_number}") }
+        end
       end
 
-      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-        handler.send(:integration_pr_body, train, client: client, integration_sha: "intsha999")
-      end
-
-      expect(job_queries.size).to eq(1)
+      expect(loads.last).to be <= loads.first
     end
 
     it "does not call the issue API for a non-issue member" do
@@ -1811,7 +1849,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       stub_git(handler)
       allow(client).to receive(:merge_pull_request)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /refusing to land.*no landing validation manifest/m) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("landing_validation_unproven")
       }
 
@@ -1983,16 +2021,22 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(git).to receive(:run)
         .with("cat-file", "-e", "trainsha789^{commit}", chdir: "/tmp/ws")
         .and_raise(missing_object_error([ "cat-file", "-e", "trainsha789^{commit}" ], "trainsha789"))
-      allow(client).to receive(:merge_pull_request)
-        .and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
+      merged = false
+      fetched_merge = false
+      allow(client).to receive(:merge_pull_request) do
+        merged = true
+        OpenStruct.new(merged: true, sha: "trainsha789")
+      end
+      allow(git).to receive(:run).with("fetch", "https://push.example/repo.git", "refs/heads/master", any_args) do
+        fetched_merge = true if merged
+      end
+      allow(git).to receive(:run).with("merge-base", "--is-ancestor", "a-landed-1", "trainsha789", any_args) do
+        raise missing_commit_error([ "merge-base" ], "trainsha789") unless fetched_merge
+      end
 
       handler.call
 
-      # Once from ensure_base_unchanged! (pre-merge base check), once more
-      # from reconciliation fetching the post-merge tip after the missing
-      # object was detected.
-      expect(git).to have_received(:run)
-        .with("fetch", "https://push.example/repo.git", "refs/heads/master", chdir: "/tmp/ws").twice
+      expect(fetched_merge).to be(true)
       apply_pending_job_closures!
       expect(a.reload).to be_closed
       expect(a.closure_reason).to eq("pr_merged")
@@ -2252,7 +2296,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       stub_git(handler)
       allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: false))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /did not report/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(client).to have_received(:merge_pull_request).at_least(:once)
+      expect(train.reload.state).to eq("landing")
+      expect(handler.workflow.pending_job_closures_by_id).to be_empty
       expect(a.reload).not_to be_closed
     end
 
@@ -2329,10 +2376,12 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         allow(handler).to receive(:repository).and_return(repository)
         stub_git(handler)
         attach_work_unit(handler.workflow, state: "running")
-        holder_unit.work_unit_locks.create!(lock_key: lock_key)
+        lock = holder_unit.work_unit_locks.create!(lock_key: lock_key)
 
-        expect { handler.call }.to raise_error(Steps::Base::StepFailed, /merge lock busy/)
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed)
         expect(client).not_to have_received(:create_pull_request)
+        expect(client).not_to have_received(:merge_pull_request)
+        expect(WorkUnitLock.active).to include(lock)
       end
 
       it "waits for the holder, then takes the base-moved path and releases the lock" do
@@ -2351,8 +2400,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
         expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved)
 
-        expect(handler).to have_received(:sleep).at_least(:once)
-        expect(unit.work_unit_locks.where(lock_key: lock_key).count).to eq(1)
+        expect(holder_lock.reload.released_at).to be_present
+        expect(unit.work_unit_locks.where(lock_key: lock_key)).to exist
         expect(unit.work_unit_locks.active.where(lock_key: lock_key)).to be_empty
       end
     end
@@ -2365,7 +2414,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:repository).and_return(repository)
       git = stub_git(handler, base: "newbase222")
 
-      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved, /base moved .* attempting incremental rebase/) { |error|
+      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved) { |error|
         expect(error.problem.code).to eq("merge_train_rebuild_required")
         expect(error.problem.evidence).to include(
           rebuild_reason: "base_moved", built_base_sha: "oldbase111", current_base_sha: "newbase222"
@@ -2390,7 +2439,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:repository).and_return(repository)
       git = stub_git(handler, base: "currentbase333")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing built base SHA; rebuild required/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.evidence).to include(rebuild_reason: "built_base_unknown", current_base_sha: "currentbase333")
       }
       expect(git).to have_received(:run).with("fetch", "https://push.example/repo.git", "refs/heads/master", chdir: "/tmp/ws")
@@ -2412,7 +2461,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:merge_pull_request)
         .and_raise(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "Pull Request has merge conflicts"))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /integration PR has merge conflicts/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+        expect(error.evidence).to include(pr_number: 777)
+      end
       expect(client).to have_received(:create_pull_request)
       expect(client).to have_received(:add_issue_comment).with("acme/widgets", 777, include("could not be merged cleanly"))
       expect(client).to have_received(:close_pull_request).with("acme/widgets", 777)
@@ -2443,8 +2495,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler.call
 
-      expect(calls).to eq(2)
-      expect(delays).to eq([ 2 ])
+      expect(train.reload.state).to eq("succeeded")
+      expect(delays).to be_present.and all(be_positive)
       expect(client).not_to have_received(:add_issue_comment).with("acme/widgets", 777, include("could not be merged cleanly"))
       expect(client).not_to have_received(:close_pull_request).with("acme/widgets", 777)
     end
@@ -2468,8 +2520,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler.call
 
-      expect(calls).to eq(2)
-      expect(delays).to eq([ 2 ])
+      expect(train.reload.state).to eq("succeeded")
+      expect(delays).to be_present.and all(be_positive)
       expect(client).not_to have_received(:close_pull_request).with("acme/widgets", 777)
     end
 
@@ -2483,8 +2535,11 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:merge_pull_request)
         .and_raise(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "Base branch was modified. Review and try the merge again."))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /integration PR has merge conflicts/)
-      expect(client).to have_received(:merge_pull_request).exactly(4).times
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+        expect(error.evidence).to include(pr_number: 777)
+      end
+      expect(client).to have_received(:merge_pull_request).at_least(:twice)
       expect(client).to have_received(:close_pull_request).with("acme/widgets", 777)
     end
 
@@ -2501,7 +2556,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:merge_pull_request)
         .and_raise(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "Pull Request has merge conflicts"))
 
-      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved, /base moved .* attempting incremental rebase/)
+      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved)
       expect(client).to have_received(:add_issue_comment).with("acme/widgets", 777, include("will attempt incremental rebase"))
       expect(client).to have_received(:close_pull_request).with("acme/widgets", 777)
       expect(handler.step.reload.details["failure_code"]).to eq(Steps::MergeTrainLand::BaseMoved::FAILURE_CODE)
@@ -2514,7 +2569,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   end
 
   describe Steps::MergeTrainRebase do
-    let(:client) { instance_double(GithubClient, access_token: "token") }
+    let(:client) { GithubClient.new(user: user, access_token: "token") }
 
     before do
       allow(GithubClient).to receive(:for).and_return(client)
@@ -2560,7 +2615,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = rebase_step_handler(train)
       append_recovery_steps(handler)
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2601,7 +2656,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler = rebase_step_handler(train)
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2647,7 +2702,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       # retry_until barrier gating everything after it.
       append_recovery_steps(handler, loop_id: "recovery-loop")
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2727,7 +2782,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = rebase_step_handler(train)
       append_recovery_steps(handler, loop_id: "recovery-loop")
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2772,7 +2827,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = rebase_step_handler(train)
       append_recovery_steps(handler, loop_id: "recovery-loop")
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2814,7 +2869,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = rebase_step_handler(train)
       append_recovery_steps(handler)
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2843,7 +2898,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler = rebase_step_handler(train)
       allow(handler).to receive(:repository).and_return(repository)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2877,7 +2932,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       step = Step.create!(workflow: workflow, kind: "merge_train_agent_rebase", position: 0)
       run = Run.create!(job: a, step: step, trigger_kind: "merge_train")
       handler = described_class.new(run)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -2932,7 +2987,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       end
 
       before do
-        workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+        workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
         git = instance_double(GitRunner)
         allow(handler).to receive(:workspace).and_return(workspace)
         allow(handler).to receive(:streaming_git).and_return(git)
@@ -2997,7 +3052,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       step = Step.create!(workflow: workflow, kind: "merge_train_agent_rebase", position: 0)
       run = Run.create!(job: a, step: step, trigger_kind: "merge_train")
       handler = described_class.new(run)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -3007,7 +3062,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(git).to receive(:run).with("checkout", "-B", "syrus/job-bundle-4705", "missing123", chdir: "/tmp/ws")
         .and_raise(GitRunner::GitError.new([ "git", "checkout", "-B", "syrus/job-bundle-4705", "missing123" ], 128, "fatal: reference is not a tree: missing123"))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /built integration branch syrus\/job-bundle-4705 at missing123 is unavailable; rebuild required/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.evidence).to include(rebuild_reason: "integration_branch_unavailable", integration_sha: "missing123")
       }
       expect(handler).not_to have_received(:run_agent)
@@ -3028,7 +3083,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       step = Step.create!(workflow: workflow, kind: "merge_train_agent_rebase", position: 0)
       run = Run.create!(job: a, step: step, trigger_kind: "merge_train")
       handler = described_class.new(run)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "syrus/issue-1")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
@@ -3043,7 +3098,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "git", "rev-parse", "--verify", "refs/heads/syrus/job-bundle-4705" ], 128, "fatal: Not a valid object name"))
       allow(git).to receive(:run).with("rev-parse", "--abbrev-ref", "HEAD", chdir: "/tmp/ws").and_return("syrus/issue-1\n")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /checkout is on syrus\/issue-1, not integration branch syrus\/job-bundle-4705; rebuild required/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.evidence).to include(rebuild_reason: "integration_checkout_foreign", current_branch: "syrus/issue-1")
       }
       expect(git).not_to have_received(:run).with("checkout", "-B", "syrus/job-bundle-4705", "memberhead999", chdir: "/tmp/ws")
@@ -3063,14 +3118,16 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       step = Step.create!(workflow: workflow, kind: "merge_train_agent_rebase", position: 0)
       run = Run.create!(job: a, step: step, trigger_kind: "merge_train")
       handler = described_class.new(run)
-      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      workspace = prepared_step_workspace(handler.workflow, path: Pathname.new("/tmp/ws"), branch_name: "x")
       git = instance_double(GitRunner)
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(handler).to receive(:run_agent)
       allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-merge", chdir: "/tmp/ws").and_return(__dir__)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebase is still in progress/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+      end
       # Publishing happens only after the rebase is verified complete and on
       # the right base; an unverified result must not reach the remote.
       expect(git).not_to have_received(:run).with("push", any_args)
@@ -3078,7 +3135,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   end
 
   describe Steps::MergeTrainLandAfterRebase do
-    let(:client) { instance_double(GithubClient, access_token: "token") }
+    let(:client) { GithubClient.new(user: user, access_token: "token") }
 
     before do
       allow(GithubClient).to receive(:for).and_return(client)

@@ -58,7 +58,7 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
     sh(child, "checkout", "-q", "-b", "syrus/child")
     @child_head = commit(child, "shared.txt", "child edit\n")
 
-    allow(handler).to receive(:workspace).and_return(double(setup: nil, path: child, branch_name: "syrus/child"))
+    allow(handler).to receive(:workspace).and_return(prepared_step_workspace(workflow, path: child, branch_name: "syrus/child"))
     allow(handler).to receive(:streaming_git).and_return(git)
     allow(handler).to receive(:authenticated_git).and_yield(remote.to_s)
   end
@@ -93,7 +93,7 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
     record_conflict!(restack_parent!("main edit\n"))
     allow(handler).to receive(:run_agent)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /still in progress/) { |e|
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e|
       expect(e.problem.code).to eq("stack_base_rebase_conflict")
     }
   end
@@ -165,6 +165,8 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
   end
 
   it "refuses to run without a recorded conflict" do
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no recorded stack-base conflict/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("stack_base_rebase_conflict")
+    end
   end
 end

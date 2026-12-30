@@ -27,15 +27,19 @@ RSpec.describe Steps::PromotionPublish do
   let(:handler) { described_class.new(run) }
   let(:branch_name) { "syrus/promote-develop-main-#{job.id}" }
   let(:workspace) do
-    instance_double(WorkflowWorkspace, setup: nil, branch_name: branch_name, path: Pathname.new("/tmp/workspace"))
+    prepared_step_workspace(workflow, branch_name: branch_name, path: Pathname.new("/tmp/workspace"))
   end
   let(:git) { instance_double(GitRunner) }
-  let(:client) { instance_double(GithubClient) }
+  let(:client) { GithubClient.new(user: user, access_token: "ghp_test") }
 
   def stub_policy(mode:, approval_required: false)
-    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
-      instance_double(DeliveryPolicy, promotion_mode: mode, requires_operator_approval_for_promotion?: approval_required)
-    )
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        promotion:
+          mode: #{mode}
+          approval_required: #{approval_required}
+    YAML
   end
 
   before do
@@ -70,7 +74,8 @@ RSpec.describe Steps::PromotionPublish do
       holder.work_unit_locks.create!(lock_key: key)
       allow(git).to receive(:run)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /merge lock/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(holder.work_unit_locks.active.where(lock_key: key)).to exist
 
       expect(git).not_to have_received(:run).with("push", anything, "HEAD:refs/heads/main", anything)
     end
@@ -109,7 +114,9 @@ RSpec.describe Steps::PromotionPublish do
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/main", chdir: "/tmp/workspace")
         .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> main (fetch first)", kind: :push_rejected))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /main moved since this promotion started/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to have_attributes(kind: :push_rejected)
+      end
       expect(job.pr_links.find_by(role: JobPrLink::ROLE_PROMOTION)).to be_nil
       expect(job.reload).not_to be_closed
     end
@@ -218,7 +225,9 @@ RSpec.describe Steps::PromotionPublish do
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/#{branch_name}", chdir: "/tmp/workspace")
         .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> branch (fetch first)", kind: :push_rejected))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /integration branch .* moved/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.cause).to have_attributes(kind: :push_rejected)
+      end
     end
   end
 

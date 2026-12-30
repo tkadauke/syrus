@@ -13,9 +13,20 @@ require "rails_helper"
 # class. A train that needed rebuilding was hard-failed instead of deferred.
 RSpec.describe "Step problem emission" do
   describe "agent provider failure diagnostics" do
-    let(:job) { Factories.job }
-    let(:run) { job.initial_run }
-    let(:handler) { Class.new(Steps::Base) { def call; end }.new(run) }
+    let(:step_kind) { "manual" }
+    let(:job) { Factories.job_with_run(step_attrs: { kind: step_kind }, run_attrs: { state: "running", prompt: "Inspect change" }) }
+    let(:run) { job.runs.sole }
+    let(:handler) { Steps::Manual.new(run) }
+
+    def provider_failure(result)
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(run.step.workflow))
+      allow(handler).to receive(:head_sha).and_return("base") if step_kind == "manual"
+      allow_any_instance_of(AgentProviders.for(run.agent_provider)).to receive(:run).and_return(result)
+      handler.call
+      raise "Expected provider failure"
+    rescue Steps::Base::StepFailed => error
+      error
+    end
 
     it "includes the provider's specific failure detail in the diagnostic input" do
       result = AgentInvocation::Result.new(
@@ -28,7 +39,7 @@ RSpec.describe "Step problem emission" do
         session_id: "muse-session"
       )
 
-      error = handler.send(:agent_result_failure, result)
+      error = provider_failure(result)
       CaptureRunDiagnostic.capture(run, error)
 
       diagnostic = run.reload.run_diagnostic
@@ -45,7 +56,7 @@ RSpec.describe "Step problem emission" do
         turns: nil, exit_status: 1, timed_out: false, is_error: true,
         outcome: outcome, final_text: final_text, session_id: "s"
       )
-      handler.send(:agent_result_failure, result)
+      provider_failure(result)
     end
 
     it "declares run_invocation_ended from the recorded ended-run rejection" do
@@ -85,25 +96,29 @@ RSpec.describe "Step problem emission" do
       expect(error.problem.code).to eq("provider_transient")
     end
 
-    # Regression: Codex killed a cold-booting sidecar at its MCP handshake
-    # deadline and reported a generic error; the step was classified as an
-    # unknown application error whose remediation refused every retry.
-    it "declares mcp_sidecar_failure when the agent failed before the required MCP server ever connected" do
-      handler.send(:log_mcp_required_tool_health, %w[submit_summary])
-      error = failure_for("thread/start failed", outcome: "error")
-      CaptureRunDiagnostic.capture(run, error)
+    context "when the step requires a sidecar tool" do
+      let(:step_kind) { "refresh_job_metadata" }
+      let(:handler) { Steps::RefreshJobMetadata.new(run) }
 
-      expect(error.problem.code).to eq("mcp_sidecar_failure")
-      classification = RunFailureClassifier.classify(run.reload)
-      expect(classification.retryable).to be(true)
-      expect(Problem::Kind.resolve(classification.classification).default_remediation).to eq(:retry_step)
-    end
+      # Regression: Codex killed a cold-booting sidecar at its MCP handshake
+      # deadline and reported a generic error; the step was classified as an
+      # unknown application error whose remediation refused every retry.
+      it "declares mcp_sidecar_failure when the agent failed before the required MCP server ever connected" do
+        error = failure_for("thread/start failed", outcome: "error")
+        CaptureRunDiagnostic.capture(run, error)
 
-    it "keeps a generic failure generic when the agent reached the required MCP server" do
-      allow(handler).to receive(:completed_persisted_mcp_tools).and_return({ "submit_summary" => double(sidecar_mode: "daemon") })
-      handler.send(:log_mcp_required_tool_health, %w[submit_summary])
+        expect(error.problem.code).to eq("mcp_sidecar_failure")
+        classification = RunFailureClassifier.classify(run.reload)
+        expect(classification.retryable).to be(true)
+        expect(Problem::Kind.resolve(classification.classification).default_remediation).to eq(:retry_step)
+      end
 
-      expect(failure_for("thread failed", outcome: "error").problem&.code).not_to eq("mcp_sidecar_failure")
+      it "keeps a generic failure generic when the agent reached the required MCP server" do
+        run.mcp_tool_usages.create!(surface: "workflow", status: "completed", error: false, sidecar_mode: "stdio",
+          raw_tool_name: "submit_job_metadata", tool_name: "submit_job_metadata", normalized_tool_name: "submit_job_metadata")
+
+        expect(failure_for("thread failed", outcome: "error").problem&.code).not_to eq("mcp_sidecar_failure")
+      end
     end
 
     it "declares neither when the terminal error is unrelated" do
@@ -320,28 +335,37 @@ RSpec.describe "Step problem emission" do
   # The strings above are fixtures; these call the shipping code. A step helper
   # that stops declaring its Problem fails here, which is the check the old
   # pattern list could never make of itself.
-  describe "the merge-train step helpers themselves" do
-    let(:harness) do
-      Class.new(Steps::Base) do
-        include Steps::MergeTrainStep
-        def initialize; end # rubocop:disable Style/RedundantInitialize
-      end.new
+  describe "merge-train rebase failures" do
+    let(:job) { Factories.job_with_run(workflow_attrs: { trigger_kind: "merge_train" }, step_attrs: { kind: "merge_train_rebase" }) }
+    let(:handler) { Steps::MergeTrainRebase.new(job.runs.sole) }
+    let(:train) { MergeTrain.create!(repository: job.repository, priority: "medium", base_branch: "main") }
+    let(:git) { GitRunner.new }
+
+    before do
+      handler.workflow.set_artifact!("merge_train_id", train.id)
+      allow(handler).to receive(:workspace).and_return(prepared_step_workspace(handler.workflow))
+      allow(handler).to receive(:streaming_git).and_return(git)
+      allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://example.test/train.git")
+      allow(git).to receive(:run).and_return("")
     end
-    let(:train) { instance_double(MergeTrain, id: 3, integration_branch: nil, integration_sha: nil) }
 
     it "declares a rebuild when the integration branch is gone" do
-      expect { harness.send(:checkout_integration_branch!, nil, train, chdir: "/tmp", context: "merge_train_rebase") }
-        .to raise_error(Steps::Base::StepFailed) { |error|
-          expect(error.problem.code).to eq("merge_train_rebuild_required")
-          expect(error.problem.evidence).to include(context: "merge_train_rebase")
-        }
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("merge_train_rebuild_required")
+        expect(error.problem.evidence).to include(context: "merge_train_rebase", rebuild_reason: "integration_branch_missing")
+      }
     end
 
     it "declares a rebuild when the checkout is not on the integration branch" do
-      expect { harness.send(:ensure_integration_branch_ref_at_head!, nil, train, chdir: "/tmp", context: "merge_train_rebase") }
-        .to raise_error(Steps::Base::StepFailed) { |error|
-          expect(error.problem.code).to eq("merge_train_rebuild_required")
-        }
+      train.update!(integration_branch: "syrus/train")
+      allow(git).to receive(:run).with("rev-parse", "HEAD", any_args).and_return("foreign-sha")
+      allow(git).to receive(:run).with("rev-parse", "--abbrev-ref", "HEAD", any_args).and_return("main")
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("merge_train_rebuild_required")
+        expect(error.problem.evidence).to include(rebuild_reason: "integration_checkout_foreign",
+          current_branch: "main", integration_branch: train.integration_branch)
+      }
     end
   end
 

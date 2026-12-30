@@ -22,7 +22,7 @@ RSpec.describe Steps::TestPlan do
   let(:handler) { described_class.new(run) }
 
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"))
+    fake_ws = prepared_step_workspace(workflow, setup: true, path: Pathname.new("/tmp/workspace"))
     allow(handler).to receive(:workspace).and_return(fake_ws)
   end
 
@@ -57,7 +57,10 @@ RSpec.describe Steps::TestPlan do
   it "raises StepFailed when the agent does not call submit_test_plan" do
     allow(handler).to receive(:run_agent)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /didn't call submit_test_plan/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("missing_required_tool_call")
+      expect(error.evidence).to include(tool: "submit_test_plan")
+    end
   end
 
   it "writes a fallback test plan when the MCP sidecar is unavailable" do
@@ -119,21 +122,24 @@ RSpec.describe Steps::TestPlan do
     expect(calls.second[:prompt]).to include("+puts 'fallback'")
   end
 
+  def expect_session(expected)
+    allow_any_instance_of(AgentProviders.for(run.agent_provider)).to receive(:invoke) do |_, resume_session_id:, **|
+      throw :session, resume_session_id
+    end
+    expect { handler.call }.to throw_symbol(:session, expected)
+  end
+
   it "resumes from the succeeded implement session" do
     ProviderSession.create!(resumable: implement_run, session_id: "implement-thread", transcript_jsonl: "{}\n")
 
-    handler.singleton_class.send(:public, :parent_session_id)
-
-    expect(handler.parent_session_id).to eq("implement-thread")
+    expect_session("implement-thread")
   end
 
   it "honors the no-resume retry marker instead of falling back to the implement session" do
     ProviderSession.create!(resumable: implement_run, session_id: "implement-thread", transcript_jsonl: "{}\n")
     run.update!(parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
 
-    handler.singleton_class.send(:public, :parent_session_id)
-
-    expect(handler.parent_session_id).to be_nil
+    expect_session(nil)
   end
 
   context "for coding handoff workflows" do
@@ -159,7 +165,8 @@ RSpec.describe Steps::TestPlan do
       expect(handler).not_to receive(:run_agent)
       expect {
         handler.call
-      }.to raise_error(Steps::Base::StepFailed, /missing coding handoff test plan artifacts/)
+      }.to raise_error(Steps::Base::StepFailed)
+      expect(run.reload.prompt).to be_blank
     end
   end
 end
