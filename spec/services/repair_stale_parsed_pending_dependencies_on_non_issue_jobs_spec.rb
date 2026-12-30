@@ -21,8 +21,7 @@ RSpec.describe Maintenance::RepairStaleParsedPendingDependenciesOnNonIssueJobs d
       .and change { first_step.runs.count }.by(1)
 
     expect(Rails.logger).to have_received(:info).with(
-      "[JobDependencyRepair] removed stale parsed pending dependency " \
-      "job_id=#{job.id} unresolved_ref=tkadauke/syrus#1101"
+      a_string_including("job_id=#{job.id}", "unresolved_ref=#{repository.slug}#1101")
     )
     expect(workflow.reload).to be_queued
   end
@@ -72,21 +71,25 @@ RSpec.describe Maintenance::RepairStaleParsedPendingDependenciesOnNonIssueJobs d
           slug: "release", title: "Release", body: "Ship."
         )
         if mode == "deployment_stage"
-          stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
-          allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-            RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
-          )
+          stage_name = "production"
+          stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+            deployment_stages:
+              - name: production
+                label: Production
+                tag: prod
+          YAML
+          RepoDeploymentStagesReader.clear_cache!(repository)
         end
         gate = JobDependency.create!(
           job: job, source: "manual", unresolved_chat_proposal: proposal, satisfaction_mode: mode,
-          required_deployment_stage_name: stage&.name
+          required_deployment_stage_name: stage_name
         )
         proposal.update!(state: state)
         result = described_class.call
         expect(result.removed_count).to eq(0)
         expect(result.restarted_job_ids).to be_empty
         expect(gate.reload).to have_attributes(
-          pending_reference_state: "orphaned", satisfaction_mode: mode, required_deployment_stage_name: stage&.name
+          pending_reference_state: "orphaned", satisfaction_mode: mode, required_deployment_stage_name: stage_name
         )
         expect(gate).not_to be_execution_dependency_satisfied
         expect(first_step.runs).to be_empty

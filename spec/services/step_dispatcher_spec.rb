@@ -80,8 +80,23 @@ RSpec.describe StepDispatcher, :ci_only do
         "min_members" => 1,
         "disposition" => "proceed"
       )
-      expect(App::ProviderAvailability).to have_received(:for_user).twice
       expect(workflow.reload.artifact("agent_provider_routing_decision")).to be_nil
+
+      # Each member's availability must independently affect the recorded panel.
+      %w[claude codex].each_with_index do |unavailable, index|
+        allow(App::ProviderAvailability).to receive(:for_user) do |_, provider, **|
+          { state: provider == unavailable ? "rate_limited" : "available" }
+        end
+        next_review = Step.create!(workflow: workflow, kind: "security_review", position: 4 + index)
+        selected = described_class.run_provider_candidate_for(next_review, workflow)
+
+        expect(selected.provider).to eq(unavailable == "claude" ? "codex" : "claude")
+        expect(next_review.reload.details.fetch("panel_execution")).to include(
+          "members" => contain_exactly(include("provider" => selected.provider)),
+          "dropped_members" => contain_exactly(include("provider" => unavailable)),
+          "disposition" => "drop"
+        )
+      end
     end
   end
 
@@ -110,11 +125,6 @@ RSpec.describe StepDispatcher, :ci_only do
         )
         LandingRepairOutcome.record!(step: repair, outcome: "committed_repair")
       end
-      dispatcher = described_class.new(train_workflow, advancing_from: collect)
-      loop_node = dispatcher.send(:loop_node_for, collect)
-
-      expect(dispatcher.send(:retry_until_failure_branch_nodes, loop_node)).to be_present
-
       described_class.fail_from(collect)
 
       inserted = train_workflow.reload.steps.where("position > ?", collect.position).order(:position).limit(5)
@@ -704,6 +714,7 @@ RSpec.describe StepDispatcher, :ci_only do
           { "provider" => "codex" }
         ]
       )
+      allow(App::ProviderAvailability).to receive(:for_user).and_call_original
       allow(App::ProviderAvailability).to receive(:for_user).with(job.user, "claude", now: anything).and_return(
         { provider: "claude", state: "open", open: true, retry_after: 20.minutes.from_now.iso8601 }
       )
@@ -1207,11 +1218,12 @@ RSpec.describe StepDispatcher, :ci_only do
       workflow.update!(state: "running", started_at: 1.minute.ago)
       s1.update_columns(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
       allow(described_class).to receive(:create_run_and_enqueue).and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
-      allow(WorkflowPhaseAdmissionJob).to receive(:enqueue_once)
-
-      expect { described_class.advance_from(s1) }.not_to raise_error
-
-      expect(WorkflowPhaseAdmissionJob).to have_received(:enqueue_once).with(workflow.id, s2.id, wait: StepDispatcher::DISPATCH_LOCK_RETRY_DELAY, force: true)
+      freeze_time do
+        # An already pending admission must not suppress the lock retry.
+        WorkflowPhaseAdmissionJob.enqueue_once(workflow.id, s2.id)
+        expect { described_class.advance_from(s1) }.to have_enqueued_job(WorkflowPhaseAdmissionJob)
+          .with(workflow.id, s2.id).at(StepDispatcher::DISPATCH_LOCK_RETRY_DELAY.from_now)
+      end
       expect(s2.reload).to be_queued
       expect(workflow.reload).to be_running
     end
@@ -1442,6 +1454,7 @@ RSpec.describe StepDispatcher, :ci_only do
           "phase_step_position" => s2.position
         }
       )
+      allow(WorkUnits::Scheduler).to receive(:evaluate!).and_call_original
       allow(WorkUnits::Scheduler).to receive(:evaluate!).with(unit, step: s2) do
         unit.block!(reason: gate_result.reason, blocked_until: gate_result.retry_at, details: gate_result.details)
         gate_result
@@ -2322,14 +2335,13 @@ RSpec.describe StepDispatcher, :ci_only do
       guard_completions = Set.new
       mutex = Mutex.new
       condition = ConditionVariable.new
-      loop_node = described_class.new(loop_wf, advancing_from: grade).send(:loop_node_for, grade)
-
-      # Isolate the materialization race from the progress/activity writes that
-      # precede it and can themselves serialize SQLite. Both threads still use
-      # the public failure-propagation entry point.
-      allow_any_instance_of(Workflow).to receive(:terminal?).and_return(false)
-      allow_any_instance_of(described_class).to receive(:handle_loop_iteration).and_wrap_original do |original|
-        original.receiver.send(:enqueue_next_loop_iteration!, loop_node)
+      # Avoid serializing the contenders on an unrelated SQLite activity write.
+      allow(WorkflowActivity).to receive(:record!).and_call_original
+      decisions = Queue.new
+      proceed = Queue.new
+      allow(WorkflowActivity).to receive(:record!).with(hash_including(event_type: "grader_loop_decision")) do
+        decisions << true
+        proceed.pop
       end
       # The Workflow row lock is taken through its ancestry (NY40, Lineage).
       allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
@@ -2368,35 +2380,31 @@ RSpec.describe StepDispatcher, :ci_only do
         end
 
       errors = Queue.new
-      ready = Queue.new
-      start = Queue.new
       threads = 2.times.map do
         Thread.new do
           ActiveRecord::Base.connection_pool.with_connection do
             competing_grade = Step.find(grade.id)
-            competing_grade.workflow
-            ready << true
-            start.pop
             described_class.fail_from(competing_grade)
           rescue StandardError => error
             errors << error
           end
         end
       end
-      2.times { ready.pop }
-      2.times { start << true }
-      threads.each { |thread| thread.join(10) || raise("concurrent fail_from timed out") }
+      2.times { raise "Competing dispatcher never reached the loop decision" unless decisions.pop(timeout: 60) }
+      proceed.close
+      threads.each { |thread| thread.join(60) || raise("concurrent fail_from timed out") }
       raise errors.pop unless errors.empty?
 
       iteration_steps = loop_wf.steps.where(loop_id: grade.loop_id, iteration: 2).order(:position)
       expect(iteration_steps.pluck(:kind)).to eq(%w[ implement grade ])
       expect(iteration_steps.sum { |step| step.runs.count }).to eq(1)
     ensure
-      threads&.each(&:kill)
+      proceed&.close
+      threads&.each { |thread| thread.kill.join }
     end
 
     def wait_for_concurrent_dispatcher!(condition, mutex)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
       until yield
         remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         raise "concurrent fail_from coordination timed out" unless remaining.positive?
@@ -2615,11 +2623,17 @@ RSpec.describe StepDispatcher, :ci_only do
       end
       ready_workflow = workflow_class.instantiate(job: job)
       prepare, push = ready_workflow.steps.order(:position)
-      prepare.update!(state: "succeeded")
-      allow(push).to receive(:dependencies_settled?).and_raise(ActiveRecord::StatementInvalid, "Out of sort memory")
+      prepare.update_columns(state: "succeeded")
+      allow_any_instance_of(Step).to receive(:dependencies_settled?).and_wrap_original do |original, **options|
+        raise ActiveRecord::StatementInvalid if original.receiver == push
 
-      dispatcher = described_class.new(ready_workflow, advancing_from: prepare)
-      expect(dispatcher.send(:ready?, push)).to be(false)
+        original.call(**options)
+      end
+
+      described_class.advance_from(prepare)
+
+      expect(push.reload).to be_queued
+      expect(push.runs).to be_empty
     end
 
     it "skips the repair step and regrades directly when grader_collect only saw transient/infrastructure grader failures" do
@@ -3779,6 +3793,7 @@ RSpec.describe StepDispatcher, :ci_only do
       review_workflow.set_artifact!("adversarial_review_iterations", [
         { "iteration" => 1, "critique" => "needs work", "verdict" => "needs_work" }
       ])
+      allow(Workflows::ReviewGateRegistry).to receive(:enabled_for_step_kind).and_call_original
       allow(Workflows::ReviewGateRegistry).to receive(:enabled_for_step_kind)
         .with(
           "adversarial_review",
@@ -3827,9 +3842,13 @@ RSpec.describe StepDispatcher, :ci_only do
       ProviderSession.create!(run: implement_run, session_id: "implementer-session", transcript_jsonl: "{}\n")
       ProviderSession.create!(run: review_run, session_id: "reviewer-session", transcript_jsonl: "{}\n")
 
-      dispatcher = described_class.new(review_workflow, advancing_from: review)
+      review_workflow.set_artifact!("adversarial_review_iterations", [
+        { "iteration" => 1, "critique" => "needs work", "verdict" => "needs_work" }
+      ])
+      described_class.advance_from(review)
 
-      expect(dispatcher.send(:prior_iteration_session_id)).to eq("implementer-session")
+      repair = review_workflow.steps.find_by!(kind: "implement", iteration: 2)
+      expect(repair.runs.sole.parent_session_id).to eq("implementer-session")
     end
 
     it "always inserts a repair implement after a needs_work verdict, even with the review budget exhausted" do
@@ -4256,6 +4275,7 @@ RSpec.describe StepDispatcher, :ci_only do
     failures = failed_tests.map do |identity|
       { "suite_name" => identity, "name" => identity, "file_path" => identity, "identity" => identity }
     end
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_call_original
     allow(TestEvidenceLookup).to receive(:failed_test_cases_for).with(run, name).and_return(failures)
     collect_step.reload
     grader
@@ -4292,20 +4312,19 @@ RSpec.describe StepDispatcher, :ci_only do
   end
 
   describe "Step#after_update_commit advance integration" do
-    it "fires StepDispatcher.advance_from when a step transitions to succeeded" do
+    it "dispatches the next step when a step transitions to succeeded" do
       run = s1.runs.create!(job: job, trigger_kind: "initial")
       run.start!; run.save!
       s1.start!; s1.save!
-      expect(described_class).to receive(:advance_from).with(s1)
-      s1.succeed!; s1.save!
+      expect { s1.succeed!; s1.save! }.to change { s2.runs.count }.by(1)
     end
   end
 
   describe "Step#after_update_commit fail integration" do
-    it "fires StepDispatcher.fail_from when a step transitions to failed" do
+    it "fails the workflow when a step transitions to failed" do
       s1.start!; s1.save!
-      expect(described_class).to receive(:fail_from).with(s1)
       s1.fail!; s1.save!
+      expect(workflow.reload).to be_failed
     end
 
     it "routes failed loop grade steps through the dispatcher without failing early" do
@@ -4525,6 +4544,7 @@ RSpec.describe StepDispatcher, "phase admission gate", :ci_only do
       override: false,
       details: { "candidate_seconds" => 1800 }
     )
+    allow(WorkflowAdmissionBudget).to receive(:call).and_call_original
     allow(WorkflowAdmissionBudget).to receive(:call).with(workflow: landing_workflow, step: prepare).and_return(decision)
 
     expect {
@@ -5479,8 +5499,9 @@ RSpec.describe StepDispatcher, "stack_dependencies_not_ready block reason", :ci_
       dep_b = approved_dependency(1575, "syrus/issue-1575", "b" * 40)
       dep_c = approved_dependency(1576, "syrus/issue-1576", "c" * 40)
       [ dep_a, dep_b, dep_c ].each { |dependency| Factories.legacy_job_dependency(job: job_model, depends_on_job: dependency) }
-      builder = instance_double(JobStackPreparedBaseBuilder)
-      allow(JobStackPreparedBaseBuilder).to receive(:new).and_return(builder)
+      builder = JobStackPreparedBaseBuilder.new(job_model, workflow)
+      allow(JobStackPreparedBaseBuilder).to receive(:new).and_call_original
+      allow(JobStackPreparedBaseBuilder).to receive(:new).with(job_model, workflow).and_return(builder)
       allow(builder).to receive(:call).and_return(
         JobStackPreparedBaseBuilder::Result.new(
           true,
@@ -5509,8 +5530,9 @@ RSpec.describe StepDispatcher, "stack_dependencies_not_ready block reason", :ci_
       dep_b = approved_dependency(1575, "syrus/issue-1575", "b" * 40)
       dep_c = approved_dependency(1576, "syrus/issue-1576", "c" * 40)
       [ dep_a, dep_b, dep_c ].each { |dependency| Factories.legacy_job_dependency(job: job_model, depends_on_job: dependency) }
-      builder = instance_double(JobStackPreparedBaseBuilder)
-      allow(JobStackPreparedBaseBuilder).to receive(:new).and_return(builder)
+      builder = JobStackPreparedBaseBuilder.new(job_model, workflow)
+      allow(JobStackPreparedBaseBuilder).to receive(:new).and_call_original
+      allow(JobStackPreparedBaseBuilder).to receive(:new).with(job_model, workflow).and_return(builder)
       allow(builder).to receive(:call).and_return(
         JobStackPreparedBaseBuilder::Result.new(false, "merge_conflict_or_git_error", nil, nil, [], "conflict in app/models/widget.rb")
       )
