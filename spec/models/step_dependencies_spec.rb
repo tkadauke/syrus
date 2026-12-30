@@ -10,7 +10,10 @@ RSpec.describe "Step dependency edges" do
 
   it "wires each materialized step to its predecessor" do
     expect(steps.first.depends_on_step_ids).to eq([])
-    expect(steps.second.depends_on_step_ids).to eq([ steps.first.id ])
+    expect(steps.second).to be_present
+    steps.each_cons(2) do |previous, current|
+      expect(current.depends_on_step_ids).to eq([ previous.id ]), "expected #{current.kind} to depend on #{previous.kind}"
+    end
   end
 
   it "is ready only once every dependency has settled" do

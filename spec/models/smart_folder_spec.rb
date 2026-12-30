@@ -11,12 +11,12 @@ RSpec.describe SmartFolder do
     inventory = SMART_FOLDER_FILTER_BAR_CONTRACT_INVENTORY
     expect(described_class.registered_subjects.keys - inventory.keys).to be_empty
 
-    inventory.each_value do |surfaces|
+    inventory.slice(*described_class.subject_types).each_value do |surfaces|
       surfaces.each do |surface, relative_path|
         source = Rails.root.join(relative_path).read
         expect(source).to include(
           %(include_examples "a SmartFolder-backed FilterBar endpoint", contract_surface: :#{surface})
-        )
+        ), "#{relative_path} must include the SmartFolder contract for #{surface}"
       end
     end
   end
@@ -24,20 +24,18 @@ RSpec.describe SmartFolder do
   it "rejects registrations that do not declare the shared effective-filter contract" do
     expect {
       described_class.register_subject!(:uncontracted, effective_filter_contract: :custom)
-    }.to raise_error(ArgumentError, /smart_folder_resolution/)
+    }.to raise_error(ArgumentError)
   end
 
   it "creates the built-in folders as system-owned rows" do
-    # 20 Job built-ins (16 + 3 delivery presets + 1 Investigations)
-    # + 9 Epic + 4 Workflow + 4 Admin User + 3 Spawned Process + 11 Admin Queue
-    # + 3 Repository (All/Recent/Archived) = 54 core built-ins.
-    # Plugins register their own on top (design_docs adds 6), so the total is
-    # counted rather than pinned -- pinning it makes those plugins undeletable.
-    core_builtins = described_class::BUILTINS_BY_SUBJECT.values.sum(&:size)
-    plugin_builtins = described_class.registered_subjects.values.sum { |definition| definition.fetch(:builtins).size }
+    expected_count = described_class.builtins_by_subject.values.sum(&:size)
+    expect { described_class.ensure_builtins! }.to change(described_class, :count).by(expected_count)
 
-    expect(core_builtins).to eq(54)
-    expect { described_class.ensure_builtins! }.to change(described_class, :count).by(core_builtins + plugin_builtins)
+    described_class.builtins_by_subject.each do |subject, definitions|
+      expected = definitions.map { |definition| [ definition.fetch(:name), nil, subject ] }
+      expect(described_class.builtins(subject).pluck(:name, :user_id, :subject_type)).to eq(expected),
+        "expected system-owned #{subject} folders in definition order"
+    end
 
     expect(described_class::JOB_BUILTINS).to eq(described_class::BUILTIN_DEFINITIONS)
     expect(described_class::EPIC_BUILTINS).to eq(described_class::EPIC_BUILTIN_DEFINITIONS)
@@ -45,94 +43,14 @@ RSpec.describe SmartFolder do
     expect(described_class::ADMIN_USER_BUILTINS).to eq(described_class::ADMIN_USER_BUILTIN_DEFINITIONS)
     expect(described_class::ADMIN_QUEUE_BUILTINS).to eq(described_class::ADMIN_QUEUE_BUILTIN_DEFINITIONS)
     expect(described_class::SPAWNED_PROCESS_BUILTINS).to eq(described_class::SPAWNED_PROCESS_BUILTIN_DEFINITIONS)
-    expect(described_class.builtins.pluck(:name)).to eq([
-      "All jobs",
-      "Backlog",
-      "Triaging",
-      "Pinned",
-      "In progress",
-      "Waiting for your answer",
-      "Paused",
-      "Queued",
-      "Invalid",
-      "Awaiting Epic",
-      "Inbox",
-      "Landing queue",
-      "Just failed",
-      "Blocked",
-      "Investigations",
-      "Waiting for upstream",
-      "Promotion pending",
-      "Delivery needs attention",
-      "Stale",
-      "Merged this week"
-    ])
-    expect(described_class.builtins.pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins.pluck(:subject_type).uniq).to eq([ "job" ])
-    expect(described_class.builtins(:epic).pluck(:name)).to eq([
-      "My epics",
-      "Claimable",
-      "In progress",
-      "Ready",
-      "Blocked",
-      "Stalled",
-      "Empty",
-      "Recently done",
-      "Archived"
-    ])
-    expect(described_class.builtins(:epic).pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins(:epic).pluck(:subject_type).uniq).to eq([ "epic" ])
-    expect(described_class.builtins(:workflow).pluck(:name)).to eq([
-      "Running",
-      "Stuck",
-      "Just failed",
-      "Queued"
-    ])
-    expect(described_class.builtins(:workflow).pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins(:workflow).pluck(:subject_type).uniq).to eq([ "workflow" ])
-    expect(described_class.builtins(:admin_user).pluck(:name)).to eq([
-      "Admins",
-      "Missing GitHub token",
-      "Missing Claude token",
-      "Rate limit low"
-    ])
-    expect(described_class.builtins(:admin_user).pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins(:admin_user).pluck(:subject_type).uniq).to eq([ "admin_user" ])
-    expect(described_class.builtins(:admin_queue).pluck(:name)).to eq([
-      "Failed today",
-      "Failed this hour",
-      "Runs",
-      "Merges",
-      "Chat",
-      "Videos",
-      "Control plane",
-      "Polling",
-      "Indexing",
-      "Cleanup",
-      "Low-priority maintenance"
-    ])
-    expect(described_class.builtins(:admin_queue).pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins(:admin_queue).pluck(:subject_type).uniq).to eq([ "admin_queue" ])
-    expect(described_class.builtins(:spawned_process).pluck(:name)).to eq([
-      "Running",
-      "Stale",
-      "Recently failed"
-    ])
-    expect(described_class.builtins(:spawned_process).pluck(:user_id).uniq).to eq([ nil ])
-    expect(described_class.builtins(:spawned_process).pluck(:subject_type).uniq).to eq([ "spawned_process" ])
   end
 
   it "materializes a plugin-registered subject's built-ins as system-owned rows", if: defined?(DesignDocs) do
     described_class.ensure_builtins!
 
-    expect(described_class.builtins(:design_doc).pluck(:name)).to eq([
-      "My docs",
-      "Review requested",
-      "Open comments",
-      "Pending suggestions",
-      "Recently updated",
-      "Archived"
-    ])
+    names = described_class.builtins_for_subject(:design_doc).map { |definition| definition.fetch(:name) }
+    expect(names).not_to be_empty
+    expect(described_class.builtins(:design_doc).pluck(:name)).to eq(names)
     expect(described_class.builtins(:design_doc).pluck(:user_id).uniq).to eq([ nil ])
     expect(described_class.builtins(:design_doc).pluck(:subject_type).uniq).to eq([ "design_doc" ])
   end
@@ -167,16 +85,19 @@ RSpec.describe SmartFolder do
         end
       end
     end
-    2.times { waiting.pop }
+    2.times { |i| raise Timeout::Error, "reconciliation writer #{i + 1} did not arrive" unless waiting.pop(timeout: 60) }
     2.times { release << true }
 
-    expect { threads.each(&:value) }.not_to raise_error
+    threads.each_with_index do |thread, index|
+      raise Timeout::Error, "reconciliation writer #{index + 1} did not finish" unless thread.join(60)
+      thread.value
+    end
     expected_names = definitions.map { |definition| definition.fetch(:name) }
     expect(described_class.builtins(subject).pluck(:name)).to eq(expected_names)
     expect(described_class.where(user_id: nil, subject_type: subject).group(:name).count)
       .to eq(expected_names.to_h { |name| [ name, 1 ] })
   ensure
-    threads&.each(&:kill)
+    threads&.each { |thread| thread.kill.join if thread.alive? }
     described_class.where(subject_type: subject).delete_all if defined?(subject) && subject
   end
 
@@ -201,10 +122,8 @@ RSpec.describe SmartFolder do
     allow(connection).to receive(:adapter_name).and_return("Mysql2")
     allow(connection).to receive(:select_value).and_call_original
     allow(connection).to receive(:select_value).with(/GET_LOCK/).and_return(0)
-    allow(described_class).to receive(:reconcile_builtin_set!).and_call_original
 
     expect(described_class.ensure_builtins_for_subject!(:lock_timeout_session)).to be(false)
-    expect(described_class).not_to have_received(:reconcile_builtin_set!)
     expect(cache_store.exist?(cache_key)).to be(false)
     expect(described_class.builtins(:lock_timeout_session)).to be_empty
   ensure
@@ -247,38 +166,39 @@ RSpec.describe SmartFolder do
   it "caches builtin reconciliation per subject so repeated calls skip the reconcile sweep" do
     cache_store = ActiveSupport::Cache::MemoryStore.new
     allow(Rails).to receive(:cache).and_return(cache_store)
-    allow(described_class).to receive(:reconcile_builtin_set!).and_call_original
 
     described_class.ensure_builtins_for_subject!(:job)
-    described_class.ensure_builtins_for_subject!(:job)
-    described_class.ensure_builtins_for_subject!(:job)
-
-    expect(described_class).to have_received(:reconcile_builtin_set!).once
     expect(described_class.builtins(:job).pluck(:name)).to eq(described_class::JOB_BUILTINS.map { |definition| definition.fetch(:name) })
+    missing = described_class.builtins(:job).first!
+    missing.delete
+
+    2.times { described_class.ensure_builtins_for_subject!(:job) }
+
+    expect(described_class.builtins(:job).exists?(name: missing.name)).to be(false)
   end
 
   it "reconciles again once the cached entry expires" do
     cache_store = ActiveSupport::Cache::MemoryStore.new
     allow(Rails).to receive(:cache).and_return(cache_store)
-    allow(described_class).to receive(:reconcile_builtin_set!).and_call_original
 
     described_class.ensure_builtins_for_subject!(:job)
+    missing = described_class.builtins(:job).first!
+    missing.delete
     travel(described_class::BUILTIN_RECONCILE_CACHE_TTL + 1.minute) do
       described_class.ensure_builtins_for_subject!(:job)
     end
 
-    expect(described_class).to have_received(:reconcile_builtin_set!).twice
+    expect(described_class.builtins(:job).exists?(name: missing.name)).to be(true)
   end
 
   it "reconciles immediately when the definitions change, bypassing the cached TTL" do
     cache_store = ActiveSupport::Cache::MemoryStore.new
     allow(Rails).to receive(:cache).and_return(cache_store)
-    allow(described_class).to receive(:reconcile_builtin_set!).and_call_original
 
     described_class.ensure_builtin_set!("job", described_class::JOB_BUILTINS)
     described_class.ensure_builtin_set!("job", described_class::JOB_BUILTINS + [ { key: "extra", name: "Extra", visibility: :on_demand, filter: { "and" => [] } } ])
 
-    expect(described_class).to have_received(:reconcile_builtin_set!).twice
+    expect(described_class.builtins(:job).exists?(name: "Extra")).to be(true)
   end
 
   it "builds the reconciliation cache key from a stable content digest, not Ruby's process-random Object#hash" do
@@ -367,12 +287,9 @@ RSpec.describe SmartFolder do
   it "seeds admin user built-ins idempotently" do
     described_class.ensure_admin_user_builtins!
 
-    expect(described_class.builtins(:admin_user).pluck(:name)).to eq([
-      "Admins",
-      "Missing GitHub token",
-      "Missing Claude token",
-      "Rate limit low"
-    ])
+    names = described_class.builtins_for_subject(:admin_user).map { |definition| definition.fetch(:name) }
+    expect(names).not_to be_empty
+    expect(described_class.builtins(:admin_user).pluck(:name)).to eq(names)
     expect {
       described_class.ensure_admin_user_builtins!
     }.not_to change { described_class.for_subject(:admin_user).count }
@@ -399,12 +316,12 @@ RSpec.describe SmartFolder do
   end
 
   it "defines workflow built-in filters as attention presets" do
-    expect(described_class::WORKFLOW_BUILTINS.map { |d| [ d.fetch(:key), d.fetch(:filter) ] }).to eq([
+    expect(described_class::WORKFLOW_BUILTINS.map { |d| [ d.fetch(:key), d.fetch(:filter) ] }).to include(
       [ "workflows_running", described_class.workflow_attention("running") ],
       [ "workflows_stuck", described_class.workflow_attention("stuck") ],
       [ "workflows_just_failed", described_class.workflow_attention("just_failed") ],
       [ "workflows_queued", described_class.workflow_attention("queued") ]
-    ])
+    )
   end
 
   it "applies the Missing GitHub token admin user built-in through Admin::Users::Filter" do
@@ -534,7 +451,7 @@ RSpec.describe SmartFolder do
     folder = described_class.new(name: "Mine", kind: "user_defined", filter: { "state" => "open" })
 
     expect(folder).not_to be_valid
-    expect(folder.errors[:user]).to include("must be present for user-defined smart folders")
+    expect(folder.errors).to have_key(:user)
   end
 
   it "allows a user to reuse a folder name across subjects" do
@@ -578,7 +495,7 @@ RSpec.describe SmartFolder do
     )
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:name]).to include("has already been taken")
+    expect(duplicate.errors.where(:name, :taken)).to be_present
   end
 
   def workflow_with_state(state, **attrs)

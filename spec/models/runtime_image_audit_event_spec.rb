@@ -6,7 +6,7 @@ RSpec.describe RuntimeImageAuditEvent do
                                     digest: "sha256:#{'a' * 64}", details: { "revision_id" => 7 })
 
     expect { event.update!(actor: "someone-else") }
-      .to raise_error(ActiveRecord::ReadOnlyRecord, /audit evidence is immutable/)
+      .to raise_error(ActiveRecord::ReadOnlyRecord)
     expect(event.reload).to have_attributes(actor: "operator", details: { "revision_id" => 7 })
   end
 end

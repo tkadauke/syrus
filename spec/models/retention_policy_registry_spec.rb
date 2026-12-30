@@ -78,7 +78,16 @@ RSpec.describe RetentionPolicyRegistry do
   it "marks archivable: true only for tables where archiving before delete is meaningful" do
     archivable_keys = described_class::CORE_DEFINITIONS.select(&:archivable).map(&:key)
 
-    expect(archivable_keys).to contain_exactly(
+    described_class::CORE_DEFINITIONS.each do |definition|
+      expect(definition.archivable).to be(true).or(be(false)), "declare archive support for #{definition.key}"
+    end
+    # Keep operational and audit data out of the archive path.
+    expect(archivable_keys & %i[
+      draft_visual_evidence performance_log_event run_resource_summary workspace_reuse_outcome
+      worker_host_health_sample spawned_process notification operational_log_event workflow_step_resource_profile
+      runtime_image runtime_image_pull_event runtime_image_audit_event plugin_config_audit_event runtime_image_verification_evidence
+    ]).to be_empty
+    expect(archivable_keys).to include(
       :job_log,
       :run_diagnostic,
       :work_engine_reconciler_activity,
@@ -160,10 +169,11 @@ RSpec.describe RetentionPolicyRegistry do
         provides: { retention_policy: broken_provider }
       )
 
-      expect(Rails.logger).to receive(:error).with(/BrokenRetentionPlugin::Policy.*broken provider/)
+      allow(Rails.logger).to receive(:error).and_call_original
 
       keys = described_class.definitions.map(&:key)
 
+      expect(Rails.logger).to have_received(:error).with(a_string_including(broken_provider.name, "broken provider")).at_least(:once)
       expect(keys).to include(:notification, :fake_plugin_table)
     end
   end

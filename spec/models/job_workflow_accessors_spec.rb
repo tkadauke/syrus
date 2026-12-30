@@ -4,19 +4,7 @@ RSpec.describe JobWorkflowAccessors do
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
-  # A freshly-created job already has one initial Workflow; strip it so each
-  # example controls the workflow set explicitly.
-  let(:job) do
-    j = Factories.job(user: user, repository: repository)
-    unit_ids = WorkUnitMember.where(job_id: j.id).pluck(:work_unit_id)
-    intent_ids = WorkUnit.where(id: unit_ids).pluck(:work_intent_id)
-    WorkUnitLock.where(work_unit_id: unit_ids).delete_all
-    WorkUnitMember.where(work_unit_id: unit_ids).delete_all
-    WorkUnit.where(id: unit_ids).delete_all
-    WorkIntent.where(id: intent_ids).delete_all
-    j.workflows.destroy_all
-    j.reload
-  end
+  let(:job) { Factories.job_record(user: user, repository: repository) }
 
   def create_workflow(**attrs)
     Workflow.create!({ job: job, user: job.user, trigger_kind: "initial" }.merge(attrs))
@@ -95,7 +83,8 @@ RSpec.describe JobWorkflowAccessors do
 
     it "reads the virtual attribute column when present (avoids extra query)" do
       wf = create_workflow(state: "succeeded", finished_at: 1.hour.ago)
-      # Simulate a raw SQL select that injects latest_workflow_id as an attribute.
+      # A newer workflow must not displace the value projected by the query.
+      create_workflow(state: "running")
       result = Job.where(id: job.id)
                   .select("jobs.*, #{wf.id} AS latest_workflow_id")
                   .first
@@ -169,6 +158,7 @@ RSpec.describe JobWorkflowAccessors do
     it "parses a String value from a raw SQL virtual attribute into a Time" do
       wf = create_workflow(state: "succeeded", finished_at: 1.hour.ago)
       ts_string = wf.created_at.utc.iso8601
+      create_workflow(state: "running", created_at: 1.hour.from_now)
 
       result = Job.where(id: job.id)
                   .select("jobs.*, '#{ts_string}' AS latest_workflow_created_at")

@@ -33,11 +33,12 @@ RSpec.describe TeamRepository do
 
   it "invalidates dashboard chrome after repository permission changes" do
     grant = team.team_repositories.create!(repository: repository, role: "read")
-    allow(App::DashboardChromeCache).to receive(:invalidate_all!)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    other = Factories.user
 
-    grant.update!(role: "write")
-
-    expect(App::DashboardChromeCache).to have_received(:invalidate_all!)
+    expect { grant.update!(role: "write") }.to change { App::DashboardChromeCache.revision_for(repository.user) }.and(
+      change { App::DashboardChromeCache.revision_for(other) }
+    )
   end
 
   describe ".at_least" do

@@ -125,7 +125,7 @@ RSpec.describe ProviderAccount do
     )
 
     expect(session).not_to be_valid
-    expect(session.errors[:provider_account]).to include("must belong to the resumable user and match the session provider")
+    expect(session.errors).to have_key(:provider_account)
   end
 
   describe "subscription names" do

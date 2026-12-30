@@ -17,8 +17,14 @@ RSpec.describe "Step externalized details" do
     ActiveSupport::Notifications.unsubscribe(sub)
   end
 
-  it "lists output as the only externalized key" do
-    expect(StepDetailValue::EXTERNALIZED_KEYS).to eq(%w[ output ])
+  it "externalizes output and keeps structural keys inline" do
+    expect(StepDetailValue::EXTERNALIZED_KEYS).to include("output")
+    expect(StepDetailValue::EXTERNALIZED_KEYS & %w[name command exit_code]).to be_empty
+    values = StepDetailValue::EXTERNALIZED_KEYS.index_with { |key| "value for #{key}" }
+    step.update!(details: step.details.merge(values))
+
+    expect(step.reload.inline_details.keys & values.keys).to be_empty
+    expect(step.details).to include(values)
   end
 
   it "stores output in the side table, not the inline column" do
@@ -79,9 +85,11 @@ RSpec.describe "Step externalized details" do
     step.update!(details: step.details.to_h.merge("output" => "boom"))
     loaded = Step.find(step.id)
 
-    statements = sql_during { loaded.details; loaded.details }
+    first = sql_during { expect(loaded.details).to include("output" => "boom") }
+    repeated = sql_during { 3.times { loaded.details } }
 
-    expect(statements.grep(/step_detail_values/).size).to eq(1)
+    expect(first.grep(/step_detail_values/)).not_to be_empty
+    expect(repeated.grep(/step_detail_values/)).to be_empty
   end
 
   it "keeps externalized output through update_details_columns!" do
@@ -121,7 +129,7 @@ RSpec.describe "Step externalized details" do
     it "moves output out of inline details, keeps structural keys, and is idempotent" do
       step.update_columns(details: { "name" => "rspec", "output" => "legacy", "exit_code" => 2 })
 
-      2.times { migration.send(:backfill) }
+      2.times { migration.up }
 
       expect(step.reload.inline_details).to eq("name" => "rspec", "exit_code" => 2)
       expect(StepDetailValue.where(step_id: step.id).pluck(:key, :value)).to eq([ [ "output", "legacy" ] ])

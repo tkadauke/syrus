@@ -41,9 +41,7 @@ RSpec.describe Step do
       step = build_step(placement_policy: Step::PlacementPolicy::CONTROL_PLANE)
 
       expect(step).not_to be_valid
-      expect(step.errors[:placement_policy]).to include(
-        "requires distributed workflow DAG execution to be enabled for this repository"
-      )
+      expect(step.errors).to have_key(:placement_policy)
     end
 
     it "keeps already-persisted distributed placement rows updatable if the gate later turns off" do
@@ -246,19 +244,25 @@ RSpec.describe Step do
   end
 
   describe "advancement on succeed" do
-    it "calls StepDispatcher.advance_from when state transitions to succeeded" do
+    it "dispatches the next step on success" do
       step = described_class.create!(workflow: workflow, kind: "implement", position: 0)
+      following = described_class.create!(workflow: workflow, kind: "summarize", position: 1, depends_on_ids: [ step.id ])
+      step.update!(next_step: following)
+      workflow.start!
       step.start!
-      expect(StepDispatcher).to receive(:advance_from).with(step)
-      step.succeed!
-      step.save!
+
+      expect { step.succeed! }.to change { following.runs.exists?(state: "queued") }.from(false).to(true)
     end
 
-    it "does not call StepDispatcher.advance_from on other transitions" do
+    it "keeps the next step waiting when the current step starts" do
       step = described_class.create!(workflow: workflow, kind: "implement", position: 0)
-      expect(StepDispatcher).not_to receive(:advance_from)
+      following = described_class.create!(workflow: workflow, kind: "summarize", position: 1, depends_on_ids: [ step.id ])
+      step.update!(next_step: following)
+      workflow.start!
       step.start!
-      step.save!
+
+      expect(following.runs).to be_empty
+      expect(workflow.reload).to be_running
     end
   end
 

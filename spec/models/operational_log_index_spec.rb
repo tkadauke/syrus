@@ -65,10 +65,13 @@ RSpec.describe OperationalLogIndex do
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      3.times { described_class.available? }
+      expect(described_class.available?).to be(true)
+      expect(queries).not_to be_empty
+      queries.clear
+      3.times { expect(described_class.available?).to be(true) }
     end
 
-    expect(queries.size).to eq(1)
+    expect(queries).to be_empty
   end
 
   it "recomputes availability after an explicit cache reset" do
@@ -101,23 +104,21 @@ RSpec.describe OperationalLogIndex do
   end
 
   it "rebuilds in batched transactions instead of one transaction per row" do
-    events = 3.times.map { |i| event(message: "event #{i}", occurred_at: (i + 1).minutes.ago) }
-    AppSetting.current # warm the singleton row so retention_floor's lookup below doesn't add a stray transaction
-
+    events = [ event(message: "first", occurred_at: 1.minute.ago) ]
+    AppSetting.current # Warm the retention settings before measuring transactions.
     transaction_count = 0
-    callback = lambda do |_name, _started, _finished, _id, payload|
-      transaction_count += 1 if payload[:name] == "TRANSACTION"
+    callback = lambda do |event|
+      transaction_count += 1 if event.payload[:name] == "TRANSACTION"
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
       described_class.rebuild!
+      baseline = transaction_count
+      9.times { |i| events << event(message: "event #{i}", occurred_at: (i + 2).minutes.ago) }
+      transaction_count = 0
+      described_class.rebuild!
+      expect(transaction_count).to eq(baseline), "rebuilding one batch must not open a transaction per event"
     end
-
-    # One batch's worth of transaction notifications (begin + commit), not
-    # one pair per row — a synchronous rebuild inside a search call (see
-    # #ensure_fresh!) must not turn into one fsync per event on a busy
-    # instance.
-    expect(transaction_count).to be < events.size
 
     results = described_class.search(since: 1.hour.ago)
     expect(results.map { |row| row[:operational_log_event_id] }).to match_array(events.map(&:id))
@@ -127,7 +128,7 @@ RSpec.describe OperationalLogIndex do
     stub_const("SearchIndexWriteLimits::MAX_BATCH_BYTES", 100)
     events = 3.times.map { |index| event(message: "event-#{index}-#{'x' * 60}", context: {}) }
 
-    expect(upsert_query_count { described_class.upsert_many(events) }).to eq(3)
+    expect(upsert_query_count { described_class.upsert_many(events) }).to eq(events.size)
     expect(indexed_event_ids).to match_array(events.map(&:id))
   end
 
@@ -135,21 +136,33 @@ RSpec.describe OperationalLogIndex do
     stub_const("SearchIndexWriteLimits::MAX_ROW_BYTES", 90)
     oversized = event(message: "searchable-prefix #{'x' * 200} omitted-suffix", context: {})
 
-    expect(Rails.logger).to receive(:warn).at_least(:once).with(/Search index text truncated.*record_id=#{oversized.id}/)
+    allow(Rails.logger).to receive(:warn).and_call_original
     described_class.upsert_many([ oversized ])
 
-    text_binds = described_class.send(:insert_binds, oversized).values_at(1, 2, 3)
-    expect(text_binds.sum { |bind| bind.value_before_type_cast.bytesize }).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
+    expect(Rails.logger).to have_received(:warn).with(a_string_including("record_id=#{oversized.id}", "limit=#{SearchIndexWriteLimits::MAX_ROW_BYTES}")).at_least(:once)
+    fields = SearchRecord.connection.select_rows(
+      "SELECT message, context_text, context_json FROM operational_log_fts WHERE operational_log_event_id = #{oversized.id}"
+    ).sole
+    expect(fields.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
     expect(described_class.search(query: "searchable-prefix", since: 1.hour.ago)).not_to be_empty
     expect(described_class.search(query: "omitted-suffix", since: 1.hour.ago)).to be_empty
   end
 
   it "clamps an oversized explicit rebuild batch size" do
-    expect(SearchIndexWriteLimits).to receive(:clamp_rows).with(10_000).at_least(:once).and_call_original
-    event(message: "clamped rebuild")
+    stub_const("SearchIndexWriteLimits::MAX_BATCH_ROWS", 2)
+    events = 3.times.map { |i| event(message: "clamped rebuild #{i}") }
+    batches = []
+    capture = lambda do |event|
+      batches << event.payload[:affected_rows] if event.payload[:sql].match?(/INSERT .*INTO operational_log_fts/i)
+    end
 
-    described_class.rebuild!(batch_size: 10_000)
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      described_class.rebuild!(batch_size: 10_000)
+    end
 
+    expect(batches.sum).to eq(events.size)
+    expect(batches).to all(be <= SearchIndexWriteLimits::MAX_BATCH_ROWS)
+    expect(indexed_event_ids).to match_array(events.map(&:id))
     expect(described_class.search(query: "clamped", since: 1.hour.ago)).not_to be_empty
   end
 
@@ -158,10 +171,14 @@ RSpec.describe OperationalLogIndex do
     event(message: "seed", occurred_at: 1.minute.ago)
 
     # The empty local index is stale relative to the seeded primary-DB event,
-    # so the first search triggers exactly one rebuild batch; the next two
+    # so the first search triggers a rebuild. The next two
     # searches happen inside the same freshness-check interval and must not
     # repeat it.
-    expect(upsert_query_count { 3.times { described_class.search(since: 1.hour.ago) } }).to eq(1)
+    freeze_time do
+      expect(upsert_query_count { described_class.search(since: 1.hour.ago) }).to be_positive
+      event(message: "newer", occurred_at: Time.current)
+      expect(upsert_query_count { 2.times { described_class.search(since: 1.hour.ago) } }).to eq(0)
+    end
   end
 
   it "filters by upper time bound, app revision, limit, and offset" do
@@ -187,14 +204,15 @@ RSpec.describe OperationalLogIndex do
 
     delete_sql = []
     callback = lambda do |_name, _started, _finished, _id, payload|
-      delete_sql << payload[:sql] if payload[:name] == "OperationalLogIndex Delete Many"
+      delete_sql << payload[:sql] if payload[:sql].match?(/DELETE FROM .?operational_log_fts/i)
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
       described_class.delete_many(events.map(&:id))
     end
 
-    expect(delete_sql).to eq([ "DELETE FROM operational_log_fts WHERE rowid BETWEEN ? AND ?" ])
+    expect(delete_sql.sole).to match(/rowid.*BETWEEN/i)
+    expect(delete_sql.sole.count("?")).to be <= 2 # Only the range endpoints need binds.
     expect(indexed_event_ids).to be_empty
   end
 
@@ -207,21 +225,22 @@ RSpec.describe OperationalLogIndex do
 
     delete_sql = []
     callback = lambda do |_name, _started, _finished, _id, payload|
-      delete_sql << payload[:sql] if payload[:name] == "OperationalLogIndex Delete Many"
+      delete_sql << payload[:sql] if payload[:sql].match?(/DELETE FROM .?operational_log_fts/i)
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
       described_class.delete_many([ first.id, second.id, fourth.id ])
     end
 
-    expect(delete_sql).to eq([ "DELETE FROM operational_log_fts WHERE rowid BETWEEN ? AND ? OR rowid = ?" ])
+    expect(delete_sql.sole).to match(/rowid.*BETWEEN/i)
+    expect(delete_sql.sole.count("?")).to be <= 3 # Two endpoints and one isolated id.
     expect(indexed_event_ids).to eq([ third.id ])
   end
 
   def upsert_query_count
     count = 0
     callback = lambda do |_name, _started, _finished, _id, payload|
-      count += 1 if payload[:name].in?([ "OperationalLogIndex Upsert", "OperationalLogIndex Upsert Many" ])
+      count += 1 if payload[:sql].match?(/INSERT .*INTO .?operational_log_fts/i)
     end
 
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }

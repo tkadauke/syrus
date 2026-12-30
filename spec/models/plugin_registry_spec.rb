@@ -35,7 +35,7 @@ RSpec.describe PluginRegistry do
 
     expect(sources).to include(configured)
     invalid = sources.find { |source| source.is_a?(described_class::InvalidEnvironmentSource) }
-    expect(invalid.configuration_error).to include("must use HTTPS")
+    expect(invalid.configuration_error).to include(I18n.t("server.errors.plugin_registry.unsupported_transport"))
   end
 
   it "enforces the configured limit when a removed registry is restored" do
@@ -47,6 +47,6 @@ RSpec.describe PluginRegistry do
     first.assign_attributes(enabled: true, removed_at: nil)
 
     expect(first).not_to be_valid
-    expect(first.errors.full_messages.join).to include("at most 1")
+    expect(first.errors).to have_key(:base)
   end
 end
