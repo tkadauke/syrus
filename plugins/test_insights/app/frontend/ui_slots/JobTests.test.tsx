@@ -74,7 +74,9 @@ describe("JobTests", () => {
     expect(screen.getAllByText(/^case /)).toHaveLength(50)
     const flakyBadge = screen.getByTitle("1 of 5 recent runs failed")
     expect(flakyBadge).toHaveTextContent("Flaky1/5")
-    expect(flakyBadge.querySelectorAll('[aria-hidden="true"] > *')).toHaveLength(5)
+    // The decorative dots have no accessible names. Keep the visual check until
+    // the browser fixtures expose a Job Tests tab with a run history.
+    expect(flakyBadge.querySelectorAll(".h-2.w-2")).toHaveLength(5)
     expect(screen.getByRole("link", { name: "Next" })).toBeInTheDocument()
     expect(screen.getByText("Previous")).toBeVisible()
     expect(screen.queryByRole("link", { name: "Previous" })).not.toBeInTheDocument()

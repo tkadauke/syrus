@@ -177,6 +177,39 @@ RSpec.describe TestInsights::RunResults do
     expect(many.size).to be <= one.size
   end
 
+  it "bounds the case records loaded per run as more cases fall outside the suite limit" do
+    job = Factories.job(user: user, repository: repository)
+    limit = 2
+    runs = %w[rspec jest].map do |grader|
+      build_test_run(run: job.initial_run, grader_name: grader, total_count: 3, passed_count: 3)
+    end
+
+    measure = lambda do |total|
+      loaded = 0
+      count_cases = lambda do |*, event|
+        loaded += event.fetch(:record_count) if event[:class_name] == TestInsights::TestCase.name
+      end
+      payload = ActiveSupport::Notifications.subscribed(count_cases, "instantiation.active_record") do
+        described_class.for_job(job: job, include_suites: true, case_limit: limit)
+      end
+      expect(payload.fetch(:test_runs).pluck(:id)).to match_array(runs.map(&:id))
+      payload.fetch(:test_runs).each do |run|
+        suite = run.fetch(:suites).sole
+        expect(suite).to include(total_count: total, passed_count: total)
+        expect(suite.fetch(:test_cases).size).to eq(limit)
+      end
+      loaded
+    end
+
+    runs.each { |run| 3.times { |i| build_test_case(test_run: run, name: "case #{i}") } }
+    small = measure.call(3)
+    runs.each do |run|
+      (3...30).each { |i| build_test_case(test_run: run, name: "case #{i}") }
+      run.update!(total_count: 30, passed_count: 30)
+    end
+    expect(measure.call(30)).to be <= small
+  end
+
   it "paginates and filters all cases while preserving complete run aggregates" do
     job = Factories.job(user: user, repository: repository)
     test_run = build_test_run(run: job.initial_run, total_count: 674, passed_count: 672, failed_count: 1, error_count: 1)
