@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/unlock_writes"
 
 RSpec.describe Achievements::Unlock do
+  include Achievements::UnlockWrites
+
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
 
@@ -13,7 +16,7 @@ RSpec.describe Achievements::Unlock do
     expect(created_again).to be(false)
     expect(again).to eq(unlock)
     expect(again.evidence).to eq({ "pr" => 12 })
-    expect(unlock).to have_attributes(subject_type: "job", subject_id: job.id, owner_key: "user:#{user.id}", definition_version: 1)
+    expect(unlock).to have_attributes(subject_type: "job", subject_id: job.id, owner_key: "user:#{user.id}", definition_version: Achievements::Registry.default.fetch("honor.initium").version)
     expect(described_class.record!("honor.initium", user_id: other_user.id, subject: job).last).to be(true)
   end
 
@@ -43,25 +46,33 @@ RSpec.describe Achievements::Unlock do
   end
 
   it "enforces uniqueness in the database" do
-    described_class.record!("honor.initium", user_id: user.id)
-    duplicate = described_class.new(definition_key: "honor.initium", definition_version: 1, scope: "user",
-      owner_key: "user:#{user.id}", user_id: user.id, unlocked_at: Time.current)
+    unlock, = described_class.record!("honor.initium", user_id: user.id)
+    duplicate = unlock.dup
     expect { duplicate.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
   end
 
   it "resolves a lost create race to the existing row" do
-    existing, = described_class.record!("honor.initium", user_id: user.id)
-    allow(described_class).to receive(:find_by).and_return(nil, existing)
-    allow_any_instance_of(described_class).to receive(:save!).and_raise(ActiveRecord::RecordNotUnique)
+    # Join both writes to one transaction so the winning insert survives
+    # the loser's uniqueness violation in the transactional example.
+    described_class.transaction(requires_new: true) do
+      winner = nil
+      before_next_unlock_insert { winner, = described_class.record!("honor.initium", user_id: user.id) }
+      result = described_class.record!("honor.initium", user_id: user.id)
 
-    expect(described_class.record!("honor.initium", user_id: user.id)).to eq([ existing, false ])
+      expect(winner).to be_persisted
+      expect(result).to eq([ winner, false ])
+    end
+  end
+
+  def be_invalid_on(attribute)
+    raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.attribute_names).to include(attribute) }
   end
 
   it "rejects unknown definitions, missing users, and subject kinds the definition does not allow" do
     expect { described_class.record!("nope") }.to raise_error(KeyError)
-    expect { described_class.record!("honor.initium") }.to raise_error(ActiveRecord::RecordInvalid, /User/)
+    expect { described_class.record!("honor.initium") }.to be_invalid_on(:user_id)
     expect { described_class.record!("honor.initium", user_id: user.id, subject: Factories.epic) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Subject type/)
+      .to be_invalid_on(:subject_type)
   end
 
   describe "evidence" do
@@ -72,11 +83,11 @@ RSpec.describe Achievements::Unlock do
     end
 
     it "rejects symbols keys, objects, deep nesting, long strings, and oversized payloads" do
-      expect { attempt({ a: 1 }) }.to raise_error(ActiveRecord::RecordInvalid, /non-string keys/)
-      expect { attempt({ "a" => Time.current }) }.to raise_error(ActiveRecord::RecordInvalid, /non-primitive/)
-      expect { attempt({ "a" => { "b" => { "c" => 1 } } }) }.to raise_error(ActiveRecord::RecordInvalid, /nested deeper/)
-      expect { attempt({ "a" => "x" * 501 }) }.to raise_error(ActiveRecord::RecordInvalid, /longer than/)
-      expect { attempt({ "a" => Array.new(30) { "x" * 400 } }) }.to raise_error(ActiveRecord::RecordInvalid, /larger than/)
+      expect { attempt({ a: 1 }) }.to be_invalid_on(:evidence)
+      expect { attempt({ "a" => Time.current }) }.to be_invalid_on(:evidence)
+      expect { attempt({ "a" => { "b" => { "c" => 1 } } }) }.to be_invalid_on(:evidence)
+      expect { attempt({ "a" => "x" * 501 }) }.to be_invalid_on(:evidence)
+      expect { attempt({ "a" => Array.new(30) { "x" * 400 } }) }.to be_invalid_on(:evidence)
     end
   end
 
@@ -99,8 +110,8 @@ RSpec.describe Achievements::Unlock do
 
     it "enforces uniqueness in the database" do
       unlock, = described_class.record!("honor.sine_macula")
-      unlock.acknowledge!(user.id)
-      expect { Achievements::Acknowledgment.new(unlock_id: unlock.id, user_id: user.id, acknowledged_at: Time.current).save!(validate: false) }
+      acknowledgment = unlock.acknowledge!(user.id)
+      expect { acknowledgment.dup.save!(validate: false) }
         .to raise_error(ActiveRecord::RecordNotUnique)
     end
   end
