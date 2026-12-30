@@ -894,7 +894,7 @@ Lists the chat-provider options offered to users; catalog contents are not promi
 
 Since: `0.1.16`
 
-Promotes one queued chat message when its target chat is idle. Only the listed members are supported.
+Delivers ready messages in order until a turn starts or the queue is blocked or empty. Only the listed members are supported.
 
 Supported members:
 
@@ -1008,12 +1008,14 @@ Supported members:
 
 - `active`
 - `create!`
+- `create_group!`
 - `effort_levels`
 - `enqueue_turn`
 - `extend_model`
 - `fallback_title_for`
 - `find`
 - `find_by`
+- `groups_for`
 - `where`
 
 ### `Syrus::Host::ChatSpendEntryRecord`
