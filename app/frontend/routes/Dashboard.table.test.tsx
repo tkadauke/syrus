@@ -980,6 +980,7 @@ describe("App dashboard tables", () => {
             id: 602,
             kind: "direct",
             title: "Direct chat repair",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/602" },
             issue_number: null,
             issue_url: null,
             pr_number: 44,
@@ -1000,6 +1001,7 @@ describe("App dashboard tables", () => {
             id: 603,
             kind: "direct",
             title: "Direct standalone",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/603" },
             issue_number: null,
             issue_url: null,
             pr_number: null,
@@ -1011,6 +1013,7 @@ describe("App dashboard tables", () => {
             id: 604,
             kind: "direct",
             title: "Paused direct",
+            paths: { ...dashboardJobItem().paths, job_path: "/jobs/604" },
             issue_number: null,
             issue_url: null,
             pr_number: null,
@@ -1034,6 +1037,7 @@ describe("App dashboard tables", () => {
     )
 
     const chatJobCell = await screen.findByRole("cell", { name: /^Direct chat repair/ })
+    expect(within(chatJobCell).getByRole("link", { name: "Direct chat repair" })).toHaveAttribute("href", "/app-shell/jobs/602")
     expect(chatJobCell).toHaveTextContent("JOB-602·PR #44·CHAT-9")
     expect(within(chatJobCell).getByRole("link", { name: "PR #44" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/44")
 
@@ -1056,10 +1060,12 @@ describe("App dashboard tables", () => {
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith("JOB-602"))
 
     const standaloneCell = screen.getByRole("cell", { name: /^Direct standalone/ })
+    expect(within(standaloneCell).getByRole("link", { name: "Direct standalone" })).toHaveAttribute("href", "/app-shell/jobs/603")
     expect(standaloneCell).toHaveTextContent("JOB-603")
     expect(within(standaloneCell).queryByText("·")).not.toBeInTheDocument()
 
     const pausedCell = screen.getByRole("cell", { name: /^Paused direct/ })
+    expect(within(pausedCell).getByRole("link", { name: "Paused direct" })).toHaveAttribute("href", "/app-shell/jobs/604")
     const pausedMetadataRows = pausedCell.querySelectorAll('div[class*="gap-x-1.5"]')
     expect(pausedMetadataRows).toHaveLength(2)
     expect(pausedMetadataRows[0]).toHaveTextContent("JOB-604")
