@@ -20,16 +20,16 @@ function setMobile(value: boolean) {
   act(() => listeners.forEach((listener) => listener({ matches: value })))
 }
 
-function request(id: number, purpose: string) {
+function request(id: number, purpose: string, state: "pending" | "approved" = "pending") {
   return {
     id,
-    state: "pending" as const,
-    actionable: true,
+    state,
+    actionable: state === "pending",
     purpose,
     requested_by: "agent",
     runtime_role: "implementer",
     created_at: "2026-11-02T00:00:00Z",
-    checkpoint_state: "waiting",
+    checkpoint_state: state === "pending" ? "waiting" : "resumed",
     non_actionable_reason: null,
     origin: { type: "Job", id: 42, label: "JOB-42" },
     subject: { type: "User", id: 1, label: "Release agent" },
@@ -56,11 +56,14 @@ let approvals: ReturnType<typeof request>[]
 
 function mockData() {
   approvals = [request(1, "Publish the release note"), request(2, "Delete the cache")]
-  const inbox = () => ({
-    requests: approvals,
-    summary: { pending_count: approvals.length, blocked_agent_count: approvals.length },
-    pagination: { page: 1, per_page: 50, total: approvals.length, total_pages: 1 }
-  })
+  const inbox = () => {
+    const pending = approvals.filter((approval) => approval.state === "pending").length
+    return {
+      requests: approvals,
+      summary: { pending_count: pending, blocked_agent_count: pending },
+      pagination: { page: 1, per_page: 50, total: approvals.length, total_pages: 1 }
+    }
+  }
   const notifications = {
     notifications: [notification(1, "Build failed"), notification(2, "PR merged", true)],
     unread_count: 1,
@@ -357,14 +360,15 @@ describe("Activity shell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activity" })).not.toBeInTheDocument())
   })
 
-  it("retires an approval live when it disappears from the shared query", async () => {
+  it("retires a resolved approval even when the refreshed inbox still includes it", async () => {
     const { client } = renderChrome()
     fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }))
     const shell = await screen.findByRole("dialog", { name: "Activity" })
     await within(shell).findByText(/Delete the cache/)
-    approvals = approvals.filter(({ id }) => id !== 2)
+    approvals = [request(1, "Publish the release note"), request(2, "Delete the cache", "approved")]
     await client.invalidateQueries({ queryKey: ["permission_requests"] })
     await waitFor(() => expect(within(shell).queryByText(/Delete the cache/)).not.toBeInTheDocument())
+    expect(within(shell).getByText(/Publish the release note/)).toBeVisible()
     await waitFor(() => expect(within(shell).getByTestId("activity-count-approvals")).toHaveTextContent("1"))
   })
 
