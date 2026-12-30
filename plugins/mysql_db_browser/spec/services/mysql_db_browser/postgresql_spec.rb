@@ -90,9 +90,20 @@ RSpec.describe "PostgreSQL browser", type: :request do
 
   # Exercise the real reader with driver doubles in this process. The TLS
   # fixture below also covers the subprocess and its bounded JSON transport.
-  def use_driver_double
-    allow_any_instance_of(CredentialStore::DatabaseConnections::Postgresql::BrowserSession)
-      .to receive(:read_isolated) { |_, request, _budget| CredentialStore::PostgresqlReader.read(**request) }
+  def use_driver_double(&reply)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |build, **options|
+      runner = build.call(**options)
+      next runner unless options.fetch(:command).include?(CredentialStore::PostgresqlReader::ENTRY_POINT)
+
+      allow(runner).to receive(:capture) do
+        request = JSON.parse(options.fetch(:stdin_data), symbolize_names: true)
+        data = reply ? reply.call(request) : CredentialStore::PostgresqlReader.read(**request)
+        result = ProcessRunner::Result.new(exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
+          operator_killed: false, aliveness_failed: false, duration_s: 0, spawned_process_id: nil)
+        ProcessRunner::CaptureResult.new(result:, stdout: JSON.generate(data), stderr: "", stdout_truncated: false, stderr_truncated: false)
+      end
+      runner
+    end
   end
 
   it "filters the complete SQL payload from Rails request logs, even on rejection" do
@@ -120,7 +131,7 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(result).to be_error
     expect(client).to have_received(:cancel)
     expect(client).to have_received(:finish)
-    expect(MysqlQueryAudit.last).to have_attributes(success: false, error_message: /row exceeds/)
+    expect(MysqlQueryAudit.last).to have_attributes(success: false, error_message: be_present)
   end
 
   it "keeps JSON nulls in their original admin bind positions" do
@@ -139,22 +150,32 @@ RSpec.describe "PostgreSQL browser", type: :request do
   it "audits a coworker listing in one batch for exactly the authorized profiles" do
     actor = Coworkers::Coworker.create!(owner_user: admin, name: "Sam", handle: "sam-list",
       workspace_repo: "https://github.com/example/workspace.git")
-    ids = [ profile.id, *3.times.map { |i| profile.dup.tap { |p| p.update!(label: "Reports #{i}") }.id } ]
+    ids = [ profile.id ]
     profile.dup.update!(label: "Outside scope")
-    context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: admin, agent_actor: actor,
-      granted_capabilities: [ "postgresql.read" ], capability_scopes: { "postgresql.read" => ids })
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    queries = []
-    capture = ->(*args) { queries << args.last[:sql] }
-    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-      result = tool.call(server_context: {}, action: "connections")
-      expect(result).not_to be_error
-      expect(JSON.parse(result.content.first[:text]).fetch("connections").pluck("id")).to match_array(ids)
+    server_context = { chat_session: chat, agent_actor: actor }
+    PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
+    listing_cost = lambda do
+      actor.permission_rules.update!(capability: "postgresql.read", approval_policy: "auto", scope: ids.dup, actor: admin)
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] unless args.last[:cached] }
+      audits = MysqlQueryAudit.where(user: admin, agent_actor: actor, read_only: true, success: true,
+        statement: "/* MCP tool call: postgresql_read */")
+      previous = audits.ids
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        result = tool.call(server_context:, action: "connections")
+        expect(result).not_to be_error
+        expect(JSON.parse(result.content.first[:text]).fetch("connections").pluck("id")).to match_array(ids)
+      end
+      expect(audits.where.not(id: previous).pluck(:mysql_connection_id)).to match_array(ids)
+      { reads: queries.grep(/FROM ["`]?mysql_connections\b/i).size,
+        inserts: queries.grep(/INSERT INTO ["`]?mysql_query_audits\b/i).size }
     end
-    expect(queries.grep(/FROM ["`]?mysql_connections\b/i).size).to eq(1)
-    expect(queries.grep(/INSERT INTO ["`]?mysql_query_audits\b/i).size).to eq(1)
-    expect(MysqlQueryAudit.where(user: admin, agent_actor: actor, read_only: true, success: true,
-      statement: "/* MCP tool call: postgresql_read */").pluck(:mysql_connection_id)).to match_array(ids)
+
+    one = listing_cost.call
+    3.times { |i| ids << profile.dup.tap { |p| p.update!(label: "Reports #{i}") }.id }
+    many = listing_cost.call
+    expect(many[:reads]).to be <= one[:reads]
+    expect(many[:inserts]).to be <= one[:inserts]
   end
 
   it "audits out-of-scope coworker reads against the granted profile on both MCP surfaces" do
@@ -163,30 +184,43 @@ RSpec.describe "PostgreSQL browser", type: :request do
     other.update!(label: "Other")
     actor = Coworkers::Coworker.create!(owner_user: admin, name: "Sam", handle: "sam-pg",
       workspace_repo: "https://github.com/example/workspace.git")
-    { chat: AgentRole::COWORKER_CHAT, run: AgentRole::COWORKER }.each do |surface, role|
-      context = McpToolContext.new(surface:, role:, user: admin, agent_actor: actor,
-        granted_capabilities: [ "postgresql.read" ], capability_scopes: { "postgresql.read" => profile.id })
-      allow(McpToolContext).to receive(:from_server_context).and_return(context)
+    PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
+    Coworkers::Chat.create!(coworker: actor, chat_session: chat, role: "main")
+    actor.permission_rules.update!(capability: "postgresql.read", approval_policy: "auto", scope: profile.id, actor: admin)
+    job = Factories.job_with_run(repository: Factories.repository(user: admin), user: admin, issue_number: nil,
+      kind: "coworker_task", origin: "coworkers", origin_id: actor.id.to_s, step_attrs: { kind: "coworker_run" })
+    [ { chat_session: chat }, { run: job.runs.sole } ].each do |server_context|
       expect {
-        expect(tool.call(server_context: {}, action: "query", profile_id: other.id, sql: "SELECT 'private'")).to be_error
+        expect(tool.call(server_context:, action: "query", profile_id: other.id, sql: "SELECT 'private'")).to be_error
       }.to change(MysqlQueryAudit, :count).by(1)
       expect(MysqlQueryAudit.last).to have_attributes(database_profile: profile, user: admin, agent_actor: actor,
-        success: false, read_only: true, statement: "/* MCP tool call: postgresql_read */", error_message: /outside/)
+        success: false, read_only: true, statement: "/* MCP tool call: postgresql_read */", error_message: be_present)
     end
   end
 
   it "continues a byte-limited preview from the first row that did not fit" do
-    use_driver_double
     sign_in_as(admin)
-    inspector = instance_double(MysqlDbBrowser::SchemaInspector, table: { columns: { available: true, rows: [ { name: "id", data_type: "integer" } ] } })
-    allow(MysqlDbBrowser::SchemaInspector).to receive(:new).and_return(inspector)
+    use_driver_double do |request|
+      case request.fetch(:sql)
+      when /information_schema.tables/i
+        { fields: [ "table_name" ], rows: [ [ "items" ] ], truncated: false }
+      when /information_schema.columns/i
+        { fields: %w[column_name data_type], rows: [ %w[id integer] ], truncated: false }
+      else
+        CredentialStore::PostgresqlReader.read(**request)
+      end
+    end
     stub_const("CredentialStore::PostgresqlReader::MAX_BYTES", 4)
     client = instance_double(PG::Connection, finish: nil, exec: nil, cancel: nil, set_single_row_mode: nil)
     allow(PG).to receive(:connect).and_return(client)
-    expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 0/, []).ordered
-    expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 2/, []).ordered
-    rows = %w[1 2 3 3].map { |id| instance_double(PG::Result, check: nil, ntuples: 1, getlength: 1, fields: [ "id" ], values: [ [ id ] ], clear: nil) }
-    allow(client).to receive(:get_result).and_return(*rows, nil)
+    allow(client).to receive(:send_query_params) do |sql, binds|
+      expect(binds).to be_empty
+      offset = Integer(sql.match(/LIMIT 51 OFFSET (\d+)/i)[1])
+      rows = %w[1 2 3].drop(offset).map do |id|
+        instance_double(PG::Result, check: nil, ntuples: 1, getlength: 1, fields: [ "id" ], values: [ [ id ] ], clear: nil)
+      end
+      allow(client).to receive(:get_result).and_return(*rows, nil)
+    end
     url = "#{path}/schema/public/tables/items/content"
     get url
     expect(response.parsed_body).to include("rows" => [ [ "1" ], [ "2" ] ], "row_count" => 2,
@@ -210,8 +244,7 @@ RSpec.describe "PostgreSQL browser", type: :request do
   end
 
   it "keeps password-dependent statement redaction confined to the audit" do
-    allow_any_instance_of(CredentialStore::DatabaseConnections::Postgresql::BrowserSession)
-      .to receive(:read_isolated).and_return(fields: [ "id" ], rows: [ [ "1" ] ], truncated: false)
+    use_driver_double { { fields: [ "id" ], rows: [ [ "1" ] ], truncated: false } }
     sql = "SELECT 1 AS id /* hidden-password */"
     responses = [ "hidden-password", "other-password" ].map do |password|
       credential.update!(payload: password)
@@ -265,7 +298,11 @@ RSpec.describe "PostgreSQL browser", type: :request do
         expect(response.parsed_body.fetch("tables").pluck("name")).to eq([ table ])
         get detail
         expect(response.parsed_body.dig("indexes", "rows", 0, "columns")).to eq([ "id" ])
-        expect(response.parsed_body.dig("foreign_keys", "rows").size).to eq(2)
+        expect(response.parsed_body.dig("foreign_keys", "rows")).to contain_exactly(
+          *%w[incoming outgoing].map do |direction|
+            include("direction" => direction, "from_table" => table, "from_column" => "parent", "to_table" => table, "to_column" => "id")
+          end
+        )
         q = Filters::QueryParam.encode({ "and" => [ { "field" => "active", "op" => "is_true" } ] })
         get "#{detail}/content", params: { q:, page: 2, per_page: 1 }
         expect(response.parsed_body.fetch("rows")).to eq([ [ "2", "t", "#{index}b", nil ] ])

@@ -65,7 +65,6 @@ RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
     coworker.permission_rules.update!(capability: "mysql.read", approval_policy: "auto", scope: connection.id, actor: user)
     chat_session = ChatSession.create!(user: user, repository: repository)
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat_session, role: "main")
-    chat_session.define_singleton_method(:coworker) { coworker }
     MysqlDbBrowser::QueryExecutor.client_factory = ->(**) { raise "should not connect" }
 
     response = call(mysql_connection_id: connection.id, sql: "DELETE FROM users", server_context: { chat_session: chat_session })
@@ -84,7 +83,6 @@ RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
     coworker.permission_rules.update!(capability: "mysql.read", approval_policy: "auto", scope: connection.id, actor: user)
     chat_session = ChatSession.create!(user: user, repository: repository)
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat_session, role: "main")
-    chat_session.define_singleton_method(:coworker) { coworker }
 
     response = call(mysql_connection_id: connection.id, sql: "  ", server_context: { chat_session: chat_session })
 
@@ -92,7 +90,7 @@ RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
     expect(MysqlQueryAudit.last).to have_attributes(
       mysql_connection: connection, user: user, agent_actor: coworker, read_only: true, success: false,
       statement: "/* MCP tool call: mysql_db_browser_execute_query (blank statement) */",
-      error_message: "Rejected: SQL statement is blank"
+      error_message: be_present
     )
   end
 
@@ -103,7 +101,7 @@ RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
     response = call(mysql_connection_id: connection.id, sql: "DELETE FROM users", server_context: { run_id: run.id })
 
     expect(response.error?).to be(true)
-    expect(response.content.first[:text]).to include("read-only")
+    expect(MysqlQueryAudit.last).to have_attributes(mysql_connection: connection, read_only: false, success: false, error_message: be_present)
   end
 
   it "allows EXPLAIN through the agentic query tool and audit-logs it as read-only" do

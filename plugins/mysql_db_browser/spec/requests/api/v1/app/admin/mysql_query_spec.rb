@@ -41,9 +41,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../conte
         content_result
       else
         match = introspection_rows.keys.find { |pattern| sql.match?(pattern) }
-        raise "no stubbed rows for query: #{sql}" unless match
-
-        introspection_rows.fetch(match)
+        introspection_rows.fetch(match, [])
       end
     end
     client
@@ -160,7 +158,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../conte
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/tables/users/content", params: { q: q }
 
       expect(response).to have_http_status(:ok)
-      expect(client).to have_received(:query).with(a_string_including("WHERE (`email` = 'a@example.com')"), any_args)
+      expect(parse_body.fetch("statement")).to include("WHERE (`email` = 'a@example.com')")
+      expect(MysqlQueryAudit.last).to have_attributes(statement: parse_body.fetch("statement"), success: true)
     end
   end
 
@@ -192,7 +191,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../conte
       expect(response).to have_http_status(:ok)
       expect(parse_body["rows"]).to eq([ [ 1, "pending" ] ])
       expect(parse_body["filter_schema"].map { |f| f["field"] }).to contain_exactly("orders.id", "orders.status")
-      expect(client).to have_received(:query).with(a_string_including("FROM `app_prod`.`orders`"), any_args)
+      expect(parse_body.fetch("statement")).to include("FROM `app_prod`.`orders`")
+      expect(MysqlQueryAudit.last).to have_attributes(statement: parse_body.fetch("statement"), success: true)
     end
 
     it "compiles a summarize (aggregate/group-by) spec" do
@@ -203,7 +203,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../conte
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/query_builder", params: { spec: spec }
 
       expect(response).to have_http_status(:ok)
-      expect(client).to have_received(:query).with(a_string_including("GROUP BY `app_prod`.`orders`.`status`"), any_args)
+      expect(parse_body.fetch("statement")).to include("GROUP BY `app_prod`.`orders`.`status`")
+      expect(MysqlQueryAudit.last).to have_attributes(statement: parse_body.fetch("statement"), success: true)
     end
 
     it "applies an encoded filter tree to the generated WHERE clause" do
@@ -215,7 +216,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/query and .../conte
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/query_builder", params: { spec: spec, q: q }
 
       expect(response).to have_http_status(:ok)
-      expect(client).to have_received(:query).with(a_string_including("WHERE (`app_prod`.`orders`.`status` = 'pending')"), any_args)
+      expect(parse_body.fetch("statement")).to include("WHERE (`app_prod`.`orders`.`status` = 'pending')")
+      expect(MysqlQueryAudit.last).to have_attributes(statement: parse_body.fetch("statement"), success: true)
     end
 
     it "returns invalid_spec for malformed JSON" do

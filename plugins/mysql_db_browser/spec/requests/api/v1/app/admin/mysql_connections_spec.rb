@@ -54,21 +54,26 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
     end
 
     it "bulk-loads backing credentials for the connection list" do
-      3.times do |index|
+      add_connection = lambda do |index|
         connection = Factories.mysql_connection(label: "Connection #{index}")
         MysqlDbBrowser::CredentialMaterial.store!(
           connection, "secret-#{index}", user: admin,
           scope_type: "user", scope_id: admin.id
         )
+        connection.id
+      end
+      ids = [ add_connection.call(0) ]
+      credential_reads = lambda do
+        metrics = capture_performance_budget { get "/api/v1/app/admin/mysql_connections" }
+        expect(response).to have_http_status(:ok)
+        expect(parse_body.fetch("mysql_connections").pluck("id")).to match_array(ids)
+        queries = metrics.fetch(:queries)
+        queries.grep(/FROM ["`]?credential_store_credentials["`]?/i).size
       end
 
-      metrics = capture_performance_budget do
-        get "/api/v1/app/admin/mysql_connections"
-      end
-
-      expect(response).to have_http_status(:ok)
-      credential_queries = metrics.fetch(:queries).grep(/FROM ["`]?credential_store_credentials["`]?/i)
-      expect(credential_queries.size).to eq(1)
+      one = credential_reads.call
+      3.times { ids << add_connection.call(ids.length) }
+      expect(credential_reads.call).to be <= one
     end
 
     it "creates a connection with credential-store-backed credentials" do
@@ -225,7 +230,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
 
     describe "test_connection" do
       it "reports success without persisting a draft connection" do
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params).and_return({ success: true })
+        allow(Mysql2::Client).to receive(:new).and_return(instance_double(Mysql2::Client, query: [], close: nil))
 
         expect {
           post "/api/v1/app/admin/mysql_connections/test", params: {
@@ -238,7 +243,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
       end
 
       it "reports failure without persisting anything" do
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params).and_return({ success: false, error: "Access denied" })
+        allow(Mysql2::Client).to receive(:new).and_raise(Mysql2::Error, "Access denied")
 
         expect {
           post "/api/v1/app/admin/mysql_connections/test", params: {

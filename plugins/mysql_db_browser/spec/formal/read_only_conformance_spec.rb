@@ -49,7 +49,7 @@ RSpec.describe "ReadOnly model conformance" do
 
   # A stand-in MySQL server for one connection.
   fake_mysql = Class.new do
-    attr_reader :data_changes, :queries
+    attr_reader :data_changes, :queries, :refused_write
 
     def initialize(writes)
       @writes = writes
@@ -66,7 +66,10 @@ RSpec.describe "ReadOnly model conformance" do
       else
         statement = sql.sub(%r{\ASELECT /\*\+ MAX_EXECUTION_TIME\(\d+\) \*/}, "SELECT")
         if @writes.include?(statement)
-          raise Mysql2::Error, "Cannot execute statement in a READ ONLY transaction." if @read_only_txn
+          if @read_only_txn
+            @refused_write = true
+            raise Mysql2::Error, "Cannot execute statement in a READ ONLY transaction."
+          end
 
           @data_changes += 1
         end
@@ -122,7 +125,7 @@ RSpec.describe "ReadOnly model conformance" do
       elsif payload[:read_only] && payload[:available]
         expect(server.queries.first).to eq("START TRANSACTION READ ONLY")
         "read_txn"
-      elsif payload[:read_only] && payload.dig(:error, :message).to_s.include?("READ ONLY transaction")
+      elsif payload[:read_only] && server.refused_write && payload.dig(:error, :class) == "Mysql2::Error"
         "read_txn_error"
       else
         "unexpected #{payload.inspect}"
@@ -137,12 +140,13 @@ RSpec.describe "ReadOnly model conformance" do
 
   # File writes are rejected before classification, so only the others count.
   it "classifies each statement as its kind says (a disguised write as read-only)" do
-    executor = MysqlDbBrowser::QueryExecutor.new(Factories.mysql_connection)
+    executor = MysqlDbBrowser::QueryExecutor.new(Factories.mysql_connection(allow_writes: true))
+    MysqlDbBrowser::QueryExecutor.client_factory = ->(**) { fake_server.call }
     statements_by_case.each do |(kind, file_write), statements|
       next if file_write
 
       statements.each do |statement|
-        expect(executor.send(:read_only_statement?, statement)).to eq(kind != "write"), statement
+        expect(executor.execute(statement, user:).fetch(:read_only)).to eq(kind != "write"), statement
       end
     end
   end

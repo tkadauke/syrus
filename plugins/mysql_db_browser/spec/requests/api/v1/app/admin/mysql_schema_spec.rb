@@ -1,6 +1,9 @@
 require "rails_helper"
+require Rails.root.join("plugins/mysql_db_browser/spec/support/mysql_schema_client")
 
 RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :request do
+  include MysqlSchemaClient
+
   let!(:admin) { Factories.user(admin: true) }
   let(:member) { Factories.user(admin: false) }
   let(:connection) { Factories.mysql_connection(label: "Staging", password: "s3cret") }
@@ -43,13 +46,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :req
     end
 
     it "lists databases" do
-      allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context)).and_return(
-        instance_double(MysqlDbBrowser::SchemaInspector, databases: {
-          available: true,
-          generated_at: "2026-08-24T00:00:00Z",
-          databases: [ { name: "app_prod", system_schema: false, default_character_set: "utf8mb4", default_collation: "utf8mb4_0900_ai_ci" } ]
-        })
-      )
+      stub_schema_client
 
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema"
 
@@ -58,11 +55,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :req
     end
 
     it "reports a bad gateway when the connection is unavailable" do
-      allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context)).and_return(
-        instance_double(MysqlDbBrowser::SchemaInspector).tap do |inspector|
-          allow(inspector).to receive(:databases).and_raise(MysqlDbBrowser::SchemaInspector::Unavailable, "Access denied")
-        end
-      )
+      stub_schema_client(unavailable: true)
 
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema"
 
@@ -71,16 +64,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :req
     end
 
     it "lists tables for a database" do
-      allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context)).and_return(
-        instance_double(MysqlDbBrowser::SchemaInspector, tables: {
-          available: true,
-          generated_at: "2026-08-24T00:00:00Z",
-          database: "app_prod",
-          system_schema: false,
-          truncated: false,
-          tables: [ { name: "users", type: "BASE TABLE", engine: "InnoDB", approximate_row_count: 10 } ]
-        })
-      )
+      stub_schema_client
 
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/tables"
 
@@ -89,18 +73,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :req
     end
 
     it "returns table detail" do
-      allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context)).and_return(
-        instance_double(MysqlDbBrowser::SchemaInspector, table: {
-          database: "app_prod",
-          table: "users",
-          system_schema: false,
-          generated_at: "2026-08-24T00:00:00Z",
-          info: { available: true, engine: "InnoDB" },
-          columns: { available: true, truncated: false, rows: [ { name: "id" } ] },
-          indexes: { available: true, truncated: false, rows: [] },
-          foreign_keys: { available: true, truncated: false, rows: [] }
-        })
-      )
+      stub_schema_client
 
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/tables/users"
 
@@ -109,11 +82,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections/:id/schema", type: :req
     end
 
     it "404s when the requested table does not exist" do
-      allow(MysqlDbBrowser::SchemaInspector).to receive(:new).with(connection, hash_including(:context)).and_return(
-        instance_double(MysqlDbBrowser::SchemaInspector).tap do |inspector|
-          allow(inspector).to receive(:table).and_raise(MysqlDbBrowser::SchemaInspector::NotFound, "Table app_prod.missing was not found")
-        end
-      )
+      stub_schema_client
 
       get "/api/v1/app/admin/mysql_connections/#{connection.id}/schema/app_prod/tables/missing"
 

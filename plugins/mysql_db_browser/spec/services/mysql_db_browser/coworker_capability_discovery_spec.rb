@@ -17,8 +17,6 @@ RSpec.describe "coworker MySQL capability discovery" do
     PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat_session, role: "main")
-    owner_coworker = coworker
-    chat_session.define_singleton_method(:coworker) { owner_coworker }
   end
 
   def connection!(**attributes)
@@ -75,7 +73,6 @@ RSpec.describe "coworker MySQL capability discovery" do
   end
 
   it "reports a missing agentic-access connection with owner remediation" do
-    MysqlConnection.destroy_all
     Factories.mysql_connection(agentic_access_enabled: false)
 
     entry = discover
@@ -97,7 +94,6 @@ RSpec.describe "coworker MySQL capability discovery" do
   end
 
   it "hides blocked entries unless include_non_requestable is set" do
-    MysqlConnection.destroy_all
     Factories.mysql_connection(agentic_access_enabled: false)
 
     response = Mcp::Tools::DiscoverCoworkerCapabilitiesTool.call(server_context:)
