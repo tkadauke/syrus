@@ -1274,6 +1274,23 @@ RSpec.describe App::ChatMessagePayload do
     )
   end
 
+  it "shows a shared repository Job alongside its whole-Epic requirement for a member" do
+    member = Factories.user(admin: false)
+    repository.repository_memberships.create!(user: member, role: "write")
+    session = ChatSession.create!(user: member, repository: repository)
+    upstream = Factories.job_record(user: user, repository: repository)
+    gate = { "job_id" => upstream.id, "satisfaction_mode" => "landed" }
+    proposal = session.proposals.create!(
+      kind: "epic", slug: "release", title: "Release", body: "Ship after landing.",
+      depends_on_job_ids: [ upstream.id ], dependency_requirements: [ gate ]
+    )
+
+    card = described_class.proposal(proposal, chat_session: session, repository: repository)
+
+    expect(card.fetch(:dependencies)).to include(hash_including(materialized_path: "/jobs/#{upstream.id}"))
+    expect(card.fetch(:dependency_requirements)).to include(gate)
+  end
+
   it "includes depends_on_epic_ids entries in visible_dependencies" do
     epic = Factories.epic(user: user, repository: repository)
     proposal = chat.proposals.create!(
