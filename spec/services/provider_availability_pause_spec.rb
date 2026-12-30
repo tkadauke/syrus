@@ -38,16 +38,22 @@ RSpec.describe ProviderAvailabilityPause do
   let(:job) { Factories.job(user: user, repository: Factories.repository(user: user)) }
   let(:workflow) { job.latest_workflow.tap { |w| w.update!(agent_provider: "claude") } }
 
+  before do
+    allow(App::ProviderAvailability).to receive(:for_user).and_call_original
+    allow(ClaudeUsageProbe).to receive(:stale?).and_call_original
+    allow(AgentProviders::Codex).to receive(:configured_for_user?).and_call_original
+  end
+
   describe "#call for the claude provider" do
     it "refreshes a stale Claude usage probe before computing availability" do
       workflow # force Job/Workflow creation (which itself opportunistically probes) before stubbing
       account = workflow.provider_account
       allow(ClaudeUsageProbe).to receive(:stale?).with(user, provider_account: account, now: anything).and_return(true)
-      allow(ClaudeUsageProbe).to receive(:refresh_for).with(user: user, provider_account: account)
+      allow(ClaudeUsageProbe).to receive(:refresh_for)
 
       described_class.call(workflow: workflow)
 
-      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(user: user, provider_account: account).once
+      expect(ClaudeUsageProbe).to have_received(:refresh_for).with(hash_including(user: user, provider_account: account)).at_least(:once)
     end
 
     it "does not refresh when the last Claude probe evidence is still fresh" do

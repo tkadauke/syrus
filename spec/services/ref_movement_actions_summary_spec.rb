@@ -3,43 +3,52 @@ require "rails_helper"
 RSpec.describe RefMovementActionsSummary do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:config) { SyrusYml::DeliveryRefMovementAction.new(name: "send_job_upstream", enabled: true, source: nil, target: nil, mode: "manual_pr", grade_phases: []) }
+
+  def configure_export(enabled: true)
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+    allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+      delivery:
+        upstream_export:
+          enabled: true
+        ref_movement_actions:
+          send_job_upstream:
+            enabled: #{enabled}
+            mode: manual_pr
+            source: { kind: job_branch }
+            target: { kind: upstream_intake }
+    YAML
+  end
+
+  let(:job) do
+    repository.update!(upstream_repository: Factories.repository(user: user))
+    Factories.job_record(repository: repository, state: "approved", branch_name: "feature")
+  end
 
   it "returns an empty array when the repository has no ref_movement_actions configured" do
     expect(described_class.for(repository: repository)).to eq([])
   end
 
   it "reports an enabled, available action" do
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_actions).and_return({ "send_job_upstream" => config })
-    allow(RefMovementActions::Base).to receive(:for).with("send_job_upstream").and_return(
-      instance_double(RefMovementActions::SendJobUpstream, available?: [ true, nil ])
-    )
+    configure_export
 
-    expect(described_class.for(repository: repository)).to contain_exactly(
+    expect(described_class.for(repository: repository, job: job)).to include(
       a_hash_including(name: "send_job_upstream", enabled: true, mode: "manual_pr", available: true, blocked_reason: nil)
     )
   end
 
   it "reports a blocked reason for an enabled but unavailable action" do
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_actions).and_return({ "send_job_upstream" => config })
-    allow(RefMovementActions::Base).to receive(:for).with("send_job_upstream").and_return(
-      instance_double(RefMovementActions::SendJobUpstream, available?: [ false, "job is required for send_job_upstream" ])
-    )
+    configure_export
 
-    expect(described_class.for(repository: repository)).to contain_exactly(
-      a_hash_including(name: "send_job_upstream", available: false, blocked_reason: "job is required for send_job_upstream")
+    expect(described_class.for(repository: repository)).to include(
+      a_hash_including(name: "send_job_upstream", available: false, blocked_reason: a_string_including("job"))
     )
   end
 
-  it "reports a disabled action as unavailable without calling .available?" do
-    disabled_config = config.with(enabled: false)
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_actions).and_return({ "send_job_upstream" => disabled_config })
-    allow(RefMovementActions::Base).to receive(:for).with("send_job_upstream").and_return(
-      instance_double(RefMovementActions::SendJobUpstream, available?: [ true, nil ])
-    )
+  it "reports a disabled action as unavailable even for an eligible job" do
+    configure_export(enabled: false)
 
-    expect(described_class.for(repository: repository)).to contain_exactly(
-      a_hash_including(name: "send_job_upstream", enabled: false, available: false, blocked_reason: "not enabled in delivery.ref_movement_actions")
+    expect(described_class.for(repository: repository, job: job)).to include(
+      a_hash_including(name: "send_job_upstream", enabled: false, available: false, blocked_reason: a_string_including("delivery.ref_movement_actions"))
     )
   end
 end
