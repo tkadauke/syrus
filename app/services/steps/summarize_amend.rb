@@ -62,7 +62,7 @@ module Steps
     end
 
     def upstream_agentic_run
-      latest_succeeded_run_for(%w[respond analyze_and_fix manual_agentic_run])
+      latest_succeeded_run_for(%w[respond analyze_and_fix] + ::ManualAgenticRun::REPAIR_KINDS)
     end
 
     def fallback_prompt
@@ -111,6 +111,10 @@ module Steps
     end
 
     def rewrite_amend_commit_message!
+      # A snapshot has no placeholder commit. Amending its explicit repair
+      # would also commit unrelated entries from the failed workspace's index.
+      return if workflow.artifact("repair_initial_head").present?
+
       subject = workflow.artifact("amend_commit_subject")
       return if subject.blank?
 

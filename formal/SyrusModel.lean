@@ -18,6 +18,9 @@ import SyrusModel.BlockedFeedback
 import SyrusModel.BranchBound
 import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
+import SyrusModel.BreakGlass
+import SyrusModel.BreakGlassEffects
+import SyrusModel.BreakGlassFence
 import SyrusModel.BuildAdmission
 import SyrusModel.BuildCapacity
 import SyrusModel.BuildEgress
@@ -182,6 +185,7 @@ import SyrusModel.RepairReuse
 import SyrusModel.RepairScope
 import SyrusModel.RepairSelection
 import SyrusModel.RepairVocabulary
+import SyrusModel.RepairWorkspace
 import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles

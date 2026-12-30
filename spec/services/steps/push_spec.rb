@@ -68,6 +68,63 @@ RSpec.describe Steps::Push do
     handler.call
   end
 
+  %w[push push_after_rebase].each do |kind|
+    it "escalates a changed publication target without automatically retrying #{kind}" do
+      recovery = Step::Kind.handler_for(kind).recovery_for(described_class::PublicationTargetChanged::FAILURE_CODE)
+      expect(recovery).to have_attributes(with: :escalate, automatic: false)
+    end
+  end
+
+  [ :branch_name, :pr_number, :repository_id, :pr_repository_id, :missing ].each do |field|
+    it "refuses publication before external writes on #{field} drift" do
+      workflow.update!(trigger_kind: "break_glass_repair")
+      job.update!(branch_name: "repair")
+      target = ManualAgenticRun.publication_target(job)
+      workflow.set_artifact!("break_glass_publication_target", target) unless field == :missing
+      handler = described_class.new(run)
+      # Simulate a committed change after the handler loaded its Job.
+      unless field == :missing
+        replacement = { branch_name: "redirected", pr_number: 98 }.fetch(field) { Factories.repository(user:).id }
+        Job.find(job.id).update_columns(field => replacement)
+      end
+      allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, branch_name: job.branch_name))
+      expect(handler).not_to receive(:authenticated_git)
+      expect(GithubClient).not_to receive(:for)
+      expect { handler.call }.to raise_error(described_class::PublicationTargetChanged) do |error|
+        expect(error.problem).to have_attributes(code: "publication_target_changed", provenance: "structured")
+        expect(error.problem).not_to be_retryable
+      end
+      expect(step.reload.details.fetch("failure_code")).to eq("publication_target_changed")
+    end
+  end
+
+  it "journals the pre-push tip and original PR fields for break-glass publication" do
+    workflow.update!(trigger_kind: "break_glass_repair")
+    job.update!(branch_name: "repair")
+    workflow.set_artifact!("break_glass_publication_target", ManualAgenticRun.publication_target(job))
+    operator = Factories.user
+    RecoveryIntervention.create!(job:, resulting_workflow: workflow, actor_id: operator.id, actor_type: "user",
+      action: "break_glass", origin: "chat", recovery_mode: "current_pr_branch", recovery_kind: workflow.trigger_kind,
+      performed_at: Time.current)
+    handler = described_class.new(run)
+    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, branch_name: "repair",
+      path: Pathname.new("/tmp/workspace")))
+    allow(handler).to receive(:head_sha).and_return("tip")
+    allow(handler).to receive(:streaming_git).and_return(instance_double(GitRunner))
+    allow(handler).to receive(:authenticated_git).and_yield("https://push.example/repo.git")
+    allow(handler).to receive(:push_branch)
+    allow(handler).to receive(:persist_pushed_all_changes_version!)
+    client = instance_double(GithubClient, branch_head_sha: "previous", pull_request: Struct.new(:body).new("original"))
+    allow(GithubClient).to receive(:for).and_return(client)
+    expect(client).to receive(:update_pull_request_body)
+
+    handler.call
+
+    push, edit = BreakGlassEffect.where(run:, operator:).order(:id)
+    expect(push.inverse.dig("restore_refs", "refs/heads/repair")).to eq("sha" => "previous", "expected" => "tip")
+    expect(edit.inverse).to eq("method" => "PATCH", "path" => "/repos/acme/widgets/pulls/9", "body" => { "body" => "original" })
+  end
+
   it "skips publication for manual agentic runs with push disabled" do
     workflow.update!(trigger_kind: "manual_agentic_run")
     workflow.set_artifact!("manual_agentic_run_push", false)
@@ -81,6 +138,20 @@ RSpec.describe Steps::Push do
     ))
 
     expect(handler).not_to receive(:streaming_git)
+    handler.call
+  end
+
+  it "verifies break-glass remote outcomes even with publication disabled" do
+    workflow.update!(trigger_kind: "break_glass_repair")
+    workflow.set_artifact!("manual_agentic_run_push", false)
+    workflow.set_artifact!("manual_agentic_run_github_access", true)
+    handler = described_class.new(run)
+    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil))
+    verifier = instance_double(ManualAgenticRun::OutcomeVerifier)
+    expect(ManualAgenticRun::OutcomeVerifier).to receive(:new).with(workflow).and_return(verifier)
+    expect(verifier).to receive(:verify!)
+    expect(handler).not_to receive(:streaming_git)
+
     handler.call
   end
 

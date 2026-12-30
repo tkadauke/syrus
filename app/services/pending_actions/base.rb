@@ -234,8 +234,12 @@ module PendingActions
     end
 
     def accessible_action_job
+      accessible_action_job_or_nil || raise(ArgumentError, "Job is not accessible.")
+    end
+
+    def accessible_action_job_or_nil
       scope = user.admin? ? Job.visible_to(user, scope: Job.all) : Job.visible_to(user)
-      scope.find_by(id: payload.fetch("job_id")) || raise(ArgumentError, "Job is not accessible.")
+      scope.find_by(id: payload["job_id"])
     end
 
     def action_user_repository

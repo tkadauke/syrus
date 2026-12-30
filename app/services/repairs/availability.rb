@@ -80,6 +80,7 @@ module Repairs
       return hidden(:resume_session, :terminal_job) if job.closed?
       return hidden(:resume_session, :resume_unavailable) if resume_unavailable_problem?
       return hidden(:resume_session, :no_failed_workflow) unless workflow&.failed?
+      return disabled(:resume_session, :fresh_confirmation_required) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(:resume_session, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(:resume_session, :workspace_lost) if workspace_unusable?
       return disabled(:resume_session, :active_run) if job.active_runtime_work?
@@ -255,6 +256,7 @@ module Repairs
     end
 
     def retry_gates(operation, operator: false)
+      return disabled(operation, :fresh_confirmation_required) if workflow && ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return hidden(operation, :terminal_job) if job.closed?
       return hidden(operation, :no_failed_workflow) unless workflow&.failed?
       return disabled(operation, :not_latest_workflow) unless workflow.latest_for_job?

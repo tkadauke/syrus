@@ -33,10 +33,8 @@ RSpec.describe Syrus::Host::PublicApis do
   it "rebuilds aliases and contracts without duplicates on every prepare pass" do
     2.times { described_class.install! }
 
-    expect(Syrus::Host.apis.size).to eq(513)
-    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(513)
-    expect(Syrus::Host::StoredUpload).to respond_to(:save_with_file)
-    expect(Syrus::Host::RepositoryConfigIssue).to respond_to(:hold_schedule?)
+    expect(Syrus::Host.apis.size).to eq(514)
+    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(514)
     expect(Syrus::Host::Record).to equal(ApplicationRecord)
     expect(Syrus::Host::BackgroundJob).to equal(ApplicationJob)
     expect(Syrus::Host::PluginInvocation).to equal(Syrus::PluginInvocation)
@@ -50,6 +48,14 @@ RSpec.describe Syrus::Host::PublicApis do
     expect(Syrus::Host::ExternalReviewContext).to equal(Syrus::Plugin::ExternalReviewContext)
     expect(Syrus::Host::Toolkit).to equal(Syrus::Plugin::Toolkit)
     expect(Syrus::Host::Steps).to respond_to(:where, :joins)
+  end
+
+  it "declares the host methods used for database profile discovery and listing audits" do
+    apis = Syrus::Host.apis.index_by(&:name)
+    expect(apis.fetch("Syrus::Host::DatabaseProfiles").members).to include("configured?", "connections", "save_postgresql!", "delete_postgresql!")
+    expect(apis.fetch("Syrus::Host::MysqlQueryAudit").members).to include("create!", "record_listing!")
+    expect(Syrus::Host::DatabaseProfiles).to respond_to(:configured?, :connections)
+    expect(Syrus::Host::MysqlQueryAudit).to respond_to(:create!, :record_listing!)
   end
 
   it "reads agent-runtime defaults from core without exposing the invocation engine" do

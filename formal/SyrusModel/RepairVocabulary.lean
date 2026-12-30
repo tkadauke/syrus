@@ -68,7 +68,7 @@ inductive Gate where
   | latestFailedTrain | repositoryFree | orderedMembers | approvedHeads | namedConflict
   | operatorChoice | immutableBatch
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
-  | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
+  | reusableAuthority | managesExecution | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
   | noActiveJobRun | noActiveBranchRun | noActiveLock | trainDispatchable
   | capableWorker | resumeSupported | sessionPresent | parkedQuestion
@@ -108,29 +108,29 @@ def gates : Operation → List Gate
   | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
   | .ejectMember => [.latestFailedTrain, .repositoryFree, .namedConflict, .orderedMembers, .approvedHeads, .trainDispatchable]
   | .increaseBudget | .switchProvider | .recheckExternal =>
-    [.operatorChoice, .openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+    [.operatorChoice, .openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .noActiveJobRun,
       .noActiveBranchRun, .noActiveLock, .trainDispatchable, .capableWorker, .eligibilityAllows]
-  | .retryStep => [.openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+  | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker]
-  | .retryFromSource => [.openJob, .workflowFailed, .latestWorkflow, .changeNeeded,
+  | .retryFromSource => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .pinnedTarget,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker, .sourceNeeded, .eligibilityAllows, .sourceResolves]
   | .rerunGraders => [.workflowFailed, .openJob, .latestWorkflow, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .immutableBatch, .noActiveJobRun,
       .noActiveLock, .trainDispatchable, .eligibilityAllows, .capableWorker]
-  | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .latestWorkflow,
+  | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .reusableAuthority, .latestWorkflow,
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
   | .newAttempt => [.newAttemptEligible]
   | .approve => [.implemented, .ordinaryJob, .autoMergeEnabled, .revisionFresh]
   | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
-  | .closeNoChange => [.openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
-  | .abandon => [.openJob, .transitionAllowed, .noDeliveryEvidence]
-  | .hold => [.openJob, .unpaused, .relaunchPending]
+  | .closeNoChange => [.managesExecution, .openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
+  | .abandon => [.managesExecution, .openJob, .transitionAllowed, .noDeliveryEvidence]
+  | .hold => [.managesExecution, .openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
 
@@ -234,6 +234,23 @@ theorem closed_job_prevents_retry_and_resume (s : State) (h : s.passes .openJob 
     offered .retryStep s = false ∧ offered .resumeSession s = false := by
   simp [offered, gates, firstFailure, h]
 
+theorem privileged_repair_requires_confirmation (s : State) (h : s.passes .reusableAuthority = false) :
+    executorAccepts .retryStep s = false ∧ executorAccepts .resumeSession s = false := by
+  simp [executorAccepts, gates, h]
+
+theorem reassignment_blocks_hold (read current : State) (h : current.passes .managesExecution = false) :
+    executorAccepts .hold (lockedObservation read current true) = false := by
+  simp [executorAccepts, gates, lockedObservation, h]
+
+/-- Ordinary chat closure and both recovery closures share the locked ownership check. -/
+def ordinaryCloseAllowed (current : State) : Bool :=
+  current.passes .managesExecution && current.passes .transitionAllowed
+
+theorem reassignment_blocks_closure (read current : State) (h : current.passes .managesExecution = false) :
+    let locked := lockedObservation read current true
+    ordinaryCloseAllowed locked = false ∧ executorAccepts .abandon locked = false ∧
+      executorAccepts .closeNoChange locked = false := by
+  simp [ordinaryCloseAllowed, executorAccepts, gates, lockedObservation, h]
 /-- A session lookup can be absent for the entire observation, including
     when there is no recovery workflow to search. -/
 theorem resume_requires_workflow_and_session (s : State)
@@ -265,7 +282,7 @@ theorem recommended_closure_available (s : State) (runaway : Bool) (op : Operati
     cases runaway <;> simp at h <;> subst op
     · exact eligible
     · simp [executorAccepts, gates] at eligible ⊢
-      exact ⟨eligible.1, eligible.2.1, eligible.2.2.1⟩
+      exact ⟨eligible.1, eligible.2.1, eligible.2.2.1, eligible.2.2.2.1⟩
   · contradiction
 
 inductive HoldReason where

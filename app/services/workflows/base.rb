@@ -36,6 +36,10 @@ module Workflows
     def self.agentic? = true
 
     def self.queue_name = :runs
+    def self.required_toolchain = nil
+    def self.skip_push?(workflow) = false
+    def self.host_affinity_queue(workflow) = nil
+    def self.workspace_initializer(workflow, path) = nil
 
     # `workflow.priority` overrides `job.priority` for this workflow's
     # dispatch when it has been explicitly set away from the default
