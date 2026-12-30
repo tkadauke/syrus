@@ -13,7 +13,9 @@ module Monitors
         repo_id = monitor.target.repository_id
         next unless repo_id ? allowed.include?(repo_id) : !delegated
 
-        results[failure.id.to_s] = { title: "#{monitor.name} · #{failure.step_id}", path: "/monitors/#{monitor.id}#failure-#{failure.id}",
+        outcome = I18n.t("monitors.alerts.outcomes.#{failure.outcome_code}", default: failure.outcome_code)
+        results[failure.id.to_s] = { title: "##{failure.id} · #{monitor.name} · #{failure.step_id} · #{outcome}",
+          path: "/monitors/#{monitor.id}#failure-#{failure.id}",
           repository_id: repo_id, recovered_at: failure.closed_at&.iso8601 }
       end
     end

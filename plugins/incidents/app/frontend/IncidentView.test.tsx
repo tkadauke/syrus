@@ -639,8 +639,38 @@ it("separates suspected causes from investigations and sends only the selected l
   visit("/incidents/INC-7?work=1")
   expect(await screen.findByText(/Suspected/)).toBeInTheDocument()
   expect(screen.getByText(/Investigation/)).toBeInTheDocument()
-  fireEvent.click(screen.getAllByRole("button", { name: "Unlink" })[0])
+  fireEvent.click(screen.getByRole("button", { name: "Unlink Job · Change Primary cause" }))
   await waitFor(() =>
     expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 42)).toBe(true)
+  )
+})
+
+it("distinguishes failures of the same step in links and unlink controls", async () => {
+  const failures = [
+    { id: 51, ref: 8, outcome: "timed out" },
+    { id: 52, ref: 9, outcome: "assertion failed" }
+  ]
+  const links = failures.map(({ id, ref, outcome }) => ({
+    id,
+    author: { actor_kind: "human", user_id: 3 },
+    created_at: "2026-01-01T00:00:00Z",
+    target_type: "failure",
+    target_ref: String(ref),
+    relationship: "detected",
+    target: { title: `#${ref} · Checkout health · health · ${outcome}`, path: `/monitors/4#failure-${ref}` }
+  }))
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work")) return jsonResponse({ responding: true, relations: { job: ["evidence"], failure: ["detected"] }, incoming: [], links })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  for (const { target } of links) {
+    const name = "Monitor Failure · " + target.title
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", target.path)
+    expect(screen.getByRole("button", { name: `Unlink ${name} Detection` })).toBeEnabled()
+  }
+  fireEvent.click(screen.getByRole("button", { name: /Unlink Monitor Failure · #9 / }))
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 52)).toBe(true)
   )
 })
