@@ -22,9 +22,6 @@ models:
       wait clamp (`wait_time_bound`) is RepairLadder::WAIT_CAP, applied to each
       probe wait by ProbeWait.decide (formal/SyrusModel/ProbeWait.lean). The planner and the executor read the same cursor under the
       Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
-      The deploy_fix fixture crosses missing, blank, dev and two distinct ASCII
-      revisions with zero or one prior charge. The same spec compares the
-      revision predicate, reconciler scheduling and persisted terminal history.
       Terminal history and selection are checked separately by RepairSelection.
       '
   mirrors:
@@ -336,14 +333,6 @@ models:
     owner: AutoRetryJob
     method: reschedule_if_active_work_owns_failed_step_retry
     sha: 90c8a832995f5578
-  - path: app/services/work_engine/repair_planner.rb
-    owner: Base
-    method: plan_deploy_fix
-    sha: bafa5b4b88769295
-  - path: app/services/work_engine/relaunch_circuit.rb
-    owner: RelaunchCircuit
-    method: self.deploy_changed?
-    sha: 7c4e420b8ac33ea9
   - path: app/services/failure_problems.rb
     owner: FailureProblems
     method: for_exception
