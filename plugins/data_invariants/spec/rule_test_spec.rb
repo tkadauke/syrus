@@ -21,6 +21,7 @@ RSpec.describe DataInvariants::RuleTest do
 
   before do
     adapter = database
+    allow(DataInvariants::Database).to receive(:for).and_call_original
     allow(DataInvariants::Database).to receive(:for).with(target, context: context).and_return(adapter)
     allow(database).to receive(:preview) do |_, on_plan:, on_columns:, **_, &block|
       plan.each { |row| on_plan.call(row) }
