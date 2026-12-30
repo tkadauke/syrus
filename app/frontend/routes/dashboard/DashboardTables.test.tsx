@@ -578,9 +578,13 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("preserves landing-queue grouping and expandable blocker rows", () => {
-    setDesktop(true)
+  it.each([true, false])("preserves landing-queue grouping and expandable blocker rows on desktop=%s", (desktop) => {
+    setDesktop(desktop)
     const approved = job({
+      state: "approved",
+      summary_state: "landing",
+      start_blocked_reason: "provider_availability",
+      work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null },
       epic: { display_number: "EPIC-1", id: 1, jobs_count: 2, landed_jobs_count: 0, number: 1, path: "/epics/1" },
       landing_queue_entry_key: "epic:1",
       landing_queue_position: 1
@@ -605,8 +609,25 @@ describe("dashboard DataTable migrations", () => {
                 pr_path: null,
                 repository,
                 started_at: null,
-                state: "open",
+                state: "failed",
+                work_status: { state: "failed", effective_state: "repairing", outcome: null },
                 title: "Blocking job"
+              },
+              {
+                created_at: "2026-01-01T00:00:00Z",
+                id: 10,
+                job_path: "/jobs/10",
+                latest_workflow_id: null,
+                latest_workflow_state: null,
+                latest_workflow_trigger_kind: null,
+                pr_number: null,
+                pr_path: null,
+                repository,
+                started_at: null,
+                state: "landing",
+                work_status: { state: "landing", effective_state: "landing_failed", blocker: "landing_failed", outcome: null },
+                landing_failure_reason: "Required checks failed",
+                title: "Blocked landing"
               }
             ],
             dependency_edges: [],
@@ -617,17 +638,23 @@ describe("dashboard DataTable migrations", () => {
         ]}
         prefix=""
         sortState={sortState({ column: "landing_queue_position" })}
-        t={(key, opts) => (key === "blocker_one" ? `${opts?.count} blocker` : key)}
+        t={(key, opts) => (key === "blocker_other" ? `${opts?.count} blockers` : key)}
       />
     )
 
-    expect(screen.getByRole("button", { name: "1 blocker" })).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: "2 blockers" })).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("Blocking job")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "1 blocker" }))
+    fireEvent.click(screen.getByRole("button", { name: "2 blockers" }))
 
-    expect(screen.getByRole("button", { name: "1 blocker" })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "2 blockers" })).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Blocking job")).toBeInTheDocument()
+    expect(screen.getByText("Repairing")).toBeInTheDocument()
+    const blocked = screen.getByText("Blocked landing").closest<HTMLElement>("article, tr")!
+    expect(within(blocked).getByText("Required checks failed")).toBeInTheDocument()
+    expect(within(blocked).getByText("Landing failed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
+    expect(blocked.querySelector("[data-work-motion]")).toBeNull()
+    expect(screen.getByText("Landing")).toBeInTheDocument()
   })
 
   it("preserves epic checkbox selection and sortable headers", () => {

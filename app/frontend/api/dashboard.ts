@@ -1,3 +1,4 @@
+import type { EpicStage, JobStage, WorkStatusPayload } from "../lib/workStatus"
 import { getJson, getJsonWithMeta, patchJson, postJson } from "./client"
 import type { JsonResponseMeta } from "./client"
 import type { JobDeliveryStatus, JobRetryState, LandingQueueBlockerJob, LandingQueueDependencyEdge } from "./jobs"
@@ -113,6 +114,8 @@ export type DashboardJobItem = {
   title_pending?: boolean
   state: string
   summary_state: string
+  work_status?: WorkStatusPayload
+  landing_failure_reason?: string | null
   closure_reason: string | null
   triaging_reason?: string | null
   validity: string
@@ -197,6 +200,7 @@ export type DashboardEpicItem = {
   description: string
   state: string
   landing: boolean
+  work_status?: WorkStatusPayload<EpicStage>
   stuck: boolean
   all_jobs_closed: boolean
   owned_by_current_user: boolean
@@ -213,7 +217,7 @@ export type DashboardEpicItem = {
   dependency_count?: number
   has_epic_dependency?: boolean
   execution_blocked_on: string[]
-  job_state_counts: Record<string, number>
+  job_state_counts: Partial<Record<JobStage, number>>
   max_commits_behind_base: number | null
   created_at: string | null
   updated_at: string | null
@@ -508,7 +512,6 @@ export type DashboardEpicStatePayload = {
 
 export type DashboardGraphNode = {
   id: string
-  kind: "epic" | "job"
   label?: string
   slug?: string
   title?: string
@@ -516,7 +519,7 @@ export type DashboardGraphNode = {
   epic_id: number | null
   url?: string
   is_focal: boolean
-}
+} & ({ kind: "job"; work_status?: WorkStatusPayload } | { kind: "epic"; work_status?: WorkStatusPayload<EpicStage> })
 
 export type DashboardGraphEdge = {
   from_id: string
@@ -529,7 +532,7 @@ export type DashboardGraphPayload = {
 }
 
 type EpicGraphPage = {
-  nodes: Array<Omit<DashboardGraphNode, "label" | "url"> & { number: number; title: string }>
+  nodes: Array<Extract<DashboardGraphNode, { kind: "epic" }> & { number: number; title: string }>
   edges: DashboardGraphEdge[]
   pagination: { limit: number; offset: number; total_count: number; has_more: boolean }
 }

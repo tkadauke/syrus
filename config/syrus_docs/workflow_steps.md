@@ -687,6 +687,15 @@ including the agent rung and every regrade after a base move. Combining
 branches is exactly when committed generated output goes stale, so it is
 regenerated before graders check it. `format` does not run in landing loops.
 
+During landing, Syrus reads generator commands and `generates` patterns from
+the default branch. Each pass starts with a clean checkout. Landing stops if
+Syrus cannot verify the configuration, a generator changes HEAD, or Git
+reports changes outside the outputs declared by the generators that ran.
+Include every checked-in output in `generates`, including files the command
+deletes. If generation stops after changing HEAD, restore the clean
+pre-generation revision before retrying in place. Grading and publication
+stay blocked until generation succeeds.
+
 `initial` shapes the same loop `repair_first: false` instead: `repair: [
 implement ], check: [ format, generate, grader_fanout, grader_collect ]`.
 Initial's `implement` is always a top-level step that runs before this loop

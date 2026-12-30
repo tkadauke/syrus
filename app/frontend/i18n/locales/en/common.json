@@ -20,6 +20,7 @@
     "merged": "Merged",
     "completed": "Completed",
     "gave_up": "Gave up",
+    "cancelled": "Cancelled",
     "closed": "Closed",
     "pending": "Pending",
     "preempted": "Preempted",

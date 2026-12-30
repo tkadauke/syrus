@@ -11,6 +11,11 @@ module Syrus
       def_delegators "::Job", :all, :none, :where, :find, :find_by, :create!, :transaction,
         :visible_to, :open_threads, :priority_rank
 
+      # Callers scope records to the viewer and supply latest workflows keyed by Job ID.
+      def self.work_statuses_by_id(records, workflows:)
+        ::App::WorkStatus.jobs_by_id(records, workflows:)
+      end
+
       def self.user_facing_kinds = ::Job::Kind.user_facing_values
 
       # The Jobs awaiting +user+'s approval, by the definition the approve
