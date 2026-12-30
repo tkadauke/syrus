@@ -61,6 +61,7 @@ RSpec.describe BreakGlass::Workspace do
     workflow.set_artifact!("manual_agentic_run_github_access", true)
     step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
     run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    workflow.start!
     handler = Steps::ManualAgenticRun.new(run)
     expect(handler).to receive(:run_agent).with(prompt: include("Commit only intended repairs explicitly"))
     handler.call
@@ -86,6 +87,7 @@ RSpec.describe BreakGlass::Workspace do
     workflow.set_artifact!("manual_agentic_run_push", true)
     step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
     run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    workflow.start!
     handler = Steps::ManualAgenticRun.new(run)
     allow(handler).to receive(:persist_diff_review_version!)
     expect(handler).to receive(:run_agent) do
@@ -120,6 +122,7 @@ RSpec.describe BreakGlass::Workspace do
     workflow.set_artifact!("manual_agentic_run_github_access", true)
     step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
     run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    workflow.start!
     handler = Steps::ManualAgenticRun.new(run)
     expect(handler).to receive(:run_agent) do
       git.run("revert", "--no-edit", "HEAD", chdir: workspace.path.to_s)
