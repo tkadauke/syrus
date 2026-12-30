@@ -23,6 +23,8 @@ module DataInvariants
       end
     end
 
+    attr_reader :report
+
     def initialize(rule, context)
       @rule = Rule.find(rule.id)
       @context = context
@@ -42,7 +44,7 @@ module DataInvariants
       # Re-test the immutable candidate without holding a lock over remote I/O.
       database = target.database(context: @context)
       test = RuleTest.new(-> { false })
-      report = test.call(@rule, @context, RuleDefinition.published_options(version))
+      @report = test.call(@rule, @context, RuleDefinition.published_options(version))
       reject!(version, report[:status]) unless report[:status] == :ok
       source = test.source
       reject!(version, :invalid_schema) unless source.fingerprint == config["source_fingerprint"]
@@ -53,11 +55,28 @@ module DataInvariants
         raise Invalid unless database.source_current?(source) && DataInvariants.enabled?
         raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
 
+        publisher = ActionPolicy.execution_context(target, user_id: config["author_id"], chat_id: config["author_chat_id"],
+          app: config["app_author"])
+        raise Invalid unless publisher
+
+        database.authorize_execution!(publisher)
         pending = cursor_decision(version, operation, from_check_id)
         @rule.checks.disable_active!(code: "version_activated")
         @rule.assign_attributes(config.slice(*Rule::VERSION_SETTINGS))
         @rule.assign_attributes(enabled: true, active_version_id: version.id, invalid_reason: nil, pending_cursor: pending)
         @rule.save!(context: :activation)
+      end
+    rescue ActiveRecord::RecordNotFound, Database::Rejected
+      raise Invalid
+    end
+
+    def reset_cursor!(version_id:, operation:, from_check_id: nil)
+      @rule.with_lock do
+        version = @rule.active_version
+        raise Invalid unless version && version.id == version_id && version.evaluation.dig("cursor", "strategy")
+        raise Invalid unless %w[full_reset rewind].include?(operation) && !@rule.checks.active.exists?
+
+        @rule.update!(pending_cursor: cursor_decision(version, operation, from_check_id))
       end
     end
 

@@ -16,6 +16,7 @@ export type FilterSchemaField = {
   typeahead?: boolean
   full_text_suggestions?: boolean
   free_text_search?: boolean
+  wrap_chip?: boolean
   date_precision?: "date" | "datetime"
   expansions?: Record<string, unknown>
 }

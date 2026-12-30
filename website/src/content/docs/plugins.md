@@ -1201,7 +1201,7 @@ version until an operator approves it, exactly as in the UI.
 
 Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
-plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
+plugin provides a rule editor and check history. Its MySQL and PostgreSQL
 adapters stream results in read-only transactions with statement timeouts.
 Publishing a version checks the declared output columns even on empty results
 and compares violation identities across two reads of one snapshot. Each read
@@ -1213,7 +1213,57 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
-In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
+Chat agents can list and read rules, checks and violation histories, and
+list links to visible Jobs. Administrators have access across rules. Other
+users need separate grants per rule for rules, checks, violations and Job
+links. Each read checks current grants and asks for approval by default.
+Large results are paginated to fit 64 KiB. Coworkers also need the matching
+capability. Tools report failure codes and cursor progress with masked evidence.
+These reads never run SQL or return credentials, raw cursor values or result rows.
+
+Chat operators can also test a draft or saved rule with
+`test_data_invariant_rule`. It returns bounded validation and EXPLAIN warnings
+without saving checks, violations, cursors or Jobs. Use
+`create_data_invariant_rule` and `update_data_invariant_rule` to test and save
+versions, `enable_data_invariant_rule` or `disable_data_invariant_rule` to
+control activation, and `run_data_invariant_rule` to queue a manual check.
+`reset_data_invariant_cursor` stages a reset or rewind for the next scan.
+
+Each durable action requires `confirm: true` and approval for the exact request.
+Approval details show the cursor operation and `confirm_same_identity` when
+supplied. They omit SQL and bind values.
+Use numeric target, rule and version IDs. Administrators have all actions.
+Other operators need separate target grants for editing, testing, activation,
+execution and cursor changes. Viewing and connection management confer no
+rule actions. Activation checks that the publisher can run scheduled checks
+with the original chat, app or admin credential access. Workers recheck access
+before execution. Disabling a rule requires activation permission and works
+even when its credential is unavailable.
+
+Open **Data Invariants** beside **Monitors** at `/data_invariants`.
+Legacy Admin links redirect after authorization. Under **Database targets**,
+administrators can register a database by Credential Store ID. Connection
+managers can rename targets and set credentials before adding rules.
+Non-admin operators need credentials scoped to them for the `api` surface.
+The session API lives under `/api/v1/app/data_invariants`.
+
+Open a target to test a SELECT, configure identity columns, pagination and
+incremental bounds, and inspect full scans and index warnings. To preserve
+every digit, use double quotes around large integers in parameters, cursor
+overlap and reconciliation intervals. For example, enter
+`"overlap":"9007199254740993"` in the cursor configuration.
+Saving a version requires edit and test access. The rule page shows the test
+plan and warnings after saving. **Rules** shows immutable versions.
+Open the latest to edit it. Changing the schedule requires edit and
+activation access. For external targets, you also need access to the target’s
+credential through the app, even if an administrator published the rule.
+For MySQL, non-admin schedule editors need `mysql_db_browser_execute_query`
+when the credential restricts which tools can use it.
+**Check history** has its own per-rule view permission.
+Each check reports its trigger, version, work, duration, truncation, deferrals
+and any failure code. Cursor values require cursor access.
+
+A new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
 and use **Test and activate**. Every activation requires a successful bounded
 test. Reset for the first scan or a change to the source, identity generation
@@ -1222,17 +1272,96 @@ interval or rewind to an earlier completed check ID. A failed scan preserves
 the last completed cursor.
 
 Disabling a rule suspends observation, scheduling and automatic Job eligibility.
-Job eligibility reflects the saved policy and rule state. Checks do not file Jobs.
+Job eligibility reflects the saved policy and rule state.
 Queued checks stop and running checks cannot commit further pages. Open
 violations, check history, versions and cursors remain intact. An invalid rule
 shows recovery instructions. Check cursor types and comparison operators
 when a column type changes. Restore missing credentials, repair the schema
 or publish corrected SQL, then test and activate again.
 
+**Job policy**
+
+Open a rule at `/data_invariants` and use **Job policy**. Policies start
+disabled, including rules with older intent settings. Administrators and
+operators with rule visibility and the target’s `manage_job_policy` grant
+can configure them. You need write access to the current and proposed
+repositories. Viewing, editing or running a check alone grants no authority
+to set a policy.
+
+**Manual** requires an active repository, an operator prompt (up to 4,096
+bytes), a requested outcome, a violation limit (1–50) and an evidence budget
+(128–16,384 JSON bytes). Choose `investigate`, `prevent_future_instances`,
+`repair_existing_instances` or `prevent_and_repair`. Templates can use
+`{{rule}}`, `{{version}}` and `{{requested_outcome}}`.
+
+**Automatic** also requires a detection count (1–10,000), minimum age
+(0–31,536,000 seconds), grouping by rule or violation, cooldown
+(1–31,536,000 seconds) and maximum active Jobs (1–100). Eligibility
+requires an enabled, valid rule and continuing authority for the operator
+who saved the policy, including the target’s `file_job` grant and permission
+to view the rule’s violations. Each retry checks these permissions again. Disabling
+the policy clears its settings.
+
+Each new link preserves the operator’s request, rendered prompt, rule
+version, violation IDs and masked evidence. Linked Jobs show the requested
+outcome. Only later observations can establish what changed.
+
+On a rule or open violation under `/data_invariants`, choose **File Job**,
+review the episode, destination, requested outcome and full instructions
+for a new Job, then confirm. Reusing a Job keeps its original instructions.
+You need the target’s `file_job` grant, access to the rule and violations,
+and write access to the active destination repository. The rule view offers
+the first eligible unlinked episode. Open a violation to select a specific one.
+In chat, call `file_data_invariant_job` with `target_id`, `rule_id` and
+`violation_id` for a preview. Show the operator the `rendered_prompt` as text
+for review. After operator approval, repeat with the
+returned `confirmation` and `confirm: true`. Changes to the policy, active
+version or rendered prompt require a fresh preview. You can retry a failed submission.
+
+Automatic filing counts completed checks of the active version and skips
+episodes with a recorded disposition. A failed filing is retried on the
+maintenance tick. Episodes in the same group share one active Job for the
+same requested outcome. The prompt includes a bounded sample. Later links
+preserve the original instructions. Automatic filing waits for the cooldown
+after completion and respects the rule’s active Job limit. A continuing
+episode alone never triggers another Job for that request.
+
+Close the rule’s open Jobs before switching destination repositories.
+Reopening a Job clears its displayed completion and recurrence. The next
+closure starts a fresh cooldown. If a Job reopens in a former destination,
+its group waits until that Job closes. Other groups can still file within
+the active Job limit. If a reopened Job and its successor are both open,
+both count toward the limit. New episodes still attach to the current
+Job for their group even when the limit is reached.
+
+Use `list_data_invariant_job_links` with an optional `rule_id` or
+`violation_id`. Both the link grant and Job visibility are required.
+Closing or merging a prevention Job can leave historical data open.
+Each link shows whether an authoritative check confirmed resolution and
+whether a new episode appeared in the group after completion. A repeated
+sighting of the same open episode is not a recurrence. Absence of a new
+episode does not prove prevention.
+
 Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
 and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
 `version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
 for activation. Include `from_check_id` for a rewind.
+
+Open **Data Invariants → Violations** at `/data_invariants/violations` to
+filter episodes by status or search by identity, episode, rule or reason.
+A filter can contain up to 32 conditions, groups and negations combined,
+including at most four negations.
+Open an episode to compare masked evidence and follow recurrences.
+Viewing violations, rules, checks and Job links requires separate access.
+Only Jobs you can see appear. With the target's `acknowledge` grant you
+can record one reasoned decision per open episode, including a waiver,
+acceptance of legacy data or a reported prevention change. A new episode
+after such a report is flagged. No decision verifies a repair.
+
+**Recheck rule** uses run permission and your database credential access.
+It requests a check of the active rule, which may cover only a subset of
+identities. Suspended observation and inconclusive checks preserve the
+last known status.
 
 Each committed page adds one occurrence per violation to the check history.
 The target, rule, identity generation and declared keys identify an episode.
@@ -1289,12 +1418,12 @@ stop if it is lost. Cancelled checks do not resume.
 
 Enabled rules run at their configured intervals with up to 30 seconds of
 jitter by default. The scheduler checks for due rules about once a minute. Scheduled
-runs use the publishing administrator’s permissions. Each target defaults to
+runs use the publishing operator’s permissions. Each target defaults to
 one running check, 20 pending checks and 60 starts per rolling minute.
 A full queue skips new work. Busy targets, rate limits, connection pool
 pressure and excessive replica lag delay checks by 30–60 seconds up to
 three times. The 15-minute timeout for abandoned queued work starts no
-earlier than scheduled delivery. You can cancel during this delay. Checks do not file Jobs.
+earlier than scheduled delivery. You can cancel during this delay.
 
 Set target `runtime_limits` to bound work. For example,
 `{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`

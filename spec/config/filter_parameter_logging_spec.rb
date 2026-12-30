@@ -9,6 +9,8 @@ RSpec.describe "parameter log filtering" do
       "authorization" => "Bearer request-token",
       "Authorization" => "Bearer request-token",
       "api_token" => "api-token",
+      "credential_id" => 12,
+      "draft" => { "sql" => "SELECT ?", "parameters" => [ { "value" => "private" } ] },
       "code" => "oauth-code"
     }
 
@@ -23,6 +25,8 @@ RSpec.describe "parameter log filtering" do
       "authorization" => "[FILTERED]",
       "Authorization" => "[FILTERED]",
       "api_token" => "[FILTERED]",
+      "credential_id" => "[FILTERED]",
+      "draft" => { "sql" => "[FILTERED]", "parameters" => "[FILTERED]" },
       "code" => "[FILTERED]"
     )
   end

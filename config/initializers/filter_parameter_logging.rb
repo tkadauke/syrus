@@ -5,5 +5,6 @@
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
-  :payload, :kubeconfig, :auth_json, :authorization, :code, :mysql_query
+  :payload, :kubeconfig, :auth_json, :authorization, :code, :mysql_query,
+  :credential_id, "draft.sql", "draft.parameters", "settings.prompt_template"
 ]
