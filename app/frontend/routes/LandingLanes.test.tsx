@@ -193,9 +193,9 @@ describe("landing lanes", () => {
 
   it("uses the strip as the full page entry point and applies a landing-lanes broadcast without polling", async () => {
     let current = payload
-    vi
-      .spyOn(window, "fetch")
-      .mockImplementation(() => Promise.resolve(new Response(JSON.stringify(current), { status: 200, headers: { "Content-Type": "application/json" } })))
+    vi.spyOn(window, "fetch").mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(current), { status: 200, headers: { "Content-Type": "application/json" } }))
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<LandingLanesStrip />, { wrapper: wrapper(client) })
 
