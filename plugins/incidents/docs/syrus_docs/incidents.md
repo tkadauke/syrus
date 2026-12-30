@@ -222,7 +222,8 @@ Responders can record earlier events in local time. Backdated events also show
 when they were recorded. **Digest** includes recorded events, committed
 decisions, handovers, redactions and comments highlighted by human responders.
 Adding or removing a highlight keeps your draft and current view.
-Editing a post clears its highlight and any pending suggestion.
+Save or cancel an edit before changing that post's highlight.
+Saving an edit clears its highlight and any pending suggestion.
 
 Use `timeline:42` as the entire Evidence field to link a response revision to
 entry 42 on the same incident. A link follows the entry through edits and
