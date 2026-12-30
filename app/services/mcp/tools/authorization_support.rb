@@ -419,6 +419,16 @@ module Mcp::Tools
 
       def pending_scheduled_authorization(tool, server_context, arguments)
         context = McpToolContext.from_server_context(server_context)
+        # Claim already revalidated the issuing authority under lock. Verify
+        # the exact Run and call here without spending a second lease use.
+        if context.run? && context.job&.cron? && server_context[:authorized_invocation_id].present?
+          descriptor = Mcp::ActorToolResolver.workflow_descriptor(tool)
+          raise AuthorizationError, "scheduled invocation has no descriptor" unless descriptor
+          if claimed_actor_invocation_authorizes?(descriptor, context, server_context, arguments, tool)
+            mark_actor_invocation_authorized!(server_context, descriptor, arguments, tool)
+            return
+          end
+        end
         result = Permissions::ScheduledAuthorization.route(tool:, context:, arguments:)
         return unless result
 
@@ -469,6 +479,9 @@ module Mcp::Tools
         invocation = AuthorizedInvocation.find_by(id: invocation_id)
         claimant = context.agent_actor || context.user
         raise AuthorizationError, "authorized invocation is unavailable" unless invocation&.claimed?
+        if context.run? && invocation.pending_action_item.chat_pending_action.origin != context.run
+          raise AuthorizationError, "authorized invocation belongs to another run"
+        end
         raise AuthorizationError, "authorized invocation claim does not match" unless
           invocation.claim_key == server_context[:authorized_invocation_claim_key] &&
           invocation.claimed_by == claimant && invocation.tool_name == McpToolRegistry.tool_name_for(tool)
