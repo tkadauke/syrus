@@ -39,18 +39,24 @@ describe("draw_freedraw tool card", () => {
     expect(preview.querySelector("path")?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+ L[\d.]+ [\d.]+$/)
   })
 
-  it("caps large previews to one path with at most 128 sampled points", () => {
-    const points = Array.from({ length: 10_000 }, (_, index) => [index, index % 37])
+  it("preserves both bends of a long stroke in one path of at most 128 points", () => {
+    const points = Array.from({ length: 10_000 }, (_, index) => {
+      const progress = index / 9_999
+      return [progress * 100, 20 * Math.sin(2 * Math.PI * progress)]
+    })
     render(<>{drawFreedrawToolCard.renderExpanded(context({ input: { x: 0, y: 0, points }, parsedResult: { id: "large", version: 1 } }))}</>)
 
     expect(screen.getByText("10000 points")).toBeInTheDocument()
     const preview = screen.getByRole("img", { name: "Drew freehand path: Points" })
     const paths = preview.querySelectorAll("path")
     expect(paths).toHaveLength(1)
-    const samples = paths[0].getAttribute("d")?.match(/[ML]/g)?.length ?? 0
-    expect(samples).toBeGreaterThan(1)
-    expect(samples).toBeLessThanOrEqual(128)
-    expect(preview).toHaveAttribute("data-preview-point-count", String(samples))
+    const path = paths[0].getAttribute("d") ?? ""
+    const samples = Array.from(path.matchAll(/[ML]([\d.]+) ([\d.]+)/g), ([, x, y]) => ({ x: Number(x), y: Number(y) }))
+    expect(samples.length).toBeLessThanOrEqual(128)
+    expect(preview).toHaveAttribute("data-preview-point-count", String(samples.length))
+    // In the 160 × 64 viewBox the wave dips below the midline, then rises above it.
+    expect(samples.some(({ x, y }) => x < 80 && y > 48), "The first bend should reach the bottom quarter").toBe(true)
+    expect(samples.some(({ x, y }) => x > 80 && y < 16), "The second bend should reach the top quarter").toBe(true)
   })
 
   it("shows stroke details for wrapped results", () => {
