@@ -28,7 +28,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: perform_unfenced
-    sha: d13757c07438c41f
+    sha: a2a474fd5d732cf7
   - path: app/services/work_definitions/built_ins.rb
     owner: Rebase
     method: lock_keys_for

@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 79
-  failure_codes: 91
+  failure_codes: 93
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -217,6 +217,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: branch_diverged
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
         retryable: false
       landing_merge_train:
         landing_failure_code: attributable_failure
@@ -1228,6 +1249,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -2134,6 +2176,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -3140,6 +3203,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -4046,6 +4130,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -5052,6 +5157,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -5958,6 +6084,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -6964,6 +7111,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -7870,6 +8038,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -8876,6 +9065,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -9782,6 +9992,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -10788,6 +11019,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -11694,6 +11946,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -12700,6 +12973,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -13606,6 +13900,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -14612,6 +14927,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -15518,6 +15854,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -16524,6 +16881,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -17430,6 +17808,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -18436,6 +18835,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -19342,6 +19762,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -20348,6 +20789,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -21254,6 +21716,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -22260,6 +22743,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -23166,6 +23670,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -24172,6 +24697,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -25078,6 +25624,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -26084,6 +26651,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -26990,6 +27578,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -27996,6 +28605,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -28902,6 +29532,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: operator_review
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -29908,6 +30559,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: operator_review
     rate_limited:
@@ -30814,6 +31486,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -31820,6 +32513,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -32726,6 +33440,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -33732,6 +34467,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -34638,6 +35394,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -35644,6 +36421,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -36550,6 +37348,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -37556,6 +38375,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -38462,6 +39302,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -39468,6 +40329,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -40374,6 +41256,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -41380,6 +42283,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -42286,6 +43210,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -43292,6 +44237,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -44198,6 +45164,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -45204,6 +46191,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -46110,6 +47118,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -47116,6 +48145,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -48022,6 +49072,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -49028,6 +50099,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -49934,6 +51026,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -50940,6 +52053,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -51846,6 +52980,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -52852,6 +54007,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -53758,6 +54934,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -54764,6 +55961,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -55670,6 +56888,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -56676,6 +57915,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -57582,6 +58842,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -58588,6 +59869,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -59494,6 +60796,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -60500,6 +61823,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -61406,6 +62750,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -62412,6 +63777,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -63318,6 +64704,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -64324,6 +65731,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -65230,6 +66658,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -66236,6 +67685,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -67142,6 +68612,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -68148,6 +69639,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -69054,6 +70566,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: rebuild
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -70060,6 +71593,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: rebuild
     rate_limited:
@@ -70966,6 +72520,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -71972,6 +73547,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -72878,6 +74474,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -73884,6 +75501,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -74790,6 +76428,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -75796,6 +77455,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -76702,6 +78382,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -77708,6 +79409,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -78614,6 +80336,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -79620,6 +81363,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -80526,6 +82290,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -81532,6 +83317,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -82438,6 +84244,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -83444,6 +85271,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -84350,6 +86198,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -85356,6 +87225,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -86262,6 +88152,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -87268,6 +89179,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -88174,6 +90106,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -89180,6 +91133,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -90086,6 +92060,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -91092,6 +93087,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -91998,6 +94014,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -93004,6 +95041,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -93910,6 +95968,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -94916,6 +96995,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -95822,6 +97922,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -96828,6 +98949,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -97734,6 +99876,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -98740,6 +100903,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -99646,6 +101830,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -100652,6 +102857,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -101558,6 +103784,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -102564,6 +104811,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -103470,6 +105738,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -104476,6 +106765,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -105382,6 +107692,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -106388,6 +108719,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -107294,6 +109646,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -108300,6 +110673,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -109206,6 +111600,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -110212,6 +112627,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -111118,6 +113554,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -112124,6 +114581,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -113030,6 +115508,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -114036,6 +116535,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -114942,6 +117462,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -115948,6 +118489,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -116854,6 +119416,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -117860,6 +120443,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -118766,6 +121370,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -119772,6 +122397,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -120678,6 +123324,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -121684,6 +124351,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -122590,6 +125278,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -123596,6 +126305,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -124502,6 +127232,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -125508,6 +128259,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -126414,6 +129186,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -127420,6 +130213,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -128326,6 +131140,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -129332,6 +132167,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -130238,6 +133094,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -131244,6 +134121,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -132150,6 +135048,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -133156,6 +136075,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -134062,6 +137002,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -135068,6 +138029,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -135974,6 +138956,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -136980,6 +139983,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -137886,6 +140910,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -138892,6 +141937,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -139798,6 +142864,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -140804,6 +143891,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -141710,6 +144818,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -142716,6 +145845,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -143622,6 +146772,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -144628,6 +147799,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     rate_limited:
@@ -145534,6 +148726,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: publication
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -146540,6 +149753,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     rate_limited:
@@ -147446,6 +150680,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -148452,6 +151707,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
@@ -149358,6 +152634,27 @@ matrix:
         landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
+    break_glass_invalid_state:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: break_glass_invalid_state
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     codex_login_refresh_busy:
       recovery_decision:
         action: wait
@@ -150364,6 +153661,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    publication_target_changed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: publication_target_changed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     rate_limited:
