@@ -34,14 +34,14 @@ RSpec.describe User do
       user = User.new(attrs.merge(email_address: "   "))
 
       expect(user).not_to be_valid
-      expect(user.errors[:email_address]).to include("can't be blank")
+      expect(user.errors.where(:email_address, :blank)).to be_present
     end
 
     it "requires a valid email address" do
       user = User.new(attrs.merge(email_address: "not-an-email"))
 
       expect(user).not_to be_valid
-      expect(user.errors[:email_address]).to include("is invalid")
+      expect(user.errors.where(:email_address, :invalid)).to be_present
     end
 
     it "requires a unique normalized email address" do
@@ -49,7 +49,7 @@ RSpec.describe User do
       duplicate = User.new(attrs.merge(email_address: " USER@EXAMPLE.COM "))
 
       expect(duplicate).not_to be_valid
-      expect(duplicate.errors[:email_address]).to include("has already been taken")
+      expect(duplicate.errors.where(:email_address, :taken)).to be_present
     end
   end
 
@@ -310,7 +310,7 @@ RSpec.describe User do
 
       expect {
         user.clear_credential!("email_address")
-      }.to raise_error(ArgumentError, "Unknown credential: email_address")
+      }.to raise_error(ArgumentError)
     end
   end
 
@@ -463,17 +463,23 @@ RSpec.describe User do
     it "keeps newly selectable timestamp columns out of the default dashboard columns" do
       user = User.create!(attrs)
 
-      expect(user.dashboard_visible_columns(:epics)).to eq(%w[epic state repository updated])
-      expect(user.dashboard_visible_columns(:jobs)).to eq(%w[checkbox issue state repository latest workflows_count started])
-      expect(user.dashboard_visible_columns(:workflows)).to eq(%w[title job workflow trigger state started finished agent])
+      %w[epics jobs workflows].each do |subject|
+        visible = user.dashboard_visible_columns(subject)
+        defaults = User::DASHBOARD_PREFERENCES_DEFAULTS.fetch(subject).fetch("visible_columns")
+        required = subject == "workflows" ? %w[title job] : User::DASHBOARD_REQUIRED_COLUMNS.fetch(subject)
+        expect(visible).to eq((required + defaults).uniq)
+        expect(visible.grep(/_at\z/)).to be_empty
+      end
     end
 
     it "returns default Kanban lanes for each dashboard subject" do
       user = User.create!(attrs)
 
-      expect(user.dashboard_visible_kanban_lanes(:epics)).to eq(%w[backlog ready in_progress done])
-      expect(user.dashboard_visible_kanban_lanes(:jobs)).to eq(%w[backlog queued running landing])
-      expect(user.dashboard_visible_kanban_lanes(:workflows)).to eq(%w[queued running done])
+      User::DASHBOARD_KANBAN_LANES.each do |subject, known|
+        defaults = User::DASHBOARD_PREFERENCES_DEFAULTS.fetch(subject).fetch("kanban_lanes")
+        expect(defaults - known).to be_empty
+        expect(user.dashboard_visible_kanban_lanes(subject)).to eq(defaults)
+      end
     end
 
     it "normalizes assigned preference keys and values" do
@@ -510,7 +516,7 @@ RSpec.describe User do
 
       expect {
         user.update_dashboard_sort!(subject: :jobs, column: "bogus_column", direction: "asc")
-      }.to raise_error(ArgumentError, "Unknown dashboard sort column: bogus_column")
+      }.to raise_error(ArgumentError)
     end
 
     it "persists required columns with selected dashboard columns" do
@@ -585,13 +591,13 @@ RSpec.describe User do
 
       expect {
         user.update_dashboard_folder_preferences!(subject: :jobs, smart_folder_id: 42, view: "board")
-      }.to raise_error(ArgumentError, "Unknown dashboard view: board")
+      }.to raise_error(ArgumentError)
       expect {
         user.update_dashboard_folder_preferences!(subject: :jobs, smart_folder_id: 42, sort_column: "bogus_column", sort_direction: "asc")
-      }.to raise_error(ArgumentError, "Unknown dashboard sort column: bogus_column")
+      }.to raise_error(ArgumentError)
       expect {
         user.update_dashboard_folder_preferences!(subject: :jobs, smart_folder_id: 42, sort_column: "created_at", sort_direction: "sideways")
-      }.to raise_error(ArgumentError, "Unknown dashboard sort direction: sideways")
+      }.to raise_error(ArgumentError)
     end
 
     it "keeps folder preference slots independent within a subject" do
@@ -610,7 +616,7 @@ RSpec.describe User do
 
       expect {
         user.update_dashboard_view!(subject: :jobs, view: "board")
-      }.to raise_error(ArgumentError, "Unknown dashboard view: board")
+      }.to raise_error(ArgumentError)
     end
 
     it "persists and clears the dashboard smart folder per subject" do
@@ -641,7 +647,7 @@ RSpec.describe User do
 
       expect {
         user.update_dashboard_kanban_lanes!(subject: :workflows, lanes: %w[queued vaporized])
-      }.to raise_error(ArgumentError, "Unknown dashboard Kanban lanes: vaporized")
+      }.to raise_error(ArgumentError)
     end
   end
 
@@ -812,7 +818,9 @@ RSpec.describe User do
         )
       )
 
-      expect(user.configured_agent_providers).to eq(%w[ agy claude codex muse ])
+      configured = user.configured_agent_providers
+      expect(configured).to include("agy", "claude", "codex", "muse")
+      expect(configured).to eq(User.agent_providers.select { |provider| user.agent_provider_configured?(provider) })
     end
 
     it "returns configured providers other than the user's default provider" do

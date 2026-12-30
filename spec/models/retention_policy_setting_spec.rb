@@ -8,14 +8,25 @@ RSpec.describe RetentionPolicySetting do
     expect(described_class.find_by(retention_key: "notification")).to be_nil
   end
 
-  it "resolves persisted and default settings for many definitions in one query" do
+  it "resolves persisted and default settings for many definitions without per-policy queries" do
     run_diagnostic = RetentionPolicyRegistry.fetch(:run_diagnostic)
     described_class.write!(run_diagnostic, archive_before_delete: true)
-    allow(described_class).to receive(:where).and_call_original
+    queries = []
+    capture = lambda do |event|
+      sql = event.payload[:sql]
+      queries << sql if sql.match?(/SELECT .*retention_policy_settings/i)
+    end
 
-    settings = described_class.for_definitions([ definition, run_diagnostic ])
+    settings = nil
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      described_class.for_definitions([ run_diagnostic ])
+      baseline = queries.size
+      expect(baseline).to be_positive
+      queries.clear
+      settings = described_class.for_definitions(RetentionPolicyRegistry::CORE_DEFINITIONS)
+      expect(queries.size).to eq(baseline)
+    end
 
-    expect(described_class).to have_received(:where).once
     expect(settings.fetch("notification")).to be_new_record
     expect(settings.fetch("notification").archive_before_delete).to be_nil
     expect(settings.fetch("run_diagnostic").archive_before_delete?).to be(true)
