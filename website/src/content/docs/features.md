@@ -127,6 +127,8 @@ reads from the same agent. Badges count decisions. Expand a group to compare
 origins and redacted arguments. **Allow once** applies to one call. **Allow
 all** and **Deny all** apply only to the calls shown. A changed request
 requires a fresh review. Each call keeps its own history and execution.
+Calls that require individual confirmation stay separate and pending even
+when a remembered approval covers the same operation.
 
 Before you remember an approval, check its scope and the estimated number of
 other pending requests it covers. A chat or Job grant stays within that chat

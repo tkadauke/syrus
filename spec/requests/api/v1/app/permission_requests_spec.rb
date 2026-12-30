@@ -270,17 +270,36 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     let(:other_chat) { ChatSession.create!(user:, repository:, title: "Research") }
     let(:descriptor) { McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool_name == "list_chats" }.descriptor }
 
-    def read_request(page, session: chat, scope: "global", actor: agent)
+    def read_request(page, session: chat, scope: "global", actor: agent, forced: false)
       context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, repository:,
         chat_session: session, agent_actor: actor)
       arguments = { page:, chat_scope: scope, api_token: "never-show" }
-      Permissions::AuthorizationRequest.new(context:, descriptor:, arguments:, purpose: "List chats", action: "coworker_tool_call",
+      Permissions::AuthorizationRequest.new(context:, descriptor:, arguments:, force_request: forced, purpose: "List chats", action: "coworker_tool_call",
         payload: { tool_name: "list_chats", arguments: arguments.except(:chat_scope) }).call.request
     end
 
     def summary
       get "/api/v1/app/permission_requests", params: { view: "summary" }
       response.parsed_body
+    end
+
+    it "keeps forced confirmations individual even when an existing reviewed read becomes protected" do
+      source, sibling, protected_read = read_request(1), read_request(2), read_request(3)
+      old_group = summary.dig("requests", 0, "group")
+      expect(read_request(3, forced: true)).to eq(protected_read)
+      forced = read_request(4, forced: true)
+      expect(summary.dig("summary", "pending_count")).to eq(3)
+      post "/api/v1/app/permission_requests/batch_decide", params: {
+        request_ids: [ source.id, sibling.id, protected_read.id ], snapshot: old_group.fetch("snapshot"), decision: "approved"
+      }
+      expect(response).to have_http_status(:conflict)
+      item = source.authorization_items.sole
+      draft = Permissions::RuleDraft.from_request_item(user:, request: source, item:, duration: "permanent")
+      expect(draft.preview).to be_valid
+      expect(draft.additional_matches(source)).to eq(1)
+      rule = draft.apply!(digest: draft.preview.digest, actor: user)
+      expect(Permissions::PermanentAuthorityReconciler.call(rule:, source_request: source)).to contain_exactly(sibling)
+      expect([ forced.reload, protected_read.reload ]).to all(be_pending)
     end
 
     it "groups before the five-card limit while preserving exact requests, redaction, origins and blocked checkpoints" do

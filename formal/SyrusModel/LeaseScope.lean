@@ -58,16 +58,28 @@ def instanceMatches (l : Lease) (c : Call) : Bool :=
   | .chat id => c.instanceLive && c.chat == some id
   | .job id => c.instanceLive && c.job == some id
 
-/-- `PermissionLease#available?` -/
-def available (l : Lease) (c : Call) : Bool :=
-  !l.revoked && (match l.expiresAt with | none => true | some e => c.now < e) && usesLeft l &&
+/-- `PermissionLease#covers?`. Constraints and policy can only reject more
+calls and are omitted for this necessary-condition proof. -/
+def covers (l : Lease) (c : Call) : Bool :=
+  !l.revoked && (match l.expiresAt with | none => true | some e => c.now < e) &&
     c.effects.all (l.effects.contains ·) && instanceMatches l c
+
+def available (l : Lease) (c : Call) : Bool := usesLeft l && covers l c
+
+/-- Rechecking a reserved use under the claim lock does not consume another
+use. The caller supplies identity and policy checks, including whether the
+issuing lease is decisive. This models just the lease predicates. -/
+def reserved (l : Lease) (c : Call) : Bool := l.used > 0 && covers l c
+
+theorem reserved_requires_coverage (l : Lease) (c : Call) (h : reserved l c = true) :
+    l.used > 0 ∧ covers l c = true := by
+  simpa [reserved] using h
 
 theorem available_sound (l : Lease) (c : Call) (h : available l c = true) :
     l.revoked = false ∧ (∀ e, l.expiresAt = some e → c.now < e) ∧ usesLeft l = true ∧
       (∀ x ∈ c.effects, x ∈ l.effects) ∧ instanceMatches l c = true := by
-  simp only [available, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨hr, he⟩, hu⟩, hf⟩, hi⟩ := h
+  simp only [available, covers, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+  obtain ⟨hu, ⟨⟨⟨hr, he⟩, hf⟩, hi⟩⟩ := h
   refine ⟨hr, fun e hx => ?_, hu, fun x hx => ?_, hi⟩
   · rw [hx] at he; simpa using he
   · simpa using hf x hx
