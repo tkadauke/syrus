@@ -62,7 +62,9 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var requestedURL string
-	var requestedBody map[string]any
+	var requestedBody struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"job":{"id":42,"entity_revision":7}}`))
@@ -90,7 +92,7 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	if requestedURL != "/api/v1/app/jobs/42/approve" {
 		t.Fatalf("unexpected request URL: %s", requestedURL)
 	}
-	if requestedBody["expected_revision"] != float64(7) {
+	if requestedBody.ExpectedRevision != 7 {
 		t.Fatalf("unexpected request body: %v", requestedBody)
 	}
 	if got := output.String(); got != "Approved JOB-42. Landing will begin shortly.\n" {

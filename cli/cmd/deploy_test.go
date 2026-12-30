@@ -13,7 +13,9 @@ func TestDeployCommandPostsRepositoryDeploy(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var deployURL string
-	var deployBody map[string]any
+	var deployBody struct {
+		SHA string `json:"sha"`
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"repositories":[{"id":7,"slug":"acme/widgets"}]}`))
@@ -40,7 +42,7 @@ func TestDeployCommandPostsRepositoryDeploy(t *testing.T) {
 	if deployURL != "/api/v1/app/repositories/7/deploy" {
 		t.Fatalf("unexpected URL: %s", deployURL)
 	}
-	if deployBody["sha"] != "abc1234" {
+	if deployBody.SHA != "abc1234" {
 		t.Fatalf("unexpected body: %v", deployBody)
 	}
 	if got := output.String(); got != "Deploy requested for acme/widgets.\n" {
@@ -52,7 +54,7 @@ func TestDeployCommandOmitsShaByDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	var deployBody map[string]any
+	var deployBody map[string]json.RawMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"repositories":[{"id":7,"slug":"acme/widgets"}]}`))
