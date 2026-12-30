@@ -35,7 +35,12 @@ export function NoticeToast({
   if (!content) return null
 
   return (
-    <div aria-live={tone === "error" ? "assertive" : "polite"} className={NOTICE_TOAST_VIEWPORT_CLASS} data-testid="notice-toast" role={tone === "error" ? "alert" : "status"}>
+    <div
+      aria-live={tone === "error" ? "assertive" : "polite"}
+      className={NOTICE_TOAST_VIEWPORT_CLASS}
+      data-testid="notice-toast"
+      role={tone === "error" ? "alert" : "status"}
+    >
       <div className={noticeSurfaceClass(["flex items-start gap-3", noticeToneClass(tone)].filter(Boolean).join(" "))}>
         <div className="min-w-0 flex-1">{content}</div>
         {onDismiss ? <DismissButton label={t("notice_toast.dismiss")} onClick={onDismiss} /> : null}
