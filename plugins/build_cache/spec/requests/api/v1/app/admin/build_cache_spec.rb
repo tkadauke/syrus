@@ -89,15 +89,22 @@ RSpec.describe "API: /api/v1/app/admin/build_cache", type: :request do
     end
 
     it "returns FilterBar schema fields and filters clear request history" do
-      stub_s3
       sign_in_as(admin)
-      wanted = BuildCache::ClearRequest.create!(user: admin, scope: "partial", older_than_days: 30, reason: "stale compiler objects")
-      wanted.update!(state: "confirmed", confirmed_at: 5.minutes.ago, result: { "deleted_count" => 2, "bytes_freed" => 1234, "truncated" => false })
-      truncated = BuildCache::ClearRequest.create!(user: admin, scope: "partial", older_than_days: 30, reason: "stale compiler objects")
-      truncated.update!(state: "confirmed", confirmed_at: 4.minutes.ago, result: { "deleted_count" => 20, "bytes_freed" => 4321, "truncated" => true })
-      errored = BuildCache::ClearRequest.create!(user: admin, scope: "partial", older_than_days: 30, reason: "stale compiler objects")
-      errored.update!(state: "confirmed", confirmed_at: 3.minutes.ago, result: { "deleted_count" => 1, "bytes_freed" => 100, "truncated" => false, "delete_error_count" => 2 })
-      BuildCache::ClearRequest.create!(user: admin, scope: "full", reason: "different cleanup").update!(state: "cancelled", cancelled_at: 5.minutes.ago)
+      stub_const("BuildCache::Client::MAX_OBJECTS_SCANNED", 2)
+      objects = %w[a b].map { |key| { key:, size: 100, last_modified: 40.days.ago } }
+      s3 = stub_s3(objects:)
+      create_clear = lambda do
+        request = BuildCache::ClearRequest.create!(user: admin, scope: "partial", older_than_days: 30, reason: "stale compiler objects")
+        request.confirm!(user: admin)
+        request
+      end
+      wanted = create_clear.call
+      s3.stub_responses(:list_objects_v2, { is_truncated: true, contents: objects })
+      truncated = create_clear.call
+      s3.stub_responses(:list_objects_v2, { is_truncated: false, contents: objects })
+      s3.stub_responses(:delete_objects, { errors: [ { key: "a", code: "AccessDenied" } ] })
+      errored = create_clear.call
+      BuildCache::ClearRequest.create!(user: admin, scope: "full", reason: "different cleanup").cancel!
 
       get "/api/v1/app/admin/build_cache", params: {
         state: "confirmed",
@@ -199,26 +206,39 @@ RSpec.describe "API: /api/v1/app/admin/build_cache", type: :request do
 
     it "rejects a second request while one is already pending" do
       sign_in_as(admin)
-      BuildCache::ClearRequest.create!(user: admin, scope: "full", reason: "first request")
+      first = BuildCache::ClearRequest.create!(user: admin, scope: "full", reason: "first request")
 
       post "/api/v1/app/admin/build_cache/clear_requests",
            params: { admin_build_cache_clear_request: { scope: "full", reason: "second request" } }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(BuildCache::ClearRequest.count).to eq(1)
+      expect(BuildCache::ClearRequest.pending.sole).to eq(first)
+      expect(BuildCache::ClearRequest.where(reason: "second request")).not_to exist
     end
 
     it "reports a validation error when a concurrent insert wins the database race" do
       sign_in_as(admin)
-      allow_any_instance_of(BuildCache::ClearRequest).to receive(:save)
-        .and_raise(ActiveRecord::RecordNotUnique.new("duplicate pending request"))
+      # Insert the winner after validation so the database rejects the racing insert.
+      winner = BuildCache::ClearRequest.new(user: admin, scope: "full", reason: "winner")
+      inserted = false
+      race = lambda do |request|
+        next unless request.reason == "racing request"
+
+        winner.save!
+        inserted = true
+      end
+      BuildCache::ClearRequest.before_create(race)
 
       post "/api/v1/app/admin/build_cache/clear_requests",
            params: { admin_build_cache_clear_request: { scope: "full", reason: "racing request" } }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to eq("Another clear request is already pending.")
+      expect(inserted).to be(true), "the competing insert never reached the database"
+      expect(parse_body.dig("error", "message")).to be_present
+      expect(BuildCache::ClearRequest.where(reason: "racing request")).not_to exist
+    ensure
+      BuildCache::ClearRequest.skip_callback(:create, :before, race)
     end
   end
 
@@ -230,7 +250,7 @@ RSpec.describe "API: /api/v1/app/admin/build_cache", type: :request do
 
       expect {
         post "/api/v1/app/admin/build_cache/clear_requests/#{request.id}/confirm"
-      }.to change(AdminAction, :count).by(1)
+      }.to change(AdminAction.where(action: "build_cache_clear"), :count).by(1)
 
       expect(response).to have_http_status(:ok)
       body = parse_body

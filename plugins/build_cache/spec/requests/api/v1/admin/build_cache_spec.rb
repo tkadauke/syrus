@@ -40,12 +40,13 @@ RSpec.describe "API: /api/v1/admin/build_cache", type: :request do
 
 
   it "does not list the bucket by default" do
-    client = instance_double(BuildCache::Client)
-    allow(BuildCache::Client).to receive(:new).and_return(client)
-    expect(client).not_to receive(:stats)
+    s3 = Aws::S3::Client.new(stub_responses: true, region: "auto")
+    BuildCache::Client.client_factory = -> { s3 }
 
     get "/api/v1/admin/build_cache", headers: auth
 
+    expect(response).to have_http_status(:ok)
     expect(parse_body["stats"]).to be_nil
+    expect(s3.api_requests.pluck(:operation_name)).not_to include(:list_objects_v2)
   end
 end

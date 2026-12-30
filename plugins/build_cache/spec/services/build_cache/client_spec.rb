@@ -96,7 +96,7 @@ RSpec.describe BuildCache::Client do
       expect(result.deleted_count).to eq(2)
       expect(result.bytes_freed).to eq(300)
       expect(result.delete_error_count).to eq(0)
-      expect(delete_calls.first[:delete][:objects].map { |o| o[:key] }).to contain_exactly("a", "b")
+      expect(delete_calls.flat_map { |call| call.dig(:delete, :objects) }.pluck(:key)).to contain_exactly("a", "b")
     end
 
     it "does not count S3 per-key delete errors as deleted objects" do
@@ -144,7 +144,7 @@ RSpec.describe BuildCache::Client do
 
       expect(result.deleted_count).to eq(1)
       expect(result.bytes_freed).to eq(100)
-      expect(delete_calls.first[:delete][:objects].map { |o| o[:key] }).to eq([ "old" ])
+      expect(delete_calls.flat_map { |call| call.dig(:delete, :objects) }.pluck(:key)).to eq([ "old" ])
     end
 
     it "reports truncation when the object scan reaches the cap before all pages are listed" do

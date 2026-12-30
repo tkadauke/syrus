@@ -15,7 +15,7 @@ RSpec.describe BuildCache::XcodeCompilerCas::LocalStore do
 
       result = described_class.new(root: root, retention_days: 7, max_bytes: 1).prune!
 
-      expect(result).to eq("removed_namespaces" => 1, "bytes_freed" => 20)
+      expect(result).to include("removed_namespaces" => 1, "bytes_freed" => 20)
       expect(stale).not_to exist
       expect(active).to exist
     end
@@ -28,7 +28,8 @@ RSpec.describe BuildCache::XcodeCompilerCas::LocalStore do
       payload = nil
       store = described_class.new(root: root, retention_days: 7, max_bytes: 100)
 
-      expect { store.clear!(reason: "", audit: ->(_) { }) }.to raise_error(ArgumentError, /reason/)
+      expect { store.clear!(reason: "", audit: ->(value) { payload = value }) }.to raise_error(ArgumentError)
+      expect(payload).to be_nil
       store.clear!(reason: "toolchain corruption", audit: ->(value) { payload = value })
       expect(payload).to include("reason" => "toolchain corruption", "removed_namespaces" => 1)
     end

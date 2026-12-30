@@ -1,8 +1,8 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { AdminBuildCache } from "./AdminBuildCache"
 import * as useConfirmModule from "@app/hooks/useConfirm"
 
@@ -58,8 +58,8 @@ describe("AdminBuildCache", () => {
     renderPage(() => Promise.resolve(jsonResponse(buildCachePayload({ configured: false, stats: null }))))
 
     expect(await screen.findByText(/not configured/i)).toBeInTheDocument()
-    expect(screen.queryByTestId("build-cache-stats")).not.toBeInTheDocument()
-    expect(screen.getByTestId("build-cache-clear-form")).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Bucket footprint" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Request clear/i })).toBeInTheDocument()
     expect(screen.getByRole("radio", { name: /host-local Xcode caches/i })).toBeChecked()
     expect(screen.queryByRole("radio", { name: /Clear everything/i })).not.toBeInTheDocument()
   })
@@ -67,18 +67,18 @@ describe("AdminBuildCache", () => {
   it("shows bucket stats when configured", async () => {
     renderPage(() => Promise.resolve(jsonResponse(buildCachePayload())))
 
-    expect(await screen.findByTestId("build-cache-stats")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Bucket footprint" })).toBeInTheDocument()
     expect(screen.queryByText(/not configured/i)).not.toBeInTheDocument()
-    expect(screen.getByTestId("build-cache-clear-form")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Request clear/i })).toBeInTheDocument()
     expect(screen.getByText("42")).toBeInTheDocument()
   })
 
   describe("requesting a clear", () => {
     it("does not clear the bucket just from filling out the form", async () => {
-      const fetchSpy = vi.fn().mockResolvedValue(jsonResponse(buildCachePayload()))
+      const fetchSpy = vi.fn(() => Promise.resolve(jsonResponse(buildCachePayload())))
       renderPage(fetchSpy)
 
-      await screen.findByTestId("build-cache-clear-form")
+      await screen.findByRole("button", { name: /Request clear/i })
       fireEvent.change(screen.getByLabelText(/Reason/i), { target: { value: "cleanup" } })
 
       expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("/clear_requests"), expect.anything())
@@ -87,7 +87,7 @@ describe("AdminBuildCache", () => {
     it("disables the request button until a reason is entered", async () => {
       renderPage(() => Promise.resolve(jsonResponse(buildCachePayload())))
 
-      await screen.findByTestId("build-cache-clear-form")
+      await screen.findByRole("button", { name: /Request clear/i })
       expect(screen.getByRole("button", { name: /Request clear/i })).toBeDisabled()
 
       fireEvent.change(screen.getByLabelText(/Reason/i), { target: { value: "cleanup" } })
@@ -105,28 +105,29 @@ describe("AdminBuildCache", () => {
       })
       renderPage(fetchSpy)
 
-      await screen.findByTestId("build-cache-clear-form")
+      await screen.findByRole("button", { name: /Request clear/i })
       fireEvent.change(screen.getByLabelText(/Reason/i), { target: { value: "clearing out stale artifacts" } })
       fireEvent.click(screen.getByRole("button", { name: /Request clear/i }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/build_cache/clear_requests", expect.objectContaining({ method: "POST" }))
       })
-      expect(await screen.findByTestId("build-cache-pending-request")).toBeInTheDocument()
+      expect(await screen.findByRole("heading", { name: "Pending clear request" })).toBeInTheDocument()
       // Creating the request must never itself hit a confirm/execute endpoint.
       expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("/confirm"), expect.anything())
     })
   })
 
   describe("confirming a pending request", () => {
-    let mockConfirm: ReturnType<typeof vi.fn>
+    async function openConfirmation() {
+      fireEvent.click(await screen.findByRole("button", { name: /Confirm and clear/i }))
+      return screen.findByRole("dialog", { name: /permanently delete every object/i })
+    }
 
-    beforeEach(() => {
-      mockConfirm = vi.fn().mockResolvedValue(true)
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-    })
-
-    it("asks for confirmation before clearing", async () => {
+    it("marks the confirmation as destructive", async () => {
+      // The dialog exposes destructive intent only through its visual variant.
+      const mockConfirm = vi.fn().mockResolvedValue(false)
+      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
       renderPage(() => Promise.resolve(jsonResponse(buildCachePayload({ pending_request: pendingRequestPayload() }))))
 
       const confirmButton = await screen.findByRole("button", { name: /Confirm and clear/i })
@@ -159,8 +160,9 @@ describe("AdminBuildCache", () => {
       })
       renderPage(fetchSpy)
 
-      const confirmButton = await screen.findByRole("button", { name: /Confirm and clear/i })
-      fireEvent.click(confirmButton)
+      const dialog = await openConfirmation()
+      expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("/confirm"), expect.anything())
+      fireEvent.click(within(dialog).getByRole("button", { name: /Confirm and clear/i }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/build_cache/clear_requests/7/confirm", expect.objectContaining({ method: "POST" }))
@@ -170,16 +172,15 @@ describe("AdminBuildCache", () => {
     })
 
     it("does not overwrite the separate stats query with the clear response", async () => {
-      let statsRequests = 0
+      let cleared = false
       const fetchSpy = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         if (url === "/api/v1/app/admin/build_cache/stats") {
-          statsRequests += 1
           return Promise.resolve(
             jsonResponse({
               configured: true,
               stats: {
-                object_count: statsRequests === 1 ? 42 : 5,
+                object_count: cleared ? 5 : 42,
                 total_size_bytes: 123456,
                 oldest_object: { key: "a", size: 10, last_modified: "2026-01-01T00:00:00Z" },
                 newest_object: { key: "b", size: 20, last_modified: "2026-02-01T00:00:00Z" },
@@ -190,6 +191,7 @@ describe("AdminBuildCache", () => {
           )
         }
         if (url === "/api/v1/app/admin/build_cache/clear_requests/7/confirm" && init?.method === "POST") {
+          cleared = true
           return Promise.resolve(
             jsonResponse(
               buildCachePayload({
@@ -206,26 +208,21 @@ describe("AdminBuildCache", () => {
       renderPage(fetchSpy)
 
       expect(await screen.findByText("42")).toBeInTheDocument()
-      fireEvent.click(screen.getByRole("button", { name: /Confirm and clear/i }))
+      const dialog = await openConfirmation()
+      fireEvent.click(within(dialog).getByRole("button", { name: /Confirm and clear/i }))
 
-      await waitFor(() => {
-        expect(statsRequests).toBeGreaterThanOrEqual(2)
-      })
       expect(await screen.findByText("5")).toBeInTheDocument()
       expect(screen.queryByText(/Stats unavailable/i)).not.toBeInTheDocument()
     })
 
     it("does not call the confirm endpoint when the user cancels the confirmation dialog", async () => {
-      mockConfirm.mockResolvedValue(false)
-      const fetchSpy = vi.fn().mockResolvedValue(jsonResponse(buildCachePayload({ pending_request: pendingRequestPayload() })))
+      const fetchSpy = vi.fn(() => Promise.resolve(jsonResponse(buildCachePayload({ pending_request: pendingRequestPayload() }))))
       renderPage(fetchSpy)
 
-      const confirmButton = await screen.findByRole("button", { name: /Confirm and clear/i })
-      fireEvent.click(confirmButton)
-
-      await waitFor(() => {
-        expect(mockConfirm).toHaveBeenCalled()
-      })
+      const dialog = await openConfirmation()
+      fireEvent.click(within(dialog).getByRole("button", { name: /cancel/i }))
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(screen.getByRole("heading", { name: "Pending clear request" })).toBeVisible()
       expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining("/confirm"), expect.anything())
     })
   })

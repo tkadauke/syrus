@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/sccache_helpers"
 
 RSpec.describe BuildCache::Subscribers do
+  include SccacheHelpers
+
   let(:job) { Factories.job }
   let(:workflow) { job.workflows.first }
   let(:run) { job.initial_run }
@@ -11,23 +14,23 @@ RSpec.describe BuildCache::Subscribers do
       payload: {
         run_id: run.id, workflow_id: workflow.id, job_id: job.id,
         step_kind: "grader", label: "rspec",
-        workspace_path: "/tmp/does-not-matter", env: {}
+        workspace_path: @cache_dir.to_s, env: { "PATH" => ENV.fetch("PATH") }
       }.merge(overrides)
     )
   end
 
   it "records a capture as a workflow artifact" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return({ "cache_hits" => 4 })
+    install_sccache(stdout: '{"cache_hits": 4}')
 
     described_class.on_command_completed(event)
 
-    entry = BuildCache::StatsArtifact.read(workflow.reload).last
-    expect(entry["step_kind"]).to eq("grader")
-    expect(entry["stats"]).to eq({ "cache_hits" => 4 })
+    expect(BuildCache::StatsArtifact.read(workflow.reload)).to include(
+      a_hash_including("run_id" => run.id, "step_kind" => "grader", "stats" => { "cache_hits" => 4 })
+    )
   end
 
   it "records nothing when sccache is unavailable" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return(nil)
+    install_sccache(status: 127)
 
     described_class.on_command_completed(event)
 
@@ -39,7 +42,7 @@ RSpec.describe BuildCache::Subscribers do
       path = Pathname(dir).join("build/syrus/ios-compilation-cache.log")
       path.dirname.mkpath
       path.write("remark: compilation cache hit for SDK module UIKit\nremark: compilation cache miss for Sources/App.swift\n")
-      allow(BuildCache::StatsCapture).to receive(:capture).and_return(nil)
+      install_sccache(status: 127)
 
       described_class.on_command_completed(event(workspace_path: dir))
 
@@ -51,19 +54,24 @@ RSpec.describe BuildCache::Subscribers do
   end
 
   it "ignores an event whose run has gone away" do
-    expect { described_class.on_command_completed(event(run_id: 0)) }.not_to raise_error
+    install_sccache(stdout: '{"cache_hits": 4}')
+    described_class.on_command_completed(event(run_id: 0))
+
+    expect(BuildCache::StatsArtifact.read(workflow.reload)).to be_empty
   end
 
   it "is reached through the inline event published by a step" do
-    allow(BuildCache::StatsCapture).to receive(:capture).and_return({ "cache_hits" => 9 })
+    install_sccache(stdout: '{"cache_hits": 9}')
 
     Syrus::Host::Events.publish(
       "step.command.completed",
       run_id: run.id, workflow_id: workflow.id, job_id: job.id,
       step_kind: "prepare", label: "bundle install",
-      workspace_path: "/tmp/does-not-matter", env: {}
+      workspace_path: @cache_dir.to_s, env: { "PATH" => ENV.fetch("PATH") }
     )
 
-    expect(BuildCache::StatsArtifact.read(workflow.reload).last["step_kind"]).to eq("prepare")
+    expect(BuildCache::StatsArtifact.read(workflow.reload)).to include(
+      a_hash_including("run_id" => run.id, "step_kind" => "prepare", "stats" => { "cache_hits" => 9 })
+    )
   end
 end
