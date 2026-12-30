@@ -713,6 +713,28 @@ it("previews the selected incident and audience difference before explicit merge
   })
 })
 
+it("keeps All entries on the original incident after opening a merged thread link", async () => {
+  stubScrollIntoView()
+  const entry = { entry_id: 9, operation: "comment", user_id: 1, occurred_at: "2026-01-01T12:00:00Z", body: "Original thread" }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const path = String(url)
+    if (path.endsWith("/old-name")) return jsonResponse({ redirect_to: incident.web_path })
+    if (path.endsWith("/old-name?source=1")) {
+      return jsonResponse({ incident: { ...incident, display_id: "INC-3", merged: true, canonical: incident, repositories: [], title: "Original report" } })
+    }
+    if (path.includes("/INC-3/timeline")) {
+      const earlier = { ...entry, entry_id: 8, body: "Earlier observation" }
+      return jsonResponse({ readers: 2, items: path.includes("entry_id=9") ? [entry] : [entry, earlier] })
+    }
+    return jsonResponse({ incident: { ...incident, repositories: [] }, items: [], decisions: [] })
+  })
+  visit("/incidents/old-name?entry=9#timeline")
+  expect(await screen.findByText("Original thread")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "All entries" }))
+  expect(await screen.findByText("Earlier observation")).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Original report" })).toBeInTheDocument()
+})
+
 it("replaces an old slug and keeps an explicit path back to the original history", async () => {
   vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/old-name")) return jsonResponse({ redirect_to: incident.web_path })

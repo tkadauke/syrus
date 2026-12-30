@@ -78,7 +78,14 @@ export function useTimelineComposer() {
   return { draft, comment, setComment, attachment, reset }
 }
 
-export function Timeline({ reference, composer, planned = false }: { reference: string; planned?: boolean; composer: ReturnType<typeof useTimelineComposer> }) {
+type TimelineProps = {
+  reference: string
+  planned?: boolean
+  merged?: boolean
+  composer: ReturnType<typeof useTimelineComposer>
+}
+
+export function Timeline({ reference, composer, planned = false, merged = false }: TimelineProps) {
   const { t } = useT("incidents")
   const [params, setParams] = useSearchParams()
   const [posted, setPosted] = useState(0)
@@ -115,7 +122,7 @@ export function Timeline({ reference, composer, planned = false }: { reference: 
   })
   function navigate(next: Record<string, string>) {
     reset({ operation: "comment" })
-    setParams(params.has("source") ? { ...next, source: "1" } : next, { preventScrollReset: true })
+    setParams(merged || params.has("source") ? { ...next, source: "1" } : next, { preventScrollReset: true })
     document.getElementById("timeline")?.scrollIntoView?.()
   }
   const change = useMutation({
