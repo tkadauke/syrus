@@ -31,11 +31,15 @@ models:
   - path: app/services/permissions/lease_authorizer.rb
     owner: LeaseAuthorizer
     method: decision_and_lease
-    sha: 383032468e66a12b
+    sha: fe864797ac615d26
   - path: app/models/permission_lease.rb
     owner: PermissionLease
     method: available?
-    sha: 48d4a570cbe656e2
+    sha: 58df86dbc5fee683
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: covers?
+    sha: 2128820023acbec8
   - path: app/models/permission_lease/duration.rb
     owner: Invocation
     method: available?
