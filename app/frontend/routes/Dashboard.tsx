@@ -31,11 +31,12 @@ import { Checkbox } from "../components/Checkbox"
 import { DataTableColumnMenu } from "../components/dataTable"
 import { DashboardSmartFolderNav, smartFolderIdFromSearch } from "../components/DashboardSmartFolderNav"
 import { OnboardingEmptyState, useSetupStatus } from "../components/OnboardingEmptyState"
+import { ChevronIcon } from "../components/ChevronIcon"
 import { ColumnsIcon } from "../components/ColumnsIcon"
 import { PageHeading } from "../components/Heading"
 import { TonePill } from "../components/StatusPill"
 import { SmartFolderFilterBar } from "../components/SmartFolderFilterBar"
-import { Notice, Page, Section, Surface, Text, usePageGutterRestoreClassName } from "../components/ui"
+import { Modal, Notice, Page, Section, Surface, Text, usePageGutterRestoreClassName } from "../components/ui"
 import { SyrusTour } from "../components/SyrusTour"
 import { useDismissiblePopup } from "../lib/useDismissiblePopup"
 import { useTour } from "../hooks/useTour"
@@ -246,12 +247,20 @@ function DashboardView({ payload, pathname, search }: { payload: DashboardPayloa
   const { t } = useT("dashboard")
   const marginGutterRestore = usePageGutterRestoreClassName("margin")
 
+  const inlineNotice =
+    !isDesktop &&
+    payload.subject === "job" &&
+    payload.view === "list" &&
+    payload.rows_current_for_search !== false &&
+    payload.ui_panels?.length === 1 &&
+    payload.ui_panels[0].props?.supports_compact === true
+
   return (
-    <Page.Root aria-label={t("title")} className="space-y-5" gutter="responsive" size="wide">
-      <Page.Header className="items-center gap-3">
-        <PageHeading className="flex-1">{t("title")}</PageHeading>
+    <Page.Root aria-label={t("title")} className="space-y-5 max-lg:space-y-0! max-lg:pt-0!" gutter="responsive" size="wide">
+      <Page.Header className="items-center gap-3 max-lg:min-h-10 max-lg:items-center!">
+        <PageHeading className="flex-1 max-lg:text-xl!">{t("title")}</PageHeading>
         {isDesktop ? <DashboardToolbar pathname={pathname} search={search} payload={payload} showConfiguration={true} isDesktop={isDesktop} /> : null}
-        <DashboardCreateActions payload={payload} prefix={prefix} />
+        <DashboardCreateActions payload={payload} prefix={prefix} mobile={!isDesktop} />
       </Page.Header>
       <ReadinessPanel className={marginGutterRestore} prefix={prefix} readiness={readiness} />
       <PluginUiSlot panels={payload.banner_panels} props={{ className: marginGutterRestore, prefix }} />
@@ -263,8 +272,8 @@ function DashboardView({ payload, pathname, search }: { payload: DashboardPayloa
         </>
       ) : (
         <>
-          <MobileDashboardControls pathname={pathname} payload={payload} prefix={prefix} search={search} />
-          <DashboardContent pathname={pathname} payload={payload} prefix={prefix} search={search} />
+          <MobileDashboardControls inlineNotice={inlineNotice} pathname={pathname} payload={payload} prefix={prefix} search={search} />
+          <DashboardContent pathname={pathname} payload={inlineNotice ? { ...payload, ui_panels: [] } : payload} prefix={prefix} search={search} />
         </>
       )}
       <DashboardTour />
@@ -372,8 +381,21 @@ function DesktopDashboardControls({ payload, pathname, search }: { payload: Dash
   )
 }
 
-function MobileDashboardControls({ payload, pathname, prefix, search }: { payload: DashboardPayload; pathname: string; prefix: string; search: string }) {
+function MobileDashboardControls({
+  inlineNotice,
+  payload,
+  pathname,
+  prefix,
+  search
+}: {
+  inlineNotice: boolean
+  payload: DashboardPayload
+  pathname: string
+  prefix: string
+  search: string
+}) {
   const { t } = useT("dashboard")
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const activeSmartFolderId = smartFolderIdFromSearch(search) ?? payload.active_smart_folder_id
   const activeFolder = payload.smart_folders.find((folder) => folder.id === activeSmartFolderId)
   const folderLabel = activeFolder
@@ -383,35 +405,36 @@ function MobileDashboardControls({ payload, pathname, prefix, search }: { payloa
     : t("folders_and_filters")
 
   return (
-    <Page.Nav className="space-y-3">
-      <div aria-label={t("controls_label")} className="flex items-center justify-between gap-3 pb-1" role="group">
+    <Page.Nav>
+      <div aria-label={t("controls_label")} className="flex min-h-10 items-center justify-between gap-2" role="group">
         <div className="min-w-0 flex-1 overflow-x-auto">
-          <SubjectTabs
-            className="inline-flex w-max flex-nowrap overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface text-sm"
-            pathname={pathname}
-            payload={payload}
-            prefix={prefix}
-          />
+          <SubjectTabs mobile pathname={pathname} payload={payload} prefix={prefix} />
         </div>
         <DashboardToolbar pathname={pathname} search={search} payload={payload} showConfiguration={false} isDesktop={false} />
       </div>
-      <details className="group rounded-[var(--radius-panel)] border border-border bg-surface text-text-primary">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
-          <span className="min-w-0 truncate">{folderLabel}</span>
-          <Text as="span" className="group-open:hidden" muted variant="caption">
-            {t("show")}
-          </Text>
-          <Text as="span" className="hidden group-open:inline" muted variant="caption">
-            {t("hide")}
-          </Text>
-        </summary>
-        <div className="space-y-4 border-t border-border p-4">
+      <div className="border-t border-border bg-surface-muted max-sm:-mx-4 max-sm:px-4 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <button
+            aria-expanded={filtersOpen}
+            className="flex min-h-10 items-center gap-2 text-sm font-semibold text-text-primary"
+            onClick={() => setFiltersOpen(!filtersOpen)}
+            type="button"
+          >
+            <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+              <path d="M3 6h18M6 12h12M10 18h4" />
+            </svg>
+            <span>{folderLabel}</span>
+            <ChevronIcon className={`size-4 shrink-0 ${filtersOpen ? "-rotate-90" : "rotate-90"}`} />
+          </button>
+          {inlineNotice ? <JobDashboardNoticePanels compact panels={payload.ui_panels} prefix={prefix} t={t} /> : null}
+        </div>
+        <div className="space-y-4 border-t border-border py-3" hidden={!filtersOpen}>
           <div data-tour="dashboard-filter-bar">
             <DashboardFilterBar pathname={pathname} search={search} payload={payload} />
           </div>
           <DashboardSmartFolderNav payload={payload} prefix={prefix} search={search} />
         </div>
-      </details>
+      </div>
     </Page.Nav>
   )
 }
@@ -508,8 +531,41 @@ export function DashboardDependencyView({ payload, graphSearch }: { payload: Das
   )
 }
 
-export function DashboardCreateActions({ payload, prefix }: { payload: DashboardPayload; prefix: string }) {
+export function DashboardCreateActions({ payload, prefix, mobile = false }: { payload: DashboardPayload; prefix: string; mobile?: boolean }) {
   const { t } = useT("dashboard")
+  const [open, setOpen] = useState(false)
+  if (mobile) {
+    const actions = [
+      { path: payload.paths.new_job_path, label: t("new_job") },
+      { path: payload.paths.new_epic_path, label: t("new_epic") }
+    ].filter(({ path }) => path)
+    if (!actions.length) return null
+    return (
+      <div data-tour="dashboard-create-actions">
+        <Button className="my-0.5 h-9!" aria-haspopup="dialog" onClick={() => setOpen(true)} variant="success">
+          {t("new_action")}
+        </Button>
+        <Modal label={t("create")} onClose={() => setOpen(false)} open={open}>
+          <Text as="h2" className="mb-3" variant="heading-sm">
+            {t("create")}
+          </Text>
+          {actions.map(({ path, label }) => (
+            <Link
+              className="flex min-h-11 items-center border-t border-border font-semibold text-brand"
+              key={path}
+              to={withRoutePrefix(path, prefix)}
+              onClick={() => setOpen(false)}
+            >
+              {label}
+            </Link>
+          ))}
+          <Button className="mt-2" variant="secondary" onClick={() => setOpen(false)}>
+            {t("close_action")}
+          </Button>
+        </Modal>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-wrap gap-2" data-tour="dashboard-create-actions">
       <Link className={buttonClasses()} to={withRoutePrefix(payload.paths.new_epic_path, prefix)}>
@@ -526,12 +582,14 @@ export function SubjectTabs({
   pathname,
   payload,
   prefix,
+  mobile = false,
   className = "inline-flex w-max overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface text-sm"
 }: {
   pathname: string
   payload: DashboardPayload
   prefix: string
   className?: string
+  mobile?: boolean
 }) {
   const { t } = useT("dashboard")
   const activeSubject = dashboardSubjectFromPath(pathname) ?? payload.subject
@@ -542,10 +600,15 @@ export function SubjectTabs({
   ]
 
   return (
-    <nav aria-label={t("subjects")} className={className}>
+    <nav aria-label={t("subjects")} className={mobile ? "flex w-max gap-3 text-sm sm:gap-5" : className}>
       {subjects.map((subject) => (
         <Link
-          className={`inline-flex h-[var(--control-height-md)] items-center px-3 font-medium ${activeSubject === subject.key ? "bg-brand/10 text-brand ring-1 ring-inset ring-brand dark:text-brand-emphasis" : "text-text-primary hover:bg-surface-raised"}`}
+          aria-current={activeSubject === subject.key ? "page" : undefined}
+          className={
+            mobile
+              ? `inline-flex min-h-10 items-center border-b-2 font-semibold ${activeSubject === subject.key ? "border-brand text-brand" : "border-transparent text-text-secondary"}`
+              : `inline-flex h-[var(--control-height-md)] items-center px-3 font-medium ${activeSubject === subject.key ? "bg-brand/10 text-brand ring-1 ring-inset ring-brand dark:text-brand-emphasis" : "text-text-primary hover:bg-surface-raised"}`
+          }
           key={subject.key}
           to={withRoutePrefix(subject.path, prefix)}
         >
@@ -647,10 +710,19 @@ export function DashboardToolbar({
             ) : null}
           </div>
         ) : null}
-        <nav aria-label={t("view_label")} className="inline-flex overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface text-sm">
+        <nav
+          aria-label={t("view_label")}
+          className={isDesktop ? "inline-flex overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface text-sm" : "flex"}
+        >
           {viewTabs.map((view) => (
             <Link
-              className={`inline-flex h-[var(--control-height-md)] items-center px-3 capitalize ${payload.view === view ? "bg-brand text-on-brand" : "text-text-primary hover:bg-surface-raised"}`}
+              aria-current={payload.view === view ? "page" : undefined}
+              aria-label={isDesktop ? undefined : t(view === "list" ? "list_view" : "kanban_view")}
+              className={
+                !isDesktop
+                  ? `grid size-9 place-items-center rounded-[var(--radius-control)] ${payload.view === view ? "bg-brand/10 text-brand" : "text-text-secondary"}`
+                  : `inline-flex h-[var(--control-height-md)] items-center px-3 capitalize ${payload.view === view ? "bg-brand text-on-brand" : "text-text-primary hover:bg-surface-raised"}`
+              }
               key={view}
               onClick={() =>
                 updatePreferences.mutate({
@@ -661,7 +733,22 @@ export function DashboardToolbar({
               }
               to={dashboardLinkFromSearch(pathname, search, { view, page: null })}
             >
-              {view}
+              {isDesktop ? (
+                view
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  className="size-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                >
+                  <path d={view === "list" ? "M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11" : "M3 4h4v15H3zM10 4h4v9h-4zM17 4h4v12h-4z"} />
+                </svg>
+              )}
             </Link>
           ))}
         </nav>

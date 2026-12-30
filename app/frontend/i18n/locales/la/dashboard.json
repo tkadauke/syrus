@@ -1,4 +1,10 @@
 {
+  "new_action": "+ Novum",
+  "create": "Crea",
+  "list_view": "Index",
+  "kanban_view": "Kanban",
+  "job_details": "Singula de {{slug}}",
+  "clear_selection": "Selectionem dele",
   "progress": {
     "done": "{{completed}}/{{total}} facta",
     "remaining": "{{completed}} perfecta · {{remaining}} restant cum gradu praesenti",
