@@ -898,6 +898,9 @@ class ChatPendingAction < ApplicationRecord
   end
 
   def cancel_obsolete_checkpoint
+    # RunJob still has to claim a delivered continuation after confirmation.
+    return if state == "confirmed" && origin_type == "Run" && checkpoint_state == "resuming"
+
     return unless checkpoint_state.in?(NONTERMINAL_CHECKPOINT_STATES)
     return unless state.in?(TERMINAL_REQUEST_STATES)
 

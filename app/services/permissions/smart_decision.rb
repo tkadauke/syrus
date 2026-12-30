@@ -103,8 +103,8 @@ module Permissions
       return @item_descriptor if defined?(@item_descriptor)
 
       @item_descriptor = Catalog.find!(
-        capability: "#{item.capability}@v#{item.capability_version}",
-        operation: ("#{item.operation}@v#{item.operation_version}" if item.operation)
+        capability: item.versioned_capability,
+        operation: item.versioned_operation
       )
     rescue Catalog::UnknownCapability
       @item_descriptor = nil

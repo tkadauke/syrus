@@ -8,7 +8,7 @@ models:
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: pending_scheduled_authorization
-    sha: 92490ad8ca07ff32
+    sha: c5ba3cd9d777fe9c
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: pending_actor_approval
@@ -32,7 +32,7 @@ models:
   - path: app/services/permissions/scheduled_authorization.rb
     owner: ScheduledAuthorization
     method: route
-    sha: aa742bc9444aaf20
+    sha: d5bb83430ebbaf6c
   - path: app/services/permissions/policy_evaluator.rb
     owner: PolicyEvaluator
     method: call
