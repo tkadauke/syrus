@@ -60,9 +60,13 @@ RSpec.describe "API: /api/v1/app/cron_templates", type: :request do
     user.update!(gemini_api_key: "AIza-test-key")
     sign_in_as(user)
     fallback_intent = { frequency: "WEEKLY", day: "monday", hour: 9, minute: 0 }
-    stub_cadence_client { fallback_intent.merge(confidence: "high", ambiguous: false) }
+    input = "moday at 9am in tjhe mornin"
+    preview_request = stub_cadence_preview(user:, input:, intent: fallback_intent.merge(confidence: "high", ambiguous: false))
 
-    post "/api/v1/app/cron_templates/preview_schedule", params: { schedule_input: "moday at 9am in tjhe mornin" }
+    post "/api/v1/app/cron_templates/preview_schedule", params: { schedule_input: input }
+
+    expect(preview_request).to have_been_requested.at_least_once,
+      "Expected Gemini to receive the submitted schedule with the signed-in user’s key"
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include("valid" => true, "schedule_explanation" => "Every Monday at 9:00 AM Etc/UTC")
