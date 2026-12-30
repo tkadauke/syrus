@@ -107,8 +107,9 @@ describe("DesignDocPreviewCard", () => {
 
     renderCard(20)
 
-    const strong = await screen.findByText("Heading", { selector: "strong" })
-    expect(strong.closest("div")).toHaveTextContent("Heading Body text.")
+    expect(await screen.findByText("Heading", { selector: "strong" })).toBeInTheDocument()
+    const preview = screen.getByText((_, element) => element?.textContent?.trim() === "Heading Body text.")
+    expect(preview.querySelector("br")).toBeNull()
     expect(screen.queryByRole("heading")).not.toBeInTheDocument()
   })
 
@@ -130,10 +131,11 @@ describe("DesignDocPreviewCard", () => {
 
     renderCard(20)
 
-    await waitFor(() => expect(screen.getByText("bold", { selector: "strong" })).toBeInTheDocument())
+    const preview = await screen.findByText(/Some .*and.*text\./)
+    expect(screen.getByText("bold", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByText("italic", { selector: "em" })).toBeInTheDocument()
     expect(screen.getByText("code", { selector: "code" })).toBeInTheDocument()
-    expect(screen.getByText("bold", { selector: "strong" }).closest("div")?.className).toContain("line-clamp-6")
+    expect(preview).toHaveClass("line-clamp-6")
   })
 
   it("shows a concise collaborator summary when there are many collaborators", async () => {

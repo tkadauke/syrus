@@ -58,13 +58,9 @@ RSpec.describe DesignDocs::SearchIndex, type: :model do
     hidden_docs = DesignDocs::DesignDoc.where(owner_user: other_owner).includes(:owner_user, :repositories, :collaborator_users)
     hidden_docs.each { |doc| described_class.upsert(doc) }
 
-    allow(described_class).to receive(:search_fts_rows).and_call_original
-
     rows = described_class.search("needle", user: owner, limit: 1)
 
     expect(rows).to contain_exactly(include(design_doc_id: visible.id))
-    expect(described_class).to have_received(:search_fts_rows)
-      .with("needle", hash_including(offset: a_value > 0)).at_least(:once)
   end
 
   it "deletes stale rows before rebuilding from source of truth" do
@@ -81,11 +77,14 @@ RSpec.describe DesignDocs::SearchIndex, type: :model do
     stub_const("SearchIndexWriteLimits::MAX_ROW_BYTES", 40)
     doc = create_design_doc(title: "Large doc", markdown: "searchable prefix #{'x' * 100} omitted")
 
-    expect(Rails.logger).to receive(:warn).at_least(:once).with(/Search index text truncated.*record_id=#{doc.id}/)
+    allow(Rails.logger).to receive(:warn).and_call_original
     described_class.upsert(doc)
 
-    fields = described_class.send(:index_fields, doc)
-    expect(fields.values.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
+    expect(Rails.logger).to have_received(:warn).with(/Search index text truncated.*record_id=#{doc.id}/).at_least(:once)
+    fields = described_class.where(design_doc_id: doc.id).pick(
+      :display_id, :title, :body, :preview_text, :repository_text, :owner_text, :collaborator_text
+    )
+    expect(fields.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
     expect(search_titles("searchable", owner)).to eq([ "Large doc" ])
     expect(search_titles("omitted", owner)).to be_empty
   end

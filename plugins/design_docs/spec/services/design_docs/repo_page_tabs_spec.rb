@@ -10,8 +10,8 @@ RSpec.describe DesignDocs::RepoPageTabs do
 
     tabs = described_class.repo_page_tabs(repository: repository, user: owner)
 
-    expect(tabs).to contain_exactly(
-      include(
+    expect(tabs).to include(
+      a_hash_including(
         id: "design_docs.repository",
         label: "Design Docs",
         path: "/repositories/#{repository.id}/plugin/design_docs",

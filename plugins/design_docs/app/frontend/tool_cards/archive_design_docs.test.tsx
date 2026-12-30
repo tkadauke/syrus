@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import archiveDesignDocsToolCard from "./archive_design_docs"
@@ -42,10 +42,11 @@ describe("archive_design_docs tool card", () => {
   })
 
   it("keeps long target lists in a bounded scrolling preview", () => {
-    const { container } = render(<>{archiveDesignDocsToolCard.renderExpanded(context({ parsedResult: payload(100) }))}</>)
+    render(<>{archiveDesignDocsToolCard.renderExpanded(context({ parsedResult: payload(100) }))}</>)
 
     expect(screen.getByRole("link", { name: "DOC-100" })).toBeInTheDocument()
-    expect(container.querySelector("ul.max-h-56.overflow-y-auto")).toBeInTheDocument()
+    const targets = screen.getAllByRole("list").find((list) => within(list).queryByRole("link", { name: "DOC-100" }))
+    expect(targets).toHaveClass("max-h-56", "overflow-y-auto")
   })
 
   it("uses the anchored member's live pending state", () => {

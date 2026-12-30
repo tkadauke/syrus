@@ -5,15 +5,12 @@ RSpec.describe "App API Design Docs global search", type: :request do
   let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
 
   before do
-    allow(AppEvents).to receive(:broadcast)
     prepare_search_table
     sign_in_as(owner)
   end
 
   it "returns an exact DOC lookup before body matches" do
     exact = create_design_doc(title: "Runtime plan", markdown: "ordinary", repository: repository)
-    version = exact.versions.create!(markdown: exact.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
-    exact.update!(current_version: version)
     body_match = create_design_doc(title: "Other plan", markdown: "mentions #{exact.display_id}", repository: repository)
     [ body_match, exact ].each { |doc| DesignDocs::SearchIndex.upsert(doc.reload) }
 
@@ -109,9 +106,10 @@ RSpec.describe "App API Design Docs global search", type: :request do
   end
 
   def create_design_doc(title:, markdown:, visibility: "private", state: "draft", repository: nil)
-    doc = DesignDocs::DesignDoc.create!(owner_user: owner, title: title, markdown: markdown, visibility: visibility, state: state)
-    doc.repositories << repository if repository
-    doc
+    DesignDocs::Create.call(
+      user: owner,
+      attributes: { title: title, markdown: markdown, visibility: visibility, state: state, repository_ids: [ repository&.id ] }
+    ).design_doc
   end
 
   def results

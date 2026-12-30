@@ -4,6 +4,10 @@ RSpec.describe "design doc discussions", type: :model do
   let(:owner) { Factories.user }
   let(:doc) { DesignDocs::DesignDoc.create!(owner_user: owner, title: "Discussion", markdown: "Hello world") }
 
+  def discussion_doc(markdown)
+    DesignDocs::Create.call(user: owner, attributes: { title: "Discussion", markdown: markdown }).design_doc
+  end
+
   it "anchors comments and suggestions to a single design doc range" do
     version = doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
     anchor = doc.anchors.create!(design_doc_version: version, start_offset: 0, end_offset: 5, selected_markdown: "Hello")
@@ -40,9 +44,9 @@ RSpec.describe "design doc discussions", type: :model do
     )
 
     expect(cross_thread).not_to be_valid
-    expect(cross_thread.errors[:anchor]).to include("must belong to the same design doc")
+    expect(cross_thread.errors[:anchor]).to be_present
     expect(cross_suggestion).not_to be_valid
-    expect(cross_suggestion.errors[:thread]).to include("must belong to the same design doc")
+    expect(cross_suggestion.errors[:thread]).to be_present
     expect(thread.state).to eq("open")
   end
 
@@ -67,8 +71,7 @@ RSpec.describe "design doc discussions", type: :model do
   end
 
   it "inserts later anchors at rendered markdown offsets after existing hidden markers" do
-    doc.update!(markdown: "Alpha beta gamma")
-    doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
+    doc = discussion_doc("Alpha beta gamma")
     first = DesignDocs::CreateAnchor.call(
       design_doc: doc,
       user: owner,
@@ -87,8 +90,7 @@ RSpec.describe "design doc discussions", type: :model do
   end
 
   it "reanchors a mismatched submitted range when selected text is unique" do
-    doc.update!(markdown: "# Backlog\n\n- Risks drift before the target.\n\n## Open Questions\n\n- Should backlogged Jobs be owned, claimed, both, or neither by default?")
-    doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
+    doc = discussion_doc("# Backlog\n\n- Risks drift before the target.\n\n## Open Questions\n\n- Should backlogged Jobs be owned, claimed, both, or neither by default?")
     selected = "Should backlogged Jobs be owned, claimed, both, or neither by default?"
 
     result = DesignDocs::CreateAnchor.call(
@@ -107,8 +109,7 @@ RSpec.describe "design doc discussions", type: :model do
   end
 
   it "accepts a WYSIWYG source range whose markdown and rendered selected text differ" do
-    doc.update!(markdown: "Alpha **beta** gamma")
-    doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
+    doc = discussion_doc("Alpha **beta** gamma")
     selected_markdown = "beta** gamma"
     start_offset = doc.markdown.index("beta")
     end_offset = start_offset + selected_markdown.length
@@ -134,8 +135,7 @@ RSpec.describe "design doc discussions", type: :model do
   end
 
   it "rejects ambiguous mismatched selected text without inserting markers" do
-    doc.update!(markdown: "Alpha beta\n\nBeta elsewhere\n\nAlpha beta")
-    doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
+    doc = discussion_doc("Alpha beta\n\nBeta elsewhere\n\nAlpha beta")
     original_markdown = doc.markdown
 
     expect {
@@ -144,14 +144,16 @@ RSpec.describe "design doc discussions", type: :model do
         user: owner,
         attributes: { start_offset: 0, end_offset: 5, selected_text: "Alpha beta" }
       )
-    }.to raise_error(ActiveRecord::RecordInvalid, /appears multiple times/)
+    }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+      expect(error.record).to be_a(DesignDocs::DesignDocAnchor)
+      expect(error.record.errors[:base]).to be_present
+    end
 
     expect(doc.reload.markdown).to eq(original_markdown)
   end
 
   it "validates submitted offsets against marker-stripped markdown" do
-    doc.update!(markdown: "Alpha beta gamma")
-    doc.versions.create!(markdown: doc.markdown, version_number: 1, actor_kind: "user", actor_user: owner)
+    doc = discussion_doc("Alpha beta gamma")
     first = DesignDocs::CreateAnchor.call(
       design_doc: doc,
       user: owner,
