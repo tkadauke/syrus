@@ -42,9 +42,11 @@ describe("DataTableColumnMenu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
-    expect(screen.queryByLabelText("Select")).not.toBeInTheDocument()
-    expect(screen.queryByLabelText("Actions")).not.toBeInTheDocument()
-    expect(screen.getAllByRole("checkbox")).toHaveLength(3)
+    for (const column of COLUMNS) {
+      const checkbox = screen.queryByRole("checkbox", { name: column.label })
+      if (column.required) expect(checkbox).not.toBeInTheDocument()
+      else expect(checkbox).toBeInTheDocument()
+    }
   })
 
   it("lists checked columns first in preference order, then unchecked columns", () => {
@@ -52,8 +54,13 @@ describe("DataTableColumnMenu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
-    const labels = screen.getAllByRole("checkbox").map((checkbox) => checkbox.closest("label")?.textContent)
-    expect(labels).toEqual([ "Owner", "State", "Updated" ])
+    const [owner, state, updated] = screen.getAllByRole("checkbox")
+    expect(owner).toHaveAccessibleName("Owner")
+    expect(owner).toBeChecked()
+    expect(state).toHaveAccessibleName("State")
+    expect(state).toBeChecked()
+    expect(updated).toHaveAccessibleName("Updated")
+    expect(updated).not.toBeChecked()
   })
 
   it("calls onChange with the column appended when checking an unchecked column", () => {
@@ -105,15 +112,16 @@ describe("DataTableColumnMenu", () => {
     const onChange = renderMenu(vi.fn(), { order: [ "state", "owner" ] })
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
-    const stateRow = screen.getByLabelText("State").closest("label")!.parentElement!
-    const ownerRow = screen.getByLabelText("Owner").closest("label")!.parentElement!
+    const stateRow = screen.getByLabelText("State").closest("[draggable]")!
+    const ownerRow = screen.getByLabelText("Owner").closest("[draggable]")!
     const transfer = dataTransfer()
 
     fireEvent.dragStart(stateRow, { dataTransfer: transfer })
     fireEvent.dragOver(ownerRow, { dataTransfer: transfer })
 
     // Live reorder is visible immediately, but nothing is persisted yet.
-    expect(screen.getAllByRole("checkbox").map((checkbox) => checkbox.closest("label")?.textContent)).toEqual([ "Owner", "State", "Updated" ])
+    const checkboxes = screen.getAllByRole("checkbox")
+    expect(checkboxes).toEqual(["Owner", "State", "Updated"].map((name) => screen.getByRole("checkbox", { name })))
     expect(onChange).not.toHaveBeenCalled()
 
     fireEvent.drop(ownerRow, { dataTransfer: transfer })
@@ -126,7 +134,6 @@ describe("DataTableColumnMenu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
 
-    const updatedRow = screen.getByLabelText("Updated").closest("label")!.parentElement!
-    expect(updatedRow).not.toHaveAttribute("draggable")
+    expect(screen.getByRole("checkbox", { name: "Updated" }).closest("[draggable=true]")).toBeNull()
   })
 })
