@@ -99,6 +99,18 @@ destination. Syrus then resumes the exact fingerprinted call once. Denials
 stop before execution and explain why. A transaction that already has its own
 confirmation card keeps that card as its only decision.
 
+Activity, the desktop drawer and the approval inbox group comparable pending
+reads from the same agent. Badges count decisions. Expand a group to compare
+origins and redacted arguments. **Allow once** applies to one call. **Allow
+all** and **Deny all** apply only to the calls shown. A changed request
+requires a fresh review. Each call keeps its own history and execution.
+
+Before you remember an approval, check its scope and the estimated number of
+other pending requests it covers. A chat or Job grant stays within that chat
+or Job. A permanent rule can cover calls across chats. Syrus checks each
+request against the saved authority and current policy, then shows how many
+additional requests it resolved. A request for permission alone runs no tool.
+
 The approval inbox at `/permissions/inbox` collects operational requests from
 chats and background work. A compact global drawer and inline Job cards show
 the same durable request in the same plain-English wording as the chat card:

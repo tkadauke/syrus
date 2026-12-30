@@ -1,5 +1,5 @@
 module Permissions
-  # Resolves pending requests that an already-committed permanent rule now
+  # Resolves pending requests that a remembered rule or lease now
   # authorizes. Candidate narrowing is deliberately conservative; the policy
   # evaluator remains the source of truth for actual coverage.
   class PermanentAuthorityReconciler
@@ -16,12 +16,23 @@ module Permissions
       candidate_scope.find_each.filter_map { |candidate| reconcile(candidate) }
     end
 
+    def estimate
+      candidate_scope.preload(:origin, :subject, authorization_items: :prerequisites).count do |candidate|
+        covered_items(candidate, candidate.authorization_items).any?
+      end
+    end
+
     private
+
+    def lease? = rule.is_a?(PermissionLease)
+    def duration = lease? ? rule.duration_kind : "permanent"
 
     attr_reader :rule, :source_request
 
     def eligible_rule?
-      rule.is_a?(PermissionRule) && rule.persisted? && rule.revoked_at.nil? && rule.policy == "allow"
+      return false unless rule.persisted? && rule.revoked_at.nil? && rule.owner_user_id == source_request.user_id
+
+      lease? ? duration.in?(%w[chat_session job]) : rule.policy == "allow"
     end
 
     def candidate_scope
@@ -30,55 +41,77 @@ module Permissions
         user_id: source_request.user_id, subject_type: source_request.subject_type,
         subject_id: source_request.subject_id, runtime_role: source_request.runtime_role,
         repository_id: source_request.repository_id
-      ).where.not(id: source_request.id).order(:id)
+      ).where.not(id: source_request.id)
     end
 
     def reconcile(candidate)
       ready = candidate.with_lock do
-        candidate.reload(lock: true)
         next false unless candidate.pending? && candidate.actionable?
-
         items = candidate.authorization_items.order(:id).lock.to_a
-        next false if items.empty? || items.any? { |item| item.kind != "operation" || (!item.approved? && !item.actionable?) }
+        rule.lock!
+        next false unless eligible_rule?
 
-        evaluations = items.select(&:actionable?).map { |item| [ item, evaluate(candidate, item) ] }
-        next false if evaluations.empty?
-        next false unless evaluations.all? { |_item, authorization| covered_by_rule?(authorization) }
+        covered = covered_items(candidate, items)
+        next false if covered.empty?
 
-        evaluations.each do |item, _authorization|
-          item.decide!("approved", principal: source_request.user, duration: "permanent",
-            reason: "Authorized by an existing permanent permission rule", resulting_authority: rule)
+        covered.each do |item|
+          rule.consume! if lease?
+          item.decide!("approved", principal: source_request.user, duration:,
+            reason: "Authorized by a remembered permission", resulting_authority: rule)
           issue_invocation!(candidate, item) unless candidate.action == PermissionRequest::ACTION
         end
 
         if candidate.action == PermissionRequest::ACTION
           candidate.update!(state: "confirmed", confirmed_at: Time.current)
-          items.each { |item| audit_permission_grant(candidate, item) }
-          false
+          covered.each { |item| audit_permission_grant(candidate, item) }
+          :granted
         else
           candidate.reload(lock: true).ready_for_authorized_invocation?
         end
       end
 
-      candidate if ready && candidate.enqueue_confirmation!(user: source_request.user)
+      candidate if ready == :granted || (ready && candidate.enqueue_confirmation!(user: source_request.user))
     rescue Catalog::UnknownCapability, ActiveRecord::RecordNotFound, ArgumentError => error
       Rails.logger.info("[PermanentAuthorityReconciler] skipped request=#{candidate.id} error=#{error.class}: #{error.message}")
       nil
     end
 
-    def evaluate(candidate, item)
-      descriptor = Catalog.find!(
-        capability: "#{item.capability}@v#{item.capability_version}",
-        operation: "#{item.operation}@v#{item.operation_version}"
-      )
-      Management.new(source_request.user).authorize(
-        descriptor:, role: candidate.runtime_role, resource_scope: item.resource_scope,
-        arguments: item.normalized_arguments, context: evaluation_context(candidate)
-      )
+    def covered_items(candidate, items)
+      return [] unless candidate.actionable? && RequestLifetime.active?(candidate)
+      return [] unless candidate.action == PermissionRequest::ACTION || candidate.payload["tool_name"].present?
+      return [] if items.any? { |item| item.kind != "operation" || (!item.approved? && !item.actionable?) }
+
+      pending = items.select(&:actionable?)
+      return [] if lease? && rule.max_uses && rule.used_count + pending.size > rule.max_uses
+      return [] unless pending.all? { |item| item.prerequisites.all?(&:approved?) && covered?(candidate, item) }
+
+      pending
+    rescue Catalog::UnknownCapability, ArgumentError
+      []
     end
 
-    def covered_by_rule?(authorization)
-      authorization.authorized? && authorization.decision.decisive_rule&.id == rule.to_policy_rule.id
+    def covered?(candidate, item)
+      descriptor = Catalog.find!(
+        capability: "#{item.capability}@v#{item.capability_version}",
+        operation: "#{item.operation}@v#{item.operation_version}", from: @descriptors ||= Catalog.descriptors
+      )
+      return false unless descriptor.requestable_roles.include?(candidate.runtime_role)
+      if candidate.action == PermissionRequest::ACTION
+        return false unless SmartDecision.new(request: candidate, item:, user: source_request.user).allows_duration?(duration)
+      end
+
+      # Evaluate only this lease alongside standing policy. Probing an unrelated
+      # invocation lease must never spend it, even on a partially covered set.
+      management = Management.new(source_request.user)
+      rules = management.rules.map(&:to_policy_rule)
+      rules << rule.to_policy_rule if rule.new_record? && !lease?
+      context = evaluation_context(candidate)
+      decision = management.explain(descriptor:, role: candidate.runtime_role, resource_scope: item.resource_scope,
+        arguments: item.normalized_arguments, context:, rules:, leases: lease? ? [ rule ] : [])
+      if rule.persisted?
+        DecisionAudit.record(decision:, actor: source_request.user, context:, fingerprint: item.invocation_fingerprint)
+      end
+      decision.allow? && decision.decisive_rule&.id == rule.to_policy_rule.id
     end
 
     def issue_invocation!(candidate, item)
@@ -89,7 +122,7 @@ module Permissions
         audit_payload: {
           pending_action_id: candidate.id,
           reconciled_from_pending_action_id: source_request.id,
-          permission_rule_id: rule.id
+          **(lease? ? { permission_lease_id: rule.id } : { permission_rule_id: rule.id })
         }
       )
     end
@@ -100,7 +133,7 @@ module Permissions
       CoworkerAudit.record!(:coworker_permission_granted,
         owner: source_request.user, coworker: candidate.subject, authorization_request_id: candidate.id,
         capability: item.capability, operation: item.operation,
-        authority: SmartDecision.authority_reference(item), duration: "permanent")
+        authority: SmartDecision.authority_reference(item), duration:)
     end
 
     def evaluation_context(candidate)
@@ -111,8 +144,8 @@ module Permissions
         subject_selector_type: subject["subject_selector_type"],
         subject_selector_id: subject["subject_selector_id"],
         subject_repository_id: candidate.repository_id,
-        chat_session_id: candidate.chat_session_id,
-        job_id: (candidate.origin_id if candidate.origin_type == "Job")
+        chat_session_id: RequestLifetime.chat_id(candidate),
+        job_id: RequestLifetime.job_id(candidate)
       }.compact
     end
   end
