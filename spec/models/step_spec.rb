@@ -83,6 +83,23 @@ RSpec.describe Step do
     end
   end
 
+  describe "#depends_on_steps" do
+    # MySQL cannot filesort a row larger than its sort buffer; an ORDER BY
+    # here made one oversized grader Step block its collector forever.
+    it "loads dependencies without an SQL ORDER BY and returns them by position" do
+      late = described_class.create!(workflow: workflow, kind: "grader", position: 2, state: "succeeded")
+      early = described_class.create!(workflow: workflow, kind: "grader", position: 1, state: "failed")
+      collect = described_class.create!(workflow: workflow, kind: "grader_collect", position: 3, depends_on_ids: [ late.id, early.id ])
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("steps") }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { expect(collect.depends_on_steps).to eq([ early, late ]) }
+
+      expect(queries).not_to be_empty
+      expect(queries).to all(satisfy { |sql| !sql.match?(/ORDER BY/i) })
+    end
+  end
+
   describe "details JSON bag" do
     it "seeds an empty hash on new records (MySQL 8 disallows JSON column defaults)" do
       step = described_class.new(workflow: workflow, kind: "implement", position: 0)

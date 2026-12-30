@@ -1155,6 +1155,42 @@ RSpec.describe Steps::Grader, :ci_only do
     expect(step.details["accepted_failure"]).to be_nil
   end
 
+  # Regression: a declined retry stored its whole printed log, and one such
+  # Step outgrew MySQL's sort buffer, failing every ordered read of its
+  # Workflow's Steps, so the merge train's collector never started.
+  it "stores a failure-focused excerpt, not the whole log, for a declined base-revision retry" do
+    workflow.update!(trigger_kind: "auto_merge")
+    job.update!(mergeability_base_sha: "base123")
+    step.update!(details: step.details.merge(
+      "name" => "rspec",
+      "junit_output" => ".syrus/grade-output/rspec-junit.xml",
+      "failures" => "allow_inherited",
+      "base_retry" => { "strategy" => "plugin" }
+    ))
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")).and_return(instance_double(ProcessRunner, run: ProcessRunner::Result.new(
+      exit_status: 1, timed_out: false, stopped: false,
+      silent_timed_out: false, operator_killed: false,
+      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+    )))
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_return(
+      [ { "suite_name" => "spec/models/widget_spec.rb", "name" => "Widget fails" } ]
+    )
+    huge = ("passing line\n" * 40_000) + "[brr] output not parseable\n"
+    allow(BaseRevisionRetry).to receive(:call).and_return(BaseRevisionRetry::Result.new(
+      ran: false, inherited: false, reason: "base_retry_output_not_parseable",
+      command: "bin/rspec-worker spec/models/widget_spec.rb",
+      base_failed_identities: [], introduced_failed_identities: [],
+      output: huge, method: nil
+    ))
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader rspec failed/)
+
+    output = step.reload.details.dig("base_retry_result", "output")
+    expect(huge.bytesize).to be > 400_000
+    expect(output.bytesize).to be <= 64 * 1024
+    expect(output).to include("[brr] output not parseable")
+  end
+
   it "still fails when base-revision retry finds candidate-introduced JUnit failures" do
     workflow.update!(trigger_kind: "auto_merge")
     job.update!(mergeability_base_sha: "base123")

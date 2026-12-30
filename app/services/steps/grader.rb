@@ -538,7 +538,11 @@ module Steps
           "base_sha" => base_sha,
           "base_failed_identities" => result.base_failed_identities,
           "introduced_failed_identities" => result.introduced_failed_identities,
-          "output" => (result.output unless result.ran),
+          # Excerpted like every other stored grader output: a full log here
+          # once made one Step row larger than MySQL's sort buffer, so every
+          # ordered read of its Workflow's Steps failed and the merge train's
+          # collector never started.
+          "output" => (grader_output_excerpt(result.output.to_s) unless result.ran || result.output.nil?),
           "recorded_at" => Time.current.iso8601
         }.compact
       ))

@@ -50,7 +50,10 @@ class Step < ApplicationRecord
   def depends_on_steps
     return [] if depends_on_step_ids.empty?
 
-    workflow.steps.where(id: depends_on_step_ids).to_a
+    # Sorted in Ruby: MySQL cannot filesort a row larger than its sort
+    # buffer, and one oversized Step made every collector readiness check
+    # on its Workflow raise, so the collector was never started.
+    workflow.steps.unscope(:order).where(id: depends_on_step_ids).to_a.sort_by { |step| [ step.position.to_i, step.id ] }
   end
 
   # A Step is ready when everything it waits for has finished, whatever the
