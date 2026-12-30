@@ -293,14 +293,13 @@ describe("dashboard DataTable migrations", () => {
       expect(meter.closest(".dashboard-latest")?.querySelector("[data-running-spinner]")).toBeInTheDocument()
     } else {
       const row = screen.getByRole("article")
-      expect(row).toHaveClass("grid-cols-[16px_minmax(0,1fr)]", "p-[14px]", "gap-x-[10px]")
-      expect(row.lastElementChild).toBe(meter)
-      expect(meter).toHaveClass("col-span-full", "mt-[13px]")
+      expect(within(row).getByRole("progressbar", { name: "Grade loop" })).toBeVisible()
       expect(row).not.toHaveTextContent(/Grade loop|11\/20|grader steps done/)
       expect(row.querySelector("[data-running-spinner]")).toBeInTheDocument()
       const checkbox = within(row).getByRole("checkbox")
       fireEvent.click(checkbox)
       expect(checkbox).toBeChecked()
+      fireEvent.click(within(row).getByRole("button", { name: "Details for JOB-1" }))
     }
     expect(meter.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "55%" })
     expect(screen.getByText(/^approved$/i)).toBeInTheDocument()
@@ -320,7 +319,12 @@ describe("dashboard DataTable migrations", () => {
     const next = screen.getByRole("progressbar", { name: "Summarize" })
     expect(next).toHaveAttribute("aria-valuenow", "12")
     if (desktop) expect(next).toHaveTextContent("12/20 done")
-    else expect(screen.getByRole("article")).not.toHaveTextContent(/Summarize|12\/20/)
+    else {
+      const row = screen.getByRole("article")
+      expect(row).not.toHaveTextContent(/Summarize|12\/20/)
+      expect(within(row).getByRole("button", { name: "Details for JOB-1" })).toHaveAttribute("aria-expanded", "true")
+      expect(within(row).getByRole("checkbox")).toBeChecked()
+    }
     expect(screen.queryByText(/Fixing failures/)).toBeNull()
 
     rerender(table({ latest_workflow_id: 5, latest_workflow_progress: null }))
@@ -334,7 +338,7 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("progressbar")).toBeNull()
     if (!desktop) {
       const row = screen.getByRole("article")
-      expect(row.children).toHaveLength(2)
+      expect(within(row).getByRole("link", { name: "Fix widgets" })).toBeVisible()
       expect(row.querySelector(".dashboard-progress-track")).toBeNull()
     }
   })
