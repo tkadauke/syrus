@@ -5,58 +5,69 @@ import { MemoryRouter } from "react-router-dom"
 import { stubVirtualizerMeasurements } from "../../test/virtualizerMeasurements"
 import { flushPerformanceMarkerQueue, resetPerformanceMarkersForTest } from "../../lib/performanceMarkers"
 import { resetBrowserPerformanceObserversForTest, type BrowserTracePayload } from "../../lib/performanceTrace"
-import { ApiError } from "../../api/client"
 import { jsonResponse } from "../../testSupport"
-import { DEFAULT_REVIEW_DIFF_SETTINGS, fetchReviewDiffSettings } from "../../api/reviewDiffSettings"
+import { DEFAULT_REVIEW_DIFF_SETTINGS, type ReviewDiffSettingsPayload } from "../../api/reviewDiffSettings"
 import { ShortcutsHelpModal } from "../../components/ShortcutsHelpModal"
 import { ShortcutsProvider } from "../../contexts/ShortcutsContext"
 import type { DiffLineMetricProvider } from "../../components/diff/ReviewableDiff"
 import { ReviewWorkspace, fetchProfiledSourceDiff } from "./ReviewWorkspace"
-
-stubVirtualizerMeasurements()
-import {
-  fetchDiffReviewVersion,
-  fetchDiffReviewVersions,
-  fetchDiffReviewComments,
-  fetchJobSourceFileContent,
-  fetchJobSourceDiff,
-  type DiffReviewComment,
-  type DiffReviewCommentsPayload,
-  type JobDetailPayload,
-  type JobSourceDiffPayload
+import type {
+  DiffReviewComment,
+  DiffReviewCommentsPayload,
+  DiffReviewVersionPayload,
+  DiffReviewVersionsPayload,
+  JobDetailPayload,
+  JobSourceDiffPayload
 } from "../../api/jobs"
 
-vi.mock("../../api/jobs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/jobs")>()
-  return {
-    ...actual,
-    fetchDiffReviewComments: vi.fn(),
-    fetchDiffReviewVersion: vi.fn(),
-    fetchDiffReviewVersions: vi.fn(),
-    fetchJobSourceFileContent: vi.fn(),
-    fetchJobSourceDiff: vi.fn()
-  }
-})
+stubVirtualizerMeasurements()
 
-vi.mock("../../api/reviewDiffSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/reviewDiffSettings")>()
-  return {
-    ...actual,
-    fetchReviewDiffSettings: vi.fn()
-  }
-})
+const reads = new Map<string, (url: URL) => Response | Promise<Response>>()
+const requested: URL[] = []
+const writeRequest = vi.fn<typeof window.fetch>()
+
+function serveDiff(diff: JobSourceDiffPayload) {
+  reads.set(`/api/v1/app/jobs/${diff.job_id}/source_diff`, () => jsonResponse(diff))
+}
+
+function serveVersions(payload: DiffReviewVersionsPayload) {
+  reads.set(`/api/v1/app/jobs/${payload.job_id}/diff_review_versions`, () => jsonResponse(payload))
+}
+
+function serveVersion(snapshot: DiffReviewVersionPayload) {
+  reads.set(`/api/v1/app/jobs/${snapshot.job_id}/diff_review_versions/${snapshot.id}`, () => jsonResponse(snapshot))
+}
+
+function serveComments(payload: DiffReviewCommentsPayload | Promise<DiffReviewCommentsPayload>) {
+  reads.set(commentsPath, async () => jsonResponse(await payload))
+}
+
+function serveSettings(payload: ReviewDiffSettingsPayload) {
+  reads.set("/api/v1/app/review_diff_settings", () => jsonResponse(payload))
+}
+
+function requestedSnapshots() {
+  return requested.map((url) => url.pathname).filter((path) => path.includes("/diff_review_versions/"))
+}
 
 beforeEach(() => {
   window.localStorage.clear()
   vi.useRealTimers()
-  vi.mocked(fetchDiffReviewComments).mockReset()
-  vi.mocked(fetchDiffReviewVersion).mockReset()
-  // Use the versions embedded in each diff unless the test supplies a separate version list.
-  vi.mocked(fetchDiffReviewVersions).mockReset().mockRejectedValue(new TypeError("Version list unavailable"))
-  vi.mocked(fetchJobSourceFileContent).mockReset()
-  vi.mocked(fetchJobSourceDiff).mockReset()
-  vi.mocked(fetchReviewDiffSettings).mockReset()
-  vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: DEFAULT_REVIEW_DIFF_SETTINGS })
+  requested.length = 0
+  reads.clear()
+  writeRequest.mockReset().mockImplementation(async () => jsonResponse({}))
+  serveSettings({ review_diff_settings: DEFAULT_REVIEW_DIFF_SETTINGS })
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    if (init?.method && init.method !== "GET") return writeRequest(input, init)
+    const url = new URL(String(input), window.location.origin)
+    requested.push(url)
+    const handler = reads.get(url.pathname)
+    if (handler) return handler(url)
+    // Fall back to versions embedded in the diff when no separate list is available.
+    if (url.pathname.endsWith("/diff_review_versions")) return jsonResponse({}, 404)
+    if (url.pathname.endsWith("/diff_review_comments")) return jsonResponse({ comments: [] })
+    return jsonResponse({})
+  })
   const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView")
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, writable: true, value: vi.fn() })
   return () => {
@@ -121,10 +132,9 @@ function feedbackSubmission(ids: number[]) {
 
 function captureReviewWrites(response: unknown = {}, submitResponse?: unknown) {
   const requests: { path: string; method: string; body: unknown }[] = []
-  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+  writeRequest.mockImplementation(async (input, init) => {
     const path = String(input)
     const method = init?.method ?? "GET"
-    if (method === "GET") return jsonResponse({})
     requests.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     return jsonResponse(path === `${commentsPath}/submit` ? (submitResponse ?? response) : response)
   })
@@ -132,12 +142,8 @@ function captureReviewWrites(response: unknown = {}, submitResponse?: unknown) {
 }
 
 // Serve ranges by their endpoints so a repeated read cannot consume the next selection.
-async function stubSourceRanges(initial: JobSourceDiffPayload, ranges: Record<string, JobSourceDiffPayload | Promise<JobSourceDiffPayload> | Response>) {
-  const jobs = await vi.importActual<typeof import("../../api/jobs")>("../../api/jobs")
-  vi.mocked(fetchJobSourceDiff).mockImplementation(jobs.fetchJobSourceDiff)
-  vi.spyOn(window, "fetch").mockImplementation(async (input) => {
-    const url = new URL(String(input), window.location.origin)
-    if (url.pathname !== `/api/v1/app/jobs/${initial.job_id}/source_diff`) return jsonResponse({})
+function stubSourceRanges(initial: JobSourceDiffPayload, ranges: Record<string, JobSourceDiffPayload | Promise<JobSourceDiffPayload> | Response>) {
+  reads.set(`/api/v1/app/jobs/${initial.job_id}/source_diff`, async (url) => {
     const base = url.searchParams.get("base")
     const head = url.searchParams.get("head")
     if (!base && !head) return jsonResponse(initial)
@@ -149,8 +155,8 @@ async function stubSourceRanges(initial: JobSourceDiffPayload, ranges: Record<st
 
 describe("ReviewWorkspace", () => {
   it("can preserve canonical evidence without rendering its conversation sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace(jobPayload(), { showConversation: false })
 
@@ -161,7 +167,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("can place the canonical review conversation in an external decision panel", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           actions: [],
@@ -172,7 +178,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
     const target = document.createElement("div")
     document.body.append(target)
 
@@ -185,8 +191,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates anchored comments from continuous diff lines, composed inline in the diff rather than the sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const writes = captureReviewWrites(commentsPayload([comment()]))
 
     renderWorkspace()
@@ -218,8 +224,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates an anchored comment with Cmd+Enter while plain Enter remains multiline", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const writes = captureReviewWrites(commentsPayload([comment()]))
 
     renderWorkspace()
@@ -256,8 +262,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Ship it after this note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const writes = captureReviewWrites(commentsPayload([globalComment]), {
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
@@ -287,7 +293,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("clears an unsaved line-comment draft when the displayed diff version changes", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
         versions: [
@@ -296,8 +302,8 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveComments(commentsPayload([]))
+    serveVersion({
       ...version({
         id: 200,
         version_index: 2,
@@ -331,22 +337,18 @@ describe("ReviewWorkspace", () => {
       version({ id: 200, job_id: 42, label: "Historical Job 42", version_index: 2, run_id: 22 })
     ]
     const secondVersion = version({ id: 300, job_id: 43, label: "Current Job 43", version_index: 1 })
-    vi.mocked(fetchJobSourceDiff).mockImplementation(async (jobId) =>
-      jobId === "42"
-        ? sourceDiffPayload({ job_id: 42, version: firstVersions[0], versions: firstVersions })
-        : sourceDiffPayload({ job_id: 43, version: secondVersion, versions: [secondVersion] })
-    )
-    vi.mocked(fetchDiffReviewVersions).mockImplementation(async (jobId) =>
-      Number(jobId) === 42 ? { job_id: 42, versions: firstVersions, latest_version_id: 200 } : { job_id: 43, versions: [secondVersion], latest_version_id: 300 }
-    )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(sourceDiffPayload({ job_id: 42, version: firstVersions[0], versions: firstVersions }))
+    serveDiff(sourceDiffPayload({ job_id: 43, version: secondVersion, versions: [secondVersion] }))
+    serveVersions({ job_id: 42, versions: firstVersions, latest_version_id: 200 })
+    serveVersions({ job_id: 43, versions: [secondVersion], latest_version_id: 300 })
+    serveVersion({
       ...firstVersions[1],
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     const firstPayload = jobPayload()
     const secondPayload = { ...jobPayload(), job: { ...jobPayload().job, id: 43 } }
@@ -354,41 +356,41 @@ describe("ReviewWorkspace", () => {
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v2 RUN-22" }))
-    await waitFor(() => expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200))
-    vi.mocked(fetchDiffReviewVersion).mockClear()
+    await waitFor(() => expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200"))
+    requested.length = 0
 
     rerenderWorkspace(secondPayload)
 
     await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Current Job 43"))
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("falls back to the current canonical version when a selected historical version is missing", async () => {
     const currentVersion = version({ id: 100, label: "Current version", version_index: 1 })
     const missingVersion = version({ id: 200, label: "Missing version", version_index: 2, run_id: 22 })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload({ version: currentVersion, versions: [currentVersion, missingVersion] }))
-    vi.mocked(fetchDiffReviewVersions).mockResolvedValue({
+    serveDiff(sourceDiffPayload({ version: currentVersion, versions: [currentVersion, missingVersion] }))
+    serveVersions({
       job_id: 42,
       versions: [currentVersion, missingVersion],
       latest_version_id: 200
     })
-    const missing = new ApiError("Missing historical snapshot", { status: 404, code: "not_found" })
-    vi.mocked(fetchDiffReviewVersion).mockRejectedValue(missing)
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const missing = { message: "Missing historical snapshot", code: "not_found" }
+    reads.set("/api/v1/app/jobs/42/diff_review_versions/200", () => jsonResponse({ error: missing }, 404))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
     fireEvent.click(await screen.findByLabelText("Version"))
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v2 RUN-22" }))
 
-    await waitFor(() => expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200))
+    await waitFor(() => expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200"))
     await waitFor(() => expect(screen.getByLabelText("Version")).toHaveTextContent("Current version"))
     expect(screen.queryByText(missing.message)).not.toBeInTheDocument()
   })
 
   it("does not render plugin review-note chrome when no annotations exist", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -398,7 +400,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders plugin review-note counts, cards, actions, and line markers", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {
@@ -413,7 +415,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -428,7 +430,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders review note cards through the plugin extension point, highlights ranges from the sidebar, and acknowledges notes", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -438,7 +440,7 @@ describe("ReviewWorkspace", () => {
         notes: [{ id: 7, state: "acknowledged", discussion_entries: [] }]
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -517,7 +519,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -581,7 +583,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(rangeButton)
     await waitFor(() => expect(scroll.mock.contexts.some((target) => target instanceof HTMLElement && target.contains(highlightedRow))).toBe(true))
 
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes({ state: "acknowledged" }))
+    serveDiff(sourceDiffPayloadWithReviewNotes({ state: "acknowledged" }))
 
     fireEvent.click(within(sidebar).getByRole("button", { name: "Acknowledge" }))
 
@@ -593,7 +595,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates a normal diff review comment with Review Note provenance from a note feedback reply", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () =>
@@ -611,7 +613,7 @@ describe("ReviewWorkspace", () => {
           })
         ])
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -648,7 +650,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -694,9 +696,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens a prompt dialog for first review-note discussion and does not post until submitted", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayloadWithReviewNotes())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -726,9 +728,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("does not start review-note discussion when the prompt dialog is cancelled", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockResolvedValue(jsonResponse({}))
+    serveDiff(sourceDiffPayloadWithReviewNotes())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -745,8 +747,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("hides acknowledge while first review-note discussion is pending and keeps the typed prompt on error", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    const fetchSpy = writeRequest
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -863,7 +865,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -898,9 +900,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("reopens an already-discussed review note without prompting for another message", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithReviewNotes({ state: "discussed" }))
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayloadWithReviewNotes({ state: "discussed" }))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -916,8 +918,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders every changed file's diff without an internal max-height and navigates via the changed-files popup", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -940,15 +942,15 @@ describe("ReviewWorkspace", () => {
   })
 
   it("applies global review diff settings in the main review workspace", async () => {
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({
+    serveSettings({
       review_diff_settings: {
         ...DEFAULT_REVIEW_DIFF_SETTINGS,
         desktop_view: "split",
         file_list: false
       }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -958,8 +960,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens review settings from the main review workspace", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -978,8 +980,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("does not show the metric gutter selector when no metric candidates exist", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -991,8 +993,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows the metric gutter selector in review settings when review metrics are available", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCognitiveReviewRisk())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayloadWithCognitiveReviewRisk())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1008,7 +1010,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows PR coverage in the metric gutter selector when coverage annotations are available", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1018,9 +1020,9 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "off" } })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCoverageAnnotations())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveSettings({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "off" } })
+    serveDiff(sourceDiffPayloadWithCoverageAnnotations())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1048,7 +1050,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("hides the metric gutter when disabled from the selector", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1058,8 +1060,8 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCognitiveReviewRisk())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayloadWithCognitiveReviewRisk())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1080,7 +1082,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("toggles the selected metric gutter with a keyboard shortcut and lists it in help", async () => {
-    vi.spyOn(window, "fetch").mockImplementation(async (_url, init) => {
+    writeRequest.mockImplementation(async (_url, init) => {
       const parsed = JSON.parse(String((init as RequestInit).body))
       return {
         ok: true,
@@ -1093,9 +1095,9 @@ describe("ReviewWorkspace", () => {
         })
       } as Response
     })
-    vi.mocked(fetchReviewDiffSettings).mockResolvedValue({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "coverage.pr" } })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayloadWithCoverageAnnotations())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveSettings({ review_diff_settings: { ...DEFAULT_REVIEW_DIFF_SETTINGS, metric_gutter: "coverage.pr" } })
+    serveDiff(sourceDiffPayloadWithCoverageAnnotations())
+    serveComments(commentsPayload([]))
 
     function Harness({ helpOpen }: { helpOpen: boolean }) {
       return (
@@ -1130,7 +1132,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("persists review diff shortcut changes and applies them to the visible diff immediately", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue({
+    const fetchSpy = writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1140,8 +1142,8 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     const { client } = renderWorkspace()
 
@@ -1168,7 +1170,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("cycles split/unified view and exposes review shortcuts in the help modal", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue({
+    writeRequest.mockResolvedValue({
       ok: true,
       headers: new Headers({ "content-type": "application/json" }),
       json: async () => ({
@@ -1178,8 +1180,8 @@ describe("ReviewWorkspace", () => {
         }
       })
     } as Response)
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     function Harness({ helpOpen }: { helpOpen: boolean }) {
       return (
@@ -1212,8 +1214,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("does not render a pending-feedback pill in the summary header", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1223,8 +1225,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("never wraps the diff viewer in an ancestor whose overflow captures vertical stickiness", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1239,11 +1241,11 @@ describe("ReviewWorkspace", () => {
 
   it("renders before/after image thumbnails for a patch-less image file instead of the generic placeholder", async () => {
     const payload = sourceDiffPayload()
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue({
+    serveDiff({
       ...payload,
       files: [...payload.files, { additions: 0, deletions: 0, is_image: true, patch: null, path: "app/assets/images/logo.png", status: "modified" }]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1259,8 +1261,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("starts review artifacts collapsed and expands them on demand", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -1275,8 +1277,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("includes skipped security review findings in review artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1289,8 +1291,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders typed artifacts inline instead of a bare renderer_type label", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1316,8 +1318,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps submitted visual-review screenshots out of Review artifacts without hiding unrelated image artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1386,8 +1388,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("omits Visual evidence entirely when there are no captures or visual artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1403,8 +1405,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders an explicit empty visual-evidence state for a focused workspace", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace(
       { ...jobPayload(), typed_artifacts: [], visual_evidence: { captured_count: 0, submitted_count: 0, screenshots: [] } },
@@ -1415,8 +1417,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders ordinary image_diff artifacts in Visual evidence and leaves Review artifacts without visual renderers", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1444,8 +1446,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps curated and retained gallery captures behind the toggle", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const shot = (id: string, status: "draft" | "submitted", title: string) => ({
       id,
       workflow_id: 9,
@@ -1474,8 +1476,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("opens canonical visual evidence in response to external navigation", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const screenshot = (id: string, title: string) => ({
       id,
       workflow_id: 9,
@@ -1511,8 +1513,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows before/after comparisons in Visual evidence instead of Review artifacts", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1546,8 +1548,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("defaults multiple matching review artifacts to the latest artifact instead of expanding every body", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1589,8 +1591,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("lets reviewers choose an older artifact for the current diff selection", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1635,8 +1637,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("labels a version-matched review artifact with version, workflow/run, trigger kind, iteration, and sha range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1673,8 +1675,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows a provenance-less artifact as unversioned instead of hiding it", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1697,13 +1699,13 @@ describe("ReviewWorkspace", () => {
   })
 
   it("filters out artifacts tied to a different diff review version while keeping unversioned ones selectable", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100 }),
         versions: [version({ id: 100 }), version({ id: 200, version_index: 2, label: "Chat feedback #1" })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1770,14 +1772,14 @@ describe("ReviewWorkspace", () => {
       reason: "source_diff",
       metadata: { range_kind: "all_changes" }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         head_sha: "all-changes-head",
         version: allChangesVersion,
         versions: [initialVersion, repairVersion, allChangesVersion]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1842,7 +1844,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("resets artifact selection to the latest artifact when the diff version changes", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
         versions: [
@@ -1851,14 +1853,14 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 200, version_index: 2, label: "Repair", run_id: 22, head_sha: "repair-head-sha" }),
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace({
       ...jobPayload(),
@@ -1925,8 +1927,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates a whole-review comment from the permanent comment form", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
     const writes = captureReviewWrites(
       commentsPayload([comment({ anchor_kind: "review", path: null, side: null, new_line: null, anchor_key: "review", body: "Looks great overall." })])
     )
@@ -1957,8 +1959,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("creates a comment from non-empty text then submits the whole review when Submit Feedback is clicked", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ id: 1 })]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ id: 1 })]))
     const writes = captureReviewWrites(
       commentsPayload([comment({ id: 2, anchor_kind: "review", path: null, side: null, new_line: null, anchor_key: "review", body: "One more thing." })]),
       {
@@ -1990,8 +1992,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("makes the comments sidebar a sticky, viewport-height column", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2000,8 +2002,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps the natural-scroll diff in page flow without an internal vertical overflow wrapper", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2013,8 +2015,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders the comments splitter expanded at the previous default width", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2027,8 +2029,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("collapses and reopens the comments panel with a splitter click and remembers the preference", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2050,8 +2052,8 @@ describe("ReviewWorkspace", () => {
 
   it("restores a persisted custom comments width", async () => {
     window.localStorage.setItem("syrus.review.comments.width", "512")
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2061,8 +2063,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("resizes from the splitter and snaps the comments panel collapsed below the threshold", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2086,7 +2088,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows collapsed rail badges only for versions with comments and peeks the panel on hover", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 300, version_index: 3, label: "Preview fixture without comments" }),
         versions: [
@@ -2096,7 +2098,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(
+    serveComments(
       commentsPayload(
         [
           comment({ id: 1, diff_review_version_id: 100, diff_review_version: version({ id: 100, version_index: 1, label: "Preview fixture" }) }),
@@ -2139,14 +2141,14 @@ describe("ReviewWorkspace", () => {
     act(() => vi.advanceTimersByTime(hoverDelayMs - 1))
     expect(screen.queryByTestId("review-comments-peek")).not.toBeInTheDocument()
 
-    act(() => vi.advanceTimersToNextTimer())
+    act(() => vi.advanceTimersByTime(1))
     expect(screen.getByTestId("review-comments-peek")).toBeInTheDocument()
     expect(within(screen.getByTestId("review-comments-peek")).getByText("Comment on v2.")).toBeInTheDocument()
   })
 
   it("keeps the sidebar column from stretching the mobile grid track past the viewport", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2155,8 +2157,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("wraps long review artifact and test plan text instead of letting it overflow", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2167,8 +2169,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("falls back to horizontal scroll within each review artifact tile when wrapping isn't enough", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2182,8 +2184,8 @@ describe("ReviewWorkspace", () => {
       body: "A very long comment body with no natural wrap points: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       path: "app/services/some/deeply/nested/module/with/a/very/long/unbroken/file_name_that_could_overflow_a_narrow_sidebar.rb"
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([longPathComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([longPathComment]))
 
     renderWorkspace()
 
@@ -2204,8 +2206,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([lineComment, globalComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([lineComment, globalComment]))
 
     renderWorkspace()
 
@@ -2219,7 +2221,7 @@ describe("ReviewWorkspace", () => {
 
   it("mixes review notes and comments in one version group ordered by diff position", async () => {
     const lineComment = comment({ id: 1, new_line: 2, anchor_key: "right::2", body: "Human comment after the first note." })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         review_annotations: {
           annotations: {},
@@ -2275,7 +2277,7 @@ describe("ReviewWorkspace", () => {
     const pendingComments = new Promise<DiffReviewCommentsPayload>((resolve) => {
       releaseComments = resolve
     })
-    vi.mocked(fetchDiffReviewComments).mockReturnValue(pendingComments)
+    serveComments(pendingComments)
 
     renderWorkspace()
 
@@ -2295,8 +2297,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows code-anchored comments in the sidebar without a sidebar edit affordance, and edits them inline in the diff", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
     const writes = captureReviewWrites(commentsPayload([comment({ body: "Updated body." })]))
 
     renderWorkspace()
@@ -2320,8 +2322,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows a little surrounding diff context above and below a code-anchored comment in the sidebar", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(
+    serveDiff(sourceDiffPayload())
+    serveComments(
       commentsPayload([
         comment({
           new_line: 1,
@@ -2352,8 +2354,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([globalComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([globalComment]))
     const writes = captureReviewWrites({ job_id: 42, deleted_id: 2 })
 
     renderWorkspace()
@@ -2379,8 +2381,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "review",
       body: "Looks great overall."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([globalComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([globalComment]))
 
     const writes = captureReviewWrites()
     renderWorkspace()
@@ -2396,8 +2398,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("deletes a draft code-anchored comment from the review conversation after confirming", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment({ new_line: 1, anchor_key: "right::1" })]))
     const writes = captureReviewWrites({ job_id: 42, deleted_id: 1 })
 
     renderWorkspace()
@@ -2415,8 +2417,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("submits actionable comments as chat feedback", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment()]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment()]))
     const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
@@ -2446,8 +2448,8 @@ describe("ReviewWorkspace", () => {
       workflow_id: 9,
       workflow: { id: 9, trigger_kind: "chat_feedback", state: "failed" }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([handled, retryable]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([handled, retryable]))
     const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 10, trigger_kind: "chat_feedback", state: "queued" },
@@ -2465,8 +2467,8 @@ describe("ReviewWorkspace", () => {
   })
 
   it("lets any eligible user reply to an existing comment", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([comment()]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([comment()]))
     const writes = captureReviewWrites(commentsPayload([comment({ id: 2, parent_id: 1, body: "Fixed in the follow-up commit." })]))
 
     renderWorkspace()
@@ -2501,10 +2503,9 @@ describe("ReviewWorkspace", () => {
       resetPerformanceMarkersForTest()
     })
 
-    function captureEvents(sourceResponse = () => jsonResponse(sourceDiffPayload())) {
+    function captureEvents() {
       const events: BrowserTracePayload[] = []
-      vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
-        if (String(url).startsWith("/api/v1/app/jobs/42/source_diff")) return sourceResponse()
+      writeRequest.mockImplementation(async (url, init) => {
         if (url === "/api/v1/app/performance_events") events.push(...JSON.parse(String(init?.body)).performance_events)
         return jsonResponse({})
       })
@@ -2517,8 +2518,8 @@ describe("ReviewWorkspace", () => {
     it("marks the source diff fetch as a diff_review.fetch_source_diff span", async () => {
       const event = captureEvents()
       const diff = sourceDiffPayload()
-      vi.mocked(fetchJobSourceDiff).mockResolvedValue(diff)
-      vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+      serveDiff(diff)
+      serveComments(commentsPayload([]))
 
       renderWorkspace()
 
@@ -2531,11 +2532,10 @@ describe("ReviewWorkspace", () => {
     })
 
     it("attributes a range fetch using the API client's scrubbed request path", async () => {
-      const jobs = await vi.importActual<typeof import("../../api/jobs")>("../../api/jobs")
-      vi.mocked(fetchJobSourceDiff).mockImplementation(jobs.fetchJobSourceDiff)
       let clock = 100
       vi.spyOn(performance, "now").mockImplementation(() => clock)
-      const event = captureEvents(() => {
+      const event = captureEvents()
+      reads.set("/api/v1/app/jobs/42/source_diff", () => {
         clock += 18
         const response = jsonResponse(sourceDiffPayload())
         response.headers.set("X-Request-Id", "range-request")
@@ -2556,8 +2556,8 @@ describe("ReviewWorkspace", () => {
     it("marks the initial diff render once the source diff has loaded", async () => {
       const event = captureEvents()
       const diff = sourceDiffPayload()
-      vi.mocked(fetchJobSourceDiff).mockResolvedValue(diff)
-      vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+      serveDiff(diff)
+      serveComments(commentsPayload([]))
 
       // Hold browser paint until after React has committed the loaded diff.
       const frames: FrameRequestCallback[] = []
@@ -2572,7 +2572,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("renders a structured version range picker with aligned endpoint buttons and compact row metadata", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         versions: [
           version({ id: 100, version_index: 1, label: "Initial implementation", comments_count: 1, created_at: "2026-05-01T12:00:00Z" }),
@@ -2609,7 +2609,7 @@ describe("ReviewWorkspace", () => {
         })
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2687,8 +2687,8 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "latest-count", label: "Latest", value: 1 }]
       }
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(latest)
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(latest)
+    serveVersion({
       ...version({ id: 100, version_index: 1, base_sha: "initial-head", head_sha: "branch-head", label: "Initial implementation", run_id: 34, files_count: 1 }),
       job_id: 42,
       default_ref: "main",
@@ -2712,7 +2712,7 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "historical-count", label: "Historical", value: 1 }]
       }
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     renderWorkspace()
 
@@ -2733,7 +2733,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(initialRange).getByRole("button", { name: "v1 RUN-34" }))
 
     expect(await screen.findByTitle("db/migrate/repair.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 100)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/100")
     expect(screen.queryByText("all-changes")).not.toBeInTheDocument()
     expect(screen.queryByText("Latest review note")).not.toBeInTheDocument()
     expect(screen.getAllByText("Historical review note").length).toBeGreaterThan(0)
@@ -2761,7 +2761,7 @@ describe("ReviewWorkspace", () => {
       metadata: {},
       files_count: 26
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         base_sha: "current-base",
         head_sha: "current-head",
@@ -2778,7 +2778,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...staleAllChanges,
       job_id: 42,
       default_ref: "main",
@@ -2794,28 +2794,28 @@ describe("ReviewWorkspace", () => {
       ],
       review_annotations: { annotations: {}, ranges: {}, panels: [], actions: [], counts: [] }
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 3795))
+    serveComments(commentsPayload([], 3795))
 
     renderWorkspace()
 
     const selector = await screen.findByLabelText("Version")
     expect(selector).toHaveTextContent("All changes")
     expect(await screen.findByTitle("app/models/stored_all_changes.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 3750)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/3750")
 
     fireEvent.click(selector)
     expect(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v11 Rebase" })).toBeInTheDocument()
   })
 
   it("warns when the review must fall back to a step diff", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         step_diff_fallback: true,
         version: version({ id: 44, reason: "initial", label: "Initial implementation" }),
         versions: [version({ id: 44, reason: "initial", label: "Initial implementation" })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 44))
+    serveComments(commentsPayload([], 44))
 
     renderWorkspace()
 
@@ -2847,8 +2847,8 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(latest)
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveDiff(latest)
+    serveVersion({
       ...version({
         id: 100,
         version_index: 1,
@@ -2910,8 +2910,10 @@ describe("ReviewWorkspace", () => {
         counts: [{ id: "cognitive_review.open", label: "Open notes", value: 1, tone: "warning" }]
       }
     })
-    vi.mocked(fetchJobSourceFileContent).mockResolvedValue(Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n"))
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    const fileEndpoint = "/api/v1/app/jobs/42/source_file"
+    const content = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n")
+    reads.set(fileEndpoint, () => jsonResponse({ file: { content } }))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
@@ -2919,13 +2921,15 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "v1 RUN-34" }))
 
     await screen.findByText("Historical review note")
-    await waitFor(() => {
-      expect(fetchJobSourceFileContent).toHaveBeenCalledWith(42, "historical-head", "app/services/example.rb")
-    })
-    expect(fetchJobSourceFileContent).not.toHaveBeenCalledWith(42, "syrus/stale-branch", "app/services/example.rb")
+    const fileRefs = () =>
+      requested
+        .filter((url) => url.pathname === fileEndpoint && url.searchParams.get("path") === "app/services/example.rb")
+        .map((url) => url.searchParams.get("ref"))
+    await waitFor(() => expect(fileRefs()).toContain("historical-head"))
     await waitFor(() => {
       expect(document.querySelector('[data-diff-anchor="right:40:40"]')).toBeInTheDocument()
     })
+    expect(fileRefs()).not.toContain("syrus/stale-branch")
   })
 
   it("does not default to an empty legacy All changes version when real versions exist", async () => {
@@ -2949,14 +2953,14 @@ describe("ReviewWorkspace", () => {
       run_id: 34,
       files_count: 43
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: null,
         versions: [emptyAllChanges, implementationVersion],
         files: []
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...implementationVersion,
       job_id: 42,
       default_ref: "main",
@@ -2971,12 +2975,12 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
     expect(await screen.findByTitle("CLAUDE.md")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200")
     expect(screen.queryByText("No changed files found.")).not.toBeInTheDocument()
   })
 
@@ -3035,8 +3039,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    await stubSourceRanges(initial, { "first-head..third-head": explicit })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
+    stubSourceRanges(initial, { "first-head..third-head": explicit })
+    serveComments(commentsPayload([], 300))
 
     renderWorkspace()
 
@@ -3074,10 +3078,10 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    await stubSourceRanges(initial, {
+    stubSourceRanges(initial, {
       "first-head..third-head": jsonResponse({ error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } }, 404)
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
+    serveComments(commentsPayload([], 300))
 
     renderWorkspace()
 
@@ -3137,8 +3141,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    await stubSourceRanges(initial, { "branch-base..fourth-head": explicitRange })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "branch-base..fourth-head": explicitRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3147,11 +3151,11 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(within(screen.getByRole("listbox", { name: "Version" })).getByRole("button", { name: "From v1 RUN-11" }))
 
     expect(await screen.findByTitle("app/models/from_click_range.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("shows one canonical row when persisted versions duplicate the same run range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({
           id: 700,
@@ -3177,7 +3181,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 700))
+    serveComments(commentsPayload([], 700))
 
     renderWorkspace()
 
@@ -3245,8 +3249,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    await stubSourceRanges(initial, { "branch-base..second-head": firstRange, "third-head..second-head": crossedRange })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "branch-base..second-head": firstRange, "third-head..second-head": crossedRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3262,7 +3266,7 @@ describe("ReviewWorkspace", () => {
     // Selecting FROM must retain the operator's existing TO even when the
     // version indices appear inverted.
     expect(await screen.findByTitle("app/models/fourth_range.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("submits an older To with the independently selected newer From", async () => {
@@ -3322,8 +3326,8 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    await stubSourceRanges(initial, { "second-head..fourth-head": firstRange, "second-head..second-head": crossedRange })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "second-head..fourth-head": firstRange, "second-head..second-head": crossedRange })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3337,7 +3341,7 @@ describe("ReviewWorkspace", () => {
 
     // Selecting TO likewise preserves FROM and submits the exact pair.
     expect(await screen.findByTitle("app/models/second_range.rb")).toBeInTheDocument()
-    expect(fetchDiffReviewVersion).not.toHaveBeenCalled()
+    expect(requestedSnapshots()).toEqual([])
   })
 
   it("does not keep the previous explicit range visible while a new range loads", async () => {
@@ -3392,8 +3396,8 @@ describe("ReviewWorkspace", () => {
     const secondExplicit = new Promise<JobSourceDiffPayload>((resolve) => {
       resolveSecondExplicit = resolve
     })
-    await stubSourceRanges(initial, { "first-head..fourth-head": firstExplicit, "first-head..third-head": secondExplicit })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 500))
+    stubSourceRanges(initial, { "first-head..fourth-head": firstExplicit, "first-head..third-head": secondExplicit })
+    serveComments(commentsPayload([], 500))
 
     renderWorkspace()
 
@@ -3434,7 +3438,7 @@ describe("ReviewWorkspace", () => {
   })
 
   it("prefers the All changes full range even when the embedded payload version is a narrower range", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, version_index: 1, label: "Preview fixture", base_sha: "preview-base", head_sha: "preview-head" }),
         versions: [
@@ -3461,7 +3465,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({
         id: 200,
         version_index: 2,
@@ -3485,13 +3489,13 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     renderWorkspace()
 
     const selector = await screen.findByLabelText("Version")
     expect(selector).toHaveTextContent("All changes")
-    expect(fetchDiffReviewVersion).toHaveBeenCalledWith(42, 200)
+    expect(requestedSnapshots()).toContain("/api/v1/app/jobs/42/diff_review_versions/200")
     expect(screen.getByTitle("app/models/all_changes.rb")).toBeInTheDocument()
     expect(screen.queryByTitle("app/models/preview_fixture.rb")).not.toBeInTheDocument()
 
@@ -3514,8 +3518,8 @@ describe("ReviewWorkspace", () => {
       id: 2,
       body: "Draft review comment remains actionable."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([sourceDiffComment, draftReviewComment]))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([sourceDiffComment, draftReviewComment]))
     const writes = captureReviewWrites({
       message: "Diff comments submitted as chat feedback.",
       workflow: { id: 7, trigger_kind: "chat_feedback", state: "queued" },
@@ -3528,10 +3532,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }))
 
     await waitFor(() => {
-      const queries = vi
-        .mocked(fetchDiffReviewComments)
-        .mock.calls.filter(([jobId]) => jobId === 42)
-        .map(([, search]) => new URLSearchParams(search))
+      const queries = requested.filter((url) => url.pathname === commentsPath).map((url) => url.searchParams)
       expect(
         queries.some((query) => {
           const surfaces = query.get("surface")?.split(",")
@@ -3543,9 +3544,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("starts a discussion chat from the diff comment composer", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    const fetchSpy = vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const fetchSpy = writeRequest.mockReturnValue(new Promise(() => {}))
 
     renderWorkspace()
 
@@ -3588,9 +3589,9 @@ describe("ReviewWorkspace", () => {
   })
 
   it("keeps the draft and shows an error in the composer when starting a discussion chat fails", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(sourceDiffPayload())
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
-    const fetchSpy = vi.spyOn(window, "fetch").mockRejectedValue(new TypeError("Network unavailable"))
+    serveDiff(sourceDiffPayload())
+    serveComments(commentsPayload([]))
+    const fetchSpy = writeRequest.mockRejectedValue(new TypeError("Network unavailable"))
 
     renderWorkspace()
 
@@ -3616,7 +3617,7 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::1",
       body: "Old v1 note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Chat feedback #1" }),
         versions: [
@@ -3625,7 +3626,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 100, version_index: 1, label: "Initial implementation" }),
       job_id: 42,
       default_ref: "main",
@@ -3640,7 +3641,7 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
+    serveComments(commentsPayload([oldComment], 200))
 
     renderWorkspace()
 
@@ -3662,13 +3663,13 @@ describe("ReviewWorkspace", () => {
       workflow_id: 77,
       trigger_kind: "chat_feedback"
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: feedbackVersion,
         versions: [version({ id: 100, label: "Initial implementation" }), feedbackVersion]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 200))
+    serveComments(commentsPayload([], 200))
 
     const payload = jobPayload()
     payload.feedback_history = [
@@ -3696,13 +3697,13 @@ describe("ReviewWorkspace", () => {
   })
 
   it("shows chat feedback without a matching diff version in the currently viewed version", async () => {
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 100, label: "Initial implementation", workflow_id: 10 }),
         versions: [version({ id: 100, label: "Initial implementation", workflow_id: 10 })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([]))
+    serveComments(commentsPayload([]))
 
     const payload = jobPayload()
     payload.feedback_history = [
@@ -3733,13 +3734,13 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1 }),
       body: "Old comment needing a reply."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2 }),
         versions: [version({ id: 100, version_index: 1, comments_count: 1 }), version({ id: 200, version_index: 2 })]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
+    serveComments(commentsPayload([oldComment], 200))
     const writes = captureReviewWrites(commentsPayload([comment({ id: 13, parent_id: 12, body: "Acknowledged." })]))
 
     renderWorkspace()
@@ -3770,20 +3771,20 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1 }),
       body: "Old whole-review note."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2 }),
         versions: [version({ id: 100, version_index: 1, comments_count: 1 }), version({ id: 200, version_index: 2 })]
       })
     )
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveVersion({
       ...version({ id: 100, version_index: 1 }),
       job_id: 42,
       default_ref: "main",
       diff_error: null,
       files: sourceDiffPayload().files
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 200))
+    serveComments(commentsPayload([oldComment], 200))
 
     renderWorkspace()
 
@@ -3845,7 +3846,7 @@ describe("ReviewWorkspace", () => {
         }
       ]
     })
-    await stubSourceRanges(initial, { "first-head..third-head": range })
+    stubSourceRanges(initial, { "first-head..third-head": range })
     const oldComment = comment({
       id: 20,
       diff_review_version_id: 100,
@@ -3855,8 +3856,8 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::1",
       body: "Comment anchored to the initial implementation version."
     })
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment], 300))
-    vi.mocked(fetchDiffReviewVersion).mockResolvedValue({
+    serveComments(commentsPayload([oldComment], 300))
+    serveVersion({
       ...version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
       job_id: 42,
       default_ref: "main",
@@ -3911,7 +3912,7 @@ describe("ReviewWorkspace", () => {
       diff_review_version: version({ id: 100, version_index: 1, label: "Initial implementation", run_id: 11 }),
       body: "Comment on an earlier version."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Repair", run_id: 22 }),
         versions: [
@@ -3920,7 +3921,7 @@ describe("ReviewWorkspace", () => {
         ]
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([oldComment, currentComment], 200))
+    serveComments(commentsPayload([oldComment, currentComment], 200))
 
     renderWorkspace()
 
@@ -3948,7 +3949,7 @@ describe("ReviewWorkspace", () => {
       anchor_key: "right::2",
       body: "Current version human comment."
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValue(
+    serveDiff(
       sourceDiffPayload({
         version: version({ id: 200, version_index: 2, label: "Repair", run_id: 22 }),
         versions: [
@@ -4005,7 +4006,7 @@ describe("ReviewWorkspace", () => {
         }
       })
     )
-    vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([currentComment, oldComment], 200))
+    serveComments(commentsPayload([currentComment, oldComment], 200))
 
     renderWorkspace()
 
