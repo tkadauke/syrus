@@ -134,6 +134,53 @@ RSpec.describe "Incident timeline", type: :request do
     expect(run.job_logs.pluck(:chunk, :tool_metadata).to_json).not_to include("private")
   end
 
+  it "protects captured provider calls and ID-only results in admin previews, details and downloads" do
+    entry = publish("comment", body: "Earlier private revision")
+    edited = publish("edit", **entry, body: "Current private revision")
+    result = page.to_json
+    expect(result).to include("Earlier private revision", "Current private revision")
+
+    run = Factories.job.initial_run
+    sink, flush = Steps::Base.new(run).send(:buffered_log_sink)
+    sink.call("private preview", kind: "tool_call", tool_name: "read_incident_timeline", tool_use_id: "read")
+    sink.call("private result", kind: "tool_result", tool_result_content: result, tool_use_id: "read")
+    flush.call
+    records = [
+      { type: "assistant", message: { content: [
+        { type: "tool_use", name: "mcp__syrus-mcp-sidecar__read_incident_timeline", input: {}, id: "read" },
+        { type: "tool_use", name: "write_incident_timeline", input: { body: "private draft" }, id: "write" }
+      ] } },
+      { type: "user", toolUseResult: result, message: { content: [
+        { type: "tool_result", tool_use_id: "read", content: result }
+      ] } },
+      { type: "assistant", message: { content: [ { type: "text", text: "Public note" } ] } }
+    ]
+    jsonl = records.map(&:to_json).join("\n")
+    capture = AgentProviders::Base::SessionCapture.new(provider: "claude", session_id: "captured",
+      transcript_jsonl: jsonl, missing_message: nil)
+    AgentProviders::SessionStore.new(run: run, log: ->(_) {}).capture!(capture)
+    publish("redact", **edited, reason: "personal")
+
+    sign_in_as(admin)
+    endpoint = "/api/v1/app/admin/runs/#{run.id}/transcript"
+    get endpoint
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("private")
+    expect(response.parsed_body.fetch("events").pluck("kind")).to eq(%w[tool_use tool_use tool_result assistant_text job_log job_log])
+    get endpoint, params: { page: 3, per: 1 }
+    expect(response.parsed_body.dig("events", 0, "data", "content")).to eq("[redacted]")
+    get "#{endpoint}/events/1"
+    expect(response.parsed_body.dig("data", "input")).to eq({})
+    get "#{endpoint}/events/2"
+    expect(response.parsed_body.dig("data", "content")).to eq("[redacted]")
+    get "/admin/runs/#{run.id}/transcript/download"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("private")
+    expect(response.body).to include("Public note")
+    expect(response.body.lines.map { |line| JSON.parse(line)["type"] }).to eq(%w[redacted redacted assistant])
+    expect(run.reload.provider_session.transcript_jsonl).to eq(jsonl)
+  end
+
   it "masks secrets before publishing, rejects future events and removes mentions on revocation" do
     publish("event", 422, body: "Scheduled", occurred_at: 1.day.from_now.iso8601)
     publish("comment", body: "access_token=synthetic123 @user-#{peer.id}")

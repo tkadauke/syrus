@@ -25,7 +25,8 @@ module CodexAgent
         [ Syrus::Host::AgentTranscript::Event.new(kind: :assistant_text, timestamp: timestamp, data: { text: payload["message"] }) ]
       when "mcp_tool_call_end"
         result = payload["result"]
-        name = codex_mcp_tool_name(payload)
+        invocation = payload["invocation"]
+        name = codex_mcp_tool_name(invocation.is_a?(Hash) ? payload.merge(invocation) : payload)
         [ Syrus::Host::AgentTranscript::Event.new(
           kind: :tool_result,
           timestamp: timestamp,
