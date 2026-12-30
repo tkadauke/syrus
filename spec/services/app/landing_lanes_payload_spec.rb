@@ -49,13 +49,19 @@ RSpec.describe App::LandingLanesPayload do
   it "anchors a lane on the Job that owns the landing workflow, not the unit's primary member" do
     landing = approved_job(3)
     LandingQueueProcessor.call
+    epic = Factories.epic(user:, repository:, number: 812)
+    landing.update!(epic:)
     unit = landing.workflows.last.work_unit
+    lock = unit.work_unit_locks.active.find_by!("lock_key LIKE ?", "landing:%")
+    lock.update!(acquired_at: 12.minutes.ago)
     first_member = Factories.job_record(user:, repository:, issue_number: 9, pr_number: 9, state: "landing")
     unit.work_unit_members.find_by!(job: landing).update!(role: "member")
     unit.work_unit_members.create!(job: first_member, role: "primary")
 
     lane = payload.fetch(:repositories).sole.fetch(:lanes).first
 
+    expect(lane.fetch(:epic)).to include(number: epic.number, slug: epic.slug, app_path: "/epics/#{epic.id}")
+    expect(lane.fetch(:started_at)).to eq(lock.acquired_at.iso8601)
     expect(lane.dig(:anchor_job, :id)).to eq(landing.id)
     expect(lane.dig(:workflow, :app_path)).to start_with("/jobs/#{landing.id}?")
     expect(lane.fetch(:member_jobs).map { |job| job.fetch(:id) }).to eq([ first_member.id ])

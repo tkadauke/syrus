@@ -19,6 +19,8 @@ export type LandingLane = {
   empty: boolean
   draining: boolean
   landing_kind?: string
+  started_at?: string | null
+  epic?: { number: number; slug: string; app_path: string } | null
   anchor_job?: LandingLaneJob | null
   member_jobs?: LandingLaneJob[]
   workflow?: LandingLaneJob

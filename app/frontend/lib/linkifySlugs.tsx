@@ -138,7 +138,7 @@ function SlugReferenceControl({
   return <span className="font-mono text-text-secondary">{slug}</span>
 }
 
-function LinkedCopyableSlug({ href, slug, tone }: { href: string; slug: string; tone: SlugTone }) {
+export function LinkedCopyableSlug({ href, slug, tone }: { href: string; slug: string; tone: SlugTone }) {
   const { t } = useT("common")
   const { copied, copy } = useCopyToClipboard()
   const linkClassName = `${slugLinkToneClassNames[tone]} min-w-0 break-all`
