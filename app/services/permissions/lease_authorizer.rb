@@ -55,6 +55,13 @@ module Permissions
       end
     end
 
+    # Only called by the claim callback with the issuing authority locked.
+    # Never fall back to a different lease when this reservation has lapsed.
+    def revalidate_reservation(lease)
+      decision, matched = decision_and_lease([ lease ], reserved: true)
+      Result.new(decision:, lease: matched)
+    end
+
     def explain
       return Result.new(decision: evaluate([]), lease: nil) if @descriptor.essential?
 
@@ -67,27 +74,32 @@ module Permissions
     # The same candidates PermissionLease.for_invocation selects, filtered from
     # the preloaded set when the caller supplied one.
     def explain_leases
-      operation = classification.operation
       unless @preloaded_leases
-        return PermissionLease.for_invocation(owner: @owner, capability: @descriptor.capability, operation:).to_a
+        return PermissionLease.for_invocation(owner: @owner, capability: @descriptor.capability, operation: classification.operation).to_a
       end
 
-      @preloaded_leases.select do |lease|
-        lease.owner_user_id == @owner.id && lease.capability == @descriptor.capability &&
-          (lease.operation.nil? || lease.operation == operation)
-      end
+      @preloaded_leases.select { |lease| matches_operation?(lease) }
+    end
+
+    def matches_operation?(lease)
+      lease.owner_user_id == @owner.id && lease.capability == @descriptor.capability &&
+        (lease.operation.nil? || lease.operation == classification.operation)
     end
 
     def classification
       @classification ||= InvocationClassifier.call(descriptor: @descriptor, arguments: @arguments)
     end
 
-    def decision_and_lease(leases)
+    def decision_and_lease(leases, reserved: false)
       fingerprint = InvocationFingerprint.call(descriptor: @descriptor, arguments: @arguments)
       normalized_arguments = @descriptor.normalize_fingerprint(@arguments)
+      inputs = { context: @context, fingerprint:, effects: classification.effects, arguments: normalized_arguments }
       available = leases.select do |lease|
-        lease.available?(context: @context, fingerprint:, effects: classification.effects,
-          arguments: normalized_arguments)
+        if reserved
+          matches_operation?(lease) && lease.used_count.positive? && lease.covers?(**inputs)
+        else
+          lease.available?(**inputs)
+        end
       end
       decision = evaluate(available)
       lease = available.find { |item| decision.decisive_rule&.id == item.to_policy_rule.id }
