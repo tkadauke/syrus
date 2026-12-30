@@ -5,31 +5,6 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
   let(:user) { Factories.user }
 
-  def attach_active_work_unit(owner_job:, member_job:, kind: "merge_train")
-    workflow = Workflow.create!(job: owner_job, trigger_kind: kind, state: "running")
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: owner_job.repository,
-      scope_type: "job",
-      scope_id: owner_job.id,
-      actor: owner_job.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: "running",
-      repository: owner_job.repository,
-      scope_type: "job",
-      scope_id: owner_job.id,
-      workflow: workflow
-    )
-    unit.work_unit_members.create!(job: owner_job, role: "primary")
-    unit.work_unit_members.create!(job: member_job, role: "member") unless owner_job == member_job
-    unit
-  end
-
   def parse_body
     JSON.parse(response.body)
   end
@@ -1089,7 +1064,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
       run_attrs: { state: "failed", finished_at: Time.current }
     )
     owner = Factories.job_with_run(repository: repository, issue_number: 2, issue_title: "Owner work")
-    attach_active_work_unit(owner_job: owner, member_job: member)
+    workflow = Workflow.create!(job: owner, trigger_kind: "merge_train", state: "running")
+    attach_work_unit(workflow, kind: "job_bundle", member_jobs: [ owner, member ])
 
     get "/api/v1/app/repositories/#{repository.id}?include=jobs"
 
@@ -2373,7 +2349,8 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
       get "/api/v1/app/repositories/#{repository.id}/jobs"
 
       rows = parse_body.fetch("jobs").sort_by { |row| row.fetch("issue_number") }
-      expect(rows.map { |row| row.dig("work_status", "effective_state") }).to eq(%w[merged closed])
+      expect(rows.map { |row| row.dig("work_status", "outcome") }).to eq(%w[merged neutral])
+      expect(rows.last.dig("work_status", "effective_state")).to eq(App::WorkStatus.closed("cancelled")[:effective_state])
       expect(rows.map(&:keys).flatten).not_to include("closure_reason")
     end
 
