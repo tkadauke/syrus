@@ -1,5 +1,4 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe "Mcp::Tools access control", :full_chat_access do
   # Consume the first-user admin-promotion slot so subsequent users are not auto-promoted.
@@ -268,16 +267,19 @@ RSpec.describe "Mcp::Tools access control", :full_chat_access do
   end
 
   it "reads PRs with the current user's GitHub credentials" do
-    client = instance_double(
-      GithubClient,
-      pull_request: OpenStruct.new(number: 12, title: "Fix it", body: "Body", state: "open", html_url: "https://github.example/pr/12"),
-      pull_request_diff: "diff --git a/file b/file\n"
-    )
-    expect(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
+    user.update!(github_token: "ghp_reader")
+    url = "https://api.github.com/repos/#{repository.slug}/pulls/12"
+    headers = { "Authorization" => "token ghp_reader" }
+    metadata = stub_request(:get, url).with(headers: headers.merge("Accept" => "application/vnd.github.v3+json"))
+      .to_return_json(body: { number: 12, title: "Fix it", body: "Body", state: "open", html_url: "https://github.example/pr/12" })
+    diff = stub_request(:get, url).with(headers: headers.merge("Accept" => "application/vnd.github.v3.diff"))
+      .to_return(body: "diff --git a/file b/file\n")
 
     response = call_tool(Mcp::Tools::ReadPrTool, "read_pr", pr_number: 12)
 
     expect(response.dig(:result, :isError)).to be_falsey
+    expect(metadata).to have_been_requested
+    expect(diff).to have_been_requested
     expect(payload(response)[:pr]).to include(number: 12, title: "Fix it")
   end
 

@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadEpicTool do
+  include ChatMcpDeploymentStages
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "roads") }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -177,11 +179,7 @@ RSpec.describe Mcp::Tools::ReadEpicTool do
   end
 
   it "includes landed_sha and configured deployment stages on landed child jobs" do
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-    )
+    stub_deployment_stages(repository, "staging", "production")
     epic = Factories.epic(user: user, repository: repository, title: "Build the Via Appia")
     landed = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: "merge-sha", issue_title: "Lay stones")
     pending = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: nil, issue_title: "Inspect drainage")
@@ -202,9 +200,7 @@ RSpec.describe Mcp::Tools::ReadEpicTool do
   end
 
   it "omits child job deployment stages when the repository has none configured" do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-    )
+    stub_deployment_stages(repository)
     epic = Factories.epic(user: user, repository: repository, title: "Build the Via Appia")
     child = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: "merge-sha")
 
@@ -215,21 +211,22 @@ RSpec.describe Mcp::Tools::ReadEpicTool do
   end
 
   it "preloads child job deployment stage statuses" do
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging ], source: ".syrus.yml", note: nil)
-    )
+    stub_deployment_stages(repository, "staging")
     epic = Factories.epic(user: user, repository: repository, title: "Build the Via Appia")
     first = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: "first-sha")
-    second = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: "second-sha")
     first.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.current)
-    second.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.current)
-
-    queries = count_deployment_stage_status_queries do
-      tool_payload(call_tool(id: epic.id))
+    query_count = lambda do |*jobs|
+      count_deployment_stage_status_queries do
+        children = tool_payload(call_tool(id: epic.id)).fetch(:child_jobs)
+        expect(children.pluck(:id)).to match_array(jobs.map(&:id))
+        expect(children).to all(include(deployment_stages: [ include(name: "staging", reached: true) ]))
+      end
     end
 
-    expect(queries).to eq(1)
+    one = query_count.call(first)
+    second = Factories.job_record(user: user, repository: repository, epic: epic, landed_sha: "second-sha")
+    second.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.current)
+    expect(query_count.call(first, second)).to eq(one)
   end
 
   it "rejects Epics that are not readable by the chat user" do

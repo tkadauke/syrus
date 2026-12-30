@@ -118,6 +118,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
         step_count: expected_step_count,
         run_count: expected_run_count
       )
+      # Leave headroom for fixed authorization and metadata reads while catching per-run queries.
       expect(queries.size).to be < 30
     end
 

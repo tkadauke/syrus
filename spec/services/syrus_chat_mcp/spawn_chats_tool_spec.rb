@@ -120,7 +120,7 @@ RSpec.describe Mcp::Tools::SpawnChatsTool, :full_chat_access do
 
     expect {
       PendingActionGroup.create_with_members!(chat_session: chat_session, member_attributes: members)
-    }.to raise_error(ActiveRecord::RecordInvalid, /group cannot contain more than 10 chats/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.attribute_names).to include(:payload) }
 
     expect(PendingActionGroup.count).to eq(0)
   end

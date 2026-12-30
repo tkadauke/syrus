@@ -69,7 +69,7 @@ RSpec.describe ScheduledTasks::McpTools::ScheduleRecurringTool do
   end
 
   it "describes the scheduled prompt as cron work rather than an ad hoc Job" do
-    schema = described_class.input_schema.instance_variable_get(:@schema)
+    schema = described_class.input_schema.to_h
     prompt_description = schema.fetch(:properties).fetch(:prompt).fetch(:description)
 
     expect(prompt_description).to include("scheduled cron Job")
@@ -99,7 +99,7 @@ RSpec.describe ScheduledTasks::McpTools::ScheduleRecurringTool do
   end
 
   it "describes cron minutes as honored" do
-    schema = described_class.input_schema.instance_variable_get(:@schema)
+    schema = described_class.input_schema.to_h
     cron_description = schema.fetch(:properties).fetch(:schedule_input).fetch(:description)
 
     expect(cron_description).to include("five-field cron")

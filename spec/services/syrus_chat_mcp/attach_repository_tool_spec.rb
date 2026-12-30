@@ -8,6 +8,7 @@ RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
   let(:bare_remote_dir) { Pathname.new(Dir.mktmpdir("syrus-attach-tool-bare")) }
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     seed_remote(bare_remote_dir)
     repository
     allow_any_instance_of(Repository).to receive(:remote_url).and_return("file://#{bare_remote_dir}")
@@ -17,7 +18,7 @@ RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(bare_remote_dir)
     FileUtils.rm_rf(@data_root) if @data_root
   end
@@ -51,7 +52,7 @@ RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
   it "returns a tool error for an unknown repository slug" do
     response = described_class.call(slug: "tkadauke/missing", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to eq(true)
+    expect(response).to be_error
     expect(response.content.first[:text]).to include("not configured")
   end
 
@@ -60,7 +61,7 @@ RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
 
     response = described_class.call(slug: "tkadauke/syrus", server_context: { chat_session: chat_session })
 
-    expect(response.instance_variable_get(:@error)).to eq(true)
+    expect(response).to be_error
     expect(response.content.first[:text]).to include("not configured")
     expect(chat_session.reload.attached_repositories).to be_empty
   end
@@ -74,7 +75,7 @@ RSpec.describe Mcp::Tools::AttachRepositoryTool, :ci_only do
     expect {
       response = described_class.call(slug: "tkadauke/syrus", server_context: { chat_session: chat_session })
 
-      expect(response.instance_variable_get(:@error)).to eq(true)
+      expect(response).to be_error
       expect(response.content.first[:text]).to match(/could not authenticate|GitHub token/i)
     }.not_to raise_error
   end

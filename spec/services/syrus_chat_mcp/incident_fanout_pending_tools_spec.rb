@@ -47,11 +47,13 @@ RSpec.describe "incident fan-out pending tools" do
       Factories.job_record(user: admin, repository: repository, state: "implemented", pr_number: 41),
       Factories.job_record(user: admin, repository: repository, issue_number: 43, state: "implemented", pr_number: 42)
     ]
-    allow(CiRepair::CheckRefresh).to receive(:call) do |job|
-      CiRepair::CheckRefresh::Result.new(
-        job: job, head_sha: "head-#{job.id}", base_sha: "base", previous_state: "pending", state: "failing",
-        detail: { failed_checks: [ { name: "spec", conclusion: "failure" } ] }, refreshed_at: Time.current
-      )
+    admin.update!(github_token: "ghp_admin")
+    api = "https://api.github.com/repos/#{repository.slug}"
+    jobs.each do |job|
+      stub_request(:get, "#{api}/pulls/#{job.pr_number}")
+        .to_return_json(body: { head: { sha: "head-#{job.id}" }, base: { sha: "base" } })
+      stub_request(:get, "#{api}/commits/head-#{job.id}/check-runs").with(query: hash_including({}))
+        .to_return_json(body: { check_runs: [ { name: "spec", status: "completed", conclusion: "failure" } ] })
     end
 
     group = group_for(call_tool(

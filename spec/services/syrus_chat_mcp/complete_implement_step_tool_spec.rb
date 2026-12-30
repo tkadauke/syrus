@@ -11,7 +11,6 @@ RSpec.describe Mcp::Tools::CompleteImplementStepTool do
       record.name = "Coding Mode"
     end
     feature.update!(enabled: true)
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
   end
 
   def server
@@ -62,7 +61,8 @@ RSpec.describe Mcp::Tools::CompleteImplementStepTool do
     expect(pending_action.payload).to eq("job_id" => job.id)
     expect(job.reload).to be_coding
     expect(job.linked_chat_id).to eq(chat_session.id)
-    expect(WorkUnits::Launcher).not_to have_received(:start!)
+    expect(job.workflows.sole).to be_failed
+    expect(job.runs).to be_empty
   end
 
   it "creates a Local Mode pending handoff confirmation with the supplied branch" do
@@ -87,7 +87,7 @@ RSpec.describe Mcp::Tools::CompleteImplementStepTool do
     )
     expect(job.reload).to be_coding
     expect(job.branch_name).to be_nil
-    expect(WorkUnits::Launcher).not_to have_received(:start!)
+    expect(job.workflows).to be_empty
   end
 
   it "stores a supplied replacement branch_name on the pending action instead of mutating the Job immediately" do
