@@ -71,7 +71,12 @@ RSpec.describe DataInvariants::RulePack do
       expect(client).to have_received(:query).with("ROLLBACK")
       expect(client).to have_received(:close)
       expect(first.evaluation.fetch("pack")).to include("version" => 1, "checksum" => pack.checksum)
-      expect { expect(install).to eq([ first ]) }.not_to change { credential.access_events.where(action: "lease").count }
+      leases = credential.access_events.where(action: "lease")
+      initial_leases = leases.count
+      expect(install).to eq([ first ])
+      expect(leases.count).to eq(initial_leases)
+      # The two verification passes share one prepared statement and reinstall does no remote work.
+      expect(client).to have_received(:prepare).once
       second, added = install(upgrade)
       expect(second.rule_id).to eq(first.rule_id)
       expect(second.number).to eq(2)
@@ -84,7 +89,7 @@ RSpec.describe DataInvariants::RulePack do
     end
 
     it "batches latest-version reads as a reinstalled release grows" do
-      reads = [ pack, upgrade ].map do |release|
+      measurements = [ pack, upgrade ].map do |release|
         versions = install(release)
         queries = []
         capture = lambda do |*, payload|
@@ -93,9 +98,12 @@ RSpec.describe DataInvariants::RulePack do
         ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
           expect(install(release)).to match_array(versions)
         end
-        queries.size
+        expect(queries).not_to be_empty
+        [ versions.size, queries.size ]
       end
-      expect(reads.last).to be <= reads.first
+      (small, baseline), (large, reads) = measurements
+      expect(large).to be > small
+      expect(reads).to be <= baseline
     end
 
     it "locks existing rules before the target and detects a publisher that won the rule lock" do
@@ -141,32 +149,35 @@ RSpec.describe DataInvariants::RulePack do
     end
 
     it "rolls back earlier writes if the final source check fails" do
-      # Change the reader after a version lands inside the installation transaction.
-      drift = lambda do |*, payload|
-        reader.update!(allow_writes: true) if payload[:sql].match?(/\AINSERT INTO .data_invariants_rule_versions/i)
-      end
-      ActiveSupport::Notifications.subscribed(drift, "sql.active_record") do
-        expect { install(upgrade) }.to raise_error(DataInvariants::RuleVersions::Stale)
-      end
+      connection = reader
+      target_id = target.id
+      drift = ->(version) { connection.update!(allow_writes: true) if version.rule.target_id == target_id }
+      DataInvariants::RuleVersion.after_create(drift)
+      expect { install(upgrade) }.to raise_error(DataInvariants::RuleVersions::Stale)
+      expect(connection.allow_writes).to be(true)
       expect(target.rules.reload).to be_empty
+    ensure
+      DataInvariants::RuleVersion.skip_callback(:create, :after, drift)
     end
 
-    it "rejects same-version edits, independent rules and intervening publications" do
-      collision = target.rules.create!(name: "syrus_smoke/invalid_job_id")
-      expect { install }.to raise_error(described_class::Conflict)
-      collision.destroy!
-      first = install.sole
+    it "rejects changed release bytes under the same version" do
+      install
       Dir.mktmpdir do |dir|
         path = File.join(dir, "syrus_smoke/v1.json")
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, File.read(File.join(described_class::ROOT, "syrus_smoke/v1.json")) + " ")
         File.write("#{path}.sha256", Digest::SHA256.file(path).hexdigest)
-        original = described_class::ROOT
         stub_const("DataInvariants::RulePack::ROOT", dir)
         edited = described_class.load("syrus_smoke", version: 1)
         expect { install(edited) }.to raise_error(described_class::Conflict)
-        stub_const("DataInvariants::RulePack::ROOT", original)
       end
+    end
+
+    it "rejects independent rules and intervening publications" do
+      collision = target.rules.create!(name: "syrus_smoke/invalid_job_id")
+      expect { install }.to raise_error(described_class::Conflict)
+      collision.destroy!
+      first = install.sole
       DataInvariants::RuleVersions.publish!(rule: first.rule, context: context, expected_number: 1,
         adapter: "syrus", sql: first.sql, identity_columns: [ "id" ])
       expect { install(upgrade) }.to raise_error(described_class::Conflict)
