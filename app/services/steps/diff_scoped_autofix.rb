@@ -135,8 +135,22 @@ module Steps
       log("[#{step.kind}] WARNING (non-fatal): command failed (exit #{failure['exit_status'] || 'unknown'}): #{cmd}")
     end
 
+    # The commands get a data root of their own. Without one a command that
+    # boots the repository's own Rails app -- a generator that renders a
+    # catalog, say -- fell back to ~/.syrus, which on a worker is the worker's
+    # real data root, so it found itself inside workflows/<id>/ and attributed
+    # its subprocesses to a Workflow its test database has never heard of.
+    # The generator failed, the failure was soft, and the stale file reached
+    # the graders instead.
     def env
-      ProcessRunner.forwarded_env(Prepare.prep_env_forward, extra: workspace_dependency_env)
+      ProcessRunner.forwarded_env(
+        Prepare.prep_env_forward,
+        extra: workspace_dependency_env.merge("SYRUS_DATA_ROOT" => command_data_root)
+      )
+    end
+
+    def command_data_root
+      WorkflowWorkspace.scratch_path_for(workflow).join("#{step.kind}-data-root").tap(&:mkpath).to_s
     end
   end
 end
