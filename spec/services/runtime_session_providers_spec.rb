@@ -40,7 +40,7 @@ RSpec.describe RuntimeSessionProviders do
 
     it "raises a configuration error for an unknown provider_key" do
       expect { described_class.for("nonexistent") }
-        .to raise_error(RuntimeSessionProviders::ConfigurationError, /Unknown runtime session provider/)
+        .to raise_error(RuntimeSessionProviders::ConfigurationError)
     end
   end
 

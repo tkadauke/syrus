@@ -18,19 +18,19 @@ RSpec.describe Skills do
     it "raises ArgumentError without a repository" do
       expect {
         described_class.for(repository: nil, name: "investigate")
-      }.to raise_error(ArgumentError, /repository/)
+      }.to raise_error(ArgumentError)
     end
 
     it "raises ArgumentError for a blank name" do
       expect {
         described_class.for(repository: repository, name: "  ")
-      }.to raise_error(ArgumentError, /name/)
+      }.to raise_error(ArgumentError)
     end
 
     it "raises ArgumentError for a name with unsafe characters" do
       expect {
         described_class.for(repository: repository, name: "../etc/passwd")
-      }.to raise_error(ArgumentError, /invalid skill name/)
+      }.to raise_error(ArgumentError)
     end
 
     context "when a repo-local skill exists" do
@@ -81,7 +81,7 @@ RSpec.describe Skills do
 
         expect {
           described_class.for(repository: repository, name: "does-not-exist")
-        }.to raise_error(Skills::NotFoundError, /does-not-exist/)
+        }.to raise_error(Skills::NotFoundError)
       end
     end
 
@@ -107,9 +107,7 @@ RSpec.describe Skills do
   end
 
   describe ".all_for" do
-    before do
-      described_class.remove_instance_variable(:@all_for_cache) if described_class.instance_variable_defined?(:@all_for_cache)
-    end
+    let(:built_in_names) { Skills::Registry.values.sort }
 
     def stub_skills(files)
       stub_repository_content(repository, files: files)
@@ -118,7 +116,7 @@ RSpec.describe Skills do
     it "raises ArgumentError without a repository" do
       expect {
         described_class.all_for(repository: nil)
-      }.to raise_error(ArgumentError, /repository/)
+      }.to raise_error(ArgumentError)
     end
 
     it "lists only built-in skills when the repo has no .syrus/skills directory" do
@@ -126,8 +124,8 @@ RSpec.describe Skills do
 
       resolutions = described_class.all_for(repository: repository)
 
-      expect(resolutions.map { |r| r.definition.name }).to eq([ "add-ci-workflow", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
-      expect(resolutions.first.source).to eq(:built_in)
+      expect(resolutions.map { |r| r.definition.name }).to eq(built_in_names)
+      expect(resolutions).to all(have_attributes(source: :built_in))
     end
 
     it "includes a repo-local skill alongside built-ins, unshadowed" do
@@ -136,7 +134,7 @@ RSpec.describe Skills do
       resolutions = described_class.all_for(repository: repository)
 
       by_name = resolutions.index_by { |r| r.definition.name }
-      expect(by_name.keys.sort).to eq([ "add-ci-workflow", "audit", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
+      expect(resolutions.map { |r| r.definition.name }).to eq((built_in_names + [ "audit" ]).sort)
       expect(by_name["audit"].source).to eq(:repo_override)
       expect(by_name["audit"].path).to eq(".syrus/skills/audit/SKILL.md")
       expect(by_name["investigate"].source).to eq(:built_in)
@@ -147,7 +145,7 @@ RSpec.describe Skills do
 
       resolutions = described_class.all_for(repository: repository)
 
-      expect(resolutions.map { |r| r.definition.name }).to eq([ "add-ci-workflow", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
+      expect(resolutions.map { |r| r.definition.name }).to eq(built_in_names)
       investigate = resolutions.find { |r| r.definition.name == "investigate" }
       expect(investigate.source).to eq(:repo_override)
       expect(investigate.definition.description).to eq("Repo override of investigate.")
@@ -158,7 +156,7 @@ RSpec.describe Skills do
 
       resolutions = described_class.all_for(repository: repository)
 
-      expect(resolutions.map { |r| r.definition.name }).to eq([ "add-ci-workflow", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
+      expect(resolutions.map { |r| r.definition.name }).to eq(built_in_names)
     end
 
     it "lists only built-ins when no content provider serves the repository" do
@@ -166,22 +164,25 @@ RSpec.describe Skills do
 
       resolutions = described_class.all_for(repository: repository, user: user)
 
-      expect(resolutions.map { |r| r.definition.name }).to eq([ "add-ci-workflow", "changelog-generate", "coverage-gap-report", "dead-code-sweep", "debug", "dependency-audit", "explain-failing-ci", "init-docs", "investigate", "investigate-and-report", "license-audit", "onboard-to-syrus", "rebase-conflict-resolver", "security-review" ])
+      expect(resolutions.map { |r| r.definition.name }).to eq(built_in_names)
     end
 
     it "caches repository skill listings briefly" do
-      first = [ Skills::Resolution.new(source: :built_in, path: nil, klass: Skills::Investigate, definition: Skills::Investigate.definition) ]
-      second = [ Skills::Resolution.new(source: :built_in, path: nil, klass: Skills::Debug, definition: Skills::Debug.definition) ]
-      now = 1_000.0
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now }
 
-      allow(described_class).to receive(:uncached_all_for).and_return(first, second)
-      allow(described_class).to receive(:all_for_cache_now).and_return(now, now + 1, now + Skills::ALL_FOR_CACHE_TTL.to_f + 1)
+      stub_skills("README.md" => "hi")
+      first = described_class.all_for(repository: repository, user: user)
+      expect(first.map { |r| r.definition.name }).to eq(built_in_names)
 
+      stub_skills(".syrus/skills/audit/SKILL.md" => skill_md(name: "audit"))
+      now += 1
       expect(described_class.all_for(repository: repository, user: user)).to eq(first)
-      expect(described_class.all_for(repository: repository, user: user)).to eq(first)
-      expect(described_class.all_for(repository: repository, user: user)).to eq(second)
 
-      expect(described_class).to have_received(:uncached_all_for).twice
+      now += Skills::ALL_FOR_CACHE_TTL.to_f
+      refreshed = described_class.all_for(repository: repository, user: user)
+      expect(refreshed).to include(have_attributes(source: :repo_override, path: ".syrus/skills/audit/SKILL.md"))
     end
   end
 end

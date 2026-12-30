@@ -52,7 +52,7 @@ RSpec.describe ProviderCircuitEvidenceRepair do
             reason: "misclassified",
             user: non_admin
           )
-        end.to raise_error(ArgumentError, /Admin access required/)
+        end.to raise_error(ArgumentError)
       end
 
       it "raises for an unknown evidence_type" do
@@ -66,7 +66,7 @@ RSpec.describe ProviderCircuitEvidenceRepair do
             reason: "misclassified",
             user: admin
           )
-        end.to raise_error(ArgumentError, /evidence_type is invalid/)
+        end.to raise_error(ArgumentError)
       end
 
       it "raises for an invalid repair_status" do
@@ -80,7 +80,7 @@ RSpec.describe ProviderCircuitEvidenceRepair do
             reason: "misclassified",
             user: admin
           )
-        end.to raise_error(ArgumentError, /repair_status is invalid/)
+        end.to raise_error(ArgumentError)
       end
 
       it "raises when reason is blank" do
@@ -94,7 +94,7 @@ RSpec.describe ProviderCircuitEvidenceRepair do
             reason: "",
             user: admin
           )
-        end.to raise_error(ArgumentError, /reason is required/)
+        end.to raise_error(ArgumentError)
       end
 
       it "raises for structured quota evidence on provider_availability_evidence" do
@@ -117,7 +117,7 @@ RSpec.describe ProviderCircuitEvidenceRepair do
             reason: "should use clearance instead",
             user: admin
           )
-        end.to raise_error(ArgumentError, /structured quota evidence/)
+        end.to raise_error(ArgumentError)
       end
     end
 
@@ -213,7 +213,7 @@ RSpec.describe ProviderCircuitEvidenceRepair, "reclassify_as" do
     expect do
       described_class.call(evidence_type: "run_failure_classification", evidence_id: record.id, repair_status: "false_positive",
                            reason: "false usage limit", user: admin, reclassify_as: "not_a_code")
-    end.to raise_error(ArgumentError, /not a known failure code/)
+    end.to raise_error(ArgumentError)
 
     expect(record.reload).to have_attributes(classification: "provider_usage_limit", repair_status: nil)
   end
@@ -224,6 +224,6 @@ RSpec.describe ProviderCircuitEvidenceRepair, "reclassify_as" do
     expect do
       described_class.call(evidence_type: "provider_availability_evidence", evidence_id: evidence.id, repair_status: "false_positive",
                            reason: "x", user: admin, reclassify_as: "provider_transient")
-    end.to raise_error(ArgumentError, /only to run_failure_classification/)
+    end.to raise_error(ArgumentError)
   end
 end

@@ -151,8 +151,8 @@ RSpec.describe RepoGradeLoopPlan do
 
   describe ".for_job" do
     it "resolves through RepoDefaultBranchSyrusYml.for_job" do
-      job = instance_double(Job)
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(loaded(note: "no .syrus.yml"))
+      job = Factories.job_record
+      stub_repository_content(job.repository, files: {})
 
       result = described_class.for_job(job)
 

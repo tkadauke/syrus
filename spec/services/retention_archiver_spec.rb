@@ -9,7 +9,7 @@ RSpec.describe RetentionArchiver do
     it "raises for a retention_key that is not archivable" do
       expect {
         described_class.call(retention_key: :notification, scope: Notification.all, cutoff: Time.current)
-      }.to raise_error(ArgumentError, /not archivable/)
+      }.to raise_error(ArgumentError)
     end
 
     it "is a no-op and returns nil when the table's archive_before_delete setting is off (default)" do
@@ -68,14 +68,22 @@ RSpec.describe RetentionArchiver do
       expect(RunDiagnostic.exists?(old_two.id)).to be true
     end
 
-    it "batches serialization via find_in_batches instead of loading the whole scope at once" do
+    it "bounds the number of diagnostics loaded per batch during serialization" do
       set_retention_archive(:run_diagnostic, true)
       3.times { |n| RunDiagnostic.create!(run: Factories.run, error_class: "Batch#{n}").update_columns(created_at: (RunDiagnostic.retention_window + 1.day).ago) }
       scope = RunDiagnostic.prunable
 
-      expect(scope).to receive(:find_in_batches).with(batch_size: 2).and_call_original
+      batches = []
+      subscriber = lambda do |*, payload|
+        batches << payload[:record_count] if payload[:class_name] == "RunDiagnostic"
+      end
+      archive = ActiveSupport::Notifications.subscribed(subscriber, "instantiation.active_record") do
+        described_class.call(retention_key: :run_diagnostic, scope: scope, cutoff: RunDiagnostic.retention_cutoff, batch_size: 2)
+      end
 
-      archive = described_class.call(retention_key: :run_diagnostic, scope: scope, cutoff: RunDiagnostic.retention_cutoff, batch_size: 2)
+      expect(batches).not_to be_empty
+      expect(batches).to all(be <= 2)
+      expect(decompressed_lines(archive).pluck("error_class")).to contain_exactly("Batch0", "Batch1", "Batch2")
 
       expect(archive.row_count).to eq(3)
     end

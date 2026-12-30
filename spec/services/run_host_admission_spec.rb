@@ -14,7 +14,7 @@ RSpec.describe RunHostAdmission do
     HostConcurrencyTarget.reset!
     AppSetting.current.update!(workflow_admission_control_enabled: true)
     allow(SyrusVersion).to receive(:hostname).and_return("worker-a")
-    allow(RunProcessParallelism).to receive(:cpu_detection).and_return(double(count: 2, source: "cgroup"))
+    allow(RunProcessParallelism).to receive(:cpu_detection).and_return(RunProcessParallelism::CpuDetection.new(count: 2, source: "cgroup"))
     allow(RunProcessParallelism).to receive(:effective_memory_limit_bytes).and_return(16.gigabytes)
     allow(RunProcessParallelism).to receive(:current_memory_bytes).and_return(2.gigabytes)
     allow(WorkerHostHealthSampler).to receive(:memory_pressure_snapshot) { memory_psi }

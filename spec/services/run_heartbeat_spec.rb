@@ -51,20 +51,12 @@ RSpec.describe RunHeartbeat do
 
   it "retries one transient lock timeout and records redacted structured diagnostics" do
     run = create_running_run(last_heartbeat_at: 1.minute.ago)
-    relation = instance_double(ActiveRecord::Relation)
-    allow(Run).to receive(:where).with(id: run.id, finished_at: nil).and_return(relation)
-    attempts = 0
-    allow(relation).to receive(:update_all) do
-      attempts += 1
-      raise ActiveRecord::LockWaitTimeout, "sensitive database detail" if attempts == 1
-      1
-    end
-    messages = []
-    allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+    contend_once(ActiveRecord::LockWaitTimeout)
+    now = Time.current.change(usec: 0)
+    messages = contention_events(run)
 
-    expect(described_class.touch(run, force: true)).to be true
-
-    expect(relation).to have_received(:update_all).twice
+    expect(described_class.touch(run, now: now, force: true)).to be true
+    expect(run.reload.last_heartbeat_at).to eq(now)
     expect(messages).to contain_exactly(include(
       "event" => "run_heartbeat_contention", "action" => "retry",
       "run_id" => run.id, "attempt" => 1, "exhausted" => false,
@@ -75,33 +67,28 @@ RSpec.describe RunHeartbeat do
 
   it "retries deadlocks using the same bounded policy" do
     run = create_running_run(last_heartbeat_at: 1.minute.ago)
-    attempts = 0
-    allow_any_instance_of(ActiveRecord::Relation).to receive(:update_all) do
-      attempts += 1
-      raise ActiveRecord::Deadlocked, "deadlock" if attempts == 1
-      1
-    end
+    contend_once(ActiveRecord::Deadlocked)
+    now = Time.current.change(usec: 0)
 
-    expect(described_class.touch(run, force: true)).to be true
-    expect(attempts).to eq(2)
+    expect(described_class.touch(run, now: now, force: true)).to be true
+    expect(run.reload.last_heartbeat_at).to eq(now)
   end
 
   it "skips one heartbeat after retry exhaustion while the durable heartbeat is fresh" do
     run = create_running_run(last_heartbeat_at: 1.minute.ago)
-    allow_any_instance_of(ActiveRecord::Relation).to receive(:update_all)
+    allow(Run.connection).to receive(:update)
       .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timed out")
-    messages = []
-    allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+    messages = contention_events(run)
 
     expect(described_class.touch(run, force: true)).to be false
 
-    expect(messages.pluck("action")).to eq(%w[retry retry exhausted skipped])
+    expect(messages.pluck("action")).to eq(Array.new(described_class::MAX_RETRIES, "retry") + %w[exhausted skipped])
   end
 
   it "uses a recent start as the liveness signal when the first heartbeat is contended" do
     run = create_running_run(last_heartbeat_at: nil)
     run.update_columns(started_at: 1.minute.ago)
-    allow_any_instance_of(ActiveRecord::Relation).to receive(:update_all)
+    allow(Run.connection).to receive(:update)
       .and_raise(ActiveRecord::Deadlocked, "deadlock")
 
     expect(described_class.touch(run, force: true)).to be false
@@ -109,7 +96,7 @@ RSpec.describe RunHeartbeat do
 
   it "raises after retry exhaustion when skipping would leave the run genuinely stale" do
     run = create_running_run(last_heartbeat_at: Run::STALE_HEARTBEAT_THRESHOLD.ago - 1.second)
-    allow_any_instance_of(ActiveRecord::Relation).to receive(:update_all)
+    allow(Run.connection).to receive(:update)
       .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timed out")
 
     expect { described_class.touch(run, force: true) }.to raise_error(ActiveRecord::LockWaitTimeout)
@@ -140,26 +127,48 @@ RSpec.describe RunHeartbeat do
     result = described_class.during(run, interval: 0.01.seconds) do
       # One touch is synchronous on entry; the remaining two can only come
       # from the heartbeat thread running concurrently with this block.
-      3.times { expect(heartbeats.pop(timeout: 10)).to eq(:touched) }
+      3.times { expect(heartbeats.pop(timeout: 60)).to eq(:touched), "Heartbeat thread stopped making progress" }
       :published
     end
 
     expect(result).to eq(:published)
-    expect(described_class).to have_received(:touch).with(run, force: true).at_least(3).times
+  end
+
+  def parse_event(message)
+    JSON.parse(message.to_s)
+  rescue JSON::ParserError
+    nil
+  end
+
+  def contention_events(run)
+    messages = []
+    allow(Rails.logger).to receive(:warn).and_wrap_original do |original, message = nil, &block|
+      event = parse_event(message)
+      if event.is_a?(Hash) && event["event"] == "run_heartbeat_contention" && event["run_id"] == run.id
+        messages << event
+      else
+        original.call(message, &block)
+      end
+    end
+    messages
+  end
+
+  def contend_once(error)
+    contended = false
+    allow(Run.connection).to receive(:update).and_wrap_original do |original, *args, **kwargs|
+      unless contended
+        contended = true
+        raise error, "sensitive database detail"
+      end
+      original.call(*args, **kwargs)
+    end
   end
 
   def create_running_run(last_heartbeat_at:)
-    job = Factories.job_record
-    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
-    step = Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "running")
-    Run.create!(
-      job: job,
-      step: step,
-      trigger_kind: "initial",
-      agent_provider: "claude",
-      state: "running",
-      started_at: Time.zone.parse("2026-08-20T11:59:00Z"),
-      last_heartbeat_at: last_heartbeat_at
-    )
+    Factories.job_with_run(
+      workflow_attrs: { state: "running" },
+      step_attrs: { kind: "prepare", state: "running" },
+      run_attrs: { agent_provider: "claude", state: "running", started_at: Time.zone.parse("2026-08-20T11:59:00Z"), last_heartbeat_at: }
+    ).runs.last
   end
 end

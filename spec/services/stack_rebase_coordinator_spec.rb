@@ -168,15 +168,18 @@ RSpec.describe StackRebaseCoordinator do
     ])
   end
 
+  def stub_child_pr
+    repository.user.update!(github_token: "ghp_test")
+    url = "https://api.github.com/repos/#{repository.slug}/pulls/#{child.pr_number}"
+    response = { body: { body: "" }.to_json, headers: { "Content-Type" => "application/json" } }
+    stub_request(:get, url).to_return(response)
+    stub_request(:patch, url).to_return(response)
+    stub_request(:patch, url).with(body: hash_including(base: repository.default_branch)).to_return(response)
+  end
+
   it "re-points children to main and rebases them when the parent merges" do
     parent.update_columns(state: "closed", closure_reason: "pr_merged")
-    client = instance_double(
-      GithubClient,
-      update_pull_request_base: nil,
-      pull_request: OpenStruct.new(body: ""),
-      update_pull_request_body: nil
-    )
-    allow(GithubClient).to receive(:for).and_return(client)
+    retarget = stub_child_pr
 
     expect {
       described_class.parent_merged(parent)
@@ -184,8 +187,7 @@ RSpec.describe StackRebaseCoordinator do
       .and change { child.workflows.where(trigger_kind: "rebase").count }.by(1)
       .and change { enqueued_jobs.count { |job| job[:job] == RunJob } }.by(1)
 
-    expect(client).to have_received(:update_pull_request_base)
-      .with(repository.slug, child.pr_number, base: repository.default_branch)
+    expect(retarget).to have_been_requested
   end
 
   # A merge train lands a whole stacked Epic at once. Each parent then closes
@@ -196,8 +198,7 @@ RSpec.describe StackRebaseCoordinator do
     train = MergeTrain.create!(repository: repository, base_branch: "main", state: "succeeded", priority: "medium")
     train.members.create!(job: parent, position: 0, state: "merged")
     train.members.create!(job: child, position: 1, state: "merged")
-    client = instance_double(GithubClient, update_pull_request_base: nil, pull_request: OpenStruct.new(body: ""), update_pull_request_body: nil)
-    allow(GithubClient).to receive(:for).and_return(client)
+    stub_child_pr
 
     expect {
       described_class.parent_merged(parent)
@@ -208,8 +209,7 @@ RSpec.describe StackRebaseCoordinator do
     parent.update_columns(state: "closed", closure_reason: "pr_merged")
     earlier = MergeTrain.create!(repository: repository, base_branch: "main", state: "succeeded", priority: "medium")
     earlier.members.create!(job: child, position: 0, state: "merged")
-    client = instance_double(GithubClient, update_pull_request_base: nil, pull_request: OpenStruct.new(body: ""), update_pull_request_body: nil)
-    allow(GithubClient).to receive(:for).and_return(client)
+    stub_child_pr
 
     expect {
       described_class.parent_merged(parent)
@@ -217,13 +217,7 @@ RSpec.describe StackRebaseCoordinator do
   end
 
   it "re-points children to main and rebases them when the parent closes with no changes" do
-    client = instance_double(
-      GithubClient,
-      update_pull_request_base: nil,
-      pull_request: OpenStruct.new(body: ""),
-      update_pull_request_body: nil
-    )
-    allow(GithubClient).to receive(:for).and_return(client)
+    retarget = stub_child_pr
 
     expect {
       parent.close_with_reason!("no_changes")
@@ -231,8 +225,7 @@ RSpec.describe StackRebaseCoordinator do
       .and change { child.workflows.where(trigger_kind: "rebase").count }.by(1)
       .and change { enqueued_jobs.count { |job| job[:job] == RunJob } }.by(1)
 
-    expect(client).to have_received(:update_pull_request_base)
-      .with(repository.slug, child.pr_number, base: repository.default_branch)
+    expect(retarget).to have_been_requested
   end
 
   it "does not unwind children when the parent closes without merging" do

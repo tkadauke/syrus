@@ -188,14 +188,16 @@ RSpec.describe StackBaseFreshness, :ci_only do
   it "retains the completed work and reports awaiting-stable-base when the parent never settles" do
     force_rebase_parent!
     work = sh(child, "rev-parse", "HEAD")
+    heads = []
     fetch = -> {
-      force_rebase_parent!
+      heads << force_rebase_parent!
       fetch_live.call
     }
 
     expect { barrier(fetch: fetch, max_rebases: 2).ensure_fresh! }
       .to raise_error(described_class::AwaitingStableBase) { |e|
-        expect(e.evidence["observed_parent_heads"].size).to eq(2)
+        expect(e.evidence["observed_parent_heads"]).to eq(heads.first(2))
+        expect(e.evidence["live_sha"]).to eq(heads.last)
         expect(e.evidence["max_rebases"]).to eq(2)
       }
     expect(child_files).to include("child.txt")
@@ -296,7 +298,7 @@ RSpec.describe StackBaseFreshness, :ci_only do
         "merge_driver" => "ruby_schema",
         "merge_driver_registered" => true
       )
-      expect(error.message).to include("rebasing completed work")
+      expect(error.evidence).to include("parent_ref" => parent_ref, "live_sha" => sh(parent_clone, "rev-parse", "HEAD"))
     }
   end
 
