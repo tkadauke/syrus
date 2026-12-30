@@ -240,6 +240,38 @@ RSpec.describe "Syrus grader configuration" do
     end
   end
 
+  # Regression: work-engine-simulations ran the scenario runner spec at
+  # landing and in CI while the sharded suite ran the same file in the same
+  # round, half an hour of grader time per round spent proving it twice.
+  it "runs no core spec file twice in a landing or CI grading round" do
+    plan = RepoGradePlan.for(Rails.root)
+    repository = Factories.repository
+
+    { "merge_train" => "landing", "main_grader" => "CI" }.each do |trigger_kind, label|
+      graders = LandingGraderPlan.effective(plan, trigger_kind: trigger_kind, iteration: 1, repository: repository).graders
+      shards = graders.select { |grader| grader.name.start_with?("rspec-ci-") }
+      expect(shards).not_to be_empty, "#{label} runs no sharded suite"
+
+      twice = (graders - shards).filter_map do |grader|
+        specs = grader.command.to_s.scan(%r{(?<![\w/])spec/[\w/.-]*_spec\.rb}).uniq
+        "#{grader.name} runs #{specs.join(', ')}" if specs.any?
+      end
+      expect(twice).to be_empty, "#{label}: the sharded suite already runs every core spec file:\n#{twice.join("\n")}"
+    end
+  end
+
+  it "grades the WorkEngine scenario inputs with the sharded suite once the dedicated grader stops at review" do
+    graders = RepoGradePlan.for(Rails.root).graders
+    simulations = graders.find { |entry| entry.name == "work-engine-simulations" }
+    shard = graders.find { |entry| entry.name == "rspec-ci-1-of-8" }
+
+    expect(simulations.phases).to eq([ "review" ])
+    %w[spec/fixtures/work_engine_simulations/stuck_landing.yml bin/simulator app/services/work_engine/reconciler.rb].each do |path|
+      expect(RepositoryContent::Glob.match?(simulations.when_files_changed, path)).to be(true), path
+      expect(RepositoryContent::Glob.match?(shard.when_files_changed, path)).to be(true), path
+    end
+  end
+
   it "selects the core RSpec suite for plugin boot-time Ruby but not plugin app code" do
     rspec = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse.grade.steps.find { |step| step.name == "rspec" }
 
@@ -648,7 +680,10 @@ RSpec.describe "Syrus grader configuration" do
     ]
     # Plugin boot-time Ruby registers into core registries the suite asserts.
     plugin_boot_scope = %w[plugins/*/lib/**/*.rb plugins/*/config/**/*.rb]
-    core_scope = %w[app/**/*.rb lib/**/*.rb spec/**/*.rb] + plugin_boot_scope + catalog_scope
+    # The scenario runner spec's inputs outside Ruby: at landing and in CI
+    # only this suite runs it.
+    simulation_scope = %w[spec/fixtures/work_engine_simulations/** bin/simulator]
+    core_scope = %w[app/**/*.rb lib/**/*.rb spec/**/*.rb] + plugin_boot_scope + catalog_scope + simulation_scope
     expect(rspec.when_files_changed).to eq(core_scope)
     expect(rspec_focused.when_files_changed).to eq(core_scope)
     expect(grader.when_files_changed).to eq([
@@ -670,7 +705,7 @@ RSpec.describe "Syrus grader configuration" do
     target = root_graph.target("//:grade/work-engine-simulations")
 
     expect(grader).to have_attributes(
-      phases: %w[review landing ci],
+      phases: %w[review],
       required: true,
       timeout_minutes: 30,
       failures: "allow_inherited",
@@ -697,7 +732,7 @@ RSpec.describe "Syrus grader configuration" do
     )
     expect(target).to have_attributes(
       command: grader.run,
-      phases: %w[review landing ci],
+      phases: %w[review],
       required: true,
       timeout_minutes: 30
     )

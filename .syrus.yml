@@ -659,7 +659,10 @@ grade:
       These fixtures replay stuck production-style states with mocked
       execution and scenario-specific assertions, so scheduler/reconciler
       regressions surface before they block the landing queue for hours.
-    phases: [review, landing, ci]
+    # Review only: focused RSpec leaves this file to this grader, but at
+    # landing and in CI the sharded suite already runs it, and running it
+    # here as well spent a second half hour per round on the same examples.
+    phases: [review]
     required: true
     timeout_minutes: 30
     when_files_changed:
@@ -869,6 +872,11 @@ grade:
       - "docs/engineering/**/*.md"
       - "website/src/content/docs/generated/**/*.md"
       - "docs/metrics-catalog.md"
+      # The WorkEngine scenario fixtures and simulator script are inputs to
+      # the scenario runner spec, which at landing and in CI only this suite
+      # runs.
+      - "spec/fixtures/work_engine_simulations/**"
+      - "bin/simulator"
     timeout_minutes: 60
     # A focused round runs parallel_rspec at whatever width its worker grants.
     # A broad change's selection finished in about 8 minutes on 12 processes
