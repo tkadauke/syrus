@@ -6,7 +6,8 @@ module Incidents
       @user = Decisions.human!
       raise Decisions::Invalid unless [ rationale, evidence ].all? { |text| text.is_a?(String) && text.present? && text.bytesize <= 60_000 }
 
-      @draft = DecisionRequest.new(action: "file", proposal: proposal, rationale: rationale, evidence: evidence)
+      @draft = DecisionRequest.new(action: "file", proposal: SharedText.fields(proposal),
+        rationale: SharedText.redact(rationale), evidence: SharedText.redact(evidence))
       @policy = draft.policy
       policy.validate_shape!
       policy.authorize!(user)
@@ -49,7 +50,7 @@ module Incidents
         .where(incident_decision_requests: { action: %w[resolve sign_off] }).select(:result_incident_id)
       candidates.where.not(id: inactive).order(id: :desc).limit(100).to_a
         .sort_by { |record| -(words & record.title.downcase.scan(/[[:alnum:]]+/)).size }
-        .first(5).map { |record| record.slice(:title, :level).merge(display_id: record.display_id, web_path: record.web_path) }
+        .first(5).map { |record| SharedText.fields(record.slice(:title, :level)).merge(display_id: record.display_id, web_path: record.web_path) }
     end
   end
 end

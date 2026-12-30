@@ -561,6 +561,10 @@ hypotheses, evidence and next steps together. Responders use **Update response**
 to revise the summary and schedule the next update. Decisions retains earlier
 versions and the reason for each change.
 
+Readers of any affected repository can see response updates and evidence.
+Syrus masks recognized credentials in response text, including token assignments
+and passwords in URLs. Remove sensitive details before sharing logs or links.
+
 Use **Mark mitigated** when an intervention reduces impact and **Return to Active**
 if it returns. You can request resolution from either state. Give the end time,
 verification and remaining risks. New impact invalidates pending resolution.

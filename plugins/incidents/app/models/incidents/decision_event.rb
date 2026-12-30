@@ -18,7 +18,8 @@ module Incidents
     end
 
     def attribution
-      slice(:actor_kind, :user_id, :run_id, :coworker_id, :created_at, :outcome, :reason, :result_incident_id)
+      slice(:actor_kind, :user_id, :run_id, :coworker_id, :created_at, :outcome, :result_incident_id)
+        .merge(reason: SharedText.redact(reason))
     end
   end
 end

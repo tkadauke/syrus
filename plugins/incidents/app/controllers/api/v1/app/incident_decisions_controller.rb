@@ -60,7 +60,7 @@ module Api
 
           decision = serialize(row.filed_revision(@human))
           if (source = row.incident)
-            decision[:source] = { display_id: source.display_id, title: source.title, web_path: source.web_path }
+            decision[:source] = { display_id: source.display_id, title: ::Incidents::SharedText.redact(source.title), web_path: source.web_path }
           end
           render json: { decision: decision }
         end
@@ -117,9 +117,10 @@ module Api
         end
 
         def serialize(row, eligible: row.policy.eligible?(@human), decision: row.decision)
-          data = row.slice(:id, :action, :revision, :rationale, :evidence)
+          data = ::Incidents::SharedText.fields(row.slice(:id, :action, :revision, :rationale, :evidence))
           preview = row.audience_preview || {}
-          data[:proposal] = row.proposal.except("repository_ids", "repository_id").merge(preview.except("repositories"))
+          data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id"))
+            .merge(preview.except("repositories"))
           data[:repository_ids] = row.proposal["repository_ids"] if row.action == "file"
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution
