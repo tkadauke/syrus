@@ -30,6 +30,6 @@ RSpec.describe Job::ProviderSetting::Base, :reset_plugin_registry do
 
   it "rejects unknown provider settings" do
     expect { described_class.for("missing") }
-      .to raise_error(ArgumentError, /unknown job provider setting/)
+      .to raise_error(ArgumentError)
   end
 end

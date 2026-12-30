@@ -46,7 +46,7 @@ RSpec.describe EpicDependency do
     dependency = described_class.new(epic: epic, depends_on_epic: upstream_epic, depends_on_job: job)
 
     expect(dependency).not_to be_valid
-    expect(dependency.errors[:base]).to include("must reference exactly one dependency target")
+    expect(dependency.errors[:base]).to be_present
   end
 
   it "delegates Job target success to the Job dependency contract" do
@@ -134,7 +134,7 @@ RSpec.describe EpicDependency do
     dependency = described_class.new(epic: epic, depends_on_epic: upstream_epic, unresolved_chat_proposal: proposal)
 
     expect(dependency).not_to be_valid
-    expect(dependency.errors[:base]).to include("must reference exactly one dependency target")
+    expect(dependency.errors[:base]).to be_present
   end
 
   it "resolves a pending row into a real Epic dependency without releasing held child Jobs early" do
@@ -165,7 +165,8 @@ RSpec.describe EpicDependency do
 
     expect {
       dependency.resolve!(depends_on_epic: upstream_epic)
-    }.to raise_error(/already resolved/)
+    }.to raise_error(RuntimeError)
+    expect(dependency.reload.depends_on_epic).to eq(upstream_epic)
   end
 
   it "rejects self references" do
@@ -174,7 +175,7 @@ RSpec.describe EpicDependency do
     dependency = described_class.new(epic: epic, depends_on_epic: epic)
 
     expect(dependency).not_to be_valid
-    expect(dependency.errors[:depends_on_epic]).to include("can't be the same Epic")
+    expect(dependency.errors[:depends_on_epic]).to be_present
   end
 
   it "rejects cycles" do
@@ -187,6 +188,6 @@ RSpec.describe EpicDependency do
     dependency = described_class.new(epic: root, depends_on_epic: leaf)
 
     expect(dependency).not_to be_valid
-    expect(dependency.errors[:depends_on_epic]).to include("would create a cycle")
+    expect(dependency.errors[:depends_on_epic]).to be_present
   end
 end

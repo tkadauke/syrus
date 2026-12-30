@@ -6,7 +6,9 @@ RSpec.describe ChatQueuedMessage, type: :model do
     message = described_class.new(chat_session: chat, content: { "text" => "   " })
 
     expect(message).not_to be_valid
-    expect(message.errors[:content]).to include("can't be blank")
+    expect(message.errors[:content]).to be_present
+    message.content = { "text" => "Ready" }
+    expect(message).to be_valid
   end
 
   it "is valid with blank text when it carries a walkthrough video" do

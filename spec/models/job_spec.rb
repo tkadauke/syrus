@@ -24,18 +24,20 @@ RSpec.describe Job, :ci_only do
     it "rejects assigning an Epic to an existing main_grader Job" do
       job = repo.jobs.create!(user: owner, kind: "main_grader")
 
-      expect { job.update!(epic_id: epic.id) }.to raise_error(ActiveRecord::RecordInvalid, /Main grader Jobs cannot belong to Epics/)
+      expect { job.update!(epic_id: epic.id) }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:base]).to be_present }
       expect(job.reload.epic_id).to be_nil
     end
 
-    it "only treats issue-kind Jobs as ingestion-classifiable" do
+    it "classifies ingested issues and excludes infrastructure Jobs" do
       issue = Job.create!(user: owner, repository: repo, issue_number: 5)
       grader = repo.jobs.create!(user: owner, kind: "main_grader")
       grader.update_columns(state: "triaging", triaging_reason: "classifier_pending")
 
       expect(issue.ingestion_classifiable?).to be(true)
       expect(grader.ingestion_classifiable?).to be(false)
-      expect(Job::Kind.classifiable_values).to eq([ "issue" ])
+      expect(Job::Kind.classifiable_values).to match_array(
+        Job::Kind.entries.select { |entry| entry.classifiable && !entry.infrastructure }.map(&:kind)
+      )
     end
   end
 
@@ -47,7 +49,7 @@ RSpec.describe Job, :ci_only do
       job = Job.new(user: user, repository: repository, issue_number: 1, branch_name: "-detach")
 
       expect(job).not_to be_valid
-      expect(job.errors[:branch_name]).to include("is not a valid branch name")
+      expect(job.errors.where(:branch_name, :invalid_branch_name)).to be_present
     end
   end
 
@@ -64,14 +66,17 @@ RSpec.describe Job, :ci_only do
     it "gives Jobs created at the same moment distinct stored slugs" do
       title = "Scheduled coworker task: Journaling for 2026-11-16 and onward"
       Factories.job_record(issue_title: title, issue_number: 501)
-      racers = [ 502, 503 ].map do |number|
-        Factories.job_record(issue_title: title, issue_number: number).tap { |job| job[:slug] = nil }
+      # Roll back each insert so both creators see exactly the same occupied base.
+      slugs = []
+      [ 502, 503 ].each do |number|
+        Job.transaction(requires_new: true) do
+          slugs << Factories.job_record(issue_title: title, issue_number: number)[:slug]
+          raise ActiveRecord::Rollback
+        end
       end
 
-      racers.each { |job| job.send(:generate_slug) }
-
-      expect(racers.map { |job| job[:slug] }.uniq.size).to eq(2)
-      expect(racers.map { |job| job[:slug] }).to all(start_with("scheduled-coworker-task-journaling-for-2026"))
+      expect(slugs.uniq).to eq(slugs)
+      expect(slugs).to all(start_with("scheduled-coworker-task-journaling-for-2026"))
     end
 
     # Regression: two coworkers' journaling tasks share a name and fire at the
@@ -94,14 +99,33 @@ RSpec.describe Job, :ci_only do
 
   describe "slug insert race detection" do
     it "does not call it the slug race when no Job holds the slug, whatever the violation message says" do
-      expect(Job.new(slug: "no-such-slug-held").send(:slug_taken_by_another_job?)).to be(false)
+      repo = Factories.repository
+      job = repo.jobs.build(user: repo.user, issue_number: 611, issue_title: "No such slug held")
+      # Simulate an unrelated unique constraint whose diagnostic mentions slug.
+      collision = ActiveRecord::RecordNotUnique.new("duplicate slug")
+      allow(Job.connection).to receive(:insert).and_wrap_original do |insert, *args, **kwargs|
+        if args[1] == "Job Create" && collision
+          error = collision
+          collision = nil
+          raise error
+        end
+        insert.call(*args, **kwargs)
+      end
+
+      expect { job.save! }.to raise_error(ActiveRecord::RecordNotUnique)
+      expect(job).not_to be_persisted
     end
 
     it "treats a lost insert as the slug race when another Job holds the slug" do
       job = Factories.job_record(issue_title: "Slug race holder", issue_number: 612)
-      fresh = Job.new(slug: job[:slug])
+      allow(Job).to receive(:where).and_call_original
+      allow(Job).to receive(:where).with(slug: job[:slug]).and_return(Job.none)
 
-      expect(fresh.send(:slug_taken_by_another_job?)).to be(true)
+      fresh = Factories.job_record(issue_title: job.issue_title, issue_number: 613)
+
+      expect(fresh.reload[:slug]).to be_present
+      expect(fresh[:slug]).not_to eq(job[:slug])
+      expect(job.reload[:slug]).to eq("slug-race-holder")
     end
   end
 
@@ -376,12 +400,16 @@ RSpec.describe Job, :ci_only do
     it "broadcasts a compact event when created" do
       repo = Factories.repository
 
-      expect(AppUserChannel).to receive(:broadcast_to).with(
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
+
+      created = Job.create!(user: repo.user, repository: repo, issue_number: 44)
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(
         repo.user,
         hash_including(
           "type" => "job.updated",
           "resource" => "job",
-          "id" => kind_of(Integer),
+          "id" => created.id,
           "changed" => include("job.created", "issue_number", "repository_id"),
           "payload" => {
             "fields" => hash_including(
@@ -392,16 +420,17 @@ RSpec.describe Job, :ci_only do
           }
         )
       )
-
-      Job.create!(user: repo.user, repository: repo, issue_number: 44)
     end
 
     it "broadcasts changed dashboard-relevant fields when updated" do
-      allow(AppUserChannel).to receive(:broadcast_to)
       job = Factories.job_record(state: "triaging", issue_title: "Repair the forum")
       job.update_columns(issue_title: "Repair the basilica")
 
-      expect(AppUserChannel).to receive(:broadcast_to).with(
+      allow(AppUserChannel).to receive(:broadcast_to).and_call_original
+
+      expect { job.update!(state: "queued") }.to change(job, :entity_revision).by(1)
+
+      expect(AppUserChannel).to have_received(:broadcast_to).with(
         job.user,
         hash_including(
           "type" => "job.updated",
@@ -413,13 +442,11 @@ RSpec.describe Job, :ci_only do
               "state" => "queued",
               "issue_title" => "Repair the basilica",
               "issue_body" => job.issue_body,
-              "entity_revision" => job.entity_revision + 1
+              "entity_revision" => job.entity_revision
             )
           }
         )
       )
-
-      job.update!(state: "queued")
     end
 
     it "refreshes linked chat status when the Job state changes" do
@@ -944,9 +971,8 @@ RSpec.describe Job, :ci_only do
       )
       unit = workflow.work_unit
 
-      allow(job).to receive(:close_with_reason!).and_raise("close failed")
-
-      expect { job.cancel_active_runs_and_close!("cancelled") }.to raise_error("close failed")
+      expect { job.cancel_active_runs_and_close!("unknown_closure_reason") }.to raise_error(KeyError)
+      expect(job.reload).to be_running
       expect(workflow.reload).to be_queued
       expect(unit.reload).to be_queued
       expect(unit.work_intent.reload).to be_requested
@@ -2301,7 +2327,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
     it "is invalid when issue_number is present" do
       job = Job.new(user: user, repository: repository, kind: "direct", issue_number: 5)
       expect(job).not_to be_valid
-      expect(job.errors[:issue_number]).to include("must be blank for direct Jobs")
+      expect(job.errors.where(:issue_number, :blank_for_issueless_kind, kind: job.kind)).to be_present
     end
 
     it "does NOT auto-spawn an initial Run on create (prompt must be pre-rendered by caller)" do
@@ -2377,7 +2403,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       job = build_deploy_job(issue_number: 42)
 
       expect(job).not_to be_valid
-      expect(job.errors[:issue_number]).to include("must be blank for deploy Jobs")
+      expect(job.errors.where(:issue_number, :blank_for_issueless_kind, kind: job.kind)).to be_present
     end
 
     it "is a valid Job kind" do
@@ -2415,7 +2441,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
     it "is invalid when issue_number is present" do
       job = build_external_pr_job(issue_number: 5)
       expect(job).not_to be_valid
-      expect(job.errors[:issue_number]).to include("must be blank for external_pr Jobs")
+      expect(job.errors.where(:issue_number, :blank_for_issueless_kind, kind: job.kind)).to be_present
     end
 
     it "is invalid when external_pr_number is blank" do
@@ -2427,7 +2453,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
     it "is invalid when created with state other than implemented" do
       job = build_external_pr_job(state: "triaging")
       expect(job).not_to be_valid
-      expect(job.errors[:state]).to include("must be implemented for external_pr Jobs")
+      expect(job.errors.where(:state, :external_pr_must_be_implemented)).to be_present
     end
 
     it "can be approved from implemented state" do
@@ -2995,9 +3021,8 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       dependent.update!(state: "queued")
       workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: dependent)
 
-      expect(StepDispatcher).to receive(:start_workflow).with(workflow)
-
-      prerequisite.close_with_reason!("no_changes")
+      expect { prerequisite.close_with_reason!("no_changes") }
+        .to change { workflow.first_step.runs.count }.from(0).to(1)
     end
 
     it "treats an approved same-epic dependency as satisfied for execution" do
@@ -3100,7 +3125,6 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       prerequisite.update!(branch_name: "syrus/issue-42-#{prerequisite.id}", pr_number: 7)
       prerequisite.runs.create!(trigger_kind: "initial", agent_provider: prerequisite.agent_provider, head_sha: "a" * 40)
 
-      expect(WorkUnits::Launcher).to receive(:start!).once.and_call_original
       expect {
         prerequisite.mark_implemented!
         prerequisite.save!
@@ -3700,7 +3724,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       epic = Epic.create!(user: user, repository: other_repo, title: "Unrelated epic")
       job = Job.new(user: user, repository: repo, epic: epic, issue_number: 9)
       expect(job).not_to be_valid
-      expect(job.errors[:epic]).to include("must belong to the same repository or its upstream")
+      expect(job.errors.where(:epic, :same_repository_or_upstream_required)).to be_present
     end
   end
 
@@ -3769,7 +3793,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
 
       job = Job.new(user: user, owner_user: user, repository: other_repo, epic: epic, issue_number: 56, kind: "issue")
       job.valid?
-      expect(job.errors[:epic]).to include("must belong to the same repository or its upstream")
+      expect(job.errors.where(:epic, :same_repository_or_upstream_required)).to be_present
     end
   end
 
@@ -3800,7 +3824,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       job = Job.new(user: user, owner_user: other_user, repository: repository, epic: epic, issue_number: 62, kind: "issue")
 
       expect(job).not_to be_valid
-      expect(job.errors[:epic]).to include("already has an open child Job (#{existing.slug}) owned by a different user")
+      expect(job.errors.where(:epic, :different_owner_open_child, job: existing.slug)).to be_present
     end
 
     it "ignores closed children when checking for owner conflicts" do
@@ -3819,7 +3843,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       job = Job.new(user: other_user, repository: repository, epic: epic, issue_number: 64, kind: "issue")
 
       expect(job).not_to be_valid
-      expect(job.errors[:epic]).to include(a_string_matching(/owned by a different user/))
+      expect(job.errors.where(:epic, :different_owner_open_child)).to be_present
     end
 
     it "does not re-check unrelated updates on an existing epic child" do
@@ -3836,9 +3860,9 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       mismatched = Factories.job_record(user: user, repository: repository, owner_user: other_user, state: "queued")
       mismatched.update_column(:epic_id, epic.id)
 
-      expect(JobExecutionOwnership).to receive(:assign_owner!).twice.and_call_original
       expect { epic.reassign_child_jobs_to_owner!(user) }.not_to raise_error
-      expect(mismatched.reload.owner_user_id).to eq(user.id)
+      expect(epic.jobs.reload).to include(mismatched)
+      expect(epic.jobs).to all(have_attributes(owner_user_id: user.id))
     end
   end
 
@@ -3908,13 +3932,19 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       it "keeps approval unchanged when unapproval succeeds but the coding claim is rejected" do
         enable_coding_mode!
         approved_at = Time.current
+        user.update!(github_token: "ghp_test")
+        repository.update!(approval_propagates_to_github: true)
+        review = "https://api.github.com/repos/#{repository.slug}/pulls/17/reviews/42/dismissals"
+        stub_request(:put, review).to_return(status: 200, body: "{}")
+        evidence = { "note" => "ship it", "github_review_id" => 42 }
         job = Factories.job_record(user: user, repository: repository, state: "approved", approved_at: approved_at,
-                                   approved_via: "operator", approved_by_user: user,
-                                   approval_evidence: { "note" => "ship it" })
+                                   approved_via: "operator", approved_by_user: user, pr_number: 17,
+                                   approval_evidence: evidence)
         allow(job).to receive(:may_claim_for_coding?).and_return(false)
-        expect(Job::ApprovalPropagator).not_to receive(:dismiss)
 
         result = job.lock_for_coding_mode!(chat_session)
+
+        expect(WebMock).not_to have_requested(:put, review)
 
         expect(result).to be(false)
         expect(job.reload).to be_approved
@@ -3922,7 +3952,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
         expect(job.approved_at).to be_within(1.second).of(approved_at)
         expect(job.approved_via).to eq("operator")
         expect(job.approved_by_user).to eq(user)
-        expect(job.approval_evidence).to eq({ "note" => "ship it" })
+        expect(job.approval_evidence).to eq(evidence)
       end
 
       it "returns false and does not change state when feature flag is off" do

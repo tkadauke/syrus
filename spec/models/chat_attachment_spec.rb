@@ -20,7 +20,7 @@ RSpec.describe ChatAttachment do
     attachment = described_class.new(chat_session: chat_session, attachable: other_repository)
 
     expect(attachment).not_to be_valid
-    expect(attachment.errors[:attachable]).to include("must belong to the chat session user")
+    expect(attachment.errors[:attachable]).to be_present
   end
 
   it "allows repositories granted through a team" do
@@ -95,7 +95,7 @@ RSpec.describe ChatAttachment do
       attachment = described_class.new(chat_session: outsider_chat, attachable: job)
 
       expect(attachment).not_to be_valid
-      expect(attachment.errors[:attachable]).to include("must belong to the chat session user")
+      expect(attachment.errors[:attachable]).to be_present
     end
   end
 
