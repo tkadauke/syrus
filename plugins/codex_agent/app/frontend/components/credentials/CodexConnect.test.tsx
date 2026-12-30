@@ -24,7 +24,8 @@ function mockRoutes(routes: { patch?: () => Response; test?: () => Response; oau
     const method = init?.method ?? "GET"
     if (url.endsWith("/credentials") && method === "PATCH") return routes.patch?.() ?? jsonResponse({})
     if (url.endsWith("/test_credential")) return routes.test?.() ?? jsonResponse({ credential_test: apiKeyValid })
-    if (url.endsWith("/codex_oauth_start")) return routes.oauthStart?.() ?? jsonResponse({ authorize_url: "https://auth.openai.com/oauth/authorize?state=abc", listener_started: true })
+    if (url.endsWith("/codex_oauth_start"))
+      return routes.oauthStart?.() ?? jsonResponse({ authorize_url: "https://auth.openai.com/oauth/authorize?state=abc", listener_started: true })
     if (url.endsWith("/codex_oauth_exchange")) return routes.oauthExchange?.() ?? jsonResponse({ credential_test: authJsonValid })
     throw new Error(`unexpected fetch: ${method} ${url}`)
   })
@@ -75,9 +76,12 @@ describe("CodexConnect", () => {
       await waitFor(() => expect(screen.getByLabelText("ChatGPT authorization code")).toBeEnabled())
       expect(open).toHaveBeenCalledOnce()
       expect(open).toHaveBeenCalledWith("https://auth.openai.com/oauth/authorize?state=abc", "_blank")
-      fireEvent(window, new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
-        detail: { type: "codex_oauth.callback", payload: { code } }
-      }))
+      fireEvent(
+        window,
+        new CustomEvent(APP_EVENT_RECEIVED_EVENT, {
+          detail: { type: "codex_oauth.callback", payload: { code } }
+        })
+      )
 
       await waitFor(() => expect(onConnected).toHaveBeenCalledWith(authJsonValid))
       return view
