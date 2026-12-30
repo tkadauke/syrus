@@ -48,6 +48,6 @@ RSpec.describe RuntimeImages::BaseRevocation do
     release = active_base
     base_releases.revoke!(release, reason: "x", severity: "severe", actor: "t")
     expect(described_class.terminating(since: 1.minute.from_now)).to be_empty
-    expect(described_class.terminating(since: 1.minute.ago).size).to eq(1)
+    expect(described_class.terminating(since: 1.minute.ago).map(&:digest)).to contain_exactly(release.digest)
   end
 end

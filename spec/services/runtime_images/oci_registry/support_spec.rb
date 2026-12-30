@@ -32,9 +32,12 @@ RSpec.describe "OCI registry configuration, diagnostics, and workload isolation"
 
   it "scrubs registry settings from the environment a ProcessRunner passes to workloads" do
     Dir.mktmpdir do |dir|
-      runner = ProcessRunner.new(env: env.merge("PATH" => "/bin"), command: ["true"], mounts: ProcessRunner.mounts(dir),
+      backend = Object.new
+      def backend.run(request) = request.env
+
+      runner = ProcessRunner.new(backend:, env: env.merge("PATH" => "/bin"), command: ["true"], mounts: ProcessRunner.mounts(dir),
                                  network: "agent", timeout: 5)
-      expect(runner.instance_variable_get(:@env)).to eq("PATH" => "/bin")
+      expect(runner.run).to eq("PATH" => "/bin")
     end
   end
 

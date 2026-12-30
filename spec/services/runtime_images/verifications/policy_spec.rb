@@ -24,6 +24,8 @@ RSpec.describe RuntimeImages::Verifications::Policy do
   it "fails closed on invalid configuration" do
     ENV[described_class::ENV_KEY] = "not-json"
 
-    expect { described_class.current }.to raise_error(RuntimeImages::ProviderError, /invalid JSON/)
+    expect { described_class.current }.to raise_error(RuntimeImages::ProviderError) do |error|
+      expect(error.cause).to be_a(JSON::ParserError)
+    end
   end
 end

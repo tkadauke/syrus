@@ -120,8 +120,9 @@ RSpec.describe SyrusMcp::SubmitArtifactTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_artifact: \"rails_schema_erd\"")
+    call
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_artifact\b/).sole
+    expect(audit).to include("[mcp] submit_artifact: \"rails_schema_erd\"")
   end
 
   it "exposes the expected tool name and required schema fields" do

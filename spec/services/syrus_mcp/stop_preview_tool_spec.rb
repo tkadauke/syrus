@@ -21,77 +21,38 @@ RSpec.describe Mcp::Tools::StopPreviewTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] stop_preview")
+    expect { call }.to change { run.job_logs.where("chunk LIKE ?", "%[mcp] stop_preview%").count }.by(1)
+  end
+
+  def during_capture(key, prefixes: [], &stop)
+    registry = Mcp::Tools::AgentPreviewRegistry
+    registry.register(key: key, pid: 12_345, port: 3001)
+    stopper = nil
+    registry.while_in_use(run.id, prefixes:) do
+      stopper = Thread.new(&stop)
+      Timeout.timeout(60, nil, "stop never waited for the active capture") do
+        Thread.pass while stopper.alive? && stopper.status != "sleep"
+      end
+      expect(stopper).to be_alive
+      expect(registry.get(key)).to be_present
+    end
+    expect(stopper.join(60)).to be(stopper), "stop never resumed after capture"
+    expect(registry.get(key)).to be_nil
+    stopper.value
+  ensure
+    stopper&.join(60)
   end
 
   it "waits for an in-flight artifact capture before stopping the preview" do
-    Mcp::Tools::AgentPreviewRegistry.register(key: run.id, pid: 12_345, port: 3001)
-    capture_started = Queue.new
-    release_capture = Queue.new
-    capture = Thread.new do
-      Mcp::Tools::AgentPreviewRegistry.while_in_use(run.id) do
-        capture_started << true
-        release_capture.pop
-      end
-    end
-    capture_started.pop
-    stopped = Queue.new
-    stopper = Thread.new { call.tap { stopped << true } }
-
-    expect { stopped.pop(true) }.to raise_error(ThreadError)
-    release_capture << true
-    expect(stopped.pop).to be(true)
-    capture.join
-    stopper.join
+    expect(during_capture(run.id) { call }).not_to be_error
   end
 
   it "waits for an in-flight artifact capture before stopping a runtime-session preview" do
-    preview_key = "#{run.id}:runtime-session"
-    Mcp::Tools::AgentPreviewRegistry.register(key: preview_key, pid: 12_345, port: 3001)
-    capture_started = Queue.new
-    release_capture = Queue.new
-    capture = Thread.new do
-      Mcp::Tools::AgentPreviewRegistry.while_in_use(run.id, prefixes: [ "#{run.id}:" ]) do
-        capture_started << true
-        release_capture.pop
-      end
-    end
-    capture_started.pop
-    stopped = Queue.new
-    stopper = Thread.new { call.tap { stopped << true } }
-
-    expect { stopped.pop(true) }.to raise_error(ThreadError)
-    expect(Mcp::Tools::AgentPreviewRegistry.get(preview_key)).to be_present
-    release_capture << true
-    expect(stopped.pop).to be(true)
-    expect(Mcp::Tools::AgentPreviewRegistry.get(preview_key)).to be_nil
-    capture.join
-    stopper.join
+    expect(during_capture("#{run.id}:runtime-session", prefixes: [ "#{run.id}:" ]) { call }).not_to be_error
   end
 
   it "waits for an in-flight artifact capture before stopping all previews" do
-    preview_key = "#{run.id}:runtime-session"
-    Mcp::Tools::AgentPreviewRegistry.register(key: preview_key, pid: 12_345, port: 3001)
-    capture_started = Queue.new
-    release_capture = Queue.new
-    capture = Thread.new do
-      Mcp::Tools::AgentPreviewRegistry.while_in_use(run.id, prefixes: [ "#{run.id}:" ]) do
-        capture_started << true
-        release_capture.pop
-      end
-    end
-    capture_started.pop
-    stopped = Queue.new
-    stopper = Thread.new { Mcp::Tools::AgentPreviewRegistry.kill_all.tap { stopped << true } }
-
-    expect { stopped.pop(true) }.to raise_error(ThreadError)
-    expect(Mcp::Tools::AgentPreviewRegistry.get(preview_key)).to be_present
-    release_capture << true
-    expect(stopped.pop).to be(true)
-    expect(Mcp::Tools::AgentPreviewRegistry.get(preview_key)).to be_nil
-    capture.join
-    stopper.join
+    during_capture("#{run.id}:runtime-session", prefixes: [ "#{run.id}:" ]) { Mcp::Tools::AgentPreviewRegistry.kill_all }
   end
 
   context "when a preview is registered" do
@@ -99,14 +60,8 @@ RSpec.describe Mcp::Tools::StopPreviewTool do
       SpawnedProcess.create!(kind: "preview", command: "bin/server", hostname: "worker",
         started_at: Time.current, pid: 9999)
     end
-    let(:handle) do
-      instance_double(ProcessRunner::BackgroundHandle, finalize: nil).tap do |managed_handle|
-        allow(managed_handle).to receive(:cancel!) { spawned_process.request_kill! }
-      end
-    end
-
     before do
-      allow(ProcessRunner::BackgroundHandle).to receive(:find).with(spawned_process.id).and_return(handle)
+      allow(ProcessRunner).to receive(:terminate_durable_process) { |process| process.update!(finished_at: Time.current, exit_status: 0) }
       Mcp::Tools::AgentPreviewRegistry.register(
         key: run.id, pid: 9999, port: 3001, spawned_process_id: spawned_process.id
       )
@@ -117,13 +72,17 @@ RSpec.describe Mcp::Tools::StopPreviewTool do
       expect(Mcp::Tools::AgentPreviewRegistry.get(run.id)).to be_nil
     end
 
-    it "calls kill on the registry for this run" do
-      expect(Mcp::Tools::AgentPreviewRegistry).to receive(:kill).with(run.id).and_call_original
+    it "stops only this run's registered preview" do
+      registry = Mcp::Tools::AgentPreviewRegistry
+      registry.register(key: run.id + 1, pid: 10_000, port: 3002)
       call
+      expect(registry.get(run.id)).to be_nil
+      expect(registry.get(run.id + 1)).to include(pid: 10_000)
     end
 
     it "runs the registered resource cleanup after stopping the process" do
-      cleanup = instance_double(Proc, call: nil)
+      stopped = false
+      cleanup = -> { stopped = spawned_process.reload.finished_at.present? }
       Mcp::Tools::AgentPreviewRegistry.register(
         key: run.id, pid: 9999, port: 3001,
         spawned_process_id: spawned_process.id, cleanup: cleanup
@@ -131,7 +90,7 @@ RSpec.describe Mcp::Tools::StopPreviewTool do
 
       call
 
-      expect(cleanup).to have_received(:call)
+      expect(stopped).to be(true)
     end
 
     it "requests cancellation through the durable ProcessRunner handle" do
@@ -143,8 +102,8 @@ RSpec.describe Mcp::Tools::StopPreviewTool do
 
   context "when no preview is running" do
     it "is a no-op and still returns success" do
-      expect(Mcp::Tools::AgentPreviewRegistry).to receive(:kill).with(run.id).and_call_original
-      response = call
+      response = nil
+      expect { response = call }.not_to change(SpawnedProcess, :count)
       expect(response).not_to be_error
     end
   end

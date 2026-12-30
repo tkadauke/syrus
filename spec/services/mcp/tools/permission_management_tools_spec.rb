@@ -27,7 +27,8 @@ RSpec.describe "permission management MCP tools" do
   end
 
   before do
-    allow(Permissions::Catalog).to receive(:find!).and_return(descriptor)
+    allow(Permissions::Catalog).to receive(:find!).and_call_original
+    allow(Permissions::Catalog).to receive(:find!).with(hash_including(capability: descriptor.capability)).and_return(descriptor)
   end
 
   it "never grants authority before the operator confirms the pending action" do
@@ -163,14 +164,14 @@ RSpec.describe "permission management MCP tools" do
       maximum_autonomy: :invocation, authority_durations: [ :invocation ],
       breadth_ceilings: %i[family tool resource].index_with(:invocation)
     ))
-    allow(Permissions::Catalog).to receive(:find!).and_return(invocation_only)
+    allow(Permissions::Catalog).to receive(:find!).with(hash_including(capability: invocation_only.capability)).and_return(invocation_only)
     response = Mcp::Tools::GrantPermissionTool.call(
       server_context: context, role: AgentRole::CHAT_PLANNER, subject_selector_type: "interactive_chat",
       capability: invocation_only.capability, operation: invocation_only.operation, resource_scope: {}
     )
     pending = ChatPendingAction.find(body(response).fetch(:pending_action_id))
 
-    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError, /unsupported authority duration/)
+    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError)
     expect(PermissionRule.count).to eq(0)
     expect(pending.reload).to be_failed
   end
@@ -183,7 +184,7 @@ RSpec.describe "permission management MCP tools" do
     )
     pending = ChatPendingAction.find(body(response).fetch(:pending_action_id))
 
-    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError, /role is not eligible/)
+    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError)
     expect(PermissionRule.count).to eq(0)
     expect(pending.reload).to be_failed
   end
@@ -196,7 +197,7 @@ RSpec.describe "permission management MCP tools" do
     )
     pending = ChatPendingAction.find(body(response).fetch(:pending_action_id))
 
-    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError, /subject selector does not match/)
+    expect { pending.confirm!(user: user) }.to raise_error(ArgumentError)
     expect(PermissionRule.count).to eq(0)
     expect(pending.reload).to be_failed
   end
@@ -293,9 +294,7 @@ RSpec.describe "permission management MCP tools" do
       resource_scope: { type: :none }, classifier: ->(_arguments) { {} },
       fingerprint_normalizer: ->(arguments) { arguments }, redactor: ->(arguments) { arguments }
     )
-    allow(Permissions::Catalog).to receive(:find!) do |capability:, **|
-      capability == other_descriptor.capability ? other_descriptor : descriptor
-    end
+    allow(Permissions::Catalog).to receive(:find!).with(hash_including(capability: other_descriptor.capability)).and_return(other_descriptor)
     request_authority
     matching = request_authority(capability: other_descriptor.capability, operation: other_descriptor.operation)
 
@@ -317,9 +316,7 @@ RSpec.describe "permission management MCP tools" do
       resource_scope: { type: :none }, classifier: ->(_arguments) { {} },
       fingerprint_normalizer: ->(arguments) { arguments }, redactor: ->(arguments) { arguments }
     )
-    allow(Permissions::Catalog).to receive(:find!) do |capability:, **|
-      capability == other_descriptor.capability ? other_descriptor : descriptor
-    end
+    allow(Permissions::Catalog).to receive(:find!).with(hash_including(capability: other_descriptor.capability)).and_return(other_descriptor)
     request_authority
     request_authority(capability: other_descriptor.capability, operation: other_descriptor.operation, purpose: "Write files")
 

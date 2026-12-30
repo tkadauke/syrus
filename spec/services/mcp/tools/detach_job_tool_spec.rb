@@ -23,14 +23,17 @@ RSpec.describe Mcp::Tools::DetachJobTool do
     }
   end
 
-  before { allow(JobDetachPlan).to receive(:for).and_return(plan) }
+  before do
+    allow(JobDetachPlan).to receive(:for).and_call_original
+    allow(JobDetachPlan).to receive(:for).with(job, hash_including(destination_base: "main")).and_return(plan)
+  end
 
   it "returns diagnosis evidence without creating a pending action for dry-run" do
     response = described_class.call(job_id: job.id, destination_base: "main", dry_run: true, server_context: context)
 
     expect(response).to be_a(MCP::Tool::Response)
     expect(chat.pending_actions.where(action: "detach_job")).to be_empty
-    expect(JobDetachPlan).to have_received(:for).with(job, destination_base: "main")
+    expect(JSON.parse(response.content.first.fetch(:text))).to include("plan" => plan, "dry_run" => true)
   end
 
   it "requires a reason and creates an operator-confirmed repair request" do

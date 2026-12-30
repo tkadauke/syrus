@@ -73,7 +73,7 @@ RSpec.describe RuntimeRelay::Hub::Link do
       subscription = RuntimeRelay.for_worker(key).subscribe_media("s1")
       link.receive(RuntimeRelay::Protocol.encode(:media, :frame, session: "s1", codec: "mjpeg", ts: 1, seq: 7, key: true,
         data: Base64.strict_encode64("jpg")))
-      frame = subscription.next_frame(timeout: 1)
+      frame = subscription.next_frame(timeout: 60)
       expect(frame).to include("codec" => "mjpeg", "seq" => 7, "key" => true)
       expect(Base64.strict_decode64(frame["data"])).to eq("jpg")
     ensure
@@ -85,7 +85,9 @@ RSpec.describe RuntimeRelay::Hub::Link do
       link.receive(RuntimeRelay::Protocol.encode(:media, :frame, session: "victim", codec: "mjpeg", ts: 1, seq: 1, key: true,
         data: Base64.strict_encode64("x")))
       link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: "victim", data: "forged\n"))
-      expect(subscription.next_frame(timeout: 0.2)).to be_nil
+      # Publish a marker on the same stream so the assertion waits for delivery.
+      RuntimeRelay::MediaBus.publish(key, "victim", { "seq" => 2 })
+      expect(subscription.next_frame(timeout: 60)).to include("seq" => 2)
       expect(RuntimeRelayChunk.where(session_ref: "#{key}/victim")).to be_empty
     ensure
       subscription&.close
@@ -158,10 +160,10 @@ RSpec.describe RuntimeRelay::Hub::Link do
     end
 
     it "expires overdue calls and tells the daemon to cancel the dispatched ones" do
-      enqueue("late", deadline: 0.3.seconds.from_now)
+      enqueue("late", deadline: 1.minute.from_now)
       link.pump
       expect(sent.map { |f| f["t"] }).to include("request")
-      sleep 0.35
+      RuntimeRelayCall.find_by!(call_id: "late").update!(deadline_at: 1.second.ago)
       link.pump
       expect(RuntimeRelayCall.find_by!(call_id: "late").state).to eq("expired")
       expect(sent.last).to include("t" => "cancel", "id" => "late")

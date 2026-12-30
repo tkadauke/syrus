@@ -153,17 +153,22 @@ RSpec.describe RuntimeRelay::SourceTree, :runtime_source do
     it "rejects a tree over the total size cap" do
       write_file(repo, "Big.bin", "a" * 100)
 
-      expect { described_class.build(repo, max_total_bytes: 50) }.to raise_error(described_class::TooLarge, /exceeds 50 bytes/)
+      size = described_class.build(repo).total_bytes
+      expect(described_class.build(repo, max_total_bytes: size).total_bytes).to eq(size)
+      expect { described_class.build(repo, max_total_bytes: size - 1) }.to raise_error(described_class::TooLarge)
     end
 
     it "rejects a file over the per-file cap" do
       write_file(repo, "Big.bin", "a" * 100)
 
-      expect { described_class.build(repo, max_file_bytes: 50) }.to raise_error(described_class::TooLarge, /Big.bin/)
+      expect(paths(described_class.build(repo, max_file_bytes: 100))).to include("Big.bin")
+      expect { described_class.build(repo, max_file_bytes: 99) }.to raise_error(described_class::TooLarge)
     end
 
     it "rejects a tree with too many files" do
-      expect { described_class.build(repo, max_files: 1) }.to raise_error(described_class::TooLarge, /files/)
+      files = paths
+      expect(paths(described_class.build(repo, max_files: files.size))).to match_array(files)
+      expect { described_class.build(repo, max_files: files.size - 1) }.to raise_error(described_class::TooLarge)
     end
 
     it "rejects a directory that is not a git checkout" do

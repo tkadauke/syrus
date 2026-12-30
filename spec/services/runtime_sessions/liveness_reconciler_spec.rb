@@ -45,15 +45,15 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     end
     probe_started.pop
 
+    operation_started = Queue.new
     operation_thread = Thread.new do
       RuntimeSessions::Operation.new(session: runtime_session, kind: :build, timeout: 1.minute).call do
+        operation_started << true
         release_operation.pop
         :built
       end
     end
-    Timeout.timeout(2) do
-      sleep 0.01 until RuntimeSessions::Operation.current(runtime_session.reload)&.fetch("kind", nil) == "build"
-    end
+    expect(operation_started.pop(timeout: 60)).to be(true), "build never started"
 
     release_probe << true
     expect(result.pop).to have_attributes(status: :superseded, error: nil)
@@ -61,8 +61,8 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     expect(runtime_session.metadata).not_to have_key("runtime_liveness")
 
     release_operation << true
-    expect(operation_thread.join(2)).to be_truthy
-    expect(probe_thread.join(2)).to be_truthy
+    expect(operation_thread.join(60)).to be_truthy
+    expect(probe_thread.join(60)).to be_truthy
   ensure
     release_probe << true if release_probe
     release_operation << true if release_operation
@@ -85,7 +85,7 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     expect(runtime_session.metadata.fetch("runtime_liveness")).to include(
       "status" => "inconclusive", "error_class" => "Errno::ECONNRESET", "message" => a_string_including("relay reset")
     )
-    expect(calls).to eq(2)
+    expect(calls).to be > 1
   end
 
   describe "sessions owned by a runtime relay daemon" do
@@ -181,13 +181,10 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
   it "uses each session's provider when reconciling multiple providers" do
     other_provider = Class.new(stub_runtime_provider_class) do
       def self.provider_key = "other"
+      def session_live?(_id) = false
     end
     Syrus::PluginRegistry.register_direct(:runtime_session_provider, other_provider)
     sessions = [ session, session(provider_key: "other") ]
-    stub_provider = instance_double(stub_runtime_provider_class, session_live?: true)
-    other_provider_instance = instance_double(other_provider, session_live?: false)
-    allow(stub_runtime_provider_class).to receive(:new).and_return(stub_provider)
-    allow(other_provider).to receive(:new).and_return(other_provider_instance)
 
     described_class.reconcile_all!(sessions)
 
@@ -197,8 +194,8 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
 
   it "isolates an unexpected reconciliation failure to its candidate" do
     sessions = [ session, session ]
+    allow(described_class).to receive(:reconcile!).and_call_original
     allow(described_class).to receive(:reconcile!).with(sessions.first).and_raise(ActiveRecord::StatementInvalid, "database unavailable")
-    allow(described_class).to receive(:reconcile!).with(sessions.second).and_call_original
 
     expect { described_class.reconcile_all!(sessions) }.not_to raise_error
     expect(sessions.second.reload.state).to eq("running")

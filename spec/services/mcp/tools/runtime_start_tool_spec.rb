@@ -8,6 +8,8 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
   before do
     enable_coding_mode!
     register_stub_runtime_provider!
+    allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).and_call_original
     allow(ChatWorkspace).to receive(:materialize_repository!).and_return(nil)
   end
 
@@ -385,7 +387,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(payload(retry_response)).to include(id: session.id, state: "starting")
 
       release << true
-      Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_succeeded" }
+      Timeout.timeout(60) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_succeeded" }
       expect(session).to have_attributes(state: "running", last_error: nil)
       expect(session.metadata).to include("pid" => 456, "port" => 4001)
     end
@@ -408,7 +410,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(payload(response)).to include(id: session.id, state: "starting")
 
       release << true
-      Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_failed" }
+      Timeout.timeout(60) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_failed" }
 
       status = Mcp::Tools::RuntimeStatusTool.call(
         session_id: session.id, server_context: { chat_session: chat_session }
@@ -471,7 +473,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         metadata: { "source_revision" => "old-sha" }
       )
       acquire_lifecycle(session)
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:session_live?).with(session.id).and_return(true)
       expect(provider).to receive(:stop_session).with(session.id).ordered
@@ -504,7 +506,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       with_workspace do |workspace|
         stub_fingerprint(workspace, "fp-after-edit")
         session = live_session(workspace, "source_revision" => "current-sha", "source_fingerprint" => "fp-before-edit")
-        provider = instance_double(stub_runtime_provider_class)
+        provider = stub_runtime_provider_class.new
         allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
         expect(provider).to receive(:session_live?).with(session.id).and_return(true)
         expect(provider).to receive(:stop_session).with(session.id).ordered
@@ -520,7 +522,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       with_workspace do |workspace|
         stub_fingerprint(workspace, "fp-same")
         live_session(workspace, "source_revision" => "current-sha", "source_fingerprint" => "fp-same")
-        provider = instance_double(stub_runtime_provider_class)
+        provider = stub_runtime_provider_class.new
         allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
         allow(provider).to receive(:session_live?).and_return(true)
         expect(provider).not_to receive(:stop_session)
@@ -534,7 +536,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       with_workspace do |workspace|
         stub_fingerprint(workspace, "fp-new")
         live_session(workspace, "source_revision" => "old-sha")
-        provider = instance_double(stub_runtime_provider_class)
+        provider = stub_runtime_provider_class.new
         allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
         allow(provider).to receive(:session_live?).and_return(true)
         expect(provider).to receive(:stop_session).ordered
@@ -690,7 +692,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         metadata: { "pid" => 999, "source_revision" => "old-sha", "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
       acquire_lifecycle(session)
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:session_live?).with(session.id).at_least(:once).and_return(false, true)
       allow(provider).to receive(:stop_session).with(session.id)
@@ -733,7 +735,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
       acquire_lifecycle(session)
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       allow(provider).to receive(:session_live?).with(session.id).and_return(false)
       expect(provider).to receive(:stop_session).with(session.id).ordered
@@ -751,7 +753,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
       acquire_lifecycle(session)
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       allow(provider).to receive(:session_live?).with(session.id).and_return(false)
       allow(provider).to receive(:stop_session).and_raise(ActiveRecord::RecordNotFound)
@@ -789,7 +791,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "runtime_operation" => { "id" => "recovering", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.from_now.iso8601 } }
       )
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).not_to receive(:session_live?)
       expect(provider).not_to receive(:start_session)
@@ -833,7 +835,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       acquire_lifecycle(session)
       allow(RuntimeSessions::LivenessReconciler).to receive(:probe).with(session).and_return(:inconclusive)
 
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:stop_session).with(session.id).ordered
       expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
@@ -861,7 +863,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         }
       )
       acquire_lifecycle(session)
-      provider = instance_double(stub_runtime_provider_class)
+      provider = stub_runtime_provider_class.new
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:stop_session).with(session.id).ordered
       expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)

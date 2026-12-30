@@ -16,7 +16,7 @@ RSpec.describe RuntimeImages::Verifications::CandidateProbe do
                                                                     "smoke_test" => "syrus-environment-smoke-test" } },
                                      platform: "linux/amd64", requester_kind: "test", requester_ref: "1", dedup_key: "probe", state: "queued")
   end
-  let(:built_images) { double("built images") }
+  let(:built_images) { RuntimeImages::BuiltImages.new }
   let(:runner) { double("runner") }
   let(:probe) { described_class.new(built_images: built_images, runner: runner) }
   let(:metadata) { { "Os" => "linux", "Architecture" => "amd64", "Config" => { "User" => "10001:10001", "Labels" => {} } } }
@@ -57,9 +57,10 @@ RSpec.describe RuntimeImages::Verifications::CandidateProbe do
 
     results = probe.call(image: image, build_request_id: request.id)
 
-    expect(results.keys).to eq(RuntimeImages::Verifications::CandidateSuite.check_keys)
+    expect(results.keys).to match_array(RuntimeImages::Verifications::CandidateSuite.check_keys)
     expect(results.values).to all(be_passed)
-    smoke = commands.last
+    smoke = commands.find { |command| command.last == "syrus-environment-smoke-test" }
+    expect(smoke).to be_present
     expect(smoke).to include("--read-only")
     expect(smoke.each_cons(2).to_a).to include([ "--network", "none" ], [ "--cap-drop", "ALL" ])
     expect(smoke.each_cons(2).to_a).to include([ "--pids-limit", "256" ], [ "--entrypoint", "/bin/sh" ])
