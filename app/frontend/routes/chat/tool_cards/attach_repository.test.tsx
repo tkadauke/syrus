@@ -43,7 +43,9 @@ describe("attach_repository tool card", () => {
     const idCopyButton = screen.getByRole("button", { name: "Copy 1 to clipboard" })
     expect(idCopyButton).toHaveClass("h-11", "w-11", "sm:h-7", "sm:w-7")
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(idCopyButton)
     await waitFor(() => expect(copied).toBe("1"))
     expect(screen.getByText("main")).toBeInTheDocument()
@@ -61,7 +63,10 @@ describe("attach_repository tool card", () => {
     const { container } = render(<>{attachRepositoryToolCard.renderExpanded(context({ parsedResult }))}</>)
     const fields = screen.getAllByRole("definition")
     for (const value of ["1", parsedResult.repository.default_branch, parsedResult.workspace_path, parsedResult.repository_path]) {
-      expect(fields.find((field) => field.textContent === value), value).toHaveClass("break-all")
+      expect(
+        fields.find((field) => field.textContent === value),
+        value
+      ).toHaveClass("break-all")
     }
     expect(container.querySelector(".overflow-x-auto")).not.toBeInTheDocument()
   })

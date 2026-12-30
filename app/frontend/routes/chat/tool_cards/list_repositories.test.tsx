@@ -53,7 +53,9 @@ describe("list_repositories tool card", () => {
 
     for (const link of screen.getAllByRole("link", { name: "tkadauke/syrus" })) expect(link).toHaveAttribute("href", "/repositories/1")
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy tkadauke/syrus to clipboard" })[0])
     await waitFor(() => expect(copied).toBe("tkadauke/syrus"))
     for (const value of ["tkadauke", "syrus", "main", "linear", "2026-01-08T12:30:00Z"]) {
@@ -97,7 +99,10 @@ describe("list_repositories tool card", () => {
     const row = parsedResult.repositories[0]
     const fields = screen.getAllByRole("definition")
     for (const value of [row.owner, row.name, row.default_branch, row.epic_dependency_policy, row.created_at]) {
-      expect(fields.find((field) => field.textContent === value), value).toHaveClass("break-all")
+      expect(
+        fields.find((field) => field.textContent === value),
+        value
+      ).toHaveClass("break-all")
     }
     for (const field of fields) expect(mobileRows).toContainElement(field)
     expect(mobileRows?.querySelector(".truncate")).not.toBeInTheDocument()
