@@ -39,8 +39,8 @@ module Permissions
       return unless item.effects.any? && (item.effects - READ_EFFECTS).empty? && item.risk.in?(%w[low medium])
       return if item.resource_scope.values.any? { |value| value.to_s.start_with?("unresolved:") }
 
-      descriptor = Catalog.find!(capability: "#{item.capability}@v#{item.capability_version}",
-        operation: "#{item.operation}@v#{item.operation_version}", from: @descriptors ||= Catalog.descriptors)
+      descriptor = Catalog.find!(capability: item.versioned_capability,
+        operation: item.versioned_operation, from: @descriptors ||= Catalog.descriptors)
       return unless descriptor.requestable_roles.include?(request.runtime_role) && descriptor.resource_scope.type.to_s == item.resource_type
       return if descriptor.resource_scope.normalize(item.resource_scope, context: { user: request.user }).fail_closed?
 
