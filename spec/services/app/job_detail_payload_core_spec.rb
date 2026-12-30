@@ -5,6 +5,8 @@ require "fileutils"
 RSpec.describe App::JobDetailPayload, :ci_only do
   include AppRepositoryConfig
 
+  include AppArtifactReads
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
@@ -557,17 +559,13 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         }
       )
 
-      queries = capture_sql { @payload = payload_for(job) }
-
-      expect(@payload.dig(:job, :no_pr_reason)).to include(
-        "kind" => "no_effective_changes",
-        "message" => "No PR was opened because the workflow made no effective changes.",
-        "base_branch" => "syrus/direct-parent"
-      )
-      artifact_queries = queries.select do |sql|
-        sql.match?(/FROM ["`]?workflow_artifact_values["`]?/i) && sql.match?(/workflow_id.* IN \(/i)
+      expect_bounded_artifact_reads(job) do |payload|
+        expect(payload.dig(:job, :no_pr_reason)).to include(
+          "kind" => "no_effective_changes",
+          "message" => "No PR was opened because the workflow made no effective changes.",
+          "base_branch" => "syrus/direct-parent"
+        )
       end
-      expect(artifact_queries.size).to be <= 1
     end
   end
 
@@ -909,13 +907,9 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         artifacts: { "test_plan" => { "steps" => [ "Run bin/rspec" ] } }
       )
 
-      queries = capture_sql { expect(payload_for(job)[:test_plan]).to include(steps: [ "Run bin/rspec" ]) }
-      artifact_selects = queries.select do |sql|
-        sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
+      expect_bounded_artifact_reads(job) do |payload|
+        expect(payload[:test_plan]).to include(steps: [ "Run bin/rspec" ])
       end
-
-      expect(artifact_selects.size).to be <= 1
-      expect(artifact_selects).to all(match(/WHERE/i))
     end
 
     it "builds feedback history without key-specific artifact scans" do
@@ -939,15 +933,10 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         artifacts: { "large_irrelevant_blob" => "x" * 10_000 }
       )
 
-      queries = capture_sql do
-        history = payload_for(job).fetch(:feedback_history)
+      expect_bounded_artifact_reads(job) do |payload|
+        history = payload.fetch(:feedback_history)
         expect(history.map { |entry| entry[:kind] }).to eq(%w[chat_feedback pr_comment])
       end
-
-      artifact_selects = queries.select do |sql|
-        sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
-      end
-      expect(artifact_selects.size).to be <= 1
     end
   end
 
