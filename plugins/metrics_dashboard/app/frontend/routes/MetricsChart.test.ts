@@ -76,13 +76,13 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("toggling a legend row hides that series' line and dims its row", () => {
-    const { container } = renderChart(panel([ [ 1, 2, 3 ], [ 4, 5, 6 ] ]))
+    renderChart(panel([ [ 1, 2, 3 ], [ 4, 5, 6 ] ]))
 
-    expect(container.querySelectorAll("path")).toHaveLength(2)
+    expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("path")).toHaveLength(2)
 
     fireEvent.click(screen.getByRole("button", { name: "Hide s0 series" }))
 
-    expect(container.querySelectorAll("path")).toHaveLength(1)
+    expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("path")).toHaveLength(1)
     expect(screen.getByRole("button", { name: "Show s0 series" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByTitle("s0")).toHaveClass("line-through")
     // The other series is untouched.
@@ -101,13 +101,13 @@ describe("MetricsChart series toggling", () => {
   })
 
   it("excludes a hidden series from the crosshair dot", () => {
-    const { container } = renderChart(panel([ [ 1, 2, 3 ] ]), { hoverIndex: 1 })
+    renderChart(panel([ [ 1, 2, 3 ] ]), { hoverIndex: 1 })
 
-    expect(container.querySelectorAll("circle")).toHaveLength(1)
+    expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("circle")).toHaveLength(1)
 
     fireEvent.click(screen.getByRole("button", { name: "Hide s0 series" }))
 
-    expect(container.querySelectorAll("circle")).toHaveLength(0)
+    expect(screen.getByRole("img", { name: "Test panel" }).querySelectorAll("circle")).toHaveLength(0)
   })
 
   it("persists the hidden state so a fresh mount of the same panel honors it", () => {

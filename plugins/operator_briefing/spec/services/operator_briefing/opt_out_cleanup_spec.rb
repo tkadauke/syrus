@@ -9,7 +9,7 @@ RSpec.describe OperatorBriefing::OptOutCleanup do
   end
 
   it "cancels active briefing work for the disabled user and repository" do
-    job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    job = Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low")
     briefing = OperatorBriefing::Briefing.create!(job: job, owner_user: user, repository: repository, window_start: 1.day.ago, window_end: Time.current)
     workflow = OperatorBriefing::Workflow.instantiate(job: job)
     unit = attach_work_unit(workflow, state: "blocked", blocked_reason: "provider_availability")

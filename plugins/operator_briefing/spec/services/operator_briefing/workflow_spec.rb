@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe OperatorBriefing::Workflow do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Job.create!(user: user, repository: repository, owner_user: user, kind: "briefing_generate", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low") }
 
   before do
     PluginRecord.find_or_create_by!(name: "operator_briefing").update!(enabled: true, disableable: true)
@@ -41,7 +41,7 @@ RSpec.describe OperatorBriefing::Workflow do
     parent_job = Factories.job_record(user: user, repository: repository, state: "running")
     workflow = OperatorBriefing::DiveWorkflow.instantiate(job: parent_job)
     investigate_step = workflow.steps.find_by!(kind: "briefing_dive_investigate")
-    run = Run.create!(job: parent_job, step: investigate_step, trigger_kind: "briefing_dive", state: "failed")
+    run = Factories.run(job: parent_job, step: investigate_step, trigger_kind: "briefing_dive", state: "failed")
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", error_message: "agent exited 1")
 
     expect(Workflow::TriggerKind.owns_job_lifecycle?(workflow.trigger_kind)).to eq(false)

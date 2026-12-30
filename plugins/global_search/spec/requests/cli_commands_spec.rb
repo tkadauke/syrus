@@ -2,47 +2,49 @@ require "rails_helper"
 
 RSpec.describe "Global Search CLI command", type: :request do
   let(:user) { Factories.user }
-  let(:results) do
-    [
-      { type: "job", id: 123, slug: "JOB-123", title: "Fix deploy script", snippet: "<mark>deploy</mark> script", rank: 0, path: "/jobs/123", state: "open", repository_slug: "acme/widgets" },
-      { type: "chat", id: 9, title: "General", snippet: "we should <mark>deploy</mark> soon", rank: 1, path: "/chats/1?message_id=9", state: nil, repository_slug: nil }
-    ]
-  end
+  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let(:job) { Factories.job_record(repository: repository, issue_title: "Fix deploy script", state: "running") }
+  let(:chat) { ChatSession.create!(user: user, title: "General") }
+  let(:message) { chat.messages.create!(role: "user", content: { "text" => "we should deploy soon" }) }
 
   before do
-    Syrus::PluginRegistry.reset!
-    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "global_search", version: "1.0.0", cli_commands: [
-      { path: %w[search], summary: "Search", handler: "GlobalSearch::Cli::Search", arguments: [ { name: "query", required: true } ], flags: [
-        { name: "type" }, { name: "limit", type: :integer }, { name: "json", type: :boolean, default: false }
-      ] }
-    ])
     PluginRecord.find_by!(name: "global_search").update!(enabled: true)
     sign_in_as(user)
-    allow_any_instance_of(GlobalSearch::Cli::Search).to receive(:search).and_return(results: results, filter: {})
+    SyrusSearchDatabaseTasks.prepare!
   end
 
-  after { Syrus::PluginRegistry.reset! }
+  def index_results
+    GlobalSearch::JobIndex.upsert(job)
+    ChatMessageSearchIndex.insert(message)
+  end
 
   it "returns the former grouped text output shape" do
+    index_results
     post "/api/v1/app/cli_commands/execute", params: { plugin: "global_search", path: %w[search], args: [ "deploy" ], flags: {} }, as: :json
 
     text = response.parsed_body.dig("result", "text")
     expect(text).to include("JOB (1)", "CHAT (1)")
-    expect(text).to match(/JOB-123\s+open\s+Fix deploy script\s+acme\/widgets\s+deploy script/)
-    expect(text).to match(/#9\s+-/)
+    expect(text).to match(/#{job.slug}\s+running\s+Fix deploy script\s+acme\/widgets\s+Fix deploy script/)
+    expect(text).to match(/##{message.id}\s+-/)
     expect(text).not_to include("<mark>")
   end
 
   it "returns the former raw JSON response shape for --json" do
+    index_results
     post "/api/v1/app/cli_commands/execute", params: { plugin: "global_search", path: %w[search], args: [ "deploy" ], flags: { json: true } }, as: :json
 
-    expect(JSON.parse(response.parsed_body.dig("result", "text"))).to eq("results" => results.map(&:stringify_keys), "filter" => {})
+    payload = JSON.parse(response.parsed_body.dig("result", "text"))
+    expect(payload.fetch("filter")).to eq({})
+    expect(payload.fetch("results")).to contain_exactly(
+      include("type" => "job", "id" => job.id, "slug" => job.slug, "title" => job.issue_title, "state" => job.state,
+              "path" => job_path(job), "repository_slug" => repository.slug),
+      include("type" => "chat", "id" => message.id, "title" => chat.title, "state" => nil,
+              "path" => chat_path(chat, message_id: message.id), "repository_slug" => nil)
+    )
+    expect(payload.fetch("results")).to all(include("snippet" => include("<mark>deploy</mark>"), "rank" => be_a(Numeric)))
   end
 
   it "executes the existing search sources without an internal HTTP call" do
-    repository = Factories.repository(user: user, owner: "acme", name: "widgets")
-    allow_any_instance_of(GlobalSearch::Cli::Search).to receive(:search).and_call_original
-
     post "/api/v1/app/cli_commands/execute", params: {
       plugin: "global_search", path: %w[search], args: [ repository.slug ], flags: { type: "repository" }
     }, as: :json

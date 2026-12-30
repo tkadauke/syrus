@@ -114,11 +114,17 @@ RSpec.describe AttentionReport::Report do
   end
 
   it "caps supporting job ids without changing the reported count" do
-    report = described_class.new(user: user, window_days: 7)
+    ids = 101.times.map do |index|
+      job = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+      workflow = Workflow.create!(job: job, user: user, trigger_kind: "retry", agent_provider: job.agent_provider)
+      StateTransition.create!(subject: workflow, user: user, source: "operator", from_state: "failed", to_state: "queued")
+      job.id
+    end
 
-    expect(report.send(:figure, 150, job_ids: report.send(:capped_job_ids, (1..150).to_a))).to include(
-      count: 150,
-      job_ids: (1..100).to_a
-    )
+    payload = described_class.new(user: user, window_days: 7).as_json
+    figure = payload.dig(:attention, :wasted, :rules, :human_retry_rebase_ci_repair_reruns)
+
+    expect(figure[:count]).to eq(ids.size)
+    expect(figure[:job_ids]).to eq(ids.first(100))
   end
 end

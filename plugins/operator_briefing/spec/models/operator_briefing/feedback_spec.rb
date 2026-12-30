@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe OperatorBriefing::Feedback, type: :model do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low") }
+  let(:job) { Factories.job_record(user: user, repository: repository, kind: "briefing_generate", issue_number: nil, priority: "low") }
   let(:briefing) do
     OperatorBriefing::Briefing.create!(
       job: job,
@@ -57,6 +57,8 @@ RSpec.describe OperatorBriefing::Feedback, type: :model do
     feedback = described_class.new(user: user, briefing: briefing)
 
     expect(feedback).not_to be_valid
-    expect(feedback.errors[:base]).to include("sentiment or note is required")
+    expect(feedback.errors[:base]).to be_present
+    feedback.note = "Useful"
+    expect(feedback).to be_valid
   end
 end

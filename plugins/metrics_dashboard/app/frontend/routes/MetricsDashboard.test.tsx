@@ -37,10 +37,10 @@ function payload(overrides: Partial<MetricsDashboardPayload> = {}): MetricsDashb
 function LocationProbe() {
   const location = useLocation()
   return (
-    <span data-testid="location">
+    <output aria-label="Current URL">
       {location.pathname}
       {location.search}
-    </span>
+    </output>
   )
 }
 
@@ -100,7 +100,7 @@ describe("MetricsDashboardRoute tabs", () => {
     expect(await screen.findByText("Worker CPU utilization, by host")).toBeInTheDocument()
     expect(screen.queryByText("Jobs waiting, by queue")).not.toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Workers & Fleet" })).toHaveAttribute("aria-selected", "true")
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toContain("tab=workers_fleet"))
+    await waitFor(() => expect(screen.getByRole("status", { name: "Current URL" }).textContent).toContain("tab=workers_fleet"))
   })
 
   it("honors a tab requested via the URL on first load", async () => {
@@ -123,14 +123,14 @@ describe("MetricsDashboardRoute tabs", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Workers & Fleet" }))
     await waitFor(() => {
-      const search = screen.getByTestId("location").textContent ?? ""
+      const search = screen.getByRole("status", { name: "Current URL" }).textContent ?? ""
       expect(search).toContain("window=24h")
       expect(search).toContain("tab=workers_fleet")
     })
 
     fireEvent.click(screen.getByRole("button", { name: "1h" }))
     await waitFor(() => {
-      const search = screen.getByTestId("location").textContent ?? ""
+      const search = screen.getByRole("status", { name: "Current URL" }).textContent ?? ""
       expect(search).toContain("window=1h")
       expect(search).toContain("tab=workers_fleet")
     })
@@ -186,7 +186,7 @@ describe("MetricsDashboardRoute plugin tabs", () => {
     expect(await screen.findByText("Landing units, by type")).toBeInTheDocument()
     expect(screen.queryByText("Jobs waiting, by queue")).not.toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Throughput" })).toHaveAttribute("aria-selected", "true")
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toContain("tab=throughput"))
+    await waitFor(() => expect(screen.getByRole("status", { name: "Current URL" }).textContent).toContain("tab=throughput"))
   })
 
   it("renders a contributed summary table and highlights stale rows", async () => {
@@ -212,7 +212,7 @@ describe("MetricsDashboardRoute plugin tabs", () => {
     )
 
     expect(await screen.findByText("Coworker health")).toBeInTheDocument()
-    expect(screen.getByText("Auto-paused").closest("tr")).toHaveAttribute("data-stale", "true")
+    expect(screen.getByRole("row", { name: /adrian.*Auto-paused/i })).toHaveAttribute("data-stale", "true")
   })
 
   it("contributes no tab when no plugin declares one", async () => {

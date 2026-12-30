@@ -23,7 +23,7 @@ test("signed-in admin sees the instance-wide spend rollup on Spending Insights",
   // trigger_kind "initial", agent_provider "codex" -- exercising the repo,
   // trigger kind, and provider rollups the issue asks for.
   const repositoryBreakdown = page.getByRole("region", { name: "By Repository" })
-  const repositoryRow = repositoryBreakdown.locator("tr").filter({ has: page.getByRole("link", { name: "demo/syrus-preview" }) })
+  const repositoryRow = repositoryBreakdown.getByRole("row").filter({ has: page.getByRole("link", { name: "demo/syrus-preview" }) })
   await expect(repositoryRow).toBeVisible()
   await expect(repositoryRow.getByText("$0.13").first()).toBeVisible()
 
@@ -33,7 +33,7 @@ test("signed-in admin sees the instance-wide spend rollup on Spending Insights",
   // Initial row and that it is costed -- the amount itself belongs to
   // whatever else the database holds.
   const triggerBreakdown = page.getByRole("region", { name: "By Trigger kind" })
-  const initialRow = triggerBreakdown.locator("tr").filter({ hasText: "Initial" })
+  const initialRow = triggerBreakdown.getByRole("row").filter({ hasText: "Initial" })
   await expect(initialRow).toBeVisible()
   await expect(initialRow.getByText(/^\$\d+\.\d{2}$/).first()).toBeVisible()
 

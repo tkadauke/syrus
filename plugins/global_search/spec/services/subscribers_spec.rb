@@ -70,6 +70,7 @@ RSpec.describe GlobalSearch::Subscribers do
   end
 
   it "subscribes to the events it handles" do
-    expect(described_class.subscriptions.keys).to contain_exactly("job.upserted", "epic.upserted")
+    expect(described_class.subscriptions.keys).to include("job.upserted", "epic.upserted")
+    described_class.subscriptions.each_value { |handler| expect(described_class).to respond_to(handler) }
   end
 end

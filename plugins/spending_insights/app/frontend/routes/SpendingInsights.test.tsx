@@ -129,8 +129,9 @@ describe("SpendingInsights scope label translation", () => {
     const epicLink = await screen.findByRole("link", { name: "EPIC-181 / Improved bug reports: routing, context, attachments, and transcript" })
     expect(epicLink).toHaveClass("block", "truncate")
     expect(epicLink).toHaveAttribute("title", "EPIC-181 / Improved bug reports: routing, context, attachments, and transcript")
-    expect(epicLink.closest("table")).toHaveClass("table-fixed")
-    expect(epicLink.closest("table")?.parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
+    const table = within(screen.getByRole("region", { name: "By Epic" })).getByRole("table")
+    expect(table).toHaveClass("table-fixed")
+    expect(table.parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
   })
 
   it("renders aggregate tables with shared sortable and configurable table controls", async () => {
@@ -146,7 +147,7 @@ describe("SpendingInsights scope label translation", () => {
       }
     }))
 
-    const byEpicPanel = (await screen.findByText("By Epic")).closest("section") as HTMLElement
+    const byEpicPanel = await screen.findByRole("region", { name: "By Epic" })
     expect(within(byEpicPanel).getByRole("button", { name: "Columns" })).toBeInTheDocument()
 
     let rows = within(byEpicPanel).getAllByRole("row")

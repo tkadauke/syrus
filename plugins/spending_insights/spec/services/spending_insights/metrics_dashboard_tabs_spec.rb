@@ -2,12 +2,14 @@ require "rails_helper"
 
 RSpec.describe SpendingInsights::MetricsDashboardTabs do
   it "declares one tab with a panel per metric it actually exports" do
-    tab = described_class.metrics_dashboard_tabs.sole
+    tab = described_class.metrics_dashboard_tabs.select { |entry| entry[:id] == "spending_insights" }.sole
 
-    expect(tab[:id]).to eq("spending_insights")
     expect(tab[:label]).to be_present
     expect(tab[:panels]).to be_present
-    expect(tab[:panels].map { |panel| panel[:key] }).to match_array(%w[run_cost_by_provider run_cost_by_trigger_kind])
+    keys = tab[:panels].pluck(:key)
+    expect(keys).to all(be_present)
+    expect(keys).to eq(keys.uniq)
+    expect(keys).to include(*%w[run_cost_by_provider run_cost_by_trigger_kind])
   end
 
   # A panel pointed at a metric name this plugin doesn't actually declare

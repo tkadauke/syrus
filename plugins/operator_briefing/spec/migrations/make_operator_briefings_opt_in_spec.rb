@@ -13,7 +13,7 @@ RSpec.describe MakeOperatorBriefingsOptIn do
   end
 
   it "grandfathers users with briefing interaction and disables users without it" do
-    interested_job = Job.create!(user: interested_user, owner_user: interested_user, repository: interested_repo, kind: "briefing_generate", priority: "low")
+    interested_job = Factories.job_record(user: interested_user, repository: interested_repo, kind: "briefing_generate", issue_number: nil, priority: "low")
     interested_briefing = OperatorBriefing::Briefing.create!(job: interested_job, owner_user: interested_user, repository: interested_repo, window_start: 2.days.ago, window_end: 1.day.ago)
     OperatorBriefing::Feedback.insert_all!([
       { user_id: interested_user.id, briefing_id: interested_briefing.id, sentiment: "positive", weight: 0.65, created_at: Time.current, updated_at: Time.current }
@@ -29,7 +29,7 @@ RSpec.describe MakeOperatorBriefingsOptIn do
 
   it "cancels active briefing work for subscriptions disabled by the backfill" do
     subscription = OperatorBriefing::BriefingSubscription.create!(user: uninterested_user, repository: uninterested_repo, enabled: true)
-    job = Job.create!(user: uninterested_user, owner_user: uninterested_user, repository: uninterested_repo, kind: "briefing_generate", priority: "low")
+    job = Factories.job_record(user: uninterested_user, repository: uninterested_repo, kind: "briefing_generate", issue_number: nil, priority: "low")
     OperatorBriefing::Briefing.create!(job: job, owner_user: uninterested_user, repository: uninterested_repo, window_start: 2.days.ago, window_end: 1.day.ago)
     workflow = OperatorBriefing::Workflow.instantiate(job: job)
     unit = attach_work_unit(workflow, state: "blocked", blocked_reason: "provider_availability")

@@ -48,7 +48,7 @@ describe("get_spending tool card", () => {
   })
 
   it("renders every result field, scope links, and compact daily bars", () => {
-    const { container } = render(<>{getSpendingToolCard.renderExpanded(context({ parsedResult: result }))}</>)
+    render(<>{getSpendingToolCard.renderExpanded(context({ parsedResult: result }))}</>)
 
     expect(screen.getByText("30d")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Repository #8" })).toHaveAttribute("href", "/repositories/8")
@@ -59,6 +59,11 @@ describe("get_spending tool card", () => {
     expect(screen.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
     expect(screen.getByText("Improve spending reports")).toBeInTheDocument()
     expect(screen.getByLabelText("2026-10-18: $8.25")).toBeInTheDocument()
+  })
+
+  it("keeps the daily bars free of a horizontal scroll container", () => {
+    const { container } = render(<>{getSpendingToolCard.renderExpanded(context({ parsedResult: result }))}</>)
+    expect(screen.getByLabelText("2026-10-18: $8.25")).toBeVisible()
     expect(container.querySelector(".overflow-x-auto")).toBeNull()
   })
 

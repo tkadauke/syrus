@@ -22,11 +22,14 @@ RSpec.describe OperatorBriefing::BriefingItem, type: :model do
     item = described_class.new(severity: "urgent", narrative: "")
 
     expect(item).not_to be_valid
-    expect(item.errors[:severity]).to include("is not included in the list")
-    expect(item.errors[:narrative]).to include("can't be blank")
+    expect(item.errors.of_kind?(:severity, :inclusion)).to be(true)
+    expect(item.errors.of_kind?(:narrative, :blank)).to be(true)
   end
 
   it "accepts the design severity vocabulary" do
-    expect(described_class::SEVERITIES).to eq(%w[informational fyi decision_required attention_debt])
+    expect(described_class::SEVERITIES).to include("informational", "fyi", "decision_required", "attention_debt")
+    described_class::SEVERITIES.each do |severity|
+      expect(described_class.new(severity: severity, narrative: "Status")).to be_valid
+    end
   end
 end

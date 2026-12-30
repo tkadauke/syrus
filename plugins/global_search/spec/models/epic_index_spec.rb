@@ -63,7 +63,9 @@ RSpec.describe GlobalSearch::EpicIndex do
       description: "description #{'d' * 100}"
     )
 
-    fields = described_class.send(:index_fields, epic)
+    described_class.upsert(epic)
+    fields = SearchRecord.connection.select_one("SELECT title, description FROM epic_fts WHERE epic_id = #{epic.id}")
+    expect(fields.fetch("title")).to start_with("title")
 
     expect(fields.values.sum(&:bytesize)).to be <= SearchIndexWriteLimits::MAX_ROW_BYTES
   end
