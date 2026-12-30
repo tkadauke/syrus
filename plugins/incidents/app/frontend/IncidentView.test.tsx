@@ -1,3 +1,4 @@
+import { Timeline } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -268,4 +269,67 @@ it("edits findings without resending long mitigated impact or an invalid stored 
     const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/response"))
     expect(JSON.parse(String(call?.[1]?.body)).proposal).toEqual({ summary: "Recovery confirmed" })
   })
+})
+
+it("shows the audience, links evidence, and replies to a Markdown entry as a reader", async () => {
+  const item = { entry_id: 11, version: 0, operation: "comment", body: "**Reproduced**", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).includes("/timeline")) return jsonResponse({ items: [item], readers: 3 })
+    return jsonResponse({
+      incident: { ...incident, repositories: [], response: { state: "active", fields: { evidence: "timeline:11" }, intervals: [] } },
+      decisions: []
+    })
+  })
+  visit("/incidents/INC-7")
+  expect(await screen.findByText("Reproduced")).toHaveProperty("tagName", "STRONG")
+  expect(screen.getByRole("link", { name: "timeline:11" })).toHaveAttribute("href", "?entry=11#timeline")
+  expect(screen.queryByRole("button", { name: "Highlight" })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Reply" }))
+  expect(screen.getByText(/all 3 readers/)).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/Markdown/), { target: { value: "Investigating" } })
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => String(init?.body).includes('"parent_id":11'))).toBe(true))
+})
+
+it("removes current and previous text from the page and query cache after confirmed redaction", async () => {
+  const client = new QueryClient()
+  const item = { entry_id: 12, version: 1, operation: "comment", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  let removed = false
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
+    if (init?.method === "POST") {
+      removed = true
+      return jsonResponse({ entry_id: 12, version: 2 })
+    }
+    return jsonResponse({
+      readers: 2,
+      can_redact: true,
+      responding: true,
+      items: removed
+        ? [{ ...item, body: null }]
+        : [
+            { ...item, body: "Sensitive text" },
+            { operation: "edit", target_id: 12, previous_body: "Earlier text", user_id: 4, occurred_at: item.occurred_at }
+          ]
+    })
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Timeline reference="INC-7" />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Sensitive text")).toBeInTheDocument()
+  expect(screen.getByText("Earlier text")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Redact" }))
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "secret" } })
+  fireEvent.click(screen.getAllByRole("button", { name: "Redact" })[0])
+  expect(await screen.findByText("Content redacted")).toBeInTheDocument()
+  expect(JSON.parse(String(fetch.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body))).toEqual({
+    operation: "redact",
+    entry_id: 12,
+    version: 1,
+    reason: "secret"
+  })
+  expect(JSON.stringify(client.getQueriesData({ queryKey: ["incidents"] }))).not.toMatch(/Sensitive text|Earlier text/)
 })
