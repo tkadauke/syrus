@@ -396,7 +396,11 @@ describe("ReviewWorkspaceRoute", () => {
     fireEvent.keyDown(window, { key: "?", shiftKey: true })
     const help = within(screen.getByRole("dialog"))
     const shortcuts = help.getAllByRole("listitem")
-    for (const [action, key] of [["Approve for landing", "A"], ["Give feedback", "F"], ["Defer for this session", "D"]]) {
+    for (const [action, key] of [
+      ["Approve for landing", "A"],
+      ["Give feedback", "F"],
+      ["Defer for this session", "D"]
+    ]) {
       const row = shortcuts.find((item) => within(item).queryByText(action))
       expect(row, action).toBeDefined()
       expect(within(row!).getByText(key)).toBeInTheDocument()
