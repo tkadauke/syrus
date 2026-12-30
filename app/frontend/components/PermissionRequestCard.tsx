@@ -17,7 +17,7 @@ import { Select } from "./Select"
 import { PermissionDecisionSummary, permissionActionPhrase, type TechnicalDetail } from "./PermissionDecisionSummary"
 import { LinkedPermissionRule, SmartPermissionActions } from "./SmartPermissionActions"
 
-type CardProps = { request: PermissionRequest; jobId?: number; onResolved?: (count: number) => void }
+type CardProps = { request: PermissionRequest; jobId?: number; onResolved?: (count: number | null) => void }
 
 export function PermissionRequestCard(props: CardProps) {
   const group = props.request.group
@@ -30,6 +30,7 @@ function ReadGroup({ request, group, onResolved }: CardProps & { group: NonNulla
   const [expanded, setExpanded] = useState(false)
   const members = group.members
   const batch = useMutation({
+    onMutate: () => onResolved?.(null),
     mutationFn: (decision: "approved" | "denied") =>
       batchDecidePermissionRequests(
         members.map((member) => member.id),
@@ -54,7 +55,7 @@ function ReadGroup({ request, group, onResolved }: CardProps & { group: NonNulla
         onClick={() => setExpanded(!expanded)}
       >
         <span aria-hidden="true">{expanded ? "▾ " : "▸ "}</span>
-        {t("approval_inbox.group", { count: members.length, origins: group.origin_count })}
+        {t("approval_inbox.group", { count: members.length, origins: t("approval_inbox.origins", { count: group.origin_count }) })}
       </button>
       {expanded ? (
         <>
@@ -127,8 +128,13 @@ function IndividualRequest({ request, onResolved }: CardProps) {
       decidePermissionRequest(request.id, decision, decision === "approved" ? (request.executable ? "invocation" : duration) : undefined),
     onSettled: refresh
   })
+  function decideIndividually(decision: "approved" | "denied") {
+    onResolved?.(null)
+    decide.mutate(decision)
+  }
   const smartItem = displayedRequest.items.find((item) => item.smart_options?.length || item.smart_option)
   const smartDecide = useMutation({
+    onMutate: () => onResolved?.(null),
     mutationFn: (option: SmartPermissionOption) => smartDecidePermissionRequest(request.id, smartItem!.id, option),
     onSuccess: ({ additional_resolved }) => onResolved?.(additional_resolved ?? 0),
     onSettled: refresh
@@ -181,12 +187,12 @@ function IndividualRequest({ request, onResolved }: CardProps) {
             error={smartDecide.error || decide.error}
             onAllowOnce={() => {
               smartDecide.reset()
-              decide.mutate("approved")
+              decideIndividually("approved")
             }}
             onConfirm={(option) => smartDecide.mutate(option)}
             onDeny={() => {
               smartDecide.reset()
-              decide.mutate("denied")
+              decideIndividually("denied")
             }}
             onCustomized={(decision) => {
               smartDecide.reset()
@@ -212,14 +218,14 @@ function IndividualRequest({ request, onResolved }: CardProps) {
           <button
             className="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-on-brand"
             disabled={decide.isPending}
-            onClick={() => decide.mutate("approved")}
+            onClick={() => decideIndividually("approved")}
           >
             {t("approval_inbox.approve")}
           </button>
           <button
             className="rounded-md border border-danger px-3 py-1.5 text-sm font-semibold text-danger"
             disabled={decide.isPending}
-            onClick={() => decide.mutate("denied")}
+            onClick={() => decideIndividually("denied")}
           >
             {t("approval_inbox.deny")}
           </button>
