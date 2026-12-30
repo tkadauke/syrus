@@ -1,3 +1,5 @@
+import SyrusModel.Oracle.Protocol
+
 /-!
 # DOC-44 Phase 4: a rule's scope and constraints never match a broader invocation
 
@@ -70,5 +72,38 @@ theorem prefix_tokens (e a : List String) (h : tokenPrefix e a = true) : e <+: a
 
 theorem no_raw_text_prefix : tokenPrefix ["git", "commit"] ["git", "commitfoo"] = false := by decide
 
+namespace Oracle
+open Lean SyrusModel.Oracle
+
+structure Input where
+  repository_rule : Bool
+  registered : Bool
+  expected_matches : Bool
+  actual_matches : Bool
+  context_repo : Bool
+  binding : Nat
+  deriving ToJson, FromJson
+
+structure Output where matches_rule : Bool deriving ToJson
+
+/-- Zero represents an absent rule binding, one the current repository,
+    two a different repository. Both sides use role one for the runtime role. -/
+def answer (i : Input) : Output :=
+  ⟨i.context_repo && peerMatch i.repository_rule i.registered true 1
+    (if i.expected_matches then 1 else 2) (if i.actual_matches then 1 else 2) 1
+    (if i.binding == 0 then none else some i.binding)⟩
+
+/-- All 96 combinations of the five Boolean inputs and three bindings. -/
+def cases : List Input := [false, true].flatMap fun direction =>
+  [false, true].flatMap fun registered =>
+  [false, true].flatMap fun expected =>
+  [false, true].flatMap fun actual =>
+  [false, true].flatMap fun repo =>
+  [0, 1, 2].map fun binding => ⟨direction, registered, expected, actual, repo, binding⟩
+
+def model : Model := Model.ofFn "scope_matching" .fixture answer cases
+#guard cases.length == 96
+
+end Oracle
 end ScopeMatching
 end SyrusModel

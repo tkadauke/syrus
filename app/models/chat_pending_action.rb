@@ -585,6 +585,15 @@ class ChatPendingAction < ApplicationRecord
     false
   end
 
+  # A decided denial is a result for the interrupted caller. Ordinary
+  # rejections and cancellations still discard obsolete checkpoints.
+  def reject_with_authorization_denial!
+    @delivering_denial = true
+    update!(state: "rejected", rejected_at: Time.current)
+  ensure
+    @delivering_denial = false
+  end
+
   def reject!(user: nil)
     raise ActiveRecord::RecordNotFound, "pending action belongs to another user" if user && self.user != user
 
@@ -898,6 +907,8 @@ class ChatPendingAction < ApplicationRecord
   end
 
   def cancel_obsolete_checkpoint
+    return if @delivering_denial && state == "rejected" && checkpoint_state == "waiting"
+
     # RunJob still has to claim a delivered continuation after confirmation.
     return if state == "confirmed" && origin_type == "Run" && checkpoint_state == "resuming"
 
