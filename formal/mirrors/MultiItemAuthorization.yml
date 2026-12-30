@@ -19,6 +19,18 @@ models:
       serialization is assumed; SQLite supplies it in conformance and
       production MySQL supplies the same guarantee.
   mirrors:
+  - path: app/services/permissions/permanent_authority_reconciler.rb
+    owner: PermanentAuthorityReconciler
+    method: covered?
+    sha: f97ecc9e80dfffe8
+  - path: app/services/permissions/authorization_decision.rb
+    owner: AuthorizationDecision
+    method: issue_invocation!
+    sha: fbba9f58d48d3b2b
+  - path: app/services/permissions/request_resource.rb
+    owner: RequestResource
+    method: current?
+    sha: 767a6c7d3f92fee3
   - path: app/services/permissions/authorization_decision.rb
     owner: AuthorizationDecision
     method: call
@@ -30,7 +42,7 @@ models:
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: covered_items
-    sha: de68d940a7ab90c2
+    sha: c7703d2fed201368
   - path: app/services/permissions/authorization_request.rb
     owner: AuthorizationRequest
     method: self.individual_review?
