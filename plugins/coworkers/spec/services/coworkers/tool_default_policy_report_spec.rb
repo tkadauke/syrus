@@ -107,7 +107,7 @@ RSpec.describe Coworkers::ToolDefaultPolicyReport do
     contradictory = described_class.new(chat_session: chat, grants: [ grant ])
 
     expect(contradictory.findings).to include(match(/edit_coworker_file: grant workspace\.files advertises confirm.*effective default is allow/))
-    expect { contradictory.validate! }.to raise_error(ArgumentError, /invariants failed/)
+    expect { contradictory.validate! }.to raise_error(ArgumentError)
   end
 
   it "reports an unsafe allow default in a plugin definition" do

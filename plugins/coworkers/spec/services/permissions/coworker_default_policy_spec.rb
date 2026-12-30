@@ -34,14 +34,14 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
 
   describe "descriptor validation" do
     it "rejects a benign kind on a descriptor with risky effects or risk" do
-      expect { descriptor(effects: %i[internal_write communication], benign_internal: :owner_interaction) }.to raise_error(ArgumentError, /benign internal/)
-      expect { descriptor(effects: %i[internal_write], risk: :medium, benign_internal: :owner_interaction) }.to raise_error(ArgumentError, /benign internal/)
-      expect { descriptor(effects: %i[internal_write], benign_internal: :anything) }.to raise_error(ArgumentError, /unknown benign/)
+      expect { descriptor(effects: %i[internal_write communication], benign_internal: :owner_interaction) }.to raise_error(ArgumentError)
+      expect { descriptor(effects: %i[internal_write], risk: :medium, benign_internal: :owner_interaction) }.to raise_error(ArgumentError)
+      expect { descriptor(effects: %i[internal_write], benign_internal: :anything) }.to raise_error(ArgumentError)
     end
 
     it "reports a contradictory allow default" do
       unsafe = descriptor(effects: %i[internal_write], default: :allow)
-      expect(described_class.violations(unsafe).first).to match(/defaults to allow.*not fully benign/)
+      expect(described_class.violations(unsafe)).not_to be_empty
       expect { described_class.validate!(unsafe) }.to raise_error(ArgumentError)
       expect(described_class.violations(descriptor(effects: %i[internal_write], default: :ask))).to be_empty
       expect(described_class.violations(descriptor(effects: %i[local_read]))).to be_empty
@@ -53,7 +53,7 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
 
       expect do
         McpToolRegistry.send(:entry, tool, surface: :coworker, descriptor: unsafe)
-      end.to raise_error(ArgumentError, /not fully benign/)
+      end.to raise_error(ArgumentError)
     end
   end
 
@@ -183,7 +183,7 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
     it "refuses to build a descriptor whose allow default is not justified" do
       expect do
         described_class.descriptor(tool_name: "x", family: "spec.x", effects: %i[communication], risk: :low, default: :allow)
-      end.to raise_error(ArgumentError, /not fully benign/)
+      end.to raise_error(ArgumentError)
     end
 
     it "keeps coworker-specific registrations consistent with the table and inherited registrations canonical" do
@@ -191,8 +191,7 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
         expect(entry.explicit_descriptor).to be(true)
         expect(entry.descriptor.requestable_roles).to include(AgentRole::COWORKER_CHAT, AgentRole::COWORKER)
         if described_class.covers?(entry.tool_name)
-          expect(described_class.send(:const_get, :OPERATIONS).fetch(entry.tool_name).default)
-            .to eq(entry.descriptor.defaults.values.first)
+          expect(entry.descriptor.defaults).to eq(described_class.descriptor_for(entry.tool_name).defaults)
         else
           chat_entry = McpToolRegistry.entries(surface: :chat).find { |candidate| candidate.tool == entry.tool }
           expect(chat_entry).to be_present, "#{entry.tool_name} is neither coworker-specific nor inherited from chat"

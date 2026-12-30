@@ -1,13 +1,16 @@
 require "rails_helper"
+require_relative "../../support/active_coworker_environment"
 
 RSpec.describe Coworkers::EnvironmentTools do
+  include ActiveCoworkerEnvironment
+
   let(:owner) { Factories.user }
   let(:coworker) do
     Coworkers::Coworker.create!(owner_user: owner, name: "Toolsmith", handle: "environment-toolsmith",
                                 workspace_repo: "https://github.com/acme/widgets.git")
   end
   let!(:environment) { Coworkers::Environment.create!(coworker:, state: "draft") }
-  let(:tool_context) { instance_double(Syrus::Host::ToolContext, user: owner, agent_actor: coworker, role: AgentRole::COWORKER_CHAT) }
+  let(:tool_context) { McpToolContext.new(surface: :chat, user: owner, agent_actor: coworker, role: AgentRole::COWORKER_CHAT) }
 
   before do
     Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x", enabled: true, experimental: true)
@@ -96,38 +99,41 @@ RSpec.describe Coworkers::EnvironmentTools do
     )
   end
 
-  it "rolls back only to the revision advertised by inspection" do
-    revision = Coworkers::EnvironmentRevision.create!(environment:, number: 1, state: "retired",
-      source_digest: "sha256:#{'b' * 64}")
-    snapshot = instance_double(Coworkers::EnvironmentInspection::Snapshot, rollback_revisions: [ revision ])
-    inspection = instance_double(Coworkers::EnvironmentInspection, call: snapshot)
-    success_inspection = Coworkers::EnvironmentInspection.new(environment)
-    activation = double(id: 73)
-    lifecycle = instance_double(Coworkers::EnvironmentLifecycle, rollback!: activation)
-    allow(Coworkers::EnvironmentInspection).to receive(:new).with(environment)
-      .and_return(inspection, success_inspection)
-    allow(Coworkers::EnvironmentLifecycle).to receive(:new).with(environment).and_return(lifecycle)
+  def rollback_target
+    allow(Syrus::Host::RuntimeImages).to receive(:active_base).and_call_original
+    allow(Syrus::Host::RuntimeImages).to receive(:retain)
+    base = active_base
+    first, current = [ 1, 2 ].map do |number|
+      image = publish_environment(base)
+      revision = environment.revisions.create!(number:, state: "active", runtime_image: image, base_release: base,
+        source_digest: "sha256:#{Digest::SHA256.hexdigest(image.source_ref)}", runtime_abi: base.runtime_abi,
+        compat_min: base.runtime_abi, compat_max: base.runtime_abi)
+      activate_environment_revision(environment, revision)
+    end
+    expect(environment.reload.active_activation).to eq(current)
+    first.revision
+  end
 
+  it "rolls back only to the revision advertised by inspection" do
+    revision = rollback_target
+    expect(Coworkers::EnvironmentInspection.new(environment).call.rollback_revisions).to include(revision)
     response = Coworkers::EnvironmentTools::RequestRollback.call(
       server_context: {}, revision_id: revision.id, reason: "Current image will not launch"
     )
     payload = JSON.parse(response.content.first[:text])
 
-    expect(lifecycle).to have_received(:rollback!)
-      .with(actor: "coworker:#{coworker.id}", target_revision: revision)
-    expect(payload).to include("rolled_back" => true, "activation_id" => 73)
+    expect(environment.reload.active_activation).to have_attributes(revision:, actor: "coworker:#{coworker.id}")
+    expect(payload).to include("rolled_back" => true, "activation_id" => environment.active_activation_id)
   end
 
   it "rejects a rollback without a reason before changing the environment" do
-    allow(Coworkers::EnvironmentLifecycle).to receive(:new)
-
-    response = Coworkers::EnvironmentTools::RequestRollback.call(
-      server_context: {}, revision_id: 12, reason: " "
-    )
-    payload = JSON.parse(response.content.first[:text])
-
-    expect(response).to be_error
-    expect(payload.dig("error", "message")).to eq("reason is required")
-    expect(Coworkers::EnvironmentLifecycle).not_to have_received(:new)
+    revision = rollback_target
+    expect {
+      response = Coworkers::EnvironmentTools::RequestRollback.call(
+        server_context: {}, revision_id: revision.id, reason: " "
+      )
+      expect(response).to be_error
+      expect(JSON.parse(response.content.first[:text]).dig("error", "code")).to eq("invalid_environment_transition")
+    }.not_to change { environment.reload.active_activation_id }
   end
 end

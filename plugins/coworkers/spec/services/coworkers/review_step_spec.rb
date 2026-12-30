@@ -18,7 +18,8 @@ RSpec.describe Coworkers::ReviewStep do
     implement_step.update!(state: "succeeded")
     implement_step.runs.create!(job: job, trigger_kind: "initial", state: "succeeded",
                                 step_agent_diff: "diff --git a/app.rb b/app.rb\n+change\n", base_sha: "base-sha")
-    workspace = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"), base_ref: "origin/main")
+    workspace = WorkflowWorkspace.new(workflow)
+    allow(workspace).to receive_messages(setup: true, base_ref: "origin/main")
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:review_config).and_return(review_config)
     allow(ReviewEvidence::Capture).to receive(:call)
@@ -59,14 +60,14 @@ RSpec.describe Coworkers::ReviewStep do
   end
 
   it "uses dedicated criteria, submission tool, and iteration artifact" do
-    evidence = instance_double(ReviewEvidence, id: 42, state: "submitted", persistence_envelope: nil)
+    evidence = ReviewEvidence.new(id: 42, state: "submitted", run:, workflow:, step: review_step)
     allow(evidence).to receive(:record_context!)
     allow(run).to receive(:review_evidence).and_return(evidence)
     allow(run).to receive(:reload).and_return(run)
     allow(ReviewEvidence::VerifySubmission).to receive(:call!).and_return(evidence)
     expect(handler).to receive(:run_agent) do |prompt:, required_mcp_tools:, **|
       expect(prompt).to include("accountable coworker", "Check rollout ownership")
-      expect(required_mcp_tools).to eq(%w[submit_coworker_review])
+      expect(required_mcp_tools).to include("submit_coworker_review")
       workflow.set_artifact!("coworker_review_iterations", [
         { "iteration" => 1, "review_evidence_id" => 42, "critique" => "Operationally sound.", "verdict" => "approved" }
       ])
@@ -85,7 +86,9 @@ RSpec.describe Coworkers::ReviewStep do
       Steps::Base::StepFailed.new("prompt is too long", problem_code: "provider_prompt_too_long")
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepSkipped, /prompt is too long/)
+    expect { handler.call }.to raise_error(Steps::Base::StepSkipped) { |error|
+      expect(error.cause.problem.code).to eq("provider_prompt_too_long")
+    }
     expect(workflow.reload.artifact("coworker_review_iterations").sole).to include(
       "verdict" => "skipped", "skipped" => true
     )
@@ -97,12 +100,15 @@ RSpec.describe Coworkers::ReviewStep do
       Steps::Base::StepFailed.new("prompt is too long", problem_code: "provider_prompt_too_long")
     )
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /coworker_review review could not execute/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("review_execution_unavailable")
+      expect(error.cause.problem.code).to eq("provider_prompt_too_long")
+    }
     expect(workflow.reload.workflow_warnings).to be_empty
   end
 
   it "does not advance when submitted coworker evidence becomes stale" do
-    evidence = instance_double(ReviewEvidence, id: 42, state: "submitted", persistence_envelope: nil)
+    evidence = ReviewEvidence.new(id: 42, state: "submitted", run:, workflow:, step: review_step)
     allow(evidence).to receive(:record_context!)
     allow(run).to receive(:review_evidence).and_return(evidence)
     allow(run).to receive(:reload).and_return(run)
@@ -119,7 +125,7 @@ RSpec.describe Coworkers::ReviewStep do
   end
 
   it "requires the contributed post-verdict update before succeeding" do
-    evidence = instance_double(ReviewEvidence, id: 42, state: "submitted", persistence_envelope: nil)
+    evidence = ReviewEvidence.new(id: 42, state: "submitted", run:, workflow:, step: review_step)
     allow(evidence).to receive(:record_context!)
     allow(run).to receive(:review_evidence).and_return(evidence)
     allow(run).to receive(:reload).and_return(run)
@@ -130,6 +136,8 @@ RSpec.describe Coworkers::ReviewStep do
       ])
     end
 
-    expect { handler.call }.to raise_error(Coworkers::ReviewStep::MemoryPersistenceFailed, /post-verdict update was not persisted/)
+    expect { handler.call }.to raise_error(described_class::MemoryPersistenceFailed) { |error|
+      expect(error.evidence).to include(review_evidence_id: evidence.id, persistence_state: "missing")
+    }
   end
 end

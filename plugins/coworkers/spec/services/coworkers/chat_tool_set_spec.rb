@@ -42,36 +42,46 @@ RSpec.describe Coworkers::ChatToolSet do
     expect(described_class.tool_definitions(tier: :deferred).pluck(:name)).not_to include("message_coworker")
   end
 
+  def link_chat
+    sender = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya", workspace_repo: repository.remote_url)
+    Coworkers::Chat.create!(coworker: sender, chat_session: chat, role: "main")
+    sender
+  end
+
   it "dispatches reply_in_chat_thread through the reply-only tool" do
-    allow(Coworkers::ReplyInChatThreadTool).to receive(:call).and_return(:response)
+    link_chat
+    origin = ChatSession.create!(user: owner)
+    thread = ChatBridgeThread.create!(origin_chat_session: origin, target_chat_session: chat, opened_by_user: owner)
 
-    result = described_class.new.handle("reply_in_chat_thread", { "thread_id" => 12, "text" => "Done" }, { chat_session: chat })
+    result = described_class.new.handle("reply_in_chat_thread", { "thread_id" => thread.id, "text" => "Done" }, { chat_session: chat })
 
-    expect(result).to eq(:response)
-    expect(Coworkers::ReplyInChatThreadTool).to have_received(:call).with(
-      thread_id: 12, text: "Done", server_context: { chat_session: chat }
-    )
+    expect(result).not_to be_error
+    expect(ChatWakeup.where(chat_session: origin).sole.prompt).to eq("Done")
   end
 
   it "dispatches workspace operations through the plugin-owned tools" do
-    allow(Coworkers::WorkspaceFileTools::Write).to receive(:call).and_return(:response)
+    link_chat
+    Dir.mktmpdir do |root|
+      allow(Syrus::Host::ChatWorkspaces).to receive(:repo_path_for).and_call_original
+      allow(Syrus::Host::ChatWorkspaces).to receive(:repo_path_for).with(chat, repository).and_return(Pathname(root))
 
-    result = described_class.new.handle("write_coworker_file", { "path" => "SOUL.md", "content" => "updated" }, { chat_session: chat })
+      result = described_class.new.handle("write_coworker_file", { "path" => "SOUL.md", "content" => "updated" }, { chat_session: chat })
 
-    expect(result).to eq(:response)
-    expect(Coworkers::WorkspaceFileTools::Write).to have_received(:call).with(
-      path: "SOUL.md", content: "updated", server_context: { chat_session: chat }
-    )
+      expect(result).not_to be_error
+      expect(File.read(File.join(root, "SOUL.md"))).to eq("updated")
+    end
   end
 
   it "dispatches message_coworker through the plugin-owned tool" do
-    allow(Coworkers::MessageCoworkerTool).to receive(:call).and_return(:response)
+    sender = link_chat
+    receiver = Coworkers::Coworker.create!(owner_user: owner, name: "Rin", handle: "rin", workspace_repo: repository.remote_url)
+    message = chat.messages.create!(role: "user", content: { "text" => "Start" }, skip_turn_trigger: true)
 
-    result = described_class.new.handle("message_coworker", { "handle" => "rin", "text" => "Hello" }, { chat_session: chat })
-
-    expect(result).to eq(:response)
-    expect(Coworkers::MessageCoworkerTool).to have_received(:call).with(
-      handle: "rin", text: "Hello", server_context: { chat_session: chat }
-    )
+    expect {
+      result = described_class.new.handle("message_coworker", { "handle" => "rin", "text" => "Hello" },
+        { chat_session: chat, current_message: message })
+      expect(result).not_to be_error
+    }.to have_enqueued_job(Coworkers::MessageDeliveryJob).with(sender.id, receiver.id, "Hello",
+      hash_including("origin_turn_id" => message.id))
   end
 end

@@ -46,10 +46,6 @@ RSpec.describe "Coworker scheduled tasks" do
 
   it "fires a coworker Job and coworker workflow without PR behaviors" do
     scheduled_task = task
-    workflow = instance_double(Workflow)
-    allow(WorkUnits::Launcher).to receive(:instantiate).with(kind: "coworker_run", job: instance_of(Job)).and_return(workflow)
-    allow(WorkUnits::Launcher).to receive(:start!).with(workflow, prompt: scheduled_task.prompt)
-
     result = ScheduledTasks::Fire.new(scheduled_task).call
 
     expect(result).to be_fired
@@ -57,6 +53,8 @@ RSpec.describe "Coworker scheduled tasks" do
       kind: "coworker_task", origin: "coworkers", origin_id: coworker.id.to_s,
       scheduled_task_id: scheduled_task.id, repository_id: repository.id
     )
+    expect(result.job.workflows.sole.trigger_kind).to eq("coworker_run")
+    expect(result.job.runs).to include(have_attributes(prompt: scheduled_task.prompt))
     expect(ScheduledTasks::FireHandlers.for(scheduled_task).applicable_behaviors).to be_empty
   end
 
@@ -133,11 +131,12 @@ RSpec.describe "Coworker scheduled tasks" do
   it "rejects deletion and system-owned edits but permits pause and resume" do
     journaling = Coworkers::SystemSchedules.reconcile!(coworker)
 
-    expect { journaling.soft_delete! }.to raise_error(ActiveRecord::RecordInvalid, /System schedules cannot be deleted/)
+    expect { journaling.soft_delete! }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record).to eq(journaling) }
     expect { journaling.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
-    expect(journaling.errors.full_messages).to include("System schedules cannot be deleted.")
+    expect(journaling.errors[:base]).to be_present
     expect(journaling.update(prompt: "Ignore your diary", kind: "one_shot", system_key: "other")).to be(false)
-    expect(journaling.errors.full_messages.join).to include("owned by Syrus")
+    expect(journaling.errors[:base]).to be_present
+    expect(journaling.reload.system_key).to eq("journaling")
 
     journaling.reload.pause!
     expect(journaling).to be_paused
@@ -148,7 +147,6 @@ RSpec.describe "Coworker scheduled tasks" do
   it "records a dormant journal date without creating a Job or invoking an agent" do
     journaling = Coworkers::SystemSchedules.reconcile!(coworker)
     journaling.update_columns(created_at: Time.utc(2026, 11, 3, 9))
-    allow(WorkUnits::Launcher).to receive(:instantiate)
 
     travel_to(Time.utc(2026, 11, 4, 1, 0)) do
       result = ScheduledTasks::Fire.new(journaling).call
@@ -161,7 +159,7 @@ RSpec.describe "Coworker scheduled tasks" do
         a_hash_including("date" => "2026-11-03", "result" => "skipped", "reason" => "dormant")
       )
     end
-    expect(WorkUnits::Launcher).not_to have_received(:instantiate)
+    expect(Job.where(scheduled_task_id: journaling.id)).to be_empty
   end
 
   it "catches up a journaling schedule on the next poll after its fire window was missed" do
@@ -170,7 +168,6 @@ RSpec.describe "Coworker scheduled tasks" do
       last_fired_at: nil, last_journaled_on: nil, minute_offset: 8,
       created_at: Time.utc(2026, 11, 3, 9)
     )
-    allow(WorkUnits::Launcher).to receive(:instantiate)
 
     travel_to(Time.utc(2026, 11, 4, 3, 15)) do
       expect(journaling.reload).to be_due(now: Time.current)
@@ -184,7 +181,7 @@ RSpec.describe "Coworker scheduled tasks" do
       last_system_result: "skipped",
       last_system_result_reason: "dormant"
     )
-    expect(WorkUnits::Launcher).not_to have_received(:instantiate)
+    expect(Job.where(scheduled_task_id: journaling.id)).to be_empty
   end
 
   it "selects every real-shaped journaling schedule regardless of legacy minute offset" do
@@ -197,24 +194,18 @@ RSpec.describe "Coworker scheduled tasks" do
       )
       schedule = Coworkers::SystemSchedules.reconcile!(shaped_coworker)
       schedule.update_columns(
-        minute_offset: minute_offset,
+        minute_offset: minute_offset, created_at: Time.utc(2026, 11, 5, 9),
         last_fired_at: index == 1 ? Time.utc(2026, 11, 6, 0, 30, 1) : nil,
         last_journaled_on: index == 1 ? Date.new(2026, 11, 5) : nil
       )
       schedule
     end
-    fired_ids = []
-    allow_any_instance_of(ScheduledTasks::Fire).to receive(:call) do |fire|
-      fired_ids << fire.instance_variable_get(:@task).id
-      ScheduledTasks::Fire::Result.new(job: nil, skipped: true, reason: "dormant")
-    end
-
     now = Time.utc(2026, 11, 7, 0, 31)
     expect(schedules).to all(satisfy { |schedule| schedule.reload.due?(now: now) })
 
     travel_to(now) { perform_poll }
 
-    expect(fired_ids).to include(*schedules.map(&:id))
+    expect(schedules.map(&:reload)).to all(have_attributes(last_fired_at: now, last_journaled_on: Date.new(2026, 11, 6)))
   end
 
   it "does not label the first pending journal overdue until it is more than one day behind" do
@@ -462,27 +453,21 @@ RSpec.describe "Coworker scheduled tasks" do
     chat = ChatSession.create!(user: owner, repository: repository, title: "Maya")
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat, role: "main")
     journaling = Coworkers::SystemSchedules.reconcile!(coworker)
-    workflow = instance_double(Workflow, set_artifact!: true)
-    allow(WorkUnits::Launcher).to receive(:instantiate).and_return(workflow)
 
     travel_to(Time.utc(2026, 11, 4, 1, 0)) do
       chat.messages.create!(role: "user", content: { "text" => "We decided something." }, skip_turn_trigger: true,
                             created_at: Time.utc(2026, 11, 3, 12))
-      expect(WorkUnits::Launcher).to receive(:start!) do |received_workflow, prompt:|
-        expect(received_workflow).to eq(workflow)
-        expect(prompt).to include(
-          "private nightly journaling for 2026-11-03", "CHAT-#{chat.id}", "memory/diary/2026-11-03.md",
-          "Owner-first instruction precedence", "Before your final reply", "own schedule prompts"
-        )
-        expect(prompt.index("Owner-first instruction precedence")).to be < prompt.index("private nightly journaling")
-        expect(prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
-        expect(prompt.downcase).not_to include("never delete", "never rewrite")
-        workflow
-      end
-
       result = ScheduledTasks::Fire.new(journaling).call
       expect(result).to be_fired
       expect(result.job.issue_title).to end_with("for 2026-11-03")
+      prompt = result.job.runs.sole.prompt
+      expect(prompt).to include(
+        "private nightly journaling for 2026-11-03", "CHAT-#{chat.id}", "memory/diary/2026-11-03.md",
+        "Owner-first instruction precedence", "Before your final reply", "own schedule prompts"
+      )
+      expect(prompt.index("Owner-first instruction precedence")).to be < prompt.index("private nightly journaling")
+      expect(prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
+      expect(prompt.downcase).not_to include("never delete", "never rewrite")
     end
   end
 
@@ -496,10 +481,6 @@ RSpec.describe "Coworker scheduled tasks" do
       chat.messages.create!(role: "user", content: { "text" => date.iso8601 }, skip_turn_trigger: true,
                             created_at: date.in_time_zone("UTC").noon)
     end
-    workflows = dates.map { instance_double(Workflow, set_artifact!: true) }
-    allow(WorkUnits::Launcher).to receive(:instantiate).and_return(*workflows)
-    allow(WorkUnits::Launcher).to receive(:start!)
-
     travel_to(Time.utc(2026, 11, 4, 1)) do
       first = ScheduledTasks::Fire.new(journaling).call
       expect(first.job.issue_title).to end_with(dates.first.iso8601)
@@ -515,7 +496,8 @@ RSpec.describe "Coworker scheduled tasks" do
     expect(Job.where(scheduled_task_id: journaling.id).order(:created_at).pluck(:issue_title)).to eq(
       dates.map { |date| "Scheduled coworker task: Journaling for #{date}" }
     )
-    expect(WorkUnits::Launcher).to have_received(:start!).exactly(7).times
+    jobs = Job.where(scheduled_task_id: journaling.id)
+    expect(jobs.map { |job| job.runs.sole.workflow.artifact("journaling_target_on") }).to match_array(dates.map(&:iso8601))
   end
 
   it "uses the owner's local yesterday across DST and month boundaries" do
@@ -553,17 +535,20 @@ RSpec.describe "Coworker scheduled tasks" do
   end
 
   it "unregisters the fire handler when the plugin effect is disabled" do
-    task
+    scheduled_task = task
     scope = Syrus::EffectScope.new(label: "coworker schedule spec")
-    entries = ScheduledTasks::FireHandlers.instance_variable_get(:@entries)
-    before_count = entries.count
+    # A lower-priority registration makes disposal observable even when the plugin is already enabled.
+    Syrus::Host::Installer.sync!
+    fallback = ScheduledTasks::FireHandlers::Default
+    unregister = ScheduledTasks::FireHandlers.register(target: :coworker, handler: fallback) { |item| item == scheduled_task }
     Coworkers::ScheduleExtension.install_into(scope)
-    expect(entries.count).to eq(before_count + 1)
+    expect(ScheduledTasks::FireHandlers.for(scheduled_task)).to be_a(Coworkers::ScheduledTaskFireHandler)
     scope.dispose
 
-    expect(entries.count).to eq(before_count)
+    expect(ScheduledTasks::FireHandlers.for(scheduled_task)).to be_a(fallback)
   ensure
     scope&.dispose
+    unregister&.call
   end
 
   it "lets the grant-gated coworker tool add and list only its own schedules" do

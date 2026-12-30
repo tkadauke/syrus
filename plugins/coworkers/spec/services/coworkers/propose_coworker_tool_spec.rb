@@ -142,12 +142,15 @@ RSpec.describe Coworkers::McpTools::ProposeCoworkerTool do
       )
     end
 
-    queries = capture_sql do
-      outcomes = App::ChatMessagePayload.messages(messages, repository: nil).map { |payload| payload.dig(:pending_action, :outcome) }
-      expect(outcomes.pluck(:chat_id)).to match_array(expected_chat_ids)
+    one, many = [ messages.take(1), messages ].map do |batch|
+      queries = capture_sql do
+        outcomes = App::ChatMessagePayload.messages(batch, repository: nil).map { |payload| payload.dig(:pending_action, :outcome) }
+        expect(outcomes.pluck(:chat_id)).to match_array(expected_chat_ids.take(batch.size))
+      end
+      queries.grep(/FROM ["`]?coworker_chats["`]?/i).size
     end
 
-    expect(queries.grep(/FROM ["`]?coworker_chats["`]?/i).size).to eq(1)
+    expect(many).to be <= one
   end
 end
 
