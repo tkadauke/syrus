@@ -329,6 +329,31 @@ Reuse the key and inputs for retries. In the linked group only, call
 Only a human can confirm on the incident page. Never forward private
 content through another tool.
 
+### Preventive work
+
+In **Work**, link a Job with **Prevention**, then choose **Edit follow-up**
+to assign a human responder and due date. A proposed Job stays pending
+until filing succeeds. A merged Job clears the outstanding item. Cancellation
+or withdrawal puts the decision back with the owner, even after recovery.
+Choose **Track Job** and enter a replacement Job ID, or explain why no
+action is needed. A human responder can accept risk personally with a
+rationale. Use **Record a decision without a Job** when there is no Job
+to link. These decisions leave the Job and its priority unchanged.
+
+Use `list_outstanding_incident_work` with the incident reference for open
+items and eligible owners. For existing Jobs, use `link_incident_resource`
+with relationship `prevents`, then `set_incident_disposition` with
+`track`, `link_id`, `owner_user_id` and `due_on` (YYYY-MM-DD). For a new
+Job, use the normal `propose_job` card first. Never infer priority from impact.
+Before confirmation, call `propose_incident_follow_up` in the same chat
+with its `proposal_slug`, incident, owner and due date. This cannot confirm
+the proposal. Only a successfully filed Job gets a link.
+
+For cancelled work, supply `replacement_job_id` with the tracking fields.
+For a withdrawn proposal, use its `follow_up_id` instead of `link_id`.
+Use `no_action` with `rationale` for an explicit decision. Agents cannot
+accept risk. Linked Job details and decisions require access to that Job.
+
 ### Work and evidence
 
 From a Job or Monitor Failure, choose **Link to incident** and enter an
