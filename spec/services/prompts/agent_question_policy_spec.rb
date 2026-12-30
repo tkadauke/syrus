@@ -25,11 +25,14 @@ RSpec.describe Prompts::AgentQuestionPolicy do
     )
     prompt = described_class.new(resolution: resolution).to_s
 
-    expect(prompt.scan("After — In Sound Finder’s Watch feature").size).to eq(2)
-    expect(prompt).to include("Before — The window editor", "Which listening periods",
-      "unexpected alerts", "opt in for each period", "all unpaused periods")
-    expect(prompt).to include("Before — How should setup", "saved sound search", "a “hunt”",
-      "fix the schedule", "wrong sound", "current pitch")
+    examples = prompt.split("Before — ")
+    context = "After — In Sound Finder’s Watch feature"
+    expect(examples).to include(
+      a_string_starting_with("The window editor").and(including(context, "Which listening periods",
+        "unexpected alerts", "opt in for each period", "all unpaused periods")),
+      a_string_starting_with("How should setup").and(including(context, "saved sound search", "a “hunt”",
+        "fix the schedule", "wrong sound", "current pitch"))
+    )
   end
 
   it "makes a question-friendly policy actionable for a material ambiguity" do

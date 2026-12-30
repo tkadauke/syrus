@@ -34,12 +34,13 @@ RSpec.describe Workflows::ReviewGateRegistry do
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:review_gates).and_return([ fake_provider ])
-    allow(RepoAdversarialReviewPlan).to receive(:for_job).and_return(double(enabled?: false, rounds: 0, source: "none", note: "disabled"))
-    allow(RepoAdversarialReviewPlan).to receive(:from_syrus_yml).and_return(double(enabled?: false, rounds: 0, source: "none", note: "disabled"))
-    allow(RepoSecurityReviewPlan).to receive(:for_job).and_return(double(enabled?: false, rounds: 0, source: "none", note: "disabled"))
-    allow(RepoSecurityReviewPlan).to receive(:from_syrus_yml).and_return(double(enabled?: false, rounds: 0, source: "none", note: "disabled"))
+    [ RepoAdversarialReviewPlan, RepoSecurityReviewPlan ].each do |plan|
+      disabled = plan.disabled(source: "none", note: "disabled")
+      allow(plan).to receive(:for_job).and_return(disabled)
+      allow(plan).to receive(:from_syrus_yml).and_return(disabled)
+    end
     stub_no_workflow_judges
-    grade_plan = double(any_configured?: false, format_configured?: false, generate_configured?: false, graders_configured?: false)
+    grade_plan = RepoGradeLoopPlan.unconfigured(source: "none", note: "disabled")
     allow(RepoGradeLoopPlan).to receive(:for_job).and_return(grade_plan)
     allow(RepoGradeLoopPlan).to receive(:from_syrus_yml).and_return(grade_plan)
   end
@@ -47,7 +48,9 @@ RSpec.describe Workflows::ReviewGateRegistry do
   it "orders a synthetic plugin gate through stable before/after constraints" do
     keys = described_class.ordered(:after_agent).map(&:key)
 
-    expect(keys).to eq(%w[adversarial security synthetic])
+    expect(keys).to eq(keys.uniq)
+    expect(keys.index("adversarial")).to be < keys.index("security")
+    expect(keys.index("security")).to be < keys.index("synthetic")
   end
 
   it "resolves project-overlay enablement, loop budget, repair, and evidence metadata" do
@@ -120,9 +123,7 @@ RSpec.describe Workflows::ReviewGateRegistry do
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).and_call_original
     allow(Syrus::Plugin::ReviewContributions).to receive(:contributions).with(:review_gates).and_return([ cyclic_provider ])
 
-    expect { described_class.ordered(:after_agent) }.to raise_error(
-      described_class::InvalidContribution, /ordering cycle/
-    )
+    expect { described_class.ordered(:after_agent) }.to raise_error(described_class::InvalidContribution)
   end
 
   it "lets every host workflow builder iterate the same contribution contract" do

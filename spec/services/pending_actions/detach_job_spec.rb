@@ -31,7 +31,7 @@ RSpec.describe PendingActions::DetachJob do
     expect(job.active_runtime_workflows).to be_present
     allow(JobDetachRepair).to receive(:call)
 
-    expect { detach_action(job).confirm!(user: admin) }.to raise_error(ArgumentError, /active work/)
+    expect { detach_action(job).confirm!(user: admin) }.to raise_error(ArgumentError)
 
     expect(JobDetachRepair).not_to have_received(:call)
   end

@@ -13,35 +13,41 @@ RSpec.describe Prompts::SkillLoader do
       MD
     end
 
-    before { allow(File).to receive(:read).and_return(skill_content) }
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @path = File.join(dir, "skill.md")
+        File.write(@path, skill_content)
+        example.run
+      end
+    end
 
     it "strips YAML frontmatter and substitutes $ARGUMENTS" do
-      result = described_class.render("/fake/skill.md", "beautiful")
+      result = described_class.render(@path, "beautiful")
       expect(result).to eq("Hello beautiful world")
     end
 
     it "preserves replacement-like sequences in arguments literally" do
       arguments = "regex \\\\d+; literal $ARGUMENTS; match \\&; whole \\0; before \\`; after \\'"
 
-      result = described_class.render("/fake/skill.md", arguments)
+      result = described_class.render(@path, arguments)
 
       expect(result).to eq("Hello #{arguments} world")
     end
 
     it "strips leading and trailing whitespace from the rendered body" do
-      allow(File).to receive(:read).and_return("---\nname: t\n---\n\n  $ARGUMENTS  ")
-      expect(described_class.render("/fake/skill.md", "x")).to eq("x")
+      File.write(@path, "---\nname: t\n---\n\n  $ARGUMENTS  ")
+      expect(described_class.render(@path, "x")).to eq("x")
     end
 
     it "leaves content intact when there is no frontmatter" do
-      allow(File).to receive(:read).and_return("Do $ARGUMENTS things")
-      expect(described_class.render("/fake/skill.md", "cool")).to eq("Do cool things")
+      File.write(@path, "Do $ARGUMENTS things")
+      expect(described_class.render(@path, "cool")).to eq("Do cool things")
     end
 
     it "propagates Errno::ENOENT when the skill file does not exist" do
-      allow(File).to receive(:read).and_call_original
+      File.delete(@path)
       expect {
-        described_class.render("/nonexistent/skill.md", "args")
+        described_class.render(@path, "args")
       }.to raise_error(Errno::ENOENT)
     end
   end

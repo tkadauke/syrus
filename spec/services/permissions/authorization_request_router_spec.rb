@@ -38,8 +38,8 @@ RSpec.describe Permissions::AuthorizationRequestRouter, :ci_only do
   end
 
   it "routes external delivery only after the authorization request transaction commits" do
-    callback = nil
-    allow(ActiveRecord).to receive(:after_all_transactions_commit) { |&block| callback = block }
+    callbacks = []
+    allow(ActiveRecord).to receive(:after_all_transactions_commit) { |&block| callbacks << block }
     allow(ApprovalNotifications::Router).to receive(:route!)
 
     result = route
@@ -47,7 +47,7 @@ RSpec.describe Permissions::AuthorizationRequestRouter, :ci_only do
     expect(result).to be_created
     expect(ApprovalNotifications::Router).not_to have_received(:route!)
 
-    callback.call
+    callbacks.each(&:call)
 
     expect(ApprovalNotifications::Router).to have_received(:route!).with(result.request)
     expect(result.request.reload.authorization_items).to be_present
@@ -55,13 +55,13 @@ RSpec.describe Permissions::AuthorizationRequestRouter, :ci_only do
   end
 
   it "keeps the authorization request durable when external delivery routing fails" do
-    callback = nil
-    allow(ActiveRecord).to receive(:after_all_transactions_commit) { |&block| callback = block }
+    callbacks = []
+    allow(ActiveRecord).to receive(:after_all_transactions_commit) { |&block| callbacks << block }
     allow(ApprovalNotifications::Router).to receive(:route!).and_raise(RuntimeError, "delivery unavailable")
 
     @result = route
 
-    expect { callback.call }.not_to raise_error
+    expect { callbacks.each(&:call) }.not_to raise_error
 
     expect(@result).to be_created
     expect(@result.request.reload).to have_attributes(state: "pending", delivery_state: "failed")
@@ -95,7 +95,7 @@ RSpec.describe Permissions::AuthorizationRequestRouter, :ci_only do
     expect(result.status).to eq(:request_cap)
     expect(result.request).to be_nil
     expect(result).to be_continue_ungated
-    expect(ChatPendingAction.where(request_kind: "authorization_request").count).to eq(2)
+    expect(ChatPendingAction.where(request_kind: "authorization_request", subject: user).count).to eq(2)
   end
 
   it "does not apply another repository's active-request cap" do

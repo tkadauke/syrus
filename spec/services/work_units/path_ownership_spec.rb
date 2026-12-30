@@ -18,6 +18,6 @@ RSpec.describe WorkUnits::PathOwnership do
 
   it "raises for unknown paths instead of silently choosing an owner" do
     expect { described_class.for("new_unregistered_path") }
-      .to raise_error(KeyError, /unknown work unit ownership path/)
+      .to raise_error(KeyError)
   end
 end

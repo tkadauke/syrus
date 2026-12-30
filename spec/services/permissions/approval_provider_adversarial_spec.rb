@@ -48,7 +48,7 @@ RSpec.describe "AI approval hardening" do
     expect(result).to be_escalated
     expect(request_record.reload).to be_pending
     expect(item.reload).to be_pending
-    expect(AuthorizedInvocation.count).to eq(0)
+    expect(AuthorizedInvocation.where(pending_action_item: item)).to be_empty
   end
 
   def escalate_always
@@ -141,7 +141,7 @@ RSpec.describe "AI approval hardening" do
 
       expect(run).to be_denied
       expect(run(transcript: more)).to be_skipped
-      expect(AuthorizedInvocation.count).to eq(0)
+      expect(AuthorizedInvocation.where(pending_action_item: item)).to be_empty
     end
 
     it "issues at most one invocation across repeated runs" do
@@ -268,9 +268,9 @@ RSpec.describe "AI approval hardening" do
 
     it "limits approval to the exact invocation and creates no durable authority" do
       expect(run).to be_approved
-      expect(PermissionRule.count).to eq(0)
+      expect(PermissionRule.for_owner(user)).to be_empty
       expect(item.reload.selected_duration).to eq("invocation")
-      expect(AuthorizedInvocation.first.invocation_fingerprint).to eq("sha256:exact")
+      expect(item.reload.authorized_invocation.invocation_fingerprint).to eq("sha256:exact")
     end
 
     it "does not evaluate requests that do not offer a single-invocation duration" do

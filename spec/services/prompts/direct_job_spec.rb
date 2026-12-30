@@ -27,9 +27,7 @@ RSpec.describe Prompts::DirectJob do
     end
 
     it "includes Epic context between the operator prompt and git safety when present" do
-      epic = instance_double(
-        Epic,
-        slug: "EPIC-70",
+      epic = Factories.epic(
         title: "Syrus CLI and test planning",
         description: "The Epic covers a Go CLI and a Rails test planning step."
       )
@@ -37,7 +35,7 @@ RSpec.describe Prompts::DirectJob do
       out = described_class.new(prompt: "Implement the Go checkout command.", epic: epic).to_s
 
       prompt_pos = out.index("Implement the Go checkout command.")
-      epic_pos = out.index("EPIC-70: Syrus CLI and test planning")
+      epic_pos = out.index("#{epic.slug}: Syrus CLI and test planning")
       guard_pos = out.index("Do not implement the entire Epic")
       safety_pos = out.index(Prompts::GitSafety::TEXT)
 

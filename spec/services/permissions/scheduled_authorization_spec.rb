@@ -37,19 +37,18 @@ RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
     # the resolver the way one does, rather than by standing in for a registry
     # entry whose fields the surface filter also reads.
     allow(Mcp::Sidecar).to receive(:plugin_workflow_tools_for).and_return([ tool ])
-    allow(ChatPendingActionConfirmationJob).to receive(:perform_later)
 
-    result = Permissions::AuthorizationDecision.new(
-      request:, item: request.authorization_items.sole, user:
-    ).call(decision: "approved")
-
-    expect(result.execution_enqueued).to be(true)
+    expect {
+      result = Permissions::AuthorizationDecision.new(
+        request:, item: request.authorization_items.sole, user:
+      ).call(decision: "approved")
+      expect(result.execution_enqueued).to be(true)
+    }.to have_enqueued_job(ChatPendingActionConfirmationJob).with(request.id)
     expect(request.reload).to be_confirming
     expect(request.authorization_items.sole.authorized_invocation).to have_attributes(
       tool_name: "write_external_record",
       invocation_fingerprint: request.authorization_items.sole.invocation_fingerprint
     )
-    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(request.id)
   end
 
   it "resumes the exact checkpoint with a denial" do

@@ -47,17 +47,15 @@ RSpec.describe Prompts::ChatFeedback do
   end
 
   it "includes Epic context before the feedback section when supplied" do
-    epic = instance_double(
-      Epic,
-      slug: "EPIC-70",
+    epic = Factories.epic(
       title: "Syrus CLI and test planning",
       description: "Keep follow-up work aligned with the CLI track."
     )
 
     out = described_class.new(issue: issue, feedback: "Tighten the copy.", epic: epic).to_s
 
-    expect(out).to include("EPIC-70: Syrus CLI and test planning")
-    expect(out.index("EPIC-70")).to be < out.index("Operator feedback from Syrus Chat")
+    expect(out).to include("#{epic.slug}: Syrus CLI and test planning")
+    expect(out.index(epic.slug)).to be < out.index("Operator feedback from Syrus Chat")
   end
 
   it "appends the submit_summary instruction so follow-up runs also volunteer PR copy" do

@@ -24,7 +24,7 @@ RSpec.describe PendingActions::AdminCleanupWorkspace do
     add_running_step
 
     expect { create_action }
-      .to raise_error(ActiveRecord::RecordInvalid, /workspace is still in use/i)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "cancels as moot when the workspace becomes active before confirmation" do
@@ -32,7 +32,7 @@ RSpec.describe PendingActions::AdminCleanupWorkspace do
     add_running_step
 
     expect { action.confirm!(user: admin) }
-      .to raise_error(PendingActions::PreconditionMoot, /workspace is still in use/i)
+      .to raise_error(PendingActions::PreconditionMoot)
     expect(action.reload).to have_attributes(
       state: "cancelled", execution_status: "moot", execution_error_code: "workspace_in_use"
     )

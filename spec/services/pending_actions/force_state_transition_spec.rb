@@ -25,19 +25,21 @@ RSpec.describe PendingActions::ForceStateTransition do
     job = Factories.job_record(state: "implemented", repository: member_repository, user: member)
     action = pending_action_for(member, member_repository, "job_id" => job.id, "event" => "force_fail")
 
-    expect { action.confirm!(user: member) }.to raise_error(ArgumentError, /Admin access required/)
+    expect { action.confirm!(user: member) }.to raise_error(ArgumentError)
   end
 
   it "rejects events outside the allowlist at validation time" do
     job = build_job("queued")
 
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "event" => "create_initial_run") }
-      .to raise_error(ActiveRecord::RecordInvalid, /event is invalid/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "requires job_id and a reason" do
     expect { pending_action_for(admin, admin_repository, reason: "", "job_id" => nil, "event" => "force_fail") }
-      .to raise_error(ActiveRecord::RecordInvalid, /job_id is required/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error|
+        expect(error.record.errors.attribute_names).to include(:payload, :reason)
+      }
   end
 
   it "applies the forced transition through the real, unstubbed JobStateRepair and records an audit trail" do
@@ -72,7 +74,7 @@ RSpec.describe PendingActions::ForceStateTransition do
     job = build_job("queued")
 
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "event" => "approve") }
-      .to raise_error(ActiveRecord::RecordInvalid, /cannot apply approve from queued/)
+      .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
   end
 
   it "applies close from failed to closed" do

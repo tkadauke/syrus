@@ -34,9 +34,7 @@ RSpec.describe Prompts::LandingFix do
 
   it "includes Epic context before recent commits when supplied" do
     issue = Struct.new(:title, :body).new("Keep dashboard honest", "Run the final checks after rebasing.")
-    epic = instance_double(
-      Epic,
-      slug: "EPIC-70",
+    epic = Factories.epic(
       title: "Syrus CLI and test planning",
       description: "Do not turn a final fix into a broader Epic implementation."
     )
@@ -50,9 +48,9 @@ RSpec.describe Prompts::LandingFix do
       epic: epic
     ).to_s
 
-    expect(output).to include("EPIC-70: Syrus CLI and test planning")
+    expect(output).to include("#{epic.slug}: Syrus CLI and test planning")
     expect(output).to include("Do not implement the entire Epic")
-    expect(output.index("EPIC-70")).to be < output.index("Recent commits")
+    expect(output.index(epic.slug)).to be < output.index("Recent commits")
   end
 
   it "caps an oversized issue body" do
