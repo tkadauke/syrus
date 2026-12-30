@@ -270,10 +270,14 @@ describe("admin_mcp_tool_usage tool card", () => {
     expect(screen.getByText("No tool volume in this window.")).toBeInTheDocument()
     expect(screen.getByText("No high-error tools in this window.")).toBeInTheDocument()
     expect(screen.getByText("No missing or weak card gaps in this window.")).toBeInTheDocument()
-    for (const heading of ["Missing high-volume cards", "Weak or missing error cards", "Unused advertised tools", "Unclassified advertised tools"]) {
-      // Skip heading-only wrappers so a neighboring bucket cannot supply the message.
+    const headings = ["Missing high-volume cards", "Weak or missing error cards", "Unused advertised tools", "Unclassified advertised tools"]
+    for (const heading of headings) {
+      // Skip heading-only wrappers, but never accept the shared grid as a bucket.
       let bucket = screen.getByText(heading)
       while (bucket.parentElement && bucket.textContent?.trim() === heading) bucket = bucket.parentElement
+      for (const other of headings) {
+        if (other !== heading) expect(within(bucket).queryByText(other), `${heading} must have its own empty state`).toBeNull()
+      }
       expect(within(bucket).getByText("No card coverage gaps in this bucket.")).toBeVisible()
     }
     expect(screen.getByText("Provider: all")).toBeInTheDocument()
