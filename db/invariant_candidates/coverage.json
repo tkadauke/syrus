@@ -1781,6 +1781,7 @@
       "owner": "Syrus",
       "reason": "syrus_core/v1/epic_target — Each epic edge needs one distinct target, including pending references.",
       "rules": {
+        "epic_dependencies_domain_satisfaction_mode": {"family": "domain","key": "satisfaction_mode","sources": ["EpicDependency.inclusion"],"adapters": ["mysql","sqlite"]},
         "epic_dependencies_orphan_depends_on_epic_id": {"family": "orphan","key": "depends_on_epic_id","sources": ["EpicDependency.depends_on_epic"],"adapters": ["mysql","sqlite"]},
         "epic_dependencies_orphan_depends_on_job_id": {"family": "orphan","key": "depends_on_job_id","sources": ["EpicDependency.depends_on_job"],"adapters": ["mysql","sqlite"]},
         "epic_dependencies_orphan_epic_id": {"family": "orphan","key": "epic_id","sources": ["EpicDependency.epic"],"adapters": ["mysql","sqlite"]},
