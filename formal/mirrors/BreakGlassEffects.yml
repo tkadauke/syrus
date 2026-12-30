@@ -6,7 +6,7 @@ models:
     spec: spec/formal/break_glass_conformance_spec.rb
     domain: >-
       Compare the break_glass_effects fixture against the registered tools,
-      Job event and column inventories and sampled AASM events. Exercise
+      Job and Workflow event inventories, column inventory and sampled Step and Run events. Exercise
       registered calls and count journal rows for scoped, foreign, shared,
       unauthorized, unconfirmed and stale-value inputs. Replay each admitted
       transition and compare persisted subject columns except updated_at and entity_revision.
@@ -177,3 +177,11 @@ models:
     owner: Base
     method: apply_and_snapshot!
     sha: c130489abbb2787c
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTool
+    method: reversible_cancellation?
+    sha: 887d86b1e0675c82
+  - path: app/services/break_glass/state_tools.rb
+    owner: WorkflowTransition
+    constant: CANCELLATIONS
+    sha: 8076d3614fe6114c
