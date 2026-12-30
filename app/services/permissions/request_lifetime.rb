@@ -13,13 +13,22 @@ module Permissions
       request.origin&.job_id if request.origin_type == "Run"
     end
 
+    def preload_jobs(requests)
+      runs = requests.filter_map { |request| request.origin if request.origin_type == "Run" }
+      ActiveRecord::Associations::Preloader.new(records: runs, associations: :job).call if runs.any?
+    end
+
     def active?(request)
       return false unless request.origin && request.subject
       return false if request.checkpoint_state.present? && request.checkpoint_state != "waiting"
-      return false if request.origin_type == "Run" && request.origin.terminal?
       return false if request.origin_type == "ChatSession" && request.origin.deleted_at?
       return false if request.origin_type == "Job" && request.origin.state.in?(Job::TERMINAL_STATES)
-      return false if request.origin_type == "Run" && !Job.open_threads.exists?(id: request.origin.job_id)
+      if request.origin_type == "Run"
+        return false if request.origin.terminal?
+
+        job = request.origin.job
+        return false if !job || job.state.in?(Job::TERMINAL_STATES)
+      end
 
       true
     end
