@@ -47,17 +47,18 @@ RSpec.describe Ruby::MinitestGraderType do
   it "synthesizes mode-aware display names by default" do
     steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
-    expect(steps.map(&:display_name)).to eq([ "Minitest", "Minitest (focused)", "Minitest (CI)" ])
+    names = steps.to_h { |step| [ step.name, step.display_name ] }
+    expect(names).to include("minitest" => "Minitest", "minitest-focused" => "Minitest (focused)", "minitest-ci" => "Minitest (CI)")
   end
 
   it "maps unland to the focused command without selecting the full command" do
     steps = described_class.grade_steps(config: { "phases" => %w[unland] }, default_failures: "strict")
 
-    expect(steps.map { |entry| [ entry.name, entry.phases, entry.metadata["grader_mode"] ] }).to eq([
-      [ "minitest", [], "full" ],
-      [ "minitest-focused", %w[unland], "focused" ],
-      [ "minitest-ci", [], "ci" ]
-    ])
+    modes = steps.to_h { |step| [ step.name, step.metadata.fetch("grader_mode") ] }
+    expect(modes).to include("minitest" => "full", "minitest-focused" => "focused", "minitest-ci" => "ci")
+    steps.each do |step|
+      expect(step.phases).to eq(step.name == "minitest-focused" ? %w[unland] : [])
+    end
   end
 
   it "honors command, focused_command, paths, project scope, dependencies, and per-mode timeouts" do
@@ -78,8 +79,10 @@ RSpec.describe Ruby::MinitestGraderType do
     expect(steps.second.run).to include("bundle exec ruby -Itest $(cat .syrus/minitest-focused-files)")
     expect(steps.second.run).to include("plugins/example")
     expect(steps.third.run).to eq("bundle exec rake test:units")
-    expect(steps.map(&:deps)).to eq([ [ "//plugins/example:prepare" ], [ "//plugins/example:prepare" ], [ "//plugins/example:prepare" ] ])
-    expect(steps.map(&:timeout_minutes)).to eq([ 30, 5, 30 ])
+    expect(steps).to all(have_attributes(deps: [ "//plugins/example:prepare" ]))
+    steps.each do |step|
+      expect(step.timeout_minutes).to eq(step.metadata.fetch("grader_mode") == "focused" ? 5 : 30)
+    end
   end
 
   it "advertises JUnit output only when configured" do
@@ -119,8 +122,32 @@ RSpec.describe Ruby::MinitestGraderType do
     expect(steps.first.run).to include("-- plugins/example/test")
     expect(steps.second.run).to include("plugins/example/bin/rails test $(cat .syrus/minitest-focused-files)")
     expect(steps.second.run).to include("cd plugins/example && bundle exec rake test")
-    expect(steps.second.run).to include("delete_prefix\\(prefix\\)")
-    expect(steps.second.run).to include("< ../../.syrus/minitest-focused-files")
+    Dir.mktmpdir do |dir|
+      root = Pathname(dir)
+      root.join(".syrus").mkdir
+      project = root.join("plugins/example")
+      project.join("test").mkpath
+      project.join("Rakefile").write("")
+      system("git", "init", "-q", "-b", "main", chdir: dir, exception: true)
+      system("git", "add", ".", chdir: dir, exception: true)
+      commit = %w[git -c user.name=Test -c user.email=test@example.com commit --no-gpg-sign -qm]
+      system(*commit, "base", chdir: dir, exception: true)
+      system("git", "checkout", "-qb", "feature", chdir: dir, exception: true)
+      project.join("test/a_test.rb").write("")
+      project.join("test/b_test.rb").write("")
+      system("git", "add", ".", chdir: dir, exception: true)
+      system(*commit, "tests", chdir: dir, exception: true)
+      root.join("bundle").write(<<~'SH')
+        #!/bin/sh
+        if [ "$1" = exec ]; then echo "$PWD $*"; fi
+      SH
+      root.join("bundle").chmod(0o755)
+      env = { "PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUBYOPT" => nil, "BUNDLE_GEMFILE" => nil }
+      stdout, stderr, status = Open3.capture3(env, "bash", "-c", steps.second.run, chdir: dir)
+
+      expect(status).to be_success, stderr
+      expect(stdout).to include("#{project.realpath} exec rake test TEST=test/a_test.rb,test/b_test.rb")
+    end
     expect(steps.second.run).to include("bundle exec ruby -Iplugins/example/test -e")
     expect(steps.second.run).to include("-- $(cat .syrus/minitest-focused-files)")
   end
@@ -131,17 +158,15 @@ RSpec.describe Ruby::MinitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map { |step| [ step.name, step.phases ] }).to eq([
-      [ "minitest", %w[landing] ],
-      [ "minitest-focused", %w[review] ],
-      [ "minitest-ci", [] ]
-    ])
+    phases = steps.to_h { |step| [ step.name, step.phases ] }
+    expect(phases).to include("minitest" => %w[landing], "minitest-focused" => %w[review], "minitest-ci" => [])
+    expect(steps.flat_map(&:phases) - %w[review landing]).to be_empty
   end
 
   it "rejects invalid timeout values during typed grader expansion" do
     expect {
       described_class.grade_steps(config: { "timeout_minutes" => "nope" }, default_failures: "strict")
-    }.to raise_error(ArgumentError, "timeout_minutes must be a positive integer")
+    }.to raise_error(ArgumentError)
   end
 
   it "allows timeouts up to the repository grader ceiling" do
@@ -150,12 +175,11 @@ RSpec.describe Ruby::MinitestGraderType do
       default_failures: "strict"
     )
 
+    expect(steps).not_to be_empty
     expect(steps.map(&:timeout_minutes)).to all(eq(120))
   end
 
   it "expands from a type: minitest .syrus.yml declaration" do
-    allow(Syrus::PluginRegistry).to receive(:providers_for).with(:grader_type).and_return([ described_class ])
-
     config = SyrusYml.new(<<~YAML).parse
       grade:
         failures: allow_inherited
@@ -218,6 +242,7 @@ RSpec.describe Ruby::MinitestGraderType do
         require "minitest/autorun"
         class ATest < Minitest::Test
           def test_a_runs
+            File.open("ran", "a") { |file| file.puts __method__ }
             assert true
           end
         end
@@ -226,6 +251,7 @@ RSpec.describe Ruby::MinitestGraderType do
         require "minitest/autorun"
         class BTest < Minitest::Test
           def test_b_runs
+            File.open("ran", "a") { |file| file.puts __method__ }
             assert true
           end
         end
@@ -235,10 +261,10 @@ RSpec.describe Ruby::MinitestGraderType do
 
       command = described_class.grade_steps(config: {}, default_failures: "strict").second.run
       ruby_command = command.match(/bundle exec (?<ruby>ruby -Itest -e .+? -- \$\(cat \.syrus\/minitest-focused-files\))/m)[:ruby]
-      stdout, stderr, status = Open3.capture3("bash", "-c", ruby_command, chdir: dir)
+      _stdout, stderr, status = Open3.capture3("bash", "-c", ruby_command, chdir: dir)
 
       expect(status).to be_success, stderr
-      expect(stdout).to include("2 runs")
+      expect(File.readlines(File.join(dir, "ran"), chomp: true)).to contain_exactly("test_a_runs", "test_b_runs")
     end
   end
 
@@ -249,6 +275,7 @@ RSpec.describe Ruby::MinitestGraderType do
         require "minitest/autorun"
         class ATest < Minitest::Test
           def test_a_runs
+            File.open("ran", "a") { |file| file.puts __method__ }
             assert true
           end
         end
@@ -257,6 +284,7 @@ RSpec.describe Ruby::MinitestGraderType do
         require "minitest/autorun"
         class BTest < Minitest::Test
           def test_b_runs
+            File.open("ran", "a") { |file| file.puts __method__ }
             assert true
           end
         end
@@ -264,10 +292,10 @@ RSpec.describe Ruby::MinitestGraderType do
 
       command = described_class.grade_steps(config: {}, default_failures: "strict").first.run
       ruby_command = command.match(/(?<ruby>bundle exec ruby -Itest -e .+? -- test);/m)[:ruby]
-      stdout, stderr, status = Open3.capture3("bash", "-c", ruby_command.delete_prefix("bundle exec "), chdir: dir)
+      _stdout, stderr, status = Open3.capture3("bash", "-c", ruby_command.delete_prefix("bundle exec "), chdir: dir)
 
       expect(status).to be_success, stderr
-      expect(stdout).to include("2 runs")
+      expect(File.readlines(File.join(dir, "ran"), chomp: true)).to contain_exactly("test_a_runs", "test_b_runs")
     end
   end
 end

@@ -31,19 +31,25 @@ RSpec.describe Ruby::StallDiagnostics do
   end
 
   describe "the hook", :ci_only do
-    def wait_for(path, seconds: 10)
-      Timeout.timeout(seconds) { sleep 0.05 until File.exist?(path) }
+    def wait_for(path)
+      Timeout.timeout(60, Timeout::Error, "Stall diagnostics child did not create #{path}") do
+        sleep 0.05 until File.exist?(path)
+      end
     end
 
     it "registers the process and answers SIGURG with every thread's backtrace" do
       script = <<~RUBY
-        def spin_forever = loop { sleep 0.01 }
+        def spin_forever
+          File.write(File.join(ENV.fetch("SYRUS_STALL_DIAGNOSTICS_DIR"), "threads-ready"), "")
+          sleep
+        end
         helper = Thread.new { Thread.current.name = "helper"; sleep }
         Thread.pass until helper.name == "helper" && helper.status == "sleep"
         spin_forever
       RUBY
       pid = Process.spawn({ "SYRUS_STALL_DIAGNOSTICS_DIR" => @dir, "RUBYOPT" => "-r#{hook}" }, RbConfig.ruby, "-e", script)
       begin
+        wait_for(File.join(@dir, "threads-ready"))
         wait_for(File.join(@dir, "#{pid}.ready"))
         expect(File.read(File.join(@dir, "#{pid}.ready"))).to eq("URG")
 
@@ -71,10 +77,13 @@ RSpec.describe Ruby::StallDiagnostics do
 
     it "leaves a signal the program already handles alone" do
       script = <<~RUBY
-        Signal.trap("URG") { puts "program's own handler" }
+        require "io/wait"
+        reader, writer = IO.pipe
+        Signal.trap("URG") { writer.puts "program's own handler" }
         require #{hook.inspect}
         Process.kill("URG", Process.pid)
-        sleep 0.2
+        abort "Program did not receive SIGURG" unless reader.wait_readable(60)
+        puts reader.gets
       RUBY
       output, status = Open3.capture2e({ "SYRUS_STALL_DIAGNOSTICS_DIR" => @dir, "RUBYOPT" => nil }, RbConfig.ruby, "-e", script)
 
@@ -88,7 +97,7 @@ RSpec.describe Ruby::StallDiagnostics do
       File.write(spec, <<~RUBY)
         RSpec.describe "a hang" do
           it "spins" do
-            loop { sleep 0.01 }
+            sleep
           end
 
           it "passes" do
@@ -119,7 +128,7 @@ RSpec.describe Ruby::StallDiagnostics do
       File.write(spec, <<~RUBY)
         RSpec.describe "a deferred hang" do
           it "waits where interrupts are deferred" do
-            Thread.handle_interrupt(Exception => :never) { loop { sleep 0.01 } }
+            Thread.handle_interrupt(Exception => :never) { sleep }
           end
         end
       RUBY

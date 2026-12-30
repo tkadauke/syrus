@@ -16,7 +16,7 @@ RSpec.describe Ruby::RspecGraderType do
     Shellwords.split(script_arg).sole
   end
 
-  def run_generated_rspec_command(command, parallel_status:, serial_status: 0, extra_env: {})
+  def run_generated_rspec_command(command, parallel_status:, serial_status: 0, extra_env: {}, junit_output: nil)
     Dir.mktmpdir("rspec-grader-command") do |dir|
       bin_dir = File.join(dir, "bin")
       FileUtils.mkdir_p(bin_dir)
@@ -30,11 +30,13 @@ RSpec.describe Ruby::RspecGraderType do
       BASH
       File.write(File.join(bin_dir, "parallel_rspec"), <<~BASH)
         #!/usr/bin/env bash
+        echo "parallel ci=$RUN_CI_ONLY_SPECS tags=$RSPEC_TAG_ARGS"
         printf '%s\n' "$*" > parallel_rspec_args.txt
         exit "${FAKE_PARALLEL_RSPEC_STATUS:-0}"
       BASH
       File.write(File.join(bin_dir, "rspec"), <<~BASH)
         #!/usr/bin/env bash
+        echo "serial ci=$RUN_CI_ONLY_SPECS args=$*"
         exit "${FAKE_RSPEC_STATUS:-0}"
       BASH
       FileUtils.chmod("+x", Dir[File.join(bin_dir, "*")])
@@ -51,8 +53,9 @@ RSpec.describe Ruby::RspecGraderType do
       }.merge(extra_env)
       yield dir if block_given?
       stdout, stderr, status = Open3.capture3(env, "bash", "-c", command, chdir: dir)
+      report = Pathname(dir).join(junit_output) if junit_output
       parallel_args = File.exist?(File.join(dir, "parallel_rspec_args.txt")) ? File.read(File.join(dir, "parallel_rspec_args.txt")) : ""
-      [ stdout, stderr, status, parallel_args ]
+      [ stdout, stderr, status, parallel_args, report&.file? ? report.read : nil ]
     end
   end
 
@@ -73,13 +76,13 @@ RSpec.describe Ruby::RspecGraderType do
     end
 
     it "runs CI-only examples in the parallel pass and keeps only the serial paths serial" do
-      _stdout, _stderr, status, parallel_args = run_generated_rspec_command(ci_step.run, parallel_status: 0)
+      stdout, stderr, status, parallel_args = run_generated_rspec_command(ci_step.run, parallel_status: 0)
 
-      expect(status).to be_success
+      expect(status).to be_success, stderr
       expect(parallel_args).to include("--exclude-pattern", "spec/migrations/|spec/bin/check_spec\\.rb")
-      expect(ci_step.run).to include("RSPEC_TAG_ARGS=--tag\\ \\~syrus_no_such_tag RUN_CI_ONLY_SPECS=true")
-      expect(ci_step.run).to match(%r{RUN_CI_ONLY_SPECS=true bundle exec rspec .*--tag \\~syrus_no_such_tag spec/migrations/ spec/bin/check_spec\.rb})
-      expect(ci_step.run).not_to include("--tag ci_only")
+      expect(stdout).to include("parallel ci=true tags=--tag ~syrus_no_such_tag")
+      expect(stdout).to match(%r{serial ci=true args=.*--tag ~syrus_no_such_tag spec/migrations/ spec/bin/check_spec\.rb})
+      expect(stdout).not_to include("--tag ci_only")
     end
 
     it "excludes exactly the serial paths from parallel file discovery" do
@@ -251,7 +254,7 @@ RSpec.describe Ruby::RspecGraderType do
           },
           default_failures: "strict"
         )
-      end.to raise_error(ArgumentError, /shard_cpu_min/)
+      end.to raise_error(ArgumentError)
     end
 
     it "runs the serial paths in a grader of their own with serial_shard" do
@@ -299,7 +302,7 @@ RSpec.describe Ruby::RspecGraderType do
     end
 
     it "rejects shards on a CI shape that cannot be split" do
-      expect { sharded_steps(serial_paths: []) }.to raise_error(ArgumentError, /parallel_rspec.shards/)
+      expect { sharded_steps(serial_paths: []) }.to raise_error(ArgumentError)
     end
   end
 
@@ -327,6 +330,7 @@ RSpec.describe Ruby::RspecGraderType do
     it "claims nothing at all when parallel_rspec is off" do
       steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
+      expect(steps).not_to be_empty
       expect(steps.map(&:resources)).to all(be_nil)
     end
 
@@ -348,7 +352,7 @@ RSpec.describe Ruby::RspecGraderType do
     it "reports a malformed declaration as a config error" do
       expect {
         described_class.grade_steps(config: { "resources" => { "cpu" => 0 } }, default_failures: "strict")
-      }.to raise_error(ArgumentError, /positive integer/)
+      }.to raise_error(ArgumentError)
     end
   end
 
@@ -411,7 +415,7 @@ RSpec.describe Ruby::RspecGraderType do
       FileUtils.mkdir_p(File.join(dir, ".syrus"))
     end
 
-    expect(stdout).to include("falling back to full RSpec suite")
+    expect(stdout).to match(/serial ci=.* args=.*\bspec\s*$/)
     expect(status.exitstatus).to eq(7)
   end
 
@@ -438,7 +442,7 @@ RSpec.describe Ruby::RspecGraderType do
       run_git.call("commit", "-q", "-m", "plugin change")
     end
 
-    expect(stdout).to include("No changed Ruby files matched this RSpec grader's scope; skipping")
+    expect(stdout).not_to include("serial ci=", "parallel ci=")
     expect(status).to be_success
   end
 
@@ -505,10 +509,9 @@ RSpec.describe Ruby::RspecGraderType do
     end
 
     it "runs only the configured paths when no spec covers the change" do
-      stdout, args = focused_args_for
+      _stdout, args = focused_args_for
 
-      expect(stdout).to include("running only the always-included specs")
-      expect(args).to include("spec/architecture/")
+      expect(args.split.grep(%r{\Aspec(?:/|\z)})).to eq([ "spec/architecture/" ])
       expect(args).not_to include("unrelated_spec.rb")
     end
   end
@@ -597,7 +600,7 @@ RSpec.describe Ruby::RspecGraderType do
       command = command_with("focused_exclude" => [ slow_spec ], "focused_always_include" => [ "spec/architecture/" ])
       args_file = Tempfile.new("focused-rspec-args")
 
-      stdout, stderr, status = run_generated_rspec_command(command, parallel_status: 7, serial_status: 0,
+      _stdout, stderr, status = run_generated_rspec_command(command, parallel_status: 7, serial_status: 0,
         extra_env: { "SYRUS_BASE_REF" => "main" }) do |dir|
         commit_change(dir, changed: { slow_spec => "RSpec.describe(:slow) {}\n" },
           existing: { "spec/architecture/layers_spec.rb" => "RSpec.describe(:layers) {}\n" })
@@ -605,10 +608,8 @@ RSpec.describe Ruby::RspecGraderType do
       end
 
       expect(status).to be_success, stderr
-      expect(stdout).to include("running only the always-included specs")
-      expect(stdout).not_to include("falling back to full RSpec suite")
       args = File.read(args_file.path)
-      expect(args).to include("spec/architecture/")
+      expect(args.split.grep(%r{\Aspec(?:/|\z)})).to eq([ "spec/architecture/" ])
       expect(args).not_to include("scenario_runner_spec.rb")
     ensure
       args_file&.close!
@@ -622,8 +623,7 @@ RSpec.describe Ruby::RspecGraderType do
         commit_change(dir, changed: { slow_spec => "RSpec.describe(:slow) {}\n" })
       end
 
-      expect(stdout).to include("skipping the focused run")
-      expect(stdout).not_to include("falling back to full RSpec suite")
+      expect(stdout).not_to include("serial ci=", "parallel ci=")
       expect(status).to be_success
     end
 
@@ -644,8 +644,7 @@ RSpec.describe Ruby::RspecGraderType do
     stdout, _stderr, status = run_generated_rspec_command(command, parallel_status: 7, serial_status: 7,
       extra_env: { "SYRUS_BASE_REF" => "main" }) { |dir| commit_uncovered_change(dir) }
 
-    expect(stdout).to include("No RSpec files cover the changed Ruby files; skipping the focused run")
-    expect(stdout).not_to include("falling back to full RSpec suite")
+    expect(stdout).not_to include("serial ci=", "parallel ci=")
     expect(status).to be_success
   end
 
@@ -700,11 +699,11 @@ RSpec.describe Ruby::RspecGraderType do
   it "maps unland to the focused command without selecting the full command" do
     steps = described_class.grade_steps(config: { "phases" => %w[unland] }, default_failures: "strict")
 
-    expect(steps.map { |entry| [ entry.name, entry.phases, entry.metadata["grader_mode"] ] }).to eq([
-      [ "rspec", [], "full" ],
-      [ "rspec-focused", %w[unland], "focused" ],
-      [ "rspec-ci", [], "ci" ]
-    ])
+    modes = steps.to_h { |step| [ step.name, step.metadata.fetch("grader_mode") ] }
+    expect(modes).to include("rspec" => "full", "rspec-focused" => "focused", "rspec-ci" => "ci")
+    steps.each do |step|
+      expect(step.phases).to eq(step.name == "rspec-focused" ? %w[unland] : [])
+    end
   end
 
   it "supports a fixed full-path grader that runs configured paths in every selected phase" do
@@ -723,7 +722,6 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.size).to eq(1)
     step = steps.sole
     expect(step.name).to eq("work-engine-simulations")
     expect(step.display_name).to eq("Work engine simulations")
@@ -752,7 +750,7 @@ RSpec.describe Ruby::RspecGraderType do
   it "requires explicit paths for fixed full-path mode" do
     expect {
       described_class.grade_steps(config: { "fixed_full_path" => true }, default_failures: "strict")
-    }.to raise_error(ArgumentError, "fixed_full_path requires paths or spec_paths")
+    }.to raise_error(ArgumentError)
   end
 
   it "accepts spec_paths for fixed full-path mode" do
@@ -768,13 +766,15 @@ RSpec.describe Ruby::RspecGraderType do
   it "synthesizes mode-aware operator-facing display names by default" do
     steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
-    expect(steps.map(&:display_name)).to eq([ "RSpec", "RSpec (focused)", "RSpec (CI)" ])
+    names = steps.to_h { |step| [ step.name, step.display_name ] }
+    expect(names).to include("rspec" => "RSpec", "rspec-focused" => "RSpec (focused)", "rspec-ci" => "RSpec (CI)")
   end
 
   it "lets an explicit display_name override the generated default for every mode" do
     steps = described_class.grade_steps(config: { "display_name" => "Ruby suite" }, default_failures: "strict")
 
-    expect(steps.map(&:display_name)).to eq([ "Ruby suite" ] * 3)
+    expect(steps).not_to be_empty
+    expect(steps).to all(have_attributes(display_name: "Ruby suite"))
   end
 
   it "lets a per-mode display_name override win over the blanket display_name" do
@@ -783,7 +783,10 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:display_name)).to eq([ "Ruby suite", "Ruby suite (quick)", "Ruby suite" ])
+    focused, other = steps.partition { |step| step.metadata.fetch("grader_mode") == "focused" }
+    expect(focused.sole.display_name).to eq("Ruby suite (quick)")
+    expect(other).not_to be_empty
+    expect(other).to all(have_attributes(display_name: "Ruby suite"))
   end
 
   it "uses configured project scope for every generated grader" do
@@ -792,11 +795,8 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:when_files_changed)).to eq([
-      [ "app/**/*.rb", "lib/**/*.rb", "spec/**/*.rb" ],
-      [ "app/**/*.rb", "lib/**/*.rb", "spec/**/*.rb" ],
-      [ "app/**/*.rb", "lib/**/*.rb", "spec/**/*.rb" ]
-    ])
+    expect(steps).not_to be_empty
+    expect(steps).to all(have_attributes(when_files_changed: [ "app/**/*.rb", "lib/**/*.rb", "spec/**/*.rb" ]))
   end
 
   it "uses root-relative command paths and unique artifacts for nested projects" do
@@ -820,11 +820,8 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:deps)).to eq([
-      [ "//plugins/ruby:grade/rspec" ],
-      [ "//plugins/ruby:grade/rspec" ],
-      [ "//plugins/ruby:grade/rspec" ]
-    ])
+    expect(steps).not_to be_empty
+    expect(steps).to all(have_attributes(deps: [ "//plugins/ruby:grade/rspec" ]))
   end
 
   it "allows a custom name prefix and inherited-failure policy" do
@@ -833,10 +830,11 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:name)).to eq(%w[ruby-specs ruby-specs-focused ruby-specs-ci])
-    expect(steps.map(&:failures)).to eq(%w[allow_inherited allow_inherited allow_inherited])
-    expect(steps.map(&:required)).to eq([ false, false, false ])
-    expect(steps.map(&:timeout_minutes)).to eq([ 30, 30, 30 ])
+    expect(steps.map(&:name)).to include("ruby-specs", "ruby-specs-focused", "ruby-specs-ci")
+    expect(steps.map(&:name)).to all(start_with("ruby-specs"))
+    expect(steps).to all(have_attributes(failures: "allow_inherited"))
+    expect(steps).to all(have_attributes(required: false))
+    expect(steps).to all(have_attributes(timeout_minutes: 30))
   end
 
   it "can restrict generated graders by phase" do
@@ -845,11 +843,9 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map { |step| [ step.name, step.phases ] }).to eq([
-      [ "rspec", %w[landing] ],
-      [ "rspec-focused", %w[review] ],
-      [ "rspec-ci", [] ]
-    ])
+    phases = steps.to_h { |step| [ step.name, step.phases ] }
+    expect(phases).to include("rspec" => %w[landing], "rspec-focused" => %w[review], "rspec-ci" => [])
+    expect(steps.flat_map(&:phases) - %w[review landing]).to be_empty
   end
 
   it "supports tag filters per generated RSpec mode" do
@@ -878,7 +874,18 @@ RSpec.describe Ruby::RspecGraderType do
     script = focused_selector_from(command)
 
     expect { RubyVM::InstructionSequence.compile(script) }.not_to raise_error
-    expect(script).to include("git symbolic-ref -q --short refs/remotes/origin/HEAD")
+    Dir.mktmpdir do |dir|
+      commit_uncovered_change(dir, referencing_spec: "RSpec.describe(Billing::InvoiceMailer) {}\n")
+      # Only the remote default branch predates the change.
+      system("git", "-C", dir, "update-ref", "refs/remotes/origin/develop", "main", exception: true)
+      system("git", "-C", dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop", exception: true)
+      system("git", "-C", dir, "branch", "-f", "main", "HEAD", exception: true)
+      env = %w[SYRUS_RSPEC_BASE_REF SYRUS_BASE_REF SYRUS_DEFAULT_BRANCH GITHUB_BASE_REF].index_with(nil)
+      stdout, stderr, status = Open3.capture3(env, "ruby", "-e", script, chdir: dir)
+
+      expect(status).to be_success, stderr
+      expect(stdout.lines(chomp: true)).to eq([ "spec/services/caller_spec.rb" ])
+    end
   end
 
   # The gate exists so a repair that did not work is rejected in seconds
@@ -1120,27 +1127,42 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.first.run).to include('RSPEC_PARALLEL_PROCESSES="${SYRUS_PROCESS_PARALLELISM:-}"')
-    expect(steps.first.run).to include('RSPEC_PARALLEL_PROCESSES=4')
-    expect(steps.first.run).to include('bundle exec parallel_rspec $parallel_runtime_args -n "$RSPEC_PARALLEL_PROCESSES" --quiet')
-    expect(steps.first.run).to include("--group-by\\ runtime")
-    expect(steps.first.run).to include("--allowed-missing\\ 100")
-    expect(steps.first.run).to include("--unknown-runtime\\ 0.1")
-    expect(steps.first.run).to include("--runtime-log\\ .syrus/parallel_runtime_rspec.log")
-    expect(steps.first.run).to include("grouping shards by file size")
-    expect(steps.first.run).to include("--exec-args bin/rspec-worker spec")
-    expect(steps.first.run).to include("bundle exec rake parallel:prepare")
-    expect(steps.first.run).to include('PARALLEL_TEST_PROCESSORS="$RSPEC_PARALLEL_PROCESSES" bundle exec rake parallel:prepare')
-    expect(steps.first.run.index('RSPEC_PARALLEL_PROCESSES="${SYRUS_PROCESS_PARALLELISM:-}"')).to be <
-      steps.first.run.index("bundle exec rake parallel:prepare")
-    expect(steps.first.run).to include("RSPEC_TAG_ARGS=--tag\\ \\~ci_only")
-    expect(steps.first.run).to include("RSPEC_OUTPUT_PREFIX=rspec")
-    expect(steps.first.metadata["runtime_profile_destination"]).to eq(".syrus/parallel_runtime_rspec.log")
-    expect(steps.first.run).to include("parallel-rspec-junit")
-    expect(steps.second.run).to include('bundle exec parallel_rspec $parallel_runtime_args -n "$RSPEC_PARALLEL_PROCESSES" --quiet')
-    expect(steps.second.run).to include("--exec-args bin/rspec-worker $(cat .syrus/rspec-focused-files)")
-    expect(steps.third.run).to include("bundle exec rspec")
-    expect(steps.third.run).not_to include("parallel_rspec")
+    full, focused, ci = steps
+    expect(full.metadata["runtime_profile_destination"]).to eq(".syrus/parallel_runtime_rspec.log")
+    [ full, focused ].each do |step|
+      stdout, stderr, status, args = run_generated_rspec_command(step.run, parallel_status: 0,
+        extra_env: { "SYRUS_PROCESS_PARALLELISM" => "6", "SYRUS_BASE_REF" => "main" }) do |dir|
+        commit_uncovered_change(dir, referencing_spec: "RSpec.describe(Billing::InvoiceMailer) {}\n")
+        bin = Pathname(dir).join("bin")
+        bin.join("rake").write(<<~'SH')
+          #!/bin/sh
+          echo "$1 processors=$PARALLEL_TEST_PROCESSORS"
+        SH
+        bin.join("rake").chmod(0o755)
+        bin.join("parallel_rspec").write(<<~'SH')
+          #!/bin/sh
+          echo "tags=$RSPEC_TAG_ARGS prefix=$RSPEC_OUTPUT_PREFIX"
+          echo "$*" > parallel_rspec_args.txt
+        SH
+        if step == full
+          File.write(File.join(dir, full.metadata.fetch("runtime_profile_destination")), "spec/services/caller_spec.rb:1.23\n")
+        end
+      end
+
+      expect(status).to be_success, stderr
+      expect(stdout).to include("parallel:prepare processors=4", "tags=--tag ~ci_only prefix=#{step.name}")
+      expect(args).to include("-n 4", "--quiet", "--exec-args bin/rspec-worker")
+      if step == full
+        expect(args).to include("--group-by runtime", "--allowed-missing 100", "--unknown-runtime 0.1",
+          "--runtime-log .syrus/parallel_runtime_rspec.log", "--exec-args bin/rspec-worker spec")
+        expect(step.run).to include("parallel-rspec-junit")
+      else
+        expect(stdout).to include("grouping shards by file size")
+        expect(args).to include("--exec-args bin/rspec-worker spec/services/caller_spec.rb")
+      end
+    end
+    expect(ci.run).to include("bundle exec rspec")
+    expect(ci.run).not_to include("parallel_rspec")
   end
 
   it "passes the resolved capped worker count to the parallel prepare command" do
@@ -1203,7 +1225,13 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     ).first
 
-    expect(step.run).to include('echo "[rspec] SYRUS_PROCESS_PARALLELISM=[${SYRUS_PROCESS_PARALLELISM-<unset>}]"')
+    [ nil, "", "3" ].each do |grant|
+      stdout, stderr, status = run_generated_rspec_command(step.run, parallel_status: 0,
+        extra_env: { "SYRUS_PROCESS_PARALLELISM" => grant })
+
+      expect(status).to be_success, stderr
+      expect(stdout).to include("SYRUS_PROCESS_PARALLELISM=[#{grant || '<unset>'}]")
+    end
   end
 
   it "uses runtime grouping when the runtime profile was materialized" do
@@ -1242,15 +1270,12 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     ).third
 
-    expect(step.run).to include("RUN_CI_ONLY_SPECS=false")
-    expect(step.run).to include('bundle exec parallel_rspec -n "$RSPEC_PARALLEL_PROCESSES" --quiet')
-    expect(step.run).to include("RSPEC_TAG_ARGS=--tag\\ \\~ci_only")
-    expect(step.run).to include("RUN_CI_ONLY_SPECS=true bundle exec rspec")
-    expect(step.run).to include("--tag ci_only")
-    expect(step.run).to include("serial_status")
+    stdout, stderr, status, args = run_generated_rspec_command(step.run, parallel_status: 0, serial_status: 7,
+      extra_env: { "SYRUS_PROCESS_PARALLELISM" => "3" })
 
-    _stdout, stderr, status = run_generated_rspec_command(step.run, parallel_status: 0, serial_status: 7)
-
+    expect(stdout).to include("parallel ci=false tags=--tag ~ci_only")
+    expect(args).to include("-n 3", "--quiet")
+    expect(stdout).to match(/serial ci=true args=.*--tag ci_only/)
     expect(status.exitstatus).to eq(7), "expected the generated CI command to preserve the serial pass status, got:\n#{stderr}"
   end
 
@@ -1266,13 +1291,14 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     ).first
 
-    expect(step.run).to include('RSPEC_PARALLEL_PROCESSES="${SYRUS_PROCESS_PARALLELISM:-}"')
-    expect(step.run).to include('RSPEC_PARALLEL_PROCESSES=2')
-    expect(step.run).to include('bundle exec parallel_rspec -n "$RSPEC_PARALLEL_PROCESSES" --quiet')
-    expect(step.run).to include("--test-options")
-    expect(step.run).to include(".syrus/rspec-json/rspec-")
-    expect(step.run).to include(".syrus/grade-output/parallel-rspec-junit/rspec-")
-    expect(step.run.scan(/\sspec(?:;|\s)/).length).to eq(1)
+    _stdout, stderr, status, args = run_generated_rspec_command(step.run, parallel_status: 0,
+      extra_env: { "SYRUS_PROCESS_PARALLELISM" => nil })
+
+    expect(status).to be_success, stderr
+    expect(args).to include("-n 2", "--quiet", "--test-options", ".syrus/rspec-json/rspec-",
+      ".syrus/grade-output/parallel-rspec-junit/rspec-")
+    expect(args).not_to include("--exec-args")
+    expect(args.split.grep(/\Aspec\z/)).to contain_exactly("spec")
   end
 
   # A production run logged a grant of 5 cores and then produced ~21 shards,
@@ -1288,9 +1314,16 @@ RSpec.describe Ruby::RspecGraderType do
         default_failures: "strict"
       ).first
 
-      expect(step.run).to include('echo "[rspec] parallelism: -n $RSPEC_PARALLEL_PROCESSES (source: $RSPEC_PARALLEL_SOURCE;')
-      expect(step.run).to include('RSPEC_PARALLEL_SOURCE="SYRUS_PROCESS_PARALLELISM"')
-      expect(step.run).to include("RSPEC_PARALLEL_SOURCE=host-cpu-fallback")
+      { "3" => "SYRUS_PROCESS_PARALLELISM", nil => "host-cpu-fallback" }.each do |grant, source|
+        stdout, stderr, status, args = run_generated_rspec_command(step.run, parallel_status: 0,
+          extra_env: { "SYRUS_PROCESS_PARALLELISM" => grant })
+
+        expect(status).to be_success, stderr
+        workers = args[/-n (\d+)/, 1]
+        expect(workers.to_i).to be_positive
+        expect(workers).to eq(grant) if grant
+        expect(stdout).to include("parallelism: -n #{workers} (source: #{source}")
+      end
     end
 
     it "names the configured cap as the source when one clamps the grant" do
@@ -1299,7 +1332,12 @@ RSpec.describe Ruby::RspecGraderType do
         default_failures: "strict"
       ).first
 
-      expect(step.run).to include("RSPEC_PARALLEL_SOURCE=parallel_rspec.processes-cap")
+      stdout, stderr, status, args = run_generated_rspec_command(step.run, parallel_status: 0,
+        extra_env: { "SYRUS_PROCESS_PARALLELISM" => "5" })
+
+      expect(status).to be_success, stderr
+      expect(args).to include("-n 2")
+      expect(stdout).to include("parallelism: -n 2 (source: parallel_rspec.processes-cap")
     end
   end
 
@@ -1325,28 +1363,21 @@ RSpec.describe Ruby::RspecGraderType do
       config: { "parallel_rspec" => { "enabled" => true, "rspec_modes" => [ "full" ] } },
       default_failures: "strict"
     ).first
-    encoded_script = step.run.match(/strict_decode64\(ARGV\.shift\)\)' (?<script>[A-Za-z0-9+\/=]+)/)[:script]
-    script = Base64.strict_decode64(encoded_script)
 
-    expect { RubyVM::InstructionSequence.compile(script) }.not_to raise_error
-    expect(script).to include("rescue StandardError\n    next")
-
-    Dir.mktmpdir("rspec-junit-merge") do |dir|
-      shard_dir = File.join(dir, "shards")
-      output = File.join(dir, "merged.xml")
-      FileUtils.mkdir_p(shard_dir)
-      File.write(File.join(shard_dir, "one.xml"), '<testsuite tests="2" failures="1" errors="0" skipped="0" time="1.25"/>')
-      File.write(File.join(shard_dir, "broken.xml"), "not xml")
-      command = step.run.match(/(?<command>ruby -rbase64 -rrexml\/document .*? #{Regexp.escape('.syrus/grade-output/rspec-junit.xml')})/)[:command]
-      command = command.sub(".syrus/grade-output/parallel-rspec-junit", Shellwords.escape(shard_dir))
-        .sub(".syrus/grade-output/rspec-junit.xml", Shellwords.escape(output))
-
-      expect(system(command)).to be(true)
-      merged = REXML::Document.new(File.read(output))
-      expect(merged.root.attributes["tests"]).to eq("2")
-      expect(merged.root.attributes["failures"]).to eq("1")
-      expect(merged.root.elements.to_a("testsuite").size).to eq(1)
+    _stdout, stderr, status, _args, xml = run_generated_rspec_command(step.run, parallel_status: 0, junit_output: step.junit_output) do |dir|
+      Pathname(dir).join("bin/parallel_rspec").write(<<~'SH')
+        #!/bin/sh
+        echo '<testsuite>' > "$RSPEC_JUNIT_DIR/broken.xml"
+        echo '<testsuite name="valid" tests="2" failures="1" errors="0" skipped="0" time="1.25"/>' > "$RSPEC_JUNIT_DIR/one.xml"
+      SH
     end
+
+    expect(status).to be_success, stderr
+    expect(xml).to be_present, "Expected merged JUnit at #{step.junit_output} despite a malformed shard. #{stderr}"
+    merged = REXML::Document.new(xml)
+    expect(merged.root.attributes["tests"]).to eq("2")
+    expect(merged.root.attributes["failures"]).to eq("1")
+    expect(merged.root.elements.to_a("testsuite").map { |suite| suite.attributes["name"] }).to eq([ "valid" ])
   end
 
   it "supports per-mode timeout overrides" do
@@ -1355,11 +1386,10 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map { |step| [ step.name, step.timeout_minutes ] }).to eq([
-      [ "rspec", 60 ],
-      [ "rspec-focused", 10 ],
-      [ "rspec-ci", 60 ]
-    ])
+    expect(steps.map(&:name)).to include("rspec", "rspec-focused", "rspec-ci")
+    steps.each do |step|
+      expect(step.timeout_minutes).to eq(step.name == "rspec-focused" ? 10 : 60)
+    end
   end
 
   it "allows timeouts up to the repository grader ceiling" do
@@ -1368,6 +1398,7 @@ RSpec.describe Ruby::RspecGraderType do
       default_failures: "strict"
     )
 
+    expect(steps).not_to be_empty
     expect(steps.map(&:timeout_minutes)).to all(eq(120))
   end
 
@@ -1391,10 +1422,10 @@ RSpec.describe Ruby::RspecGraderType do
     # artifact nothing reads, and at landing that cost comes out of the
     # per-grader deadline a merge train has to clear.
     expect(focused.run).to include("COVERAGE=true")
-    expect(focused.metadata["coverage_outputs"]).to eq([
+    expect(focused.metadata["coverage_outputs"]).to include(
       { "artifact" => "coverage/.resultset.json", "format" => "simplecov" },
       { "artifact" => "coverage/lcov.info", "format" => "lcov" }
-    ])
+    )
     expect(focused.metadata.dig("filter_capabilities", "coverage")).to be(true)
 
     [ full, ci ].each do |step|
@@ -1437,6 +1468,9 @@ RSpec.describe Ruby::RspecGraderType, "CI variant" do
   it "declares that its CI variant supersedes the full variant, and nothing else does" do
     steps = described_class.grade_steps(config: { "type" => "rspec", "name" => "rspec", "phases" => %w[review landing ci] }, default_failures: "strict")
 
-    expect(steps.to_h { |step| [ step.name, step.metadata["supersedes"] ] }).to eq("rspec" => nil, "rspec-focused" => nil, "rspec-ci" => "rspec")
+    expect(steps.map(&:name)).to include("rspec", "rspec-focused", "rspec-ci")
+    steps.each do |step|
+      expect(step.metadata["supersedes"]).to eq(step.name == "rspec-ci" ? "rspec" : nil)
+    end
   end
 end

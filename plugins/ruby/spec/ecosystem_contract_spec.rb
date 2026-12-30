@@ -1,4 +1,5 @@
 require "rails_helper"
+require "tmpdir"
 require "syrus/plugin/test_kit"
 
 RSpec.describe Ruby::Ecosystem do
@@ -49,69 +50,68 @@ RSpec.describe Ruby::Ecosystem do
       }
     }
 
+  around do |example|
+    Dir.mktmpdir("ruby-ecosystem") do |dir|
+      @workspace = Pathname(dir)
+      example.run
+    end
+  end
+
   it "routes grade detection through the repository context" do
-    expect(Ruby::GradeDetector).to receive(:grade_candidates).with("/repo").and_return([ { name: "rspec" } ])
+    @workspace.join("spec").mkdir
+    context = Syrus::Plugin::Context::RepoContext.new(repo_path: @workspace.to_s)
 
-    result = described_class.grade_candidates(Syrus::Plugin::Context::RepoContext.new(repo_path: "/repo"))
-
-    expect(result).to eq([ { name: "rspec" } ])
+    expect(described_class.grade_candidates(context)).to include(a_hash_including(name: "rspec", evidence: "spec/"))
   end
 
   it "collects both grader diagnostic providers through the grader context" do
-    context = Syrus::Plugin::Context::GraderContext.new(name: "rspec", command: "bin/rspec", workspace_path: "/repo")
-    expected = { name: "rspec", command: "bin/rspec", workspace_path: "/repo" }
-    expect(Ruby::GraderAugmentor).to receive(:augment_grader_failure).with(**expected).and_return([ "rspec detail" ])
-    expect(Ruby::RubocopGraderAugmentor).to receive(:augment_grader_failure).with(**expected).and_return([ "rubocop detail" ])
+    rspec = @workspace.join(".syrus/rspec-json")
+    rubocop = @workspace.join(".syrus/rubocop-json")
+    rspec.mkpath
+    rubocop.mkpath
+    rspec.join("worker.json").write(JSON.generate(examples: [ { status: "failed", full_description: "Widget fails" } ]))
+    offense = { location: { line: 7 }, cop_name: "Style/Example", message: "bad style" }
+    rubocop.join("report.json").write(JSON.generate(files: [ { path: "widget.rb", offenses: [ offense ] } ]))
+    context = Syrus::Plugin::Context::GraderContext.new(
+      name: "checks", command: "bin/rspec; bin/rubocop", workspace_path: @workspace.to_s
+    )
 
-    expect(described_class.grader_diagnostics(context)).to eq([ "rspec detail", "rubocop detail" ])
+    expect(described_class.grader_diagnostics(context)).to include("Widget fails\n", "widget.rb:7: Style/Example: bad style\n")
   end
 
   it "returns the dependency-audit plan selected by changed files" do
+    @workspace.join("Gemfile.lock").write("")
     context = Syrus::Plugin::Context::WorkspaceContext.new(
-      workspace_path: "/repo", changed_files: [ "nested/Gemfile.lock" ]
+      workspace_path: @workspace.to_s, changed_files: [ "nested/Gemfile.lock" ]
     )
-    expect(Ruby::BundlerAuditCommand).to receive(:audit_command)
-      .with(workspace_path: "/repo").and_return("bundle-audit check --update")
 
-    plan = described_class.dependency_audit(context)
-
-    expect(plan.to_h).to eq(lockfiles: [ "Gemfile.lock" ], command: "bundle-audit check --update", label: "Ruby")
+    expect(described_class.dependency_audit(context)).to have_attributes(
+      lockfiles: include("Gemfile.lock"), command: "bundle-audit check --update", label: "Ruby"
+    )
   end
 
   it "routes focused-test fields through the grader context" do
     context = Syrus::Plugin::Context::GraderContext.new(
-      name: "rspec", command: "bin/rspec", failed_cases: [ { "file_path" => "spec/a_spec.rb" } ],
+      name: "rspec-ci", command: "bin/rspec-worker", failed_cases: [ { "file_path" => "spec/a_spec.rb" } ],
       base_retry: { "strategy" => "plugin" }, project_path: "component", operation: :command
     )
-    expect(Ruby::FocusedTestCommand).to receive(:command_for).with(
-      grader_name: "rspec", grader_command: "bin/rspec",
-      failed_cases: [ { "file_path" => "spec/a_spec.rb" } ],
-      base_retry: { "strategy" => "plugin" }, project_path: "component"
-    ).and_return("bundle exec rspec spec/a_spec.rb")
 
-    expect(described_class.focused_tests(context)).to eq("bundle exec rspec spec/a_spec.rb")
+    expect(described_class.focused_tests(context)).to end_with("bin/rspec-worker --tag ci_only spec/a_spec.rb")
   end
 
   it "routes coverage artifacts through the workspace context" do
-    artifact = Pathname("/repo/coverage/resultset.json")
-    context = Syrus::Plugin::Context::WorkspaceContext.new(
-      workspace_path: "/repo", artifact_path: artifact, format_hint: "simplecov"
-    )
-    expect(Ruby::SimpleCovAnalyzer).to receive(:can_parse?)
-      .with(output_path: artifact, format_hint: "simplecov").and_return(true)
-    expect(Ruby::SimpleCovAnalyzer).to receive(:call)
-      .with(output_path: artifact, format_hint: "simplecov").and_return({ lines: 90.0 })
+    result = described_class.analyze_coverage(coverage_context)
 
-    expect(described_class.analyze_coverage(context)).to eq(lines: 90.0)
+    expect(result.dig("summary", "lines_pct")).to eq(66.67)
+    expect(result.dig("files", "app/models/user.rb", "lines_pct")).to eq(60.0)
   end
 
   it "routes affected-test fields through the workspace context" do
+    @workspace.join("spec/models").mkpath
+    @workspace.join("spec/models/widget_spec.rb").write("")
     context = Syrus::Plugin::Context::WorkspaceContext.new(
-      workspace_path: "/repo", changed_files: [ "app/models/widget.rb" ]
+      workspace_path: @workspace.to_s, changed_files: [ "app/models/widget.rb" ]
     )
-    expect(Ruby::AffectedTestAnalyzer).to receive(:affected_files)
-      .with(repo_path: "/repo", changed_files: [ "app/models/widget.rb" ])
-      .and_return([ "spec/models/widget_spec.rb" ])
 
     expect(described_class.affected_tests(context)).to eq([ "spec/models/widget_spec.rb" ])
   end
@@ -126,11 +126,13 @@ RSpec.describe Ruby::RspecEcosystem do
     decline_contexts: -> { { grader_types: Syrus::Plugin::Context::GraderContext.new } }
 
   it "routes typed grader configuration through the grader context" do
-    context = Syrus::Plugin::Context::GraderContext.new(config: { "required" => true }, default_failures: "strict")
-    expect(Ruby::RspecGraderType).to receive(:grade_steps)
-      .with(config: { "required" => true }, default_failures: "strict").and_return([ :rspec_step ])
+    context = Syrus::Plugin::Context::GraderContext.new(
+      config: { "name" => "checks", "required" => false, "failures" => "strict" }, default_failures: "strict"
+    )
+    steps = described_class.grader_types(context)
 
-    expect(described_class.grader_types(context)).to eq([ :rspec_step ])
+    expect(steps.map(&:name)).to include("checks", "checks-focused", "checks-ci")
+    expect(steps).to all(have_attributes(required: false, failures: "strict", metadata: include("grader_type" => "rspec")))
   end
 end
 
@@ -143,10 +145,12 @@ RSpec.describe Ruby::MinitestEcosystem do
     decline_contexts: -> { { grader_types: Syrus::Plugin::Context::GraderContext.new } }
 
   it "routes typed grader configuration through the grader context" do
-    context = Syrus::Plugin::Context::GraderContext.new(config: { "required" => false }, default_failures: "warn")
-    expect(Ruby::MinitestGraderType).to receive(:grade_steps)
-      .with(config: { "required" => false }, default_failures: "warn").and_return([ :minitest_step ])
+    context = Syrus::Plugin::Context::GraderContext.new(
+      config: { "name" => "checks", "required" => false, "failures" => "strict" }, default_failures: "warn"
+    )
+    steps = described_class.grader_types(context)
 
-    expect(described_class.grader_types(context)).to eq([ :minitest_step ])
+    expect(steps.map(&:name)).to include("checks", "checks-focused", "checks-ci")
+    expect(steps).to all(have_attributes(required: false, failures: "strict", metadata: include("grader_type" => "minitest")))
   end
 end
