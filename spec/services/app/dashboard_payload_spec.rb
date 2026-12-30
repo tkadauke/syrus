@@ -1860,6 +1860,17 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(pages.flat_map { |page| page[:items].pluck(:id) }).to match_array(children.first(3).map(&:id))
     end
 
+    it "distinguishes whole-Epic success from an explicit landing requirement" do
+      parent = Factories.job_record(repository: repo, state: "running")
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      gate = EpicDependency.create!(epic: epic, depends_on_job: parent)
+      child = Factories.job_record(repository: repo, epic: epic, state: "blocked_by_epic")
+
+      expect_blocked(child.id => { key: "waiting_to_merge", params: { slug: parent.slug } })
+      gate.update!(satisfaction_mode: "landed")
+      expect_blocked(child.id => { key: "waiting_for_landing", params: { slug: parent.slug } })
+    end
+
     it "keeps explicit closure, landing and pending references distinct" do
       parent = Factories.job_record(repository: repo, state: "running")
       closed, landed, pending = 3.times.map { Factories.job_record(repository: repo) }
