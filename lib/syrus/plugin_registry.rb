@@ -691,6 +691,11 @@ module Syrus
         end
       end
 
+      # Retention applies even if a plugin is disabled during an invocation.
+      def private_transcript_tools
+        @mutex.synchronize { @plugins.flat_map { |plugin| Array(plugin.metadata[:private_transcript_tools]) }.to_set }
+      end
+
       def registered_names
         @mutex.synchronize { @plugins.map(&:name) }
       end
