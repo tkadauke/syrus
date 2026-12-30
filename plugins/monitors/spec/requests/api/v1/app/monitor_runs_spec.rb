@@ -39,7 +39,7 @@ RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
       expect(parse_body.fetch("run").fetch("monitor")).to eq("id" => monitor.id, "name" => "api")
       health, create = parse_body.fetch("steps")
       expect(health).to include("id" => "health", "type" => "http", "outcome" => "passed", "duration_ms" => 40, "enabled" => true)
-      expect(health.fetch("assertions").map { |assertion| assertion.fetch("id") }).to eq(%w[status_ok state_ok fast])
+      expect(health.fetch("assertions").map { |assertion| assertion.fetch("id") }).to eq(health_step.fetch("assertions").pluck("id"))
       expect(create).to include("outcome" => "assertion_failed", "duration_ms" => 90)
       expect(create.fetch("fields")).to eq("assertion" => "status_ok", "expected" => 200, "actual" => 500, "observed_at" => "response")
       expect(parse_body.fetch("teardown").sole).to include("id" => "cleanup", "phase" => "teardown", "outcome" => "passed")

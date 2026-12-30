@@ -2,22 +2,27 @@ require "rails_helper"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
 require_relative "../../support/monitor_tools"
+require_relative "../../support/monitor_ui"
 
 RSpec.describe "Monitor pending actions", :monitors do
   let(:admin) { tool_admin }
-  let(:chat) { ChatSession.create!(user: admin) }
+  let(:chat) { tool_chat }
   let(:target) { create_target }
   let(:monitor) { create_monitor_with_version(name: "pending", target: target, definition: Monitors::DefinitionValidator.new(target: target).call(definition).definition) }
 
-  KEYS = %w[monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge].freeze
+  before { enable_monitors_plugin }
 
-  def action_for(key, arguments, user: admin)
-    ChatPendingAction.create!(chat_session: ChatSession.create!(user: user), action: key, requested_by: "agent",
-      payload: { "arguments" => arguments, "summary" => "Do it?", "preview" => {} })
+  def action_for(key, arguments)
+    response, body = call_tool(key, arguments.symbolize_keys)
+    expect(response.error?).to be(false), body.inspect
+    ChatPendingAction.find(body.fetch("pending_action_id"))
   end
 
   it "registers one confirmation card per write tool, under the tool's name" do
-    KEYS.each do |key|
+    write_tools = Monitors::ChatToolSet::TOOL_CLASSES.select { |tool| tool.is_a?(Monitors::McpTools::WriteToolSupport) }
+    keys = write_tools.map(&:tool_name)
+    expect(keys).to include(*%w[monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge monitor_investigate])
+    keys.each do |key|
       expect(PendingActions.for(key)).to be < Syrus::Host::PendingActionBase
       expect(PendingActions.owning_plugin(key)).to eq("monitors")
       expect(ChatPendingAction::ACTIONS).to include(key)
@@ -28,7 +33,7 @@ RSpec.describe "Monitor pending actions", :monitors do
     action = action_for("monitor_run_now", { "monitor_id" => monitor.id })
     command = PendingActions::MonitorRunNow.new(action)
 
-    expect(command.presentation_label).to eq("Do it?")
+    expect(command.presentation_label).to eq(action.payload.fetch("summary"))
     expect(command.execution_label).to eq("Run monitor...")
 
     run = command.execute
@@ -41,11 +46,15 @@ RSpec.describe "Monitor pending actions", :monitors do
   it "requires its arguments and an administrator to run" do
     invalid = ChatPendingAction.new(chat_session: chat, action: "monitor_pause", payload: { "summary" => "x" })
     invalid.valid?
-    expect(invalid.errors[:payload]).to include("arguments are required")
+    expect(invalid.errors[:payload]).to be_present
+    invalid.payload = invalid.payload.merge("arguments" => {})
+    invalid.valid?
+    expect(invalid.errors[:payload]).to be_empty
 
-    member = Factories.user
-    action = action_for("monitor_run_now", { "monitor_id" => monitor.id }, user: member)
-    expect { PendingActions::MonitorRunNow.new(action).execute }.to raise_error(ArgumentError, /administrator/)
+    action = action_for("monitor_run_now", { "monitor_id" => monitor.id })
+    admin.update!(global_role: "user")
+    action.reload
+    expect { PendingActions::MonitorRunNow.new(action).execute }.to raise_error(ArgumentError, I18n.t!("monitors.refusals.administrator_required"))
     expect(Monitors::Run.count).to eq(0)
   end
 
@@ -65,8 +74,12 @@ RSpec.describe "Monitor pending actions", :monitors do
   end
 
   it "reports a refusal the rule service gives at confirmation time" do
-    action = action_for("monitor_acknowledge", { "incident_id" => 0, "reason" => "seen" })
+    monitor.update!(alert_policy: "alert_only")
+    confirm_failure(monitor)
+    incident = monitor.incidents.sole
+    action = action_for("monitor_acknowledge", { "incident_id" => incident.id, "reason" => "seen" })
+    incident.destroy!
 
-    expect { PendingActions::MonitorAcknowledge.new(action).execute }.to raise_error(ArgumentError, /does not exist/)
+    expect { PendingActions::MonitorAcknowledge.new(action).execute }.to raise_error(ArgumentError, I18n.t!("monitors.refusals.incident_unknown"))
   end
 end

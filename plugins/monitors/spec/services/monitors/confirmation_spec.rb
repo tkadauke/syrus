@@ -11,13 +11,12 @@ RSpec.describe Monitors::Confirmation, :monitors do
 
   describe "a failed run" do
     it "schedules the repeats 30 seconds and 2 minutes after the failed run" do
+      freeze_time
       now = Time.current
       root = finish_run(monitor, "assertion_failed")
 
       ats = enqueued_jobs.select { |job| job["job_class"] == "Monitors::ConfirmationRepeatJob" }.map { |job| job[:at] }
-      expect(ats.size).to eq(2)
-      expect(ats.first).to be_within(5).of((now + 30.seconds).to_f)
-      expect(ats.last).to be_within(5).of((now + 2.minutes).to_f)
+      expect(ats).to contain_exactly((now + 30.seconds).to_f, (now + 2.minutes).to_f)
       expect(root.confirmation_state).to eq("pending")
 
       finish_repeat(root, "assertion_failed")
@@ -198,9 +197,7 @@ RSpec.describe Monitors::Confirmation, :monitors do
     end
 
     it "does not count a dry run" do
-      run = Monitors::Run.create!(
-        trigger: "dry_run", target: monitor.target, dry_run_definition: definition, definition_digest: "digest", required_capabilities: {}, queued_at: Time.current
-      )
+      run = Monitors::RunLauncher.new.dry_run(target: monitor.target, definition: definition).value
       run.begin_execution!
       run.step_results.create!(step_id: "health", position: 0, duration_ms: 1, outcome: "assertion_failed", fields: MonitorRuns::FAILING_FIELDS.fetch("assertion_failed"))
 

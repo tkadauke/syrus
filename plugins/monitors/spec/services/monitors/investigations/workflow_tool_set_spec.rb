@@ -20,12 +20,13 @@ RSpec.describe Monitors::WorkflowToolSet, :monitors do
     [ response, body ]
   end
 
-  it "offers exactly the two tools, with descriptors, to the agent of an investigation Job" do
+  it "offers the investigation tools, with descriptors, to the agent of an investigation Job" do
     context = Syrus::Host::ToolContext.from_server_context(server_context)
 
     expect(described_class.available_for_context?(context)).to be(true)
     definitions = described_class.tool_definitions(context: context)
-    expect(definitions.map { |definition| definition[:name] }).to eq(%w[read_monitor_investigation_input submit_monitor_investigation])
+    expect(definitions.map { |definition| definition[:name] }).to match_array(Monitors::PermissionProvider::INVESTIGATION_OPERATIONS.keys)
+    expect(definitions.map { |definition| definition[:name] }).to include("read_monitor_investigation_input", "submit_monitor_investigation")
     expect(definitions.map { |definition| definition[:capability_descriptor] }).to all(be_present)
   end
 

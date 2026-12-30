@@ -17,12 +17,10 @@ RSpec.describe "DryRunProof model conformance", :monitors do
       candidate = definition(main, teardown: [ teardown ])
       run_definition = example["same_definition"] ? candidate : definition(main.merge("config" => main["config"].merge("path" => "/other")), teardown: [ teardown ])
       finished_at = example["recent"] ? now - 1.minute : now - Monitors::DryRunProof::VALIDITY - 1.minute
-      run = Monitors::Run.create!(
-        trigger: "dry_run", target: run_target, dry_run_definition: run_definition,
-        definition_digest: Monitors::DefinitionDigest.of(run_definition), required_capabilities: {},
-        state: example["passed"] ? "passed" : "failed", queued_at: finished_at - 1.minute,
-        started_at: finished_at - 30.seconds, finished_at: finished_at
-      )
+      run = Monitors::RunLauncher.new.dry_run(target: run_target, definition: run_definition, now: finished_at - 1.minute).value
+      # The oracle varies the recorded verdict independently of missing
+      # results, including evidence a healthy runner would never produce.
+      run.update_columns(state: example["passed"] ? "passed" : "failed", started_at: finished_at - 30.seconds, finished_at: finished_at)
       [ [ "steps", "main" ], [ "teardown", "cleanup" ] ].each_with_index do |(phase, step_id), index|
         next unless example["executed"][index]
 

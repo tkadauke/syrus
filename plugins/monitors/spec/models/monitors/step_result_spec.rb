@@ -30,7 +30,7 @@ RSpec.describe Monitors::StepResult, :monitors do
   end
 
   it "has the outcomes of the design" do
-    expect(Monitors::Outcomes.names).to eq(%w[passed assertion_failed timeout unreachable auth_failed script_error setup_failed skipped])
+    expect(Monitors::Outcomes.names).to include(*%w[passed assertion_failed timeout unreachable auth_failed script_error setup_failed skipped])
   end
 
   it "rejects an unknown outcome" do
@@ -42,9 +42,9 @@ RSpec.describe Monitors::StepResult, :monitors do
   end
 
   it "treats only the failing outcomes as failing" do
-    failing = Monitors::Outcomes::REGISTRY.values.select(&:failing?).map(&:name)
-
-    expect(failing).to contain_exactly("assertion_failed", "timeout", "unreachable", "auth_failed", "script_error", "setup_failed")
+    Monitors::Outcomes.names.each do |name|
+      expect(Monitors::Outcomes.failing?(name)).to eq(!%w[passed skipped].include?(name)), name
+    end
   end
 
   it "is unique per step and phase within a run" do

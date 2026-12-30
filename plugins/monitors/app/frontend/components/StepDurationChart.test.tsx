@@ -19,7 +19,7 @@ describe("StepDurationChart", () => {
   it("plots the oldest run on the left and the highest duration at the top", () => {
     render(<StepDurationChart series={historyPayload().step_durations} />)
 
-    const dots = Array.from(screen.getByTestId("step-duration-chart").querySelectorAll("circle"))
+    const dots = Array.from(screen.getByRole("img", { name: "Duration of step health over the last 3 runs" }).querySelectorAll("circle"))
     const xs = dots.map((dot) => Number(dot.getAttribute("cx")))
     const ys = dots.map((dot) => Number(dot.getAttribute("cy")))
     expect(xs).toEqual([...xs].sort((a, b) => a - b))
@@ -37,7 +37,9 @@ describe("StepDurationChart", () => {
     )
 
     const group = screen.getByRole("group", { name: "Duration of each step over time" })
-    expect(within(group).getAllByTestId("step-duration-chart")).toHaveLength(2)
+    for (const step of ["a", "b"]) {
+      expect(within(group).getByRole("img", { name: `Duration of step ${step} over the last 1 runs` })).toBeInTheDocument()
+    }
     expect(group.querySelector("polyline")).toBeNull()
   })
 

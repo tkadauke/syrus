@@ -32,13 +32,19 @@ RSpec.describe Monitors::Scheduler, :monitors do
   end
 
   it "does not load each monitor's version separately" do
-    extra = create_monitor_with_version.tap { |created| created.update!(interval_minutes: 5) }
-    queries = []
-    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("monitors_monitor_versions") }
-    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { tick }
+    version_reads = lambda do
+      queries = []
+      counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/SELECT.*monitors_monitor_versions/i) }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { tick }
+      queries
+    end
 
-    expect(scheduled_runs(extra).count).to eq(1)
-    expect(queries.grep(/\bLIMIT\b/).size).to eq(0), queries.join("\n")
+    one = version_reads.call
+    expect(scheduled_runs.sole).to be_queued
+    extras = Array.new(5) { create_monitor_with_version }
+    many = version_reads.call
+    extras.each { |extra| expect(scheduled_runs(extra).sole).to be_queued }
+    expect(many.size).to be <= one.size, many.join("\n")
   end
 
   it "does not start a run before the interval has passed" do
@@ -155,13 +161,14 @@ RSpec.describe Monitors::Scheduler, :monitors do
 
   it "keeps going when one monitor cannot be launched" do
     broken = create_monitor_with_version(name: "broken")
-    allow_any_instance_of(Monitors::RunLauncher).to receive(:call).and_wrap_original do |original, candidate, **args|
+    launcher = Monitors::RunLauncher.new
+    launch = lambda do |candidate, **args|
       raise "boom" if candidate.id == broken.id
 
-      original.call(candidate, **args)
+      launcher.call(candidate, **args)
     end
 
-    result = tick
+    result = described_class.new(launcher: launch).call
 
     expect(result.started).to eq(1)
     expect(scheduled_runs(monitor).count).to eq(1)

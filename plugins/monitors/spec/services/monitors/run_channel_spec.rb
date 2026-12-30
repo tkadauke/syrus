@@ -1,9 +1,11 @@
 require "rails_helper"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
+require_relative "../../support/monitor_process"
 
 # Drives a fake definition through the real Node runner and the runner API.
 RSpec.describe Monitors::RunChannel, :monitors do
+  include MonitorProcess
   let(:executors) { File.expand_path("../../fixtures/runner_executors.mjs", __dir__) }
 
   def step(id, behavior, **extra)
@@ -138,7 +140,7 @@ RSpec.describe Monitors::RunChannel, :monitors do
   it "interrupts the run when the worker is stopped under it" do
     run = run_for(step("one", "pass"))
     channel = described_class.new(run, worker_hostname: "worker-1", env: { "MONITORS_RUNNER_EXECUTORS" => executors })
-    allow(channel).to receive(:converse).and_raise(SignalException, "TERM")
+    stub_monitor_process { raise SignalException, "TERM" }
 
     expect { channel.call }.to raise_error(SignalException)
     expect(run.reload).to be_interrupted
@@ -149,11 +151,23 @@ RSpec.describe Monitors::RunChannel, :monitors do
     run = run_for(step("one", "pass"))
     channel = described_class.new(run, worker_hostname: "worker-1")
 
-    reply = channel.send(:answer, { id: 9, op: "destroy_everything", args: {} }.to_json)
+    replies = []
+    stub_monitor_process do |options|
+      File.open(options.fetch(:env).fetch("MONITOR_IN"), "r") do |input|
+        [ { id: 9, op: "destroy_everything", args: {} }, { id: 10, op: "start", args: { run_id: 99 } } ].each do |request|
+          options.fetch(:on_output_line).call(request.to_json)
+          expect(input.wait_readable(60)).to be_truthy, "no channel reply for #{request[:op]}"
+          replies << JSON.parse(input.gets, symbolize_names: true)
+        end
+        expect(run.reload).to be_queued
+      end
+    end
 
-    expect(reply).to eq(id: 9, ok: false, refusals: [ { code: :operation_unknown, path: [], fields: { operation: "destroy_everything" } } ])
-    expect(channel.send(:answer, { id: 10, op: "start", args: { run_id: 99 } }.to_json)[:ok]).to be(false)
-    expect(run.reload).to be_queued
+    channel.call
+
+    expect(replies.first).to eq(id: 9, ok: false, refusals: [ { code: "operation_unknown", path: [], fields: { operation: "destroy_everything" } } ])
+    expect(replies.second).to include(id: 10, ok: false)
+    expect(run.reload.started_at).to be_nil
   end
 
   it "never creates a Job, Workflow, Step or Run of the core engine" do

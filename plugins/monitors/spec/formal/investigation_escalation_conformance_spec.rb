@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../support/monitor_deploys"
 require_relative "../support/monitor_definitions"
 require_relative "../support/monitor_runs"
 require_relative "../support/monitor_ui"
@@ -20,20 +21,44 @@ require_relative "../support/monitor_investigations"
 # handed to the operator, the operator notifications, and the fixes applied (a
 # filed fix Job or a saved monitor change).
 RSpec.describe "Investigation escalation model conformance", :monitors do
+  include MonitorDeploys
   cases = FormalConformance.cases("investigation_escalation")
 
   it "covers every sequence of up to two events and the longer ones" do
-    expect(cases.size).to eq(1 + 11 + 121 + 18)
-    expect(cases.flat_map { |example| example.fetch("events") }.uniq).to match_array(
-      %w[policy_start policy_start_unlinked operator_start report_regression_fix report_regression_fix_auto
-         report_monitor_change report_rollback report_inconclusive job_failed accept reject]
-    )
+    sequences = cases.map { |example| example.fetch("events") }
+    events = %w[policy_start policy_start_unlinked operator_start report_regression_fix report_regression_fix_auto report_monitor_change report_rollback report_inconclusive job_failed accept reject]
+    (0..2).each do |length|
+      expect(events.repeated_permutation(length).to_a - sequences).to be_empty
+    end
+
+    # Keep the longer regression scenarios even when the oracle adds others.
+    required = [
+      %w[policy_start report_regression_fix accept],
+      %w[policy_start report_regression_fix reject accept],
+      %w[policy_start report_regression_fix_auto accept],
+      %w[operator_start report_regression_fix_auto reject],
+      %w[policy_start report_monitor_change accept accept],
+      %w[policy_start report_rollback accept],
+      %w[policy_start report_rollback accept accept],
+      %w[policy_start report_rollback reject],
+      %w[policy_start report_inconclusive accept],
+      %w[policy_start report_inconclusive operator_start],
+      %w[policy_start job_failed report_regression_fix],
+      %w[policy_start job_failed policy_start operator_start],
+      %w[policy_start_unlinked operator_start report_regression_fix],
+      %w[policy_start_unlinked job_failed policy_start],
+      %w[policy_start report_inconclusive report_regression_fix accept],
+      %w[policy_start report_regression_fix report_inconclusive job_failed],
+      %w[operator_start policy_start policy_start_unlinked job_failed job_failed],
+      %w[policy_start report_rollback report_regression_fix reject]
+    ]
+    expect(required - sequences).to be_empty
   end
 
   let!(:admin) { tool_admin }
   let(:monitor) { investigated_monitor(alert_policy: "alert_only") }
   let(:incident) { incident_for(monitor) }
-  let(:deploy) { Monitors::DeployEvent.create!(target: monitor.target, old_revision: "rev-1", new_revision: "rev-2", source: "detected", occurred_at: 1.hour.ago) }
+  let(:deploy) { record_deploy(monitor.target) }
 
   before { enable_monitors_plugin }
 

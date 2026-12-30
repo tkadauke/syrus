@@ -16,12 +16,11 @@ RSpec.describe "Monitors MCP tools", :monitors do
     store_staging_credential(admin)
   end
 
-  def open_incident(step_id: "health", outcome: "assertion_failed", state: "open", **attributes)
-    run = finish_run(monitor, outcome, step_id: step_id)
-    Monitors::Incident.create!({
-      monitor: monitor, fingerprint: Monitors::Incident.fingerprint_for(step_id, outcome), step_id: step_id, outcome_code: outcome,
-      first_run: run, last_run: run, opened_at: Time.current, last_failure_at: Time.current, state: state
-    }.merge(attributes))
+  def open_incident(step_id: "health", outcome: "assertion_failed", closed_at: nil)
+    confirm_failure(monitor, outcome: outcome, step_id: step_id)
+    incident = monitor.incidents.find_by!(step_id: step_id, outcome_code: outcome)
+    2.times { incident.record_pass!(now: closed_at) } if closed_at
+    incident
   end
 
   def loosened(from)
@@ -39,7 +38,8 @@ RSpec.describe "Monitors MCP tools", :monitors do
   it "defines every tool with a descriptor, and the tool set is only for administrators with the plugin on" do
     names = Monitors::ChatToolSet.tool_definitions(tier: :deferred).map { |definition| definition[:name] }
 
-    expect(names).to eq(%w[monitor_list monitor_show monitor_runs monitor_targets monitor_dry_run monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge monitor_investigate])
+    expect(names).to match_array(Monitors::ChatToolSet::TOOL_CLASSES.map(&:tool_name))
+    expect(names).to include(*%w[monitor_list monitor_show monitor_runs monitor_targets monitor_dry_run monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge monitor_investigate])
     expect(Monitors::ChatToolSet.tool_definitions(tier: :deferred).map { |definition| definition[:capability_descriptor] }).to all(be_present)
     expect(Monitors::ChatToolSet.available_for?(nil, tier: :deferred)).to be(false)
     expect(Monitors::ChatToolSet.available_for?(tool_chat, tier: :deferred)).to be(true)
@@ -89,7 +89,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
     it "reads a monitor's history and one run, dry runs included" do
       run = finished_run(monitor, "passed")
       record_result(run, "health")
-      dry = Monitors::Run.create!(trigger: "dry_run", target: target, dry_run_definition: monitor.definition, definition_digest: Monitors::DefinitionDigest.of(monitor.definition), required_capabilities: {}, queued_at: Time.current)
+      dry = Monitors::RunLauncher.new.dry_run(target: target, definition: monitor.definition).value
 
       _, history = call_tool("monitor_runs", { monitor_id: monitor.id })
       _, inspected = call_tool("monitor_runs", { run_id: run.id })
@@ -195,10 +195,8 @@ RSpec.describe "Monitors MCP tools", :monitors do
     end
 
     it "refuses a script that does not type-check" do
-      scripted = definition({ "id" => "script", "type" => "script", "config" => { "source" => "const x: number = 'a'; return x" }, "assertions" => [] })
-      checker = class_double(Monitors::ScriptTypeCheck, definition: [ Monitors::Refusal.new(:script_type_error, path: %w[steps 0], module: nil, line: 1, column: 7, ts_code: 2322, message: "bad") ], shared_module: [])
-      allow(Monitors::RuleService).to receive(:new).and_wrap_original { |original, **options| original.call(**options, script_checker: checker) }
-      prove_dry_run(target, scripted) rescue nil
+      scripted = definition({ "id" => "script", "type" => "script", "config" => { "source" => "export default async () => { const x: number = 'a'; };" }, "assertions" => [] })
+      prove_dry_run(target, scripted)
 
       response, body = call_tool("monitor_create", { name: "scripted", target_id: target.id, definition: scripted })
 
@@ -375,7 +373,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
         _, body = call_tool(tool, extra.merge(ids))
         action = ChatPendingAction.find(body.fetch("pending_action_id"))
         action.update!(payload: action.payload.merge("arguments" => conflict.stringify_keys))
-        expect { PendingActions.for(tool).new(action).execute }.to raise_error(ArgumentError, /IDs disagree/)
+        expect { PendingActions.for(tool).new(action).execute }.to raise_error(ArgumentError, I18n.t!("monitors.refusals.failure_id_conflict"))
         expect(failure.reload).not_to be_acknowledged
         expect(failure.investigation).to be_nil
       end
@@ -399,7 +397,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
     end
 
     it "refuses an unknown, closed or already acknowledged incident and a missing reason, before any card" do
-      closed = open_incident(step_id: "other", outcome: "timeout", state: "closed", closed_at: 1.day.ago)
+      closed = open_incident(step_id: "other", outcome: "timeout", closed_at: 1.day.ago)
       incident.update!(acknowledged_at: Time.current, acknowledgement_reason: "seen")
       fresh = open_incident(step_id: "third", outcome: "timeout")
       cases = [
@@ -444,7 +442,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
 
     it "refuses with typed reasons before any card exists" do
       incident = open_incident
-      closed = open_incident(step_id: "other", state: "closed", closed_at: Time.current)
+      closed = open_incident(step_id: "other", closed_at: Time.current)
 
       _, unlinked = call_tool("monitor_investigate", { incident_id: incident.id })
       _, unknown = call_tool("monitor_investigate", { incident_id: 0 })
@@ -487,9 +485,10 @@ RSpec.describe "Monitors MCP tools", :monitors do
 
   it "refuses a confirmed change that became impossible meanwhile instead of saving it" do
     _, body = call_tool("monitor_run_now", { monitor_id: monitor.id })
-    create_run(monitor)
+    existing = create_run(monitor)
 
     expect { PendingActions::MonitorRunNow.new(ChatPendingAction.find(body["pending_action_id"])).execute }
-      .to raise_error(ArgumentError, /already in flight/)
+      .to raise_error(ArgumentError, I18n.t!("monitors.refusals.run_in_flight", run_id: existing.id))
+    expect(monitor.runs.reload).to contain_exactly(existing)
   end
 end

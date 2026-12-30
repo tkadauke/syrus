@@ -6,6 +6,7 @@ require_relative "../../support/http_stub"
 # Drives the built-in steps and assertions through the real Node runner and the
 # runner API, against a local HTTP server.
 RSpec.describe "Monitors built-in steps", :monitors do
+  let(:release_responses) { Queue.new }
   let(:stub) do
     HttpStub.new do |request|
       case request.path
@@ -14,7 +15,13 @@ RSpec.describe "Monitors built-in steps", :monitors do
       when "/denied" then [ 401, {}, "no" ]
       when "/forbidden" then [ 403, {}, "no" ]
       when "/boom" then [ 503, {}, "down" ]
-      when "/slow" then (sleep 2; [ 200, {}, "late" ])
+      when "/delayed"
+        # Latency is the input to the assertion, independent of the HTTP deadline.
+        sleep 0.05
+        [ 200, {}, "delayed" ]
+      when "/slow"
+        release_responses.pop(timeout: 60)
+        [ 200, {}, "late" ]
       when "/echo" then [ 200, {}, { auth: request.headers["authorization"], body: request.body, type: request.headers["content-type"], method: request.method } ]
       when "/leak" then [ 200, {}, { echoed: request.headers["authorization"] } ]
       when "/created" then [ 201, {}, { id: "rec-42" } ]
@@ -28,7 +35,10 @@ RSpec.describe "Monitors built-in steps", :monitors do
   end
   let(:target) { create_target(name: "t-#{SecureRandom.hex(3)}", base_url: stub.base_url, allowed_hosts: [], credential_refs: [ { "name" => "api", "credential" => "staging-api-token" } ]) }
 
-  after { stub.stop }
+  after do
+    release_responses.close
+    stub.stop
+  end
   before { skip "node is not available" unless system("node --version", out: File::NULL, err: File::NULL) }
 
   def http(id, config = {}, assertions: [], extracts: [], **extra)
@@ -129,7 +139,6 @@ RSpec.describe "Monitors built-in steps", :monitors do
     it "is unreachable, with the host and the transport error class, when nothing listens" do
       port = stub.port
       stub.stop
-      sleep 0.1
       dead = create_target(name: "dead-#{SecureRandom.hex(3)}", base_url: "http://127.0.0.1:#{port}", allowed_hosts: [])
       run = run_steps(http("one"), target: dead)
 
@@ -266,7 +275,7 @@ RSpec.describe "Monitors built-in steps", :monitors do
     end
 
     it "latency fails a response slower than its bound" do
-      result = assertion_failure({ "id" => "l", "type" => "latency", "max_ms" => 1 }, config: { "path" => "/slow", "timeout_ms" => 5_000 })
+      result = assertion_failure({ "id" => "l", "type" => "latency", "max_ms" => 1 }, config: { "path" => "/delayed", "timeout_ms" => 5_000 })
 
       expect(result.outcome).to eq("assertion_failed")
       expect(result.fields).to include("assertion" => "l", "expected" => { "max_ms" => 1 }, "observed_at" => "latency")
@@ -526,10 +535,9 @@ RSpec.describe "Monitors built-in steps", :monitors do
     it "bounds an attempt by the poll deadline when the inner timeout is longer" do
       step = poll("never", interval: 100, deadline: 500, path: "/slow", assertions: [ { "id" => "s", "type" => "status", "op" => "equals", "value" => 200 } ])
       step["config"]["step"]["config"]["timeout_ms"] = 30_000
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       run = run_steps(step)
 
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 5
+      expect(result_of(run, "never").fields.fetch("last_state")).to include("state" => "timeout", "deadline" => be_between(1, 500))
       expect(result_of(run, "never")).to have_attributes(outcome: "timeout")
       expect(result_of(run, "never").fields["deadline"]).to eq(500)
     end

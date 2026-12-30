@@ -2,8 +2,10 @@ require "rails_helper"
 require "open3"
 require_relative "../support/monitor_definitions"
 require_relative "../support/monitor_runs"
+require_relative "../support/monitor_process"
 
 RSpec.describe "CapabilityPlacement model conformance", :monitors do
+  include MonitorProcess
   include ActiveJob::TestHelper
 
   cases = FormalConformance.cases("capability_placement")
@@ -12,7 +14,8 @@ RSpec.describe "CapabilityPlacement model conformance", :monitors do
   executed_at = queued_at + 10.minutes
 
   it "covers every disable state on capable and incapable workers" do
-    expect(cases.size).to eq(4 * 2)
+    states = %w[permanent enabled_at_queue expires_before_claim expires_after_claim]
+    expect(cases.map { |item| item.values_at("disable", "worker_offers") }).to include(*states.product([ true, false ]))
   end
 
   cases.each do |example|
@@ -32,8 +35,7 @@ RSpec.describe "CapabilityPlacement model conformance", :monitors do
       queued_required = Monitors::RunCapabilities.required_for(monitor.current_version, now: queued_at)
       run = create_run(monitor, required_capabilities: queued_required, queued_at: queued_at)
       capabilities = example["worker_offers"] ? { "runtime" => [ "browser" ] } : {}
-      channel = instance_double(Monitors::RunChannel, call: nil)
-      allow(Monitors::RunChannel).to receive(:new).and_return(channel)
+      stub_monitor_process { |options| start_monitor_process(options) }
 
       enabled_at_queue = Monitors::StepState.enabled?(browser_step, now: queued_at)
       enabled_at_claim = Monitors::StepState.enabled?(browser_step, now: claimed_at)
@@ -50,9 +52,9 @@ RSpec.describe "CapabilityPlacement model conformance", :monitors do
       expect(claim_time_accepts).to eq(example["claim_time_accepts"])
       expect(fixed_claim_accepts).to eq(example["fixed_claim_accepts"])
       if example["fixed_claim_accepts"]
-        expect(channel).to have_received(:call)
+        expect(run.reload).to have_attributes(worker_hostname: "placement-worker", started_at: claimed_at, interruption_reason: "runner_exited")
       else
-        expect(channel).not_to have_received(:call)
+        expect(run.reload).to have_attributes(state: "queued", worker_hostname: nil, started_at: nil)
       end
       runner_input = JSON.generate(step: browser_step, now: executed_at.iso8601)
       runner_path = File.expand_path("../fixtures/capability_placement_case.mjs", __dir__)

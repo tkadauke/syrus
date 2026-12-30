@@ -1,10 +1,12 @@
 require "rails_helper"
+require_relative "../../../support/monitor_deploys"
 require_relative "../../../support/monitor_definitions"
 require_relative "../../../support/monitor_runs"
 require_relative "../../../support/monitor_ui"
 require_relative "../../../support/monitor_investigations"
 
 RSpec.describe Monitors::Investigations::Submission, :monitors do
+  include MonitorDeploys
   let!(:admin) { Factories.user(admin: true) }
   let(:monitor) { investigated_monitor }
   let(:incident) { incident_for(monitor) }
@@ -73,14 +75,14 @@ RSpec.describe Monitors::Investigations::Submission, :monitors do
     end
 
     it "names a rollback by a deploy of the target and records its revision" do
-      deploy = Monitors::DeployEvent.create!(target: monitor.target, old_revision: "a", new_revision: "b", source: "announced", occurred_at: 1.hour.ago)
+      deploy = record_deploy(monitor.target, from: "a", to: "b", source: "announced")
 
       expect(report(investigation, proposal: { "kind" => "rollback", "deploy_event_id" => deploy.id })).to be_ok
       expect(investigation.reload.proposal).to eq("kind" => "rollback", "deploy_event_id" => deploy.id, "revision" => "b")
     end
 
     it "refuses a rollback of a deploy of another target" do
-      other = Monitors::DeployEvent.create!(target: linked_target, old_revision: "a", new_revision: "b", source: "announced", occurred_at: 1.hour.ago)
+      other = record_deploy(linked_target, from: "a", to: "b", source: "announced")
 
       expect(report(investigation, proposal: { "kind" => "rollback", "deploy_event_id" => other.id }).codes).to eq([ :proposal_deploy_unknown ])
     end
@@ -148,11 +150,17 @@ RSpec.describe Monitors::Investigations::Submission, :monitors do
     end
 
     it "leaves a proposal that cannot be filed pending for the operator" do
-      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_return(double(call: DirectJobs::Creator::Result.new(error: "no")))
+      investigation
+      # The host can refuse a direct Job even after the proposal was validated.
+      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_wrap_original do |original, **options|
+        original.call(**options).tap do |creator|
+          allow(creator).to receive(:call).and_return(DirectJobs::Creator::Result.new(error: "no"))
+        end
+      end
 
       report(investigation)
 
-      expect(investigation.reload).to have_attributes(decision: "pending", fix_job_id: nil)
+      expect(investigation.reload).to have_attributes(state: "reported", decision: "pending", fix_job_id: nil)
     end
 
     it "files nothing when the policy only offers the fix" do
