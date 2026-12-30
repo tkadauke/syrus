@@ -7,7 +7,7 @@ RSpec.describe Filters::Chips::AdminUsers::HasClaudeToken do
   def run(value)
     Filters::Compiler.call(
       Filters::Ast.parse("field" => "has_claude_token", "op" => "is", "value" => value),
-      scope: User.all,
+      scope: User.where(id: [ with_token.id, without_token.id ]),
       user: with_token,
       subject: :admin_user
     )
