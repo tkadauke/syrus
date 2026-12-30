@@ -54,9 +54,13 @@ module Steps
       log("stack_auto_rebase: rejected stale plan (#{evidence['reason']}); superseding before branch mutation")
       requested_by = workflow.artifact("requested_by").presence || "system"
       agent_provider = workflow.agent_provider
+      # Only a recreated plan has a replacement to take over the Job. A
+      # deferred one has none; calling it superseded left a Job that this
+      # Workflow had lifted to :running stranded there.
+      reason = recreate ? Workflow::SUPERSEDED_BY_REBASE_REASON : Workflow::STACK_REBASE_DEFERRED_REASON
       WorkUnits::WorkflowCancellation.cancel!(
         workflow,
-        reason: Workflow::SUPERSEDED_BY_REBASE_REASON,
+        reason:,
         cause: {
           kind: "stack_topology_repair",
           initiator_class: "Workflow",
@@ -65,7 +69,7 @@ module Steps
           source: evidence
         },
         artifacts: {
-          "cancelled_reason" => Workflow::SUPERSEDED_BY_REBASE_REASON,
+          "cancelled_reason" => reason,
           "stack_rebase_plan_reconciliation" => evidence
         }
       )

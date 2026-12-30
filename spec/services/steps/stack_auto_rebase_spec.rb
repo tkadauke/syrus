@@ -159,6 +159,29 @@ RSpec.describe Steps::StackAutoRebase do
     expect(job.workflows.where(trigger_kind: "stack_rebase").count).to eq(1)
   end
 
+  # Regression: a deferred plan was cancelled as superseded, which tells Job
+  # propagation a replacement will take over. None does, so a failed Job the
+  # rebase had lifted to running stayed running with nothing advancing it.
+  it "returns a Job it lifted to running to failed when it defers the plan" do
+    epic = Factories.epic(user: user, repository: repository)
+    job.update!(epic: epic, state: "failed")
+    child.update!(epic: epic, state: "implemented")
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    job.update!(state: "queued")
+    queued_workflow.start!
+    expect(job.reload).to be_running
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: job, step: queued_step, trigger_kind: "stack_rebase", state: "running")
+    Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 46, state: "running")
+    expect(AutoRebase).not_to receive(:new)
+
+    expect { described_class.new(queued_run).call }.to raise_error(Steps::Base::RunEndedExternally)
+
+    expect(queued_workflow.reload).to be_cancelled
+    expect(queued_workflow.artifact("cancelled_reason")).to eq(Workflow::STACK_REBASE_DEFERRED_REASON)
+    expect(job.reload).to be_failed
+  end
+
   it "closes an already-landed stack member instead of leaving it to be rebased forever" do
     job.update!(state: "failed")
     result = AutoRebase::Result.new(

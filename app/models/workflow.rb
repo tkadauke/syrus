@@ -31,6 +31,11 @@ class Workflow < ApplicationRecord
   # #superseded_cancellation? so propagate_cancel_to_job! leaves the Job's
   # state alone — the rebase Workflow started right after will drive it.
   SUPERSEDED_BY_REBASE_REASON = "superseded_by_rebase"
+  # A stack rebase that stopped before touching a branch because its stack
+  # cannot be planned yet (an Epic member not materialized). Unlike the
+  # superseded reasons, no replacement Workflow follows, so this cancellation
+  # still decides the Job's state.
+  STACK_REBASE_DEFERRED_REASON = "stack_rebase_deferred"
   SUPERSEDED_BY_NEWER_WORKFLOW_REASON = "superseded_by_newer_workflow"
   SUPERSEDED_BY_STATE_REPAIR_REASON = "superseded_by_state_repair"
   SUPERSEDED_BY_RESET_REASON = "operator_job_reset"

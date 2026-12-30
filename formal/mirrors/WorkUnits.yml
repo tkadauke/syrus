@@ -68,7 +68,7 @@ models:
   - path: app/services/work_intents/terminal_unit_sync.rb
     owner: TerminalUnitSync
     constant: SUPERSEDING_CANCEL_REASONS
-    sha: cb765c2a5e21c199
+    sha: 6d5ff58e65fdb663
   - path: app/models/work_unit_lock.rb
     owner: WorkUnitLock
     method: release!
@@ -80,7 +80,7 @@ models:
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: cancel_orphaned_children_after_commit
-    sha: '08007103ef5388a0'
+    sha: 08007103ef5388a0
   - path: app/services/work_units/orphaned_child_cancellation.rb
     owner: OrphanedChildCancellation
     method: self.orphaned_children
