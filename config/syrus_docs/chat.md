@@ -1057,7 +1057,10 @@ After the agent finishes, Syrus checks the Job’s state, ownership
 locks, cleanup and required reviews against the current commit.
 A valid repair triggers one reconciliation pass.
 If the repair fails or leaves invalid state, Syrus restores journaled changes
-in reverse order, including approval evidence and details of blocked work.
+in reverse order. This includes start and finish times, the Job’s previous
+commit count behind the base branch, approval evidence and details of
+blocked work. When a repair cancels a Workflow, Syrus defers workspace
+deletion to routine cleanup so a rollback can reuse the checkout.
 It attempts the recorded GitHub reversals and pauses the Job
 with `break_glass_invalid_state`. Check the Run log for failed checks and
 any reversal that needs manual attention. If a GitHub ref has moved since
