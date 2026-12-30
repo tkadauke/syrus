@@ -35,43 +35,36 @@ RSpec.shared_context "browser input control" do
       { "result" => { "content" => [] } }
     end
 
-    mutation = Thread.new(&delivery)
-    Timeout.timeout(60, Timeout::Error, "browser input never reached Playwright") { started.pop }
-    # Transactional specs share a connection. Wait until abort actually
-    # contends for it, since starting a thread can also block on file I/O.
-    takeover = nil
-    lock = RuntimeControlLease.connection.lock
-    attempting = false
-    allow(lock).to receive(:synchronize).and_wrap_original do |synchronize, &operation|
-      if Thread.current == takeover && !attempting
-        attempting = true
-        started << :takeover
-        synchronize.call do
-          completed << :admission
-          operation.call
-        end
-      else
-        synchronize.call(&operation)
+    # Transactional examples share one connection. Observe contention only
+    # while delivery owns its monitor. An uncontended read can pass through.
+    owner = mutation = aborting = nil
+    allow(RuntimeControlLease.connection.lock).to receive(:synchronize).and_wrap_original do |synchronize, &operation|
+      started << :contended if Thread.current == aborting && owner == mutation
+      synchronize.call do
+        previous = owner
+        owner = Thread.current
+        operation.call
+      ensure
+        owner = previous
       end
     end
-    ready = Queue.new
+
+    mutation = Thread.new(&delivery)
+    Timeout.timeout(60, Timeout::Error, "browser input never reached Playwright") { started.pop }
     takeover = Thread.new do
-      ready.pop
+      aborting = Thread.current
       RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
       completed << :takeover
+    ensure
+      started << :finished
     end
 
-    ready << true
-    Timeout.timeout(60, Timeout::Error, "operator takeover never blocked or completed") do
-      started.pop
-      Thread.pass while takeover.status == "run"
-    end
+    Timeout.timeout(60, Timeout::Error, "operator takeover never blocked or completed") { started.pop }
     release.close
     Timeout.timeout(60, Timeout::Error, "browser delivery or takeover never completed") do
       takeover.value
       result = mutation.value
       expect(completed.pop(true)).to eq(:delivery)
-      expect(completed.pop(true)).to eq(:admission)
       expect(completed.pop(true)).to eq(:takeover)
       result
     end
