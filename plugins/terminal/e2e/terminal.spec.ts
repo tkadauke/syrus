@@ -25,7 +25,7 @@ test("signed-in admin enables the Terminal plugin and opens a session panel from
     PluginRecord.find_or_initialize_by(name: "terminal").update!(enabled: false)
 
     workflow = Job.find_by!(issue_title: "Inspect preview dashboard states").workflows.order(:id).last
-    workflow.update_columns(cleaned_up_at: nil, worker_storage_key: nil, worker_hostname: nil)
+    workflow.update!(cleaned_up_at: nil, worker_storage_key: nil, worker_hostname: nil)
     FileUtils.mkdir_p(WorkflowWorkspace.path_for(workflow))
   `
     ],
@@ -34,9 +34,13 @@ test("signed-in admin enables the Terminal plugin and opens a session panel from
 
   await signInAsDemo(page)
 
+  const sidebar = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/app/sidebar_pages")
   await page.goto("/dashboard")
+  const pages = await (await sidebar).json()
+  expect(pages.pages).not.toContainEqual(expect.objectContaining({ id: "terminal" }))
   const primaryNav = page.getByRole("navigation", { name: "Primary" })
-  await expect(primaryNav.getByRole("link", { name: "Terminal" })).toHaveCount(0)
+  await expect(primaryNav).toBeVisible()
+  await expect(primaryNav.getByRole("link", { name: /^Terminal\b/ })).toHaveCount(0)
 
   // Toggle from the plugin's own page: its card in the list carries a link to
   // here in its heading, and enabling re-renders the list under the cursor,
