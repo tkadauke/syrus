@@ -125,6 +125,17 @@ RSpec.describe Permissions::ScheduledAuthorization, :ci_only do
       expect(described_class.route(tool:, context:, arguments: { page: 4 })).to be_nil
     end
 
+    it "refuses a reserved page when the Run is cancelled while the Job stays open" do
+      source, sibling = queue_page(1), queue_page(2)
+      remember_job(source)
+      run.cancel_without_step_cascade!
+      expect(run.reload).to be_cancelled
+      expect(Job::TERMINAL_STATES).not_to include(job.reload.state)
+      expect(sibling.reload.execute_confirmation!).to be_falsey
+      expect(sibling.authorization_items.sole.authorized_invocation).to be_non_resumable
+      expect(sibling.reload.payload).not_to have_key("tool_result")
+    end
+
     it "delivers two distinct results from one Run once even when confirmations finish in reverse order" do
       source, sibling = queue_page(1), queue_page(2)
       remember_job(source)
