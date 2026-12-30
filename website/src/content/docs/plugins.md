@@ -562,6 +562,18 @@ hypotheses, evidence and next steps together. Responders use **Update response**
 to revise the summary and schedule the next update. Decisions retains earlier
 versions and the reason for each change.
 
+Open **Timeline** to discuss an incident in Markdown. Check the reader count
+before posting. Select a post number to follow replies, or mention a reader
+with `@user-42` using their user number. Responders can record an earlier
+event and see both its occurrence and recording times. **Digest** brings
+together significant events and highlighted posts. Agents can suggest a
+highlight for a human responder to apply.
+
+In a summary update, enter `timeline:42` as evidence to link to entry 42.
+Authors can edit their posts. A human responder with write access to an
+affected repository can redact a post and its earlier versions. The timeline
+keeps the reason, actor and time. Redaction cannot recall independent copies.
+
 Readers of any affected repository can see response updates and evidence.
 Syrus masks recognized credentials in response text, including token assignments
 and passwords in URLs. Remove sensitive details before sharing logs or links.
