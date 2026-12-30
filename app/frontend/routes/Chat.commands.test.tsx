@@ -692,7 +692,10 @@ describe("App chat commands", () => {
     fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Aqueduct marker" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => {
-      expect(latestJsonRequest(fetchSpy, "POST", `/api/v1/app/chats/8/bookmarks${search}`).body).toMatchObject({ message_id: 9, chat_bookmark: { label: "Aqueduct marker" } })
+      expect(latestJsonRequest(fetchSpy, "POST", `/api/v1/app/chats/8/bookmarks${search}`).body).toMatchObject({
+        message_id: 9,
+        chat_bookmark: { label: "Aqueduct marker" }
+      })
     })
     expect(screen.queryByText("Bookmarked Aqueduct marker.")).not.toBeInTheDocument()
 

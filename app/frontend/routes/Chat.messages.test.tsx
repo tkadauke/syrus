@@ -60,10 +60,7 @@ describe("App chat messages", () => {
 
   it("keeps the transcript scrollable and styles assistant prose, user bubbles and the workspace", async () => {
     const payload = chatPayload({
-      messages: [
-        ...chatPayload().messages,
-        { type: "message", id: 10, role: "user", text: "Now inspect proposals", bookmarkable: true }
-      ]
+      messages: [...chatPayload().messages, { type: "message", id: 10, role: "user", text: "Now inspect proposals", bookmarkable: true }]
     })
     vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload))
     renderAppAt("/app-shell/chats/8")

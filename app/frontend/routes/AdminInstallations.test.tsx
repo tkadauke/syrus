@@ -76,7 +76,8 @@ describe("AdminInstallations repositories configurable columns", () => {
 
     const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
     const hiddenColumn = screen.getByRole("columnheader", { name: "Syrus owner" })
-    const remaining = screen.getAllByRole("columnheader")
+    const remaining = screen
+      .getAllByRole("columnheader")
       .filter((header) => header !== hiddenColumn)
       .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
@@ -166,7 +167,9 @@ describe("AdminInstallations repositories configurable columns", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0))
 
     slug = "acme/synced"
-    await act(async () => { await vi.runOnlyPendingTimersAsync() })
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync()
+    })
     expect(await screen.findByText(slug)).toBeInTheDocument()
   })
 })
