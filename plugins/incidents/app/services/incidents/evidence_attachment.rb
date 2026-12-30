@@ -20,7 +20,7 @@ module Incidents
     end
 
     def preview
-      raise Decisions::Conflict if @original&.decision || @incident.planned? || !%w[active mitigated].include?(@incident.decision_state)
+      raise Decisions::Conflict if @incident.merged_into_id || @original&.decision || @incident.planned? || !%w[active mitigated].include?(@incident.decision_state)
 
       snapshot = @policy.snapshot
       { revision: Decisions.revision(@draft, [ @original&.id, @original&.revision, snapshot ]),
