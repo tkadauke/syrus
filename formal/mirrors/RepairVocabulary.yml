@@ -223,7 +223,7 @@ models:
   - path: app/controllers/api/v1/app/epics_controller.rb
     owner: EpicsController
     method: detail_payload
-    sha: d242744228379f62
+    sha: e2fc66fb40f30bf0
   - path: app/frontend/components/TrainRepairs.tsx
     function: TrainRepairs
     sha: ec473d01663007f0
