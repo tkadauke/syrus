@@ -109,14 +109,15 @@ RSpec.describe App::ChatMessagePayload do
         skip_turn_trigger: true
       )
     end
-    messages.each { |message| message.mentions = nil }
 
-    queries = capture_sql { described_class.messages(messages, repository: repository) }
-    mention_lookup_queries = queries.grep(/FROM ["`]?(?:users|handles|chat_participants)["`]?/i)
+    lookups = lambda do |batch|
+      batch.each { |message| message.reload.mentions = nil }
+      queries = capture_sql { described_class.messages(batch, repository: repository) }
+      queries.grep(/FROM ["`]?(?:users|handles|chat_participants)["`]?/i).size
+    end
 
-    # Participant membership is fetched as ids rather than preloading every
-    # participant and User record into each paginated message's session.
-    expect(mention_lookup_queries.size).to be <= 5
+    one = lookups.call([ messages.first ])
+    expect(lookups.call(messages)).to be <= one
   end
   it "includes the message's revision so the frontend entity store can order/dedupe events against this snapshot" do
     message = chat.messages.create!(role: "assistant", content: { "text" => "Hello." })
@@ -502,12 +503,15 @@ RSpec.describe App::ChatMessagePayload do
         content: { "type" => "tool_use", "id" => "spawn-#{group_index}", "name" => "spawn_chats", "input" => {} }
       ).id
     end
-    messages = chat.messages.where(id: message_ids).order(:id).to_a
+    lookups = lambda do |ids|
+      messages = chat.messages.where(id: ids).order(:id).to_a
+      queries = capture_sql { described_class.messages(messages, repository: repository) }
+      %w[pending_action_groups chat_pending_actions].index_with do |table|
+        queries.grep(/FROM ["`]?#{table}["`]?/i).size
+      end
+    end
 
-    queries = capture_sql { described_class.messages(messages, repository: repository) }
-
-    expect(queries.grep(/FROM ["`]?pending_action_groups["`]?/i).size).to eq(1)
-    expect(queries.grep(/FROM ["`]?chat_pending_actions["`]?/i).size).to eq(2)
+    expect(lookups.call(message_ids)).to eq(lookups.call(message_ids.first(1)))
   end
 
   it "includes sidechain + parent_tool_use_id for a subagent's nested tool call" do
@@ -752,25 +756,23 @@ RSpec.describe App::ChatMessagePayload do
   end
 
   it "caches stable pending action presentation until the action changes" do
-    action = chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => 1 })
-    serializer = described_class.new(repository: repository)
-    cache = ActiveSupport::Cache::MemoryStore.new
-    review_calls = 0
-    presenter = Object.new
-    presenter.define_singleton_method(:tool_card_review) do
-      review_calls += 1
-      { "summary" => "Review #{review_calls}" }
+    job = Factories.job_record(repository: repository, user: user)
+    action = chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => job.id }, before_snapshot: { "state" => "queued" })
+    message = chat.messages.create!(role: "tool_use", tool_name: "cancel_job", pending_action: action, content: {})
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    render = -> { described_class.messages([ message.reload ], repository: repository).sole.fetch(:pending_action) }
+
+    first = render.call
+    expect(first.fetch(:before_snapshot)).to eq("state" => "queued")
+    hits = []
+    capture = ->(*, event) { hits << event[:key] if event[:key].to_s.include?(action.cache_key_with_version) }
+    ActiveSupport::Notifications.subscribed(capture, "cache_fetch_hit.active_support") do
+      expect(render.call).to eq(first)
     end
-    allow(Rails).to receive(:cache).and_return(cache)
+    expect(hits).not_to be_empty
 
-    first = serializer.send(:cached_pending_action_presentation, action, presenter)
-    second = serializer.send(:cached_pending_action_presentation, action, presenter)
-    action.update!(payload: { "job_id" => 2 })
-    changed = serializer.send(:cached_pending_action_presentation, action, presenter)
-
-    expect(first).to eq(second)
-    expect(changed).not_to eq(first)
-    expect(review_calls).to eq(2)
+    action.update!(before_snapshot: { "state" => "running" })
+    expect(render.call.fetch(:before_snapshot)).to eq("state" => "running")
   end
 
   it "includes the tracked pull request in a feedback poll pending action outcome" do

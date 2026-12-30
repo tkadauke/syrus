@@ -7,7 +7,13 @@ RSpec.describe App::PreviewProjectsSnapshot do
   let(:repository) { Factories.repository(user: user, default_branch: "main") }
   let(:job) { Factories.job_record(repository: repository, user: user, branch_name: "feature", state: "implemented") }
   let(:choice) { App::PreviewProjects::Choice.new(id: "web", label: "Web", path: "web", owner_config_path: "web/.syrus.yml") }
-  let(:resolved) { App::PreviewProjects::Result.new(choices: [ choice ], unavailable_reason: nil) }
+
+  def stub_preview_project
+    stub_repository_content(repository, files: {
+      "web/.syrus.yml" => "project:\n  id: web\n  label: Web\npreview:\n  start: bin/dev\n"
+    })
+    stub_repository_changes(repository, head: job.branch_name, paths: [ "web/index.html" ])
+  end
 
   around do |example|
     original = Rails.cache
@@ -21,29 +27,34 @@ RSpec.describe App::PreviewProjectsSnapshot do
   # repository through RepositoryContent on every poll; a slow provider made
   # the review view take 30 seconds.
   it "does not read repository content on a cold lookup and refreshes in the background" do
-    expect(App::PreviewProjects).not_to receive(:for_job)
+    stub_preview_project
 
     result = nil
     expect { result = described_class.for_job(job) }
       .to have_enqueued_job(RefreshPreviewProjectsSnapshotJob).with(job.id)
 
+    expect(FakeRepositoryContentProvider.calls).to be_empty
     expect(result.choices).to be_empty
     expect(result.unavailable_reason).to eq("refresh_pending")
   end
 
   it "serves the refreshed choices without resolving them again" do
-    allow(App::PreviewProjects).to receive(:for_job).with(job).and_return(resolved).once
+    stub_preview_project
     described_class.refresh!(job)
+    # A warm content cache would hide an inline resolution. Keep only the snapshot warm.
+    Rails.cache.delete_matched(%r{^#{RepositoryContent::Reader::CACHE_NAMESPACE}/})
+    reads = FakeRepositoryContentProvider.calls.dup
 
     result = nil
     expect { result = described_class.for_job(job) }.not_to have_enqueued_job(RefreshPreviewProjectsSnapshotJob)
 
     expect(result.choices).to eq([ choice ])
     expect(result).to be_available
+    expect(FakeRepositoryContentProvider.calls).to eq(reads)
   end
 
   it "keeps serving a stale entry while it refreshes" do
-    allow(App::PreviewProjects).to receive(:for_job).and_return(resolved)
+    stub_preview_project
     described_class.refresh!(job)
 
     travel(described_class::FRESH_FOR + 1.second) do
@@ -62,7 +73,7 @@ RSpec.describe App::PreviewProjectsSnapshot do
   end
 
   it "keys the snapshot by the Job branch" do
-    allow(App::PreviewProjects).to receive(:for_job).and_return(resolved)
+    stub_preview_project
     described_class.refresh!(job)
     job.update!(branch_name: "feature-2")
 
@@ -70,7 +81,7 @@ RSpec.describe App::PreviewProjectsSnapshot do
   end
 
   it "has the refresh job resolve and store the choices" do
-    allow(App::PreviewProjects).to receive(:for_job).and_return(resolved)
+    stub_preview_project
 
     RefreshPreviewProjectsSnapshotJob.perform_now(job.id)
 

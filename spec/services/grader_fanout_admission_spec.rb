@@ -85,7 +85,7 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
 
     # Two ready graders per CPU, with no reserve held back.
     expect(healthy).to have_attributes(capacity: 8, available_slots: 8)
-    expect(healthy.steps.size).to eq(5)
+    expect(healthy.steps).to match_array(steps)
     expect(pressured).to have_attributes(capacity: 0, available_slots: 0, reason: "grader_capacity_saturated")
     expect(pressured.steps).to be_empty
   end
@@ -171,7 +171,12 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
       candidate.steps.create!(kind: "grader", position: 200 + index)
     end
     lock = Mutex.new
-    allow(InstanceLock).to receive(:with_lock).with(described_class::LOCK_NAME) { |&block| lock.synchronize(&block) }
+    attempted = Queue.new
+    allow(InstanceLock).to receive(:with_lock).and_call_original
+    allow(InstanceLock).to receive(:with_lock).with(described_class::LOCK_NAME) do |&block|
+      attempted << Thread.current
+      lock.synchronize(&block)
+    end
     allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(1)
     allow_any_instance_of(described_class).to receive(:fair_turn?).and_return(true)
 
@@ -197,19 +202,24 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
         end
       rescue StandardError => e
         errors << e
-      end.tap { first_entered.pop if index.zero? }
+      end.tap do |thread|
+        expect(attempted.pop(timeout: 60)).to eq(thread), "workflow #{index} never attempted admission"
+        raise "first workflow never entered admission" if index.zero? && !first_entered.pop(timeout: 60)
+      end
     end
 
     # The second workflow has attempted admission but cannot observe the same
     # free slot while the first workflow is still reserving it.
     expect(results).to be_empty
     release_first << true
-    threads.each { |thread| thread.join(2) || raise("grader admission thread timed out") }
+    threads.each_with_index { |thread, index| thread.join(60) || raise("workflow #{index} did not finish admission") }
     raise errors.pop unless errors.empty?
 
-    decisions = 2.times.map { results.pop }
+    decisions = threads.map { results.pop(true) }
     expect(decisions.sum { |decision| decision.steps.size }).to eq(1)
     expect(decisions.map(&:active_runs)).to contain_exactly(0, 1)
+  ensure
+    release_first&.close
   end
 
   it "materializes admitted Runs while holding the shared admission lock" do
@@ -220,26 +230,16 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
     steps.each { |grader| grader.update!(depends_on_ids: [ fanout.id ]) }
     allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(1)
 
-    lock_held = false
+    admitted_under_lock = []
+    allow(InstanceLock).to receive(:with_lock).and_call_original
     allow(InstanceLock).to receive(:with_lock).with(described_class::LOCK_NAME) do |&block|
-      expect(lock_held).to be(false)
-      lock_held = true
-      begin
-        block.call
-      ensure
-        lock_held = false
-      end
-    end
-    allow(StepDispatcher).to receive(:create_run_and_enqueue).and_wrap_original do |original, *args, **kwargs|
-      expect(lock_held).to be(true)
-      original.call(*args, **kwargs)
+      before = Run.active.where(step: steps).ids
+      block.call.tap { admitted_under_lock.concat(Run.active.where(step: steps).ids - before) }
     end
 
     StepDispatcher.advance_from(fanout, check_phase_admission: false)
 
-    expect(steps.sum { |grader| grader.reload.runs.active.count }).to eq(1)
-    expect(StepDispatcher).to have_received(:create_run_and_enqueue).once
-    expect(lock_held).to be(false)
+    expect(admitted_under_lock).to eq([ Run.active.where(step: steps).sole.id ])
   end
 
   # The landing slot is single per repository, so every approved Job waits on

@@ -112,7 +112,7 @@ RSpec.describe WorkEngine::RepeatedFailureCircuit do
 
   it "logs and returns the open circuit result without creating persisted alarms" do
     now = Time.zone.parse("2026-09-21 15:13:00 UTC")
-    allow(Rails.logger).to receive(:warn)
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     result = trip_circuit(app_revision: "pre-fix-sha", finished_at: now)
 
@@ -122,7 +122,7 @@ RSpec.describe WorkEngine::RepeatedFailureCircuit do
       streak_count: described_class::THRESHOLD
     )
     expect(Rails.logger).to have_received(:warn).with(
-      a_string_matching(/automatic retries paused for #{job.slug}/)
-    )
+      a_string_including(job.slug, result.app_revision, result.error_class)
+    ).at_least(:once)
   end
 end

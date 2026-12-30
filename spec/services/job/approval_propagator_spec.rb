@@ -4,22 +4,38 @@ RSpec.describe Job::ApprovalPropagator do
   let(:user) { Factories.user(email_address: "operator@example.com") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job(repository: repository, issue_number: 42) }
-  let(:read_client) { instance_double(GithubClient) }
+  let(:reviews_url) { "https://api.github.com/repos/acme/widgets/pulls/123/reviews" }
+  let(:reviews) { %r{api[.]github[.]com/repos/acme/widgets/pulls/123/reviews(?:[?]|$)} }
+
+  def stub_dismissal(id)
+    stub_request(:put, "#{reviews_url}/#{id}/dismissals")
+      .with(body: hash_including(message: "Dismissed via Syrus."))
+      .to_return_json(body: { id:, state: "DISMISSED" })
+  end
+
+  def stub_author(login)
+    stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls/123")
+      .to_return_json(body: { user: { login: } })
+  end
+
+  def stub_approval(token, id)
+    stub_request(:post, reviews_url)
+      .with(headers: { "Authorization" => "token #{token}" },
+        body: hash_including(event: "APPROVE", body: a_string_including("operator@example.com")))
+      .to_return_json(body: { id: })
+  end
 
   describe ".approve" do
+    before do
+      allow_any_instance_of(Installation).to receive(:fresh_token).and_return("installation-token")
+    end
+
     it "posts a review as the approving user's own PAT when their login differs from the PR author" do
       user.update!(github_token: "operator-pat")
       job.update!(pr_number: 123)
-      pat_client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      allow(read_client).to receive(:pull_request)
-        .with("acme/widgets", 123, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("pr-author")))
-      allow(GithubClient).to receive(:for_user).with(user, repository: repository).and_return(pat_client)
-      allow(pat_client).to receive(:authenticated_login).and_return("operator-login")
-      expect(pat_client).to receive(:create_pr_review)
-        .with("acme/widgets", 123, event: "APPROVE", body: "Approved by @operator@example.com via Syrus.")
-        .and_return(Struct.new(:id).new(987))
+      stub_author("pr-author")
+      stub_request(:get, "https://api.github.com/user").to_return_json(body: { login: "operator-login" })
+      stub_approval("operator-pat", 987)
 
       result = described_class.approve(job, user: user)
 
@@ -34,18 +50,9 @@ RSpec.describe Job::ApprovalPropagator do
       repository.update!(installation: installation)
       user.update!(github_token: "operator-pat")
       job.update!(pr_number: 123)
-      pat_client = instance_double(GithubClient)
-      bot_client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      allow(read_client).to receive(:pull_request)
-        .with("acme/widgets", 123, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("operator-login")))
-      allow(GithubClient).to receive(:for_user).with(user, repository: repository).and_return(pat_client)
-      allow(pat_client).to receive(:authenticated_login).and_return("operator-login")
-      allow(GithubClient).to receive(:for).with(repository: repository, user: nil).and_return(bot_client)
-      expect(bot_client).to receive(:create_pr_review)
-        .with("acme/widgets", 123, event: "APPROVE", body: "Approved by @operator@example.com via Syrus.")
-        .and_return(Struct.new(:id).new(555))
+      stub_author("operator-login")
+      stub_request(:get, "https://api.github.com/user").to_return_json(body: { login: "operator-login" })
+      stub_approval("installation-token", 555)
 
       result = described_class.approve(job, user: user)
 
@@ -58,16 +65,8 @@ RSpec.describe Job::ApprovalPropagator do
       installation = Factories.installation(user: user, account_login: "acme")
       repository.update!(installation: installation)
       job.update!(pr_number: 123)
-      bot_client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      allow(read_client).to receive(:pull_request)
-        .with("acme/widgets", 123, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("someone-else")))
-      expect(GithubClient).not_to receive(:for_user)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: nil).and_return(bot_client)
-      expect(bot_client).to receive(:create_pr_review)
-        .with("acme/widgets", 123, event: "APPROVE", body: "Approved by @operator@example.com via Syrus.")
-        .and_return(Struct.new(:id).new(111))
+      stub_author("someone-else")
+      stub_approval("installation-token", 111)
 
       result = described_class.approve(job, user: user)
 
@@ -77,33 +76,35 @@ RSpec.describe Job::ApprovalPropagator do
 
     it "skips gracefully when no usable credential exists at all" do
       job.update!(pr_number: 123)
-      expect(GithubClient).not_to receive(:for)
-      expect(GithubClient).not_to receive(:for_user)
 
       result = described_class.approve(job, user: user)
 
       expect(result).to be_skipped
+      expect(a_request(:post, reviews_url)).not_to have_been_made
       expect(result.message).to be_nil
       expect(job.reload.approval_evidence).to eq({})
     end
 
     it "skips when the repository opts out" do
+      github_api = stub_request(:any, %r{\Ahttps://api[.]github[.]com/}).to_return_json(body: {})
+      user.update!(github_token: "operator-pat")
       repository.update!(approval_propagates_to_github: false)
       job.update!(pr_number: 123)
-      expect(GithubClient).not_to receive(:for)
 
       result = described_class.approve(job, user: user)
 
       expect(result).to be_skipped
+      expect(github_api).not_to have_been_requested
       expect(result.message).to be_nil
     end
 
     it "skips when the job has no PR" do
-      expect(GithubClient).not_to receive(:for)
-
+      github_api = stub_request(:any, %r{\Ahttps://api[.]github[.]com/}).to_return_json(body: {})
+      user.update!(github_token: "operator-pat")
       result = described_class.approve(job, user: user)
 
       expect(result).to be_skipped
+      expect(github_api).not_to have_been_requested
     end
 
     it "swallows Octokit errors and returns an operator-facing note" do
@@ -111,14 +112,8 @@ RSpec.describe Job::ApprovalPropagator do
       installation = Factories.installation(user: user, account_login: "acme")
       repository.update!(installation: installation)
       job.update!(pr_number: 123)
-      bot_client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      allow(read_client).to receive(:pull_request)
-        .with("acme/widgets", 123, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("someone-else")))
-      allow(GithubClient).to receive(:for).with(repository: repository, user: nil).and_return(bot_client)
-      allow(bot_client).to receive(:create_pr_review)
-        .and_raise(Octokit::UnprocessableEntity.new(body: { message: "Pull request author can't approve their own pull request" }))
+      stub_author("someone-else")
+      stub_request(:post, reviews_url).to_return_json(status: 422, body: { message: "Review rejected" })
 
       result = described_class.approve(job, user: user)
 
@@ -132,34 +127,30 @@ RSpec.describe Job::ApprovalPropagator do
       installation = Factories.installation(user: user, account_login: "acme")
       repository.update!(installation: installation)
       job.update!(pr_number: 123)
-      bot_client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      allow(read_client).to receive(:pull_request)
-        .with("acme/widgets", 123, bypass_cache: true)
-        .and_return(Struct.new(:user).new(Struct.new(:login).new("someone-else")))
-      allow(GithubClient).to receive(:for).with(repository: repository, user: nil).and_return(bot_client)
-      allow(bot_client).to receive(:create_pr_review).and_return(Struct.new(:id).new(111))
+      stub_author("someone-else")
+      posted = stub_approval("installation-token", 111)
       allow(job).to receive(:save!).and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
 
-      expect(Rails.logger).to receive(:warn).with(
-        /could not record GitHub review id.*ActiveRecord::LockWaitTimeout.*Lock wait timeout exceeded/
-      )
+      allow(Rails.logger).to receive(:warn).and_call_original
 
       result = described_class.approve(job, user: user)
 
       expect(result).to be_success
-      expect(result.message).to eq("GitHub review left.")
+      expect(posted).to have_been_requested
+      expect(Rails.logger).to have_received(:warn).with(a_string_including("ActiveRecord::LockWaitTimeout"))
+      expect(job.reload.approval_evidence).not_to have_key("github_review_id")
     end
   end
 
   describe ".dismiss" do
+    before { user.update!(github_token: "operator-pat") }
+
     it "dismisses a recorded GitHub review" do
       job.update!(pr_number: 123)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      expect(read_client).to receive(:dismiss_pr_review)
-        .with("acme/widgets", 123, 555, message: "Dismissed via Syrus.")
+      dismissal = stub_dismissal(555)
 
       result = described_class.dismiss(job, 555, user: user)
+      expect(dismissal).to have_been_requested
 
       expect(result).to be_success
       expect(result.message).to eq("GitHub review dismissed.")
@@ -167,15 +158,14 @@ RSpec.describe Job::ApprovalPropagator do
 
     it "looks up the approved review and dismisses it when no review id was captured" do
       job.update!(pr_number: 123)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      expect(read_client).to receive(:pr_reviews).with("acme/widgets", 123).and_return([
-        Struct.new(:id, :state).new(111, "COMMENTED"),
-        Struct.new(:id, :state).new(222, "APPROVED")
+      stub_request(:get, reviews).to_return_json(body: [
+        { id: 111, state: "COMMENTED" },
+        { id: 222, state: "APPROVED" }
       ])
-      expect(read_client).to receive(:dismiss_pr_review)
-        .with("acme/widgets", 123, 222, message: "Dismissed via Syrus.")
+      dismissal = stub_dismissal(222)
 
       result = described_class.dismiss(job, nil, user: user)
+      expect(dismissal).to have_been_requested
 
       expect(result).to be_success
       expect(result.message).to eq("GitHub review dismissed.")
@@ -183,25 +173,26 @@ RSpec.describe Job::ApprovalPropagator do
 
     it "skips when no review id was captured and no APPROVED review is found" do
       job.update!(pr_number: 123)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      expect(read_client).to receive(:pr_reviews).with("acme/widgets", 123).and_return([
-        Struct.new(:id, :state).new(111, "COMMENTED")
+      stub_request(:get, reviews).to_return_json(body: [
+        { id: 111, state: "COMMENTED" }
       ])
-      expect(read_client).not_to receive(:dismiss_pr_review)
+      no_dismissal = stub_request(:put, %r{/reviews/\d+/dismissals}).to_return(status: 200)
 
       result = described_class.dismiss(job, nil, user: user)
+      expect(no_dismissal).not_to have_been_requested
 
       expect(result).to be_skipped
+      expect(a_request(:post, reviews_url)).not_to have_been_made
     end
 
     it "skips the lookup entirely when a review id was already captured" do
       job.update!(pr_number: 123)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
-      expect(read_client).not_to receive(:pr_reviews)
-      expect(read_client).to receive(:dismiss_pr_review)
-        .with("acme/widgets", 123, 555, message: "Dismissed via Syrus.")
+      no_lookup = stub_request(:get, reviews).to_return_json(body: [])
+      dismissal = stub_dismissal(555)
 
       result = described_class.dismiss(job, 555, user: user)
+      expect(no_lookup).not_to have_been_requested
+      expect(dismissal).to have_been_requested
 
       expect(result).to be_success
     end

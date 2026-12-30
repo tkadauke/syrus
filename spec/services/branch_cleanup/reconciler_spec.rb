@@ -3,14 +3,19 @@ require "rails_helper"
 RSpec.describe BranchCleanup::Reconciler do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:client) do
-    instance_double(
-      GithubClient, list_open_pull_requests: [], branch_head_sha: "owned-sha",
-      delete_branch: true, create_branch_at_sha: true
-    )
+  let(:refs) { "https://api.github.com/repos/acme/widgets/git/refs" }
+  let(:heads) { %r{api\.github\.com/repos/acme/widgets/git/refs/heads/} }
+  let(:pulls) { %r{api\.github\.com/repos/acme/widgets/pulls(?:\?|\z)} }
+
+  def stub_head(sha)
+    stub_request(:get, heads).to_return_json(body: { object: { sha: } })
   end
 
-  before { allow(GithubClient).to receive(:for).and_return(client) }
+  before do
+    stub_head("owned-sha")
+    stub_request(:get, pulls).to_return_json(body: [])
+    stub_request(:delete, heads).to_return(status: 204)
+  end
 
   def reconcile(branch: "syrus/job-bundle-1", sha: "owned-sha", **options)
     described_class.new(repository: repository, user: user, branch_name: branch, recorded_sha: sha, **options).call
@@ -18,7 +23,7 @@ RSpec.describe BranchCleanup::Reconciler do
 
   it "deletes a proven Syrus-owned branch" do
     expect(reconcile.status).to eq(:deleted)
-    expect(client).to have_received(:delete_branch).with(repository.slug, "syrus/job-bundle-1")
+    expect(a_request(:delete, "#{refs}/heads/syrus/job-bundle-1")).to have_been_made
   end
 
   it "holds a durable claim while GitHub processes an owned Job deletion" do
@@ -27,12 +32,12 @@ RSpec.describe BranchCleanup::Reconciler do
       record.workflows.update_all(state: "failed")
       record.update_column(:state, "closed")
     end
-    allow(client).to receive(:delete_branch) do
+    stub_request(:delete, heads).to_return do
       expect(job.reload).to have_attributes(
         branch_deletion_claimed_at: be_present,
         branch_deletion_claimed_sha: "owned-sha"
       )
-      true
+      { status: 204 }
     end
 
     expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:deleted)
@@ -60,13 +65,13 @@ RSpec.describe BranchCleanup::Reconciler do
     job.update_columns(state: "closed", finished_at: Time.current)
 
     expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:protected)
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, heads)).not_to have_been_made
   end
 
   it "treats an already missing ref as reconciled" do
-    allow(client).to receive(:branch_head_sha).and_return(nil)
+    stub_head(nil)
     expect(reconcile.status).to eq(:deleted)
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, heads)).not_to have_been_made
   end
 
   it "records a GitHub 404 as deleted so the branch is restored before reuse" do
@@ -75,25 +80,25 @@ RSpec.describe BranchCleanup::Reconciler do
       record.workflows.update_all(state: "failed")
       record.update_column(:state, "closed")
     end
-    allow(client).to receive(:branch_head_sha).and_raise(Octokit::NotFound)
+    stub_request(:get, heads).to_return(status: 404)
 
     expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:deleted)
     expect(job.reload).to have_attributes(branch_deleted_at: be_present, branch_deleted_sha: "owned-sha")
 
-    allow(client).to receive(:branch_head_sha).and_return("owned-sha")
+    stub_head("owned-sha")
+    restore = stub_request(:post, refs).with(body: { ref: "refs/heads/#{job.branch_name}", sha: "owned-sha" }).to_return(status: 201)
     expect(BranchCleanup::DeletionFence.ensure_present!(job:)).to eq(:restored)
-    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "owned-sha")
+    expect(restore).to have_been_requested
   end
 
   it "protects a ref whose SHA moved" do
-    allow(client).to receive(:branch_head_sha).and_return("different-sha")
+    stub_head("different-sha")
     expect(reconcile.status).to eq(:protected)
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, heads)).not_to have_been_made
   end
 
   it "protects open pull request heads and bases" do
-    pr = Struct.new(:head, :base).new(Struct.new(:ref).new("other"), Struct.new(:ref).new("syrus/job-bundle-1"))
-    allow(client).to receive(:list_open_pull_requests).and_return([ pr ])
+    stub_request(:get, pulls).to_return_json(body: [ { head: { ref: "other" }, base: { ref: "syrus/job-bundle-1" } } ])
     expect(reconcile.status).to eq(:protected)
   end
 
@@ -123,13 +128,13 @@ RSpec.describe BranchCleanup::Reconciler do
   end
 
   it "leaves API failures retryable" do
-    allow(client).to receive(:list_open_pull_requests).and_raise(Octokit::ServerError.new)
+    stub_request(:get, pulls).to_return(status: 500)
     expect(reconcile.status).to eq(:failed)
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, heads)).not_to have_been_made
   end
 
   it "supports non-mutating dry runs" do
     expect(reconcile(dry_run: true).status).to eq(:candidate)
-    expect(client).not_to have_received(:delete_branch)
+    expect(a_request(:delete, heads)).not_to have_been_made
   end
 end

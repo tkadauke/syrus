@@ -5,7 +5,7 @@ RSpec.describe ChatSession::CrossChatTurnOrientation do
   let(:chat) { ChatSession.create!(user: user) }
 
   def orientation(content:, user_note: "Please take a look", chat_session: chat)
-    message = instance_double(ChatMessage, content: content)
+    message = ChatMessage.new(content: content)
 
     described_class.chat_turn_orientation(
       chat_session: chat_session,

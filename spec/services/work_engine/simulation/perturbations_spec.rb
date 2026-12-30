@@ -114,7 +114,10 @@ RSpec.describe WorkEngine::Simulation::Runner do
     it "fails a scenario that takes row locks out of order, even when the inversion is rescued" do
       allow(JobManualPause).to receive(:pause!).and_wrap_original do |original, *args, **kwargs|
         begin
-          Syrus::LockOrder::Checker.send(:report, Syrus::LockOrder::Violation.new(held: "WorkUnit", taking: "Job", site: "spec", held_site: "spec"))
+          Job.transaction do
+            Syrus::LockOrder::Checker.observe(WorkUnit, Job.connection)
+            Syrus::LockOrder::Checker.observe(Job, Job.connection)
+          end
         rescue Syrus::LockOrder::Error
           nil
         end
@@ -134,7 +137,7 @@ RSpec.describe WorkEngine::Simulation::Runner do
       YAML
 
       expect(result.status).to eq("violated")
-      expect(result.invariant_violations).to include("invariant lock_order: took Job at spec while holding WorkUnit from spec")
+      expect(result.invariant_violations).to include(a_string_including("lock_order", "Job", "WorkUnit"))
       expect(Syrus::LockOrder::Checker.mode).to eq(:raise)
     end
 

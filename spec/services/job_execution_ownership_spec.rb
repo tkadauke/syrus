@@ -64,7 +64,6 @@ RSpec.describe JobExecutionOwnership, :ci_only do
 
   before do
     RepositoryMembership.create!(repository: repository, user: claimant, role: "read")
-    allow(WorkUnits::Launcher).to receive(:start!)
     allow(AppEvents).to receive(:broadcast)
   end
 
@@ -90,13 +89,13 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       provider_account: claimant_codex_account
     )
     expect(workflow.work_unit.work_intent.reload.actor).to eq(claimant)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.runs.sole.user).to eq(claimant)
     expect(AppEvents).to have_received(:broadcast).with(
       user: claimant,
       type: "updated",
       resource: "workflow",
       id: workflow.id,
-      changed: [ "execution_owner", "provider_admission" ]
+      changed: a_collection_including("execution_owner", "provider_admission")
     )
   end
 
@@ -114,7 +113,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       agent_provider: "codex",
       provider_account: claimant_codex_account
     )
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.runs.sole.user).to eq(claimant)
   end
 
   it "preserves an explicit provider while selecting the new owner's matching account" do
@@ -158,7 +157,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       agent_provider: "claude",
       provider_account: creator_account
     )
-    expect(WorkUnits::Launcher).not_to have_received(:start!)
+    expect(workflow.runs.sole).to have_attributes(user: creator, state: "running")
   end
 
   it "rebinds a running zero-Run workflow" do
@@ -178,7 +177,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       agent_provider: "codex",
       provider_account: claimant_codex_account
     )
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.runs.sole.user).to eq(claimant)
   end
 
   it "rebinds an existing queued Run before it starts" do
@@ -255,20 +254,24 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       agent_provider: "codex",
       provider_account: claimant_codex_account
     )
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.runs.sole.user).to eq(claimant)
   end
 
   it "locks the workflow before deciding whether execution has started" do
     workflow = blocked_workflow
-    service = described_class.new(job: job, execution_user: claimant)
-    allow(service).to receive(:active_workflow).and_return(workflow)
-    runs = workflow.runs
-    allow(workflow).to receive(:runs).and_return(runs)
+    # A worker starts the Run after selection but before the claimant
+    # acquires the workflow lock. The claim must observe that Run.
+    allow_any_instance_of(Workflow).to receive(:lock!).and_wrap_original do |lock, *args|
+      start_run(workflow) if lock.receiver == workflow && workflow.runs.empty?
+      lock.call(*args)
+    end
 
-    expect(workflow).to receive(:lock!).ordered.and_call_original
-    expect(runs).to receive(:exists?).at_least(:once).ordered.and_call_original
+    result = described_class.claim!(job: job, user: claimant)
 
-    service.claim!
+    expect(result.execution_unchanged_reason).to eq("execution_already_started")
+    expect(workflow.reload.user).to eq(creator)
+    expect(workflow.runs.sole.user).to eq(creator)
+    expect(job.reload).to have_attributes(owner_user: creator, claimed_by_user: claimant)
   end
 
   it "re-evaluates admission after explicitly assigning a zero-Run workflow owner" do
@@ -280,7 +283,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(job.reload.owner_user).to eq(claimant)
     expect(job.claimed_by_user).to be_nil
     expect(workflow.reload.user).to eq(claimant)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.runs.sole.user).to eq(claimant)
   end
 
   # Regression: explicit reassignment used to move the Job owner immediately
@@ -331,6 +334,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     workflow = blocked_workflow
     described_class.claim!(job: job, user: claimant)
 
+    admitted = workflow.runs.sole
     described_class.release_claim!(job: job)
 
     expect(job.reload).to have_attributes(owner_user: claimant, claimed_by_user: nil)
@@ -339,6 +343,6 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       agent_provider: "codex",
       provider_account: claimant_codex_account
     )
-    expect(WorkUnits::Launcher).to have_received(:start!).once
+    expect(workflow.runs.sole).to eq(admitted)
   end
 end

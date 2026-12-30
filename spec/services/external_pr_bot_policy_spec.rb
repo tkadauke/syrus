@@ -4,11 +4,16 @@ RSpec.describe ExternalPrBotPolicy do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:now) { Time.zone.parse("2026-11-28 12:00:00") }
-  let(:client) { instance_double(GithubClient, add_issue_comment: nil) }
+  let(:client) { GithubClient.for_user(user) }
+  let!(:refresh) do
+    stub_request(:post, "https://api.github.com/repos/#{repository.slug}/issues/9/comments")
+      .with(body: { body: "@dependabot recreate" }).to_return(status: 201)
+  end
   let(:defaults) { SyrusYml::ExternalBotPrsConfig.default }
 
   let(:job) do
-    Job.create!(
+    Factories.job(
+      issue_number: nil,
       user: user,
       repository: repository,
       kind: "external_pr",
@@ -66,9 +71,7 @@ RSpec.describe ExternalPrBotPolicy do
   end
 
   it "waits when .syrus.yml cannot be read" do
-    allow(RepoDefaultBranchSyrusYml).to receive(:new).and_return(
-      instance_double(RepoDefaultBranchSyrusYml, resolve: RepoDefaultBranchSyrusYml::Result.new(config: nil, source: "none", note: "rate limited", outcome: :unavailable))
-    )
+    stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("rate limited"))
 
     expect(described_class.call(job: job, pr: pr, client: client, changes_requested: [ review ], now: now)).to eq(:config_unavailable)
   end
@@ -101,7 +104,7 @@ RSpec.describe ExternalPrBotPolicy do
     job.workflows.find_by!(trigger_kind: "external_pr_feedback").update_columns(state: "failed")
 
     expect(call).to eq(:refresh_requested)
-    expect(client).to have_received(:add_issue_comment).with("acme/widgets", 9, "@dependabot recreate").once
+    expect(refresh).to have_been_requested.once
     expect(job.reload.external_pr_bot_recovery).to include("refresh_count" => 1, "refresh_head_sha" => "head-1", "refresh_reason" => "repair_failed")
   end
 
@@ -110,7 +113,7 @@ RSpec.describe ExternalPrBotPolicy do
 
     expect(call(pull_request: old_pr)).to eq(:refresh_requested)
     expect(call(pull_request: old_pr, at: now + 1.hour)).to eq(:refresh_pending)
-    expect(client).to have_received(:add_issue_comment).once
+    expect(refresh).to have_been_requested.once
     expect(job.workflows.where(trigger_kind: "external_pr_feedback")).to be_empty
   end
 
@@ -132,7 +135,7 @@ RSpec.describe ExternalPrBotPolicy do
 
     job.workflows.find_by!(trigger_kind: "external_pr_feedback").update_columns(state: "failed")
     expect(call(pull_request: recreated, at: now + 1.hour)).to eq(:closed_stale)
-    expect(client).not_to have_received(:add_issue_comment)
+    expect(refresh).not_to have_been_requested
   end
 
   it "closes a stale PR from a bot that cannot be asked to recreate it" do
@@ -155,11 +158,13 @@ RSpec.describe ExternalPrBotPolicy do
   end
 
   it "closes the Job when the bot opened a newer PR for the same dependency" do
-    newer = Job.create!(
+    newer = Factories.job(
+      issue_number: nil,
       user: user, repository: repository, kind: "external_pr", external_pr_number: 12, external_pr_fork: false,
       external_pr_author: "dependabot[bot]", branch_name: "dependabot/github_actions/actions/deploy-pages-6", state: "implemented"
     )
-    Job.create!(
+    Factories.job(
+      issue_number: nil,
       user: user, repository: repository, kind: "external_pr", external_pr_number: 13, external_pr_fork: false,
       external_pr_author: "dependabot[bot]", branch_name: "dependabot/github_actions/actions/cache-6", state: "implemented"
     )
@@ -170,7 +175,8 @@ RSpec.describe ExternalPrBotPolicy do
   end
 
   it "does not treat a newer PR for a different dependency as superseding" do
-    Job.create!(
+    Factories.job(
+      issue_number: nil,
       user: user, repository: repository, kind: "external_pr", external_pr_number: 13, external_pr_fork: false,
       external_pr_author: "dependabot[bot]", branch_name: "dependabot/github_actions/actions/cache-6", state: "implemented"
     )

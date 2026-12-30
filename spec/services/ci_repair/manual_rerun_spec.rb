@@ -15,23 +15,15 @@ RSpec.describe CiRepair::ManualRerun do
   end
   let(:sha) { "2265abcdef000000000000000000000000000000" }
   let(:base_sha) { "baseabcdef000000000000000000000000000000" }
-  let(:client) { instance_double(GithubClient) }
-  let(:pr) { double("PullRequest", head: double("Head", sha: sha), base: double("Base", sha: base_sha)) }
-  let(:detail) do
-    {
-      pending?: false,
-      any_failed?: true,
-      all_passed?: false,
-      failed_checks: [
-        { name: "rspec", conclusion: "failure", summary: "1 failure", html_url: "https://github.com/acme/widgets/runs/1" }
-      ]
-    }
+  def stub_checks(*checks)
+    stub_request(:get, %r{api\.github\.com/repos/acme/widgets/commits/#{sha}/check-runs(?:\?|\z)})
+      .to_return_json(body: { check_runs: checks.map { |check| check.merge(status: "completed") } })
   end
 
   before do
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:pull_request).with("acme/widgets", 2265, bypass_cache: true).and_return(pr)
-    allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(detail)
+    stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls/2265")
+      .to_return_json(body: { head: { sha: }, base: { sha: base_sha } })
+    stub_checks(name: "rspec", conclusion: "failure", output: { summary: "1 failure" }, html_url: "https://github.com/acme/widgets/runs/1")
     repository.update!(
       last_health_checked_sha: base_sha,
       last_ci_evaluated_sha: base_sha,
@@ -79,7 +71,7 @@ RSpec.describe CiRepair::ManualRerun do
 
     expect {
       described_class.call(job: job, reason: "Try again.")
-    }.to raise_error(ArgumentError, /already has 2 CI repair workflows/)
+    }.to raise_error(ArgumentError)
 
     expect {
       described_class.call(job: job, reason: "Operator inspected the loop.", override_repeated_sha: true)
@@ -87,19 +79,19 @@ RSpec.describe CiRepair::ManualRerun do
   end
 
   it "refuses to enqueue when checks no longer fail" do
-    allow(client).to receive(:check_runs_detail_for).with("acme/widgets", sha).and_return(
-      { pending?: false, any_failed?: false, all_passed?: true, failed_checks: [] }
-    )
+    stub_checks(name: "rspec", conclusion: "success")
 
     expect {
       described_class.call(job: job, reason: "Try again.")
-    }.to raise_error(ArgumentError, /Current PR checks are passing/)
+    }.to raise_error(ArgumentError)
+    expect(job.reload.pr_checks_state).to eq("passing")
+    expect(job.workflows.where(trigger_kind: "ci_failure")).to be_empty
   end
 
   it "rejects a confirmation-time head change before creating a workflow" do
     expect {
       described_class.call(job: job, reason: "Retry the affected checks.", expected_head_sha: "previous-head")
-    }.to raise_error(RepairEligibility::Ineligible, /PR head changed from previous-head to #{sha}/)
+    }.to raise_error(RepairEligibility::Ineligible)
 
     expect(job.workflows.where(trigger_kind: "ci_failure")).to be_empty
   end

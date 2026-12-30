@@ -136,6 +136,11 @@ RSpec.describe GitFailureDiagnosis do
 
     after { described_class.http_probe = nil }
 
+    def process_result(status)
+      ProcessRunner::Result.new(exit_status: status, timed_out: false, stopped: false, silent_timed_out: false,
+                                operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
+    end
+
     def diagnose(status, args: [ "fetch", url, "refs/heads/main" ], exit_status: 128, env: {})
       described_class.http_probe = ->(request_url, headers:, userinfo:) do
         statuses << { url: request_url, headers: headers, userinfo: userinfo }
@@ -144,7 +149,7 @@ RSpec.describe GitFailureDiagnosis do
       allow(git).to receive(:capture).and_wrap_original do |original, *capture_args, **opts|
         if capture_args.first == "ls-remote"
           ProcessRunner::CaptureResult.new(
-            result: instance_double(ProcessRunner::Result, success?: false, exit_status: 128),
+            result: process_result(128),
             stdout: "", stderr: "", stdout_truncated: false, stderr_truncated: false
           )
         else
@@ -171,7 +176,7 @@ RSpec.describe GitFailureDiagnosis do
     it "keeps a push refusal permanent when the read probe succeeds" do
       allow(git).to receive(:capture).and_return(
         ProcessRunner::CaptureResult.new(
-          result: instance_double(ProcessRunner::Result, success?: true, exit_status: 0),
+          result: process_result(0),
           stdout: "abc123\tHEAD\n", stderr: "", stdout_truncated: false, stderr_truncated: false
         )
       )

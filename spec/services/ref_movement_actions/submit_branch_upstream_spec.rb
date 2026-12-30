@@ -4,21 +4,23 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
   let(:user) { Factories.user }
   let(:canonical) { Factories.repository(user: user, default_branch: "main") }
   let(:fork_repo) { Factories.repository(user: user, default_branch: "main", upstream_repository: canonical) }
-  let(:config) do
-    SyrusYml::DeliveryRefMovementAction.new(
-      name: "submit_branch_upstream", enabled: true, source: nil, target: nil, mode: "manual_pr", grade_phases: []
-    )
-  end
+  include_context "delivery repositories"
 
-  before do
-    allow(StepDispatcher).to receive(:start_workflow)
-  end
-
-  def stub_policy(source_branch: "develop", target_branch: "main", enabled: true)
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_enabled?).and_return(enabled)
-    allow_any_instance_of(DeliveryPolicy).to receive(:job_landing_branch).with(no_args).and_return(source_branch)
-    allow_any_instance_of(DeliveryPolicy).to receive(:upstream_export_target_branch).with(no_args).and_return(target_branch)
-    allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_action_config).with("submit_branch_upstream").and_return(config)
+  def configure_export(repository = fork_repo, enabled: true)
+    write_bare_clone(repository, syrus_yml: <<~YAML)
+      delivery:
+        tracks:
+          default:
+            branch: develop
+        upstream_export:
+          enabled: #{enabled}
+        ref_movement_actions:
+          submit_branch_upstream:
+            enabled: true
+            source: { kind: branch }
+            target: { kind: upstream_intake }
+            mode: manual_pr
+    YAML
   end
 
   describe "#available?" do
@@ -32,7 +34,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
     end
 
     it "requires upstream_export to be enabled" do
-      stub_policy(enabled: false)
+      configure_export(fork_repo, enabled: false)
 
       available, reason = described_class.new.available?(repository: fork_repo)
 
@@ -41,7 +43,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
     end
 
     it "is available once every guard passes" do
-      stub_policy
+      configure_export
 
       available, reason = described_class.new.available?(repository: fork_repo)
 
@@ -50,7 +52,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
     end
 
     it "is blocked while a matching export is already in flight" do
-      stub_policy(source_branch: "develop")
+      configure_export
       pending_job = Job.create!(user: user, repository: fork_repo, kind: "direct", issue_number: nil, branch_name: "develop", issue_title: "x", issue_body: "x", priority: "high")
       Workflow.create!(job: pending_job, trigger_kind: "upstream_export", state: "queued")
 
@@ -63,7 +65,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
 
   describe "#dispatch! (via RefMovementAction.dispatch!)" do
     it "creates a synthetic anchor Job and dispatches an upstream_export workflow" do
-      stub_policy(source_branch: "develop", target_branch: "main")
+      configure_export
 
       expect { RefMovementAction.dispatch!(repository: fork_repo, actor: user, action: "submit_branch_upstream") }
         .to change(Job, :count).by(1)
@@ -82,7 +84,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
     end
 
     it "uses an explicit source_branch/target_branch override and marks target_inferred false" do
-      stub_policy(source_branch: "develop", target_branch: "main")
+      configure_export
 
       record = RefMovementAction.dispatch!(
         repository: fork_repo, actor: user, action: "submit_branch_upstream",
@@ -97,7 +99,7 @@ RSpec.describe RefMovementActions::SubmitBranchUpstream do
 
     it "records a blocked row instead of raising when there is no upstream_repository" do
       standalone_repo = Factories.repository(user: user)
-      allow_any_instance_of(DeliveryPolicy).to receive(:ref_movement_action_config).with("submit_branch_upstream").and_return(config)
+      configure_export(standalone_repo)
 
       record = RefMovementAction.dispatch!(repository: standalone_repo, actor: user, action: "submit_branch_upstream")
 

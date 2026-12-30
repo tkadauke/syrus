@@ -49,6 +49,7 @@ RSpec.describe Repairs::Availability do
   it "checks all landing lanes in one batch and skips live holders" do
     job = Factories.job_record(user:, repository:, state: "approved", issue_number: 100)
     keys = WorkDefinitions.landing_all_lane_keys_for(job)
+    single_lane_queries = nil
     holders = keys.each_with_index.map do |key, index|
       owner = Factories.job_record(user:, repository:, state: "failed", issue_number: 101 + index)
       workflow = Workflow.create!(job: owner, trigger_kind: "initial", agent_provider: owner.agent_provider, state: "failed")
@@ -58,15 +59,18 @@ RSpec.describe Repairs::Availability do
         step = workflow.steps.create!(kind: "implement", position: 1, state: "running")
         step.runs.create!(job: owner, trigger_kind: "initial", agent_provider: owner.agent_provider, state: "running")
       end
+      if index.zero?
+        first = described_class.new(job)
+        single_lane_queries = capture_inspection_sql { first.releasable_unit }
+      end
       unit
     end
 
     availability = described_class.new(job)
-    allow(availability).to receive(:relevant_lock_keys).and_return(keys)
     queries = capture_inspection_sql do
       expect(availability.releasable_unit).to eq(holders.last)
     end
-    expect(queries.size).to be <= 4
+    expect(queries.size).to be <= single_lane_queries.size
   end
 
   %i[external_pr_number fork_review_pr_number].each do |reference|

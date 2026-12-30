@@ -5,6 +5,15 @@ RSpec.describe PreviewPanel::Service do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
+  def expect_panel_update
+    allow(ActionCable.server).to receive(:broadcast).and_call_original
+    yield
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      AppUserChannel.broadcasting_for(user),
+      hash_including("resource" => "chat", "id" => chat_session.id, "changed" => include("preview_panels"))
+    ).at_least(:once)
+  end
+
   describe ".open!" do
     it "creates an open panel with the given title and files" do
       panel = described_class.open!(
@@ -22,9 +31,7 @@ RSpec.describe PreviewPanel::Service do
     end
 
     it "broadcasts a live update" do
-      expect(AppEvents).to receive(:broadcast).with(hash_including(changed: [ "preview_panels" ]))
-
-      described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
+      expect_panel_update { described_class.open!(chat_session: chat_session, title: "Widget preview", files: {}) }
     end
 
     it "defaults files to an empty set when omitted" do
@@ -73,9 +80,7 @@ RSpec.describe PreviewPanel::Service do
     it "broadcasts a live update" do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(changed: [ "preview_panels" ]))
-
-      described_class.new(panel).update!(files: { "index.html" => "<h1>hi</h1>" })
+      expect_panel_update { described_class.new(panel).update!(files: { "index.html" => "<h1>hi</h1>" }) }
     end
 
     it "does not change the panel's state" do
@@ -99,9 +104,7 @@ RSpec.describe PreviewPanel::Service do
     it "broadcasts a live update" do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(changed: [ "preview_panels" ]))
-
-      described_class.new(panel).close!
+      expect_panel_update { described_class.new(panel).close! }
     end
   end
 
@@ -132,9 +135,7 @@ RSpec.describe PreviewPanel::Service do
     it "broadcasts a live update" do
       panel = described_class.open!(chat_session: chat_session, title: "Widget preview", files: {})
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(changed: [ "preview_panels" ]))
-
-      described_class.new(panel).update_visibility!("public")
+      expect_panel_update { described_class.new(panel).update_visibility!("public") }
     end
 
     it "rejects an invalid visibility" do

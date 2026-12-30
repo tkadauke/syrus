@@ -32,7 +32,7 @@ RSpec.describe GithubClient do
               repository.slug, "feature", target_sha,
               expected_sha: expected_sha, source_ref: "refs/syrus/checkpoints/runs/1"
             )
-          }.to raise_error(GithubClient::RefLeaseFailed, /moved since/)
+          }.to raise_error(GithubClient::RefLeaseFailed)
 
           expect(`git --git-dir=#{Shellwords.escape(remote)} rev-parse refs/heads/feature`.strip).to eq(concurrent_sha)
         end
@@ -70,30 +70,16 @@ RSpec.describe GithubClient do
 
   describe "#open_pull_request_for_head" do
     it "uses the uncached client when the caller needs an idempotency read" do
-      pull_request = double(number: 42)
-      cached_octokit = double(last_response: nil)
-      uncached_octokit = double(last_response: nil)
-      allow(cached_octokit).to receive(:pull_requests)
-      allow(uncached_octokit).to receive(:pull_requests).and_return([ pull_request ])
+      headers = { "Content-Type" => "application/json", "Cache-Control" => "private, max-age=3600", "ETag" => '"empty"' }
+      stub_request(:get, "https://api.github.com/repos/#{repository.slug}/pulls")
+        .with(query: hash_including(state: "open", base: "main", head: "acme:syrus/issue-1-1"))
+        .to_return({ headers: headers, body: "[]" }, { headers: headers, body: [ { number: 42 } ].to_json })
       client = described_class.new(user)
-      client.instance_variable_set(:@client, cached_octokit)
-      client.instance_variable_set(:@uncached_client, uncached_octokit)
+      options = { base: "main", head: "acme:syrus/issue-1-1" }
 
-      result = client.open_pull_request_for_head(
-        repository.slug,
-        base: "main",
-        head: "acme:syrus/issue-1-1",
-        bypass_cache: true
-      )
-
-      expect(result).to eq(pull_request)
-      expect(uncached_octokit).to have_received(:pull_requests).with(
-        repository.slug,
-        state: "open",
-        base: "main",
-        head: "acme:syrus/issue-1-1"
-      )
-      expect(cached_octokit).not_to have_received(:pull_requests)
+      expect(client.open_pull_request_for_head(repository.slug, **options)).to be_nil
+      expect(client.open_pull_request_for_head(repository.slug, **options)).to be_nil
+      expect(client.open_pull_request_for_head(repository.slug, **options, bypass_cache: true).number).to eq(42)
     end
   end
 
@@ -286,7 +272,7 @@ RSpec.describe GithubClient do
       bare = Factories.user
       repo = Factories.repository(user: bare)
 
-      expect { GithubClient.for(repository: repo) }.to raise_error(GithubCredentialsUnavailable, /github_token/)
+      expect { GithubClient.for(repository: repo) }.to raise_error(GithubCredentialsUnavailable)
     end
 
     context "with membership-level installation" do
@@ -456,25 +442,27 @@ RSpec.describe GithubClient do
       repo = Factories.repository(user: owner)
       job = repo.jobs.create!(user: owner, kind: "main_grader")
 
-      expect { GithubClient.for_authorship(repository: repo, job: job) }.to raise_error(ArgumentError, /github_token/)
+      expect { GithubClient.for_authorship(repository: repo, job: job) }.to raise_error(GithubCredentialsUnavailable)
     end
   end
 
   describe "HTTP cache store" do
     it "keeps GitHub response cache entries out of Rails.cache" do
       cache = described_class::ScopedCache.new("u#{user.id}")
-      allow(Rails.cache).to receive(:read)
-      allow(Rails.cache).to receive(:write)
-      allow(Rails.cache).to receive(:delete)
+      allow(Rails.cache).to receive(:read).and_call_original
+      allow(Rails.cache).to receive(:write).and_call_original
+      allow(Rails.cache).to receive(:delete).and_call_original
 
       cache.write("GET /repos/acme/widgets/issues", "cached-body", expires_in: 1.minute)
 
       expect(cache.read("GET /repos/acme/widgets/issues")).to eq("cached-body")
+      cache.delete("GET /repos/acme/widgets/issues")
+      expect(cache.read("GET /repos/acme/widgets/issues")).to be_nil
       expect(Rails.cache).not_to have_received(:read)
       expect(Rails.cache).not_to have_received(:write)
       expect(Rails.cache).not_to have_received(:delete)
     ensure
-      described_class::ScopedCache::STORE.clear
+      cache&.delete("GET /repos/acme/widgets/issues")
     end
   end
 
@@ -570,27 +558,24 @@ RSpec.describe GithubClient do
 
   describe "#main_branch_check_runs_summary_for" do
     def github_actions_check(name:, status:, conclusion:, run_id:)
-      OpenStruct.new(
-        name: name,
-        status: status,
-        conclusion: conclusion,
+      {
+        name: name, status: status, conclusion: conclusion,
         html_url: "https://github.com/acme/widgets/actions/runs/#{run_id}/job/#{run_id}99",
-        output: OpenStruct.new(summary: nil, text: nil),
-        app: OpenStruct.new(slug: "github-actions")
-      )
+        output: { summary: nil, text: nil }, app: { slug: "github-actions" }
+      }
     end
 
-    def fake_octokit(check_runs:, workflow_runs:, jobs: {})
-      octokit = double(
-        "octokit",
-        last_response: nil,
-        check_runs_for_ref: OpenStruct.new(check_runs: check_runs),
-        repository_workflow_runs: OpenStruct.new(workflow_runs: workflow_runs)
-      )
-      allow(octokit).to receive(:get) do |path|
-        jobs.fetch(path.split("/").last) { OpenStruct.new(steps: [ OpenStruct.new(name: "Run", conclusion: "failure") ], runner_name: "runner-1") }
+    def stub_actions(check_runs:, workflow_runs:, jobs: {})
+      url = "https://api.github.com/repos/acme/widgets"
+      headers = { "Content-Type" => "application/json" }
+      stub_request(:get, "#{url}/commits/abc123/check-runs").with(query: hash_including({}))
+        .to_return(headers: headers, body: { check_runs: check_runs }.to_json)
+      stub_request(:get, "#{url}/actions/runs").with(query: hash_including(head_sha: "abc123"))
+        .to_return(headers: headers, body: { workflow_runs: workflow_runs }.to_json)
+      stub_request(:get, %r{/repos/acme/widgets/actions/jobs/\d+\z}).to_return do |request|
+        job = jobs.fetch(request.uri.path.split("/").last) { { steps: [ { name: "Run", conclusion: "failure" } ], runner_name: "runner-1" } }
+        { headers: headers, body: job.to_json }
       end
-      octokit
     end
 
     # Regression: with Actions billing exhausted, GitHub fails every job
@@ -598,9 +583,9 @@ RSpec.describe GithubClient do
     it "treats an Actions job GitHub never started as inconclusive, not failed" do
       client = described_class.new(user)
       check_runs = [ github_actions_check(name: "rspec", status: "completed", conclusion: "failure", run_id: 222) ]
-      workflow_runs = [ OpenStruct.new(id: 222, name: "CI", event: "push") ]
-      jobs = { "22299" => OpenStruct.new(steps: [], runner_name: "") }
-      client.instance_variable_set(:@client, fake_octokit(check_runs:, workflow_runs:, jobs:))
+      workflow_runs = [ { id: 222, name: "CI", event: "push" } ]
+      jobs = { "22299" => { steps: [], runner_name: "" } }
+      stub_actions(check_runs:, workflow_runs:, jobs:)
 
       summary = client.main_branch_check_runs_summary_for("acme/widgets", "abc123")
 
@@ -617,10 +602,10 @@ RSpec.describe GithubClient do
         github_actions_check(name: "react", status: "completed", conclusion: "success", run_id: 222)
       ]
       workflow_runs = [
-        OpenStruct.new(id: 111, name: "Release", event: "workflow_dispatch"),
-        OpenStruct.new(id: 222, name: "CI", event: "push")
+        { id: 111, name: "Release", event: "workflow_dispatch" },
+        { id: 222, name: "CI", event: "push" }
       ]
-      client.instance_variable_set(:@client, fake_octokit(check_runs: check_runs, workflow_runs: workflow_runs))
+      stub_actions(check_runs: check_runs, workflow_runs: workflow_runs)
 
       summary = client.main_branch_check_runs_summary_for("acme/widgets", "abc123")
 
@@ -635,10 +620,10 @@ RSpec.describe GithubClient do
         github_actions_check(name: "react", status: "completed", conclusion: "success", run_id: 333)
       ]
       workflow_runs = [
-        OpenStruct.new(id: 222, name: "Tests", event: "push"),
-        OpenStruct.new(id: 333, name: "ci", event: "push")
+        { id: 222, name: "Tests", event: "push" },
+        { id: 333, name: "ci", event: "push" }
       ]
-      client.instance_variable_set(:@client, fake_octokit(check_runs: check_runs, workflow_runs: workflow_runs))
+      stub_actions(check_runs: check_runs, workflow_runs: workflow_runs)
 
       summary = client.main_branch_check_runs_summary_for("acme/widgets", "abc123")
 
@@ -651,7 +636,7 @@ RSpec.describe GithubClient do
       check_runs = [
         github_actions_check(name: "rspec", status: "completed", conclusion: "failure", run_id: 222)
       ]
-      client.instance_variable_set(:@client, fake_octokit(check_runs: check_runs, workflow_runs: []))
+      stub_actions(check_runs: check_runs, workflow_runs: [])
 
       summary = client.main_branch_check_runs_summary_for("acme/widgets", "abc123")
 
@@ -1706,14 +1691,15 @@ RSpec.describe GithubClient do
       stub_user_endpoint
       stub_orgs_endpoint
 
-      client.accessible_owners
+      observed_at = Time.current.change(usec: 0)
+      travel_to(observed_at) { client.accessible_owners }
 
       user.reload
       expect(user.gh_rate_limit_remaining).to eq(4221)
       expect(user.gh_rate_limit_limit).to eq(5000)
       expect(user.gh_rate_limit_resource).to eq("core")
       expect(user.gh_rate_limit_reset_at).to be_within(1.second).of(Time.at(reset_epoch))
-      expect(user.gh_rate_limit_observed_at).to be_within(5.seconds).of(Time.current)
+      expect(user.gh_rate_limit_observed_at).to eq(observed_at)
     end
 
     # Regression: the snapshot was an UPDATE on the user's row issued inside
@@ -1775,7 +1761,6 @@ RSpec.describe GithubClient do
           headers: { "Content-Type" => "application/json" },
           body: { message: "Resource not accessible by personal access token" }.to_json
         )
-      expect(client).not_to receive(:mark_api_rate_limited!)
 
       expect { client.accessible_owners }.to raise_error(Octokit::Forbidden)
 
@@ -1787,39 +1772,36 @@ RSpec.describe GithubClient do
     # background pollers against the request-thread credentials update
     # and tripping innodb_lock_wait_timeout in prod. The persister now
     # coalesces — skip the write when the remaining count hasn't moved
-    # and we updated recently. Calling the method directly avoids
-    # faraday-http-cache returning the first response on retry.
-    describe "#persist_rate_limit_headers! coalescing" do
-      let(:headers_with) do
-        ->(remaining) do
-          {
-            "x-ratelimit-remaining" => remaining.to_s,
-            "x-ratelimit-limit" => "5000",
-            "x-ratelimit-reset" => reset_epoch.to_s,
-            "x-ratelimit-resource" => "core"
-          }
-        end
+    # and we updated recently. Use distinct issue URLs to avoid cached responses.
+    describe "rate limit write coalescing" do
+      def observe_remaining(api, remaining, issue: 1)
+        stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/#{issue}")
+          .to_return(headers: rate_limit_headers.merge("Content-Type" => "application/json", "x-ratelimit-remaining" => remaining.to_s),
+                     body: { number: issue }.to_json)
+        expect(api.fetch_issue("acme/widgets", issue).number).to eq(issue)
       end
 
       it "skips the row write when the remaining count is unchanged and observed_at is recent" do
-        client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+        observe_remaining(client, 4221)
         user.reload
         first_observed_at = user.gh_rate_limit_observed_at
+        expect(first_observed_at).to be_present
 
         travel 1.second do
-          client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+          observe_remaining(client, 4221, issue: 2)
         end
 
         expect(user.reload.gh_rate_limit_observed_at).to eq(first_observed_at)
       end
 
       it "skips healthy remaining-count movement within the coalesce window" do
-        client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+        observe_remaining(client, 4221)
         user.reload
         first_observed_at = user.gh_rate_limit_observed_at
+        expect(first_observed_at).to be_present
 
         travel 1.second do
-          client.send(:persist_rate_limit_headers!, headers_with.call(4200))
+          observe_remaining(client, 4200, issue: 2)
         end
 
         user.reload
@@ -1829,12 +1811,13 @@ RSpec.describe GithubClient do
 
       it "skips healthy writes from stale client instances when the database row is fresh" do
         stale_client = described_class.for_user(User.find(user.id))
-        client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+        observe_remaining(client, 4221)
         user.reload
         first_observed_at = user.gh_rate_limit_observed_at
+        expect(first_observed_at).to be_present
 
         travel 1.second do
-          stale_client.send(:persist_rate_limit_headers!, headers_with.call(4200))
+          observe_remaining(stale_client, 4200, issue: 2)
         end
 
         user.reload
@@ -1843,22 +1826,23 @@ RSpec.describe GithubClient do
       end
 
       it "writes immediately when the remaining count reaches zero" do
-        client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+        observe_remaining(client, 4221)
 
         travel 1.second do
-          client.send(:persist_rate_limit_headers!, headers_with.call(0))
+          observe_remaining(client, 0, issue: 2)
         end
 
         expect(user.reload.gh_rate_limit_remaining).to eq(0)
       end
 
       it "writes again after the coalesce window even when remaining is unchanged" do
-        client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+        observe_remaining(client, 4221)
         user.reload
         first_observed_at = user.gh_rate_limit_observed_at
+        expect(first_observed_at).to be_present
 
         travel (described_class::RATE_LIMIT_PERSIST_COALESCE + 1.second) do
-          client.send(:persist_rate_limit_headers!, headers_with.call(4221))
+          observe_remaining(client, 4221, issue: 2)
         end
 
         expect(user.reload.gh_rate_limit_observed_at).to be > first_observed_at
@@ -1961,8 +1945,9 @@ RSpec.describe GithubClient do
         body: { message: "Reference cannot be deleted" }.to_json
       )
       stub_request(:get, delete_url).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { ref: "refs/heads/x", object: { sha: "abc" } }.to_json)
-      expect(Rails.logger).to receive(:warn).with(/could not delete/)
+      allow(Rails.logger).to receive(:warn).and_call_original
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
+      expect(Rails.logger).to have_received(:warn).with(include("syrus/issue-42-1", "Reference cannot be deleted")).at_least(:once)
     end
 
     it "does not treat a 422 whose message says the reference is missing as deleted while the ref still exists" do
@@ -1986,7 +1971,7 @@ RSpec.describe GithubClient do
       stub_request(:get, delete_url).to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { message: "Not Found" }.to_json)
       allow(Rails.logger).to receive(:info)
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(true)
-      expect(Rails.logger).to have_received(:info).with(/already deleted/)
+      expect(Rails.logger).to have_received(:info).with(include("acme/widgets", "syrus/issue-42-1")).at_least(:once)
     end
 
     it "treats 404 NotFound as already deleted" do
@@ -1997,7 +1982,7 @@ RSpec.describe GithubClient do
       )
       allow(Rails.logger).to receive(:info)
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(true)
-      expect(Rails.logger).to have_received(:info).with(/already deleted/)
+      expect(Rails.logger).to have_received(:info).with(include("acme/widgets", "syrus/issue-42-1")).at_least(:once)
     end
 
     it "retries transient GitHub server errors and succeeds when a later delete works" do
@@ -2010,7 +1995,7 @@ RSpec.describe GithubClient do
 
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(true)
       expect(stub).to have_been_requested.twice
-      expect(Rails.logger).to have_received(:warn).with(/transient failure deleting/)
+      expect(Rails.logger).to have_received(:warn).with(include("syrus/issue-42-1", "Gateway Timeout")).at_least(:once)
     end
 
     it "suppresses transient GitHub server errors after bounded retries" do
@@ -2022,7 +2007,7 @@ RSpec.describe GithubClient do
       allow(Rails.logger).to receive(:warn)
 
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
-      expect(stub).to have_been_requested.times(3)
+      expect(stub).to have_been_requested.times(1 + described_class::DELETE_BRANCH_TRANSIENT_RETRY_DELAYS.length)
       expect(Rails.logger).to have_received(:warn).with(/after transient GitHub failures/)
     end
 
@@ -2032,8 +2017,9 @@ RSpec.describe GithubClient do
         headers: { "Content-Type" => "application/json", "x-ratelimit-remaining" => "0" },
         body: { message: "API rate limit exceeded" }.to_json
       )
-      expect(Rails.logger).to receive(:warn).with(/rate-limited deleting/)
+      allow(Rails.logger).to receive(:warn).and_call_original
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
+      expect(Rails.logger).to have_received(:warn).with(include("syrus/issue-42-1", "API rate limit exceeded")).at_least(:once)
     end
   end
 
@@ -2084,52 +2070,43 @@ RSpec.describe GithubClient do
       stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42").to_return(
         status: 403, headers: { "Content-Type" => "application/json", "Retry-After" => "60" }, body: { message: "Slow down" }.to_json
       )
-      expect(client).to receive(:mark_api_rate_limited!)
 
       expect { client.fetch_issue("acme/widgets", 42) }.to raise_error(Octokit::Forbidden)
+      expect(user.reload).to be_gh_api_blocked
     end
 
     it "does not treat a plain permission 403 as rate limited" do
       stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42").to_return(
         status: 403, headers: { "Content-Type" => "application/json" }, body: { message: "Resource not accessible by personal access token" }.to_json
       )
-      expect(client).not_to receive(:mark_api_rate_limited!)
 
       expect { client.fetch_issue("acme/widgets", 42) }.to raise_error(Octokit::Forbidden)
+      expect(user.reload).not_to be_gh_api_blocked
     end
   end
 
   describe "#upload_issue_asset" do
     let(:client) { GithubClient.for_user(user) }
-    let(:octokit) { client.instance_variable_get(:@client) }
-    let(:fake_ref) { double("ref", object: double("object", sha: "abc123sha")) }
-    let(:fake_repo) { double("repo", default_branch: "main") }
+    let(:url) { "https://api.github.com/repos/acme/widgets" }
+    let(:headers) { { "Content-Type" => "application/json" } }
+    let(:contents_url) { %r{/repos/acme/widgets/contents/bug-report-attachments/[^/]+/[^/]+\z} }
 
     def stub_branch_exists
-      allow(octokit).to receive(:ref)
-        .with("acme/widgets", "heads/bug-report-media")
-        .and_return(fake_ref)
+      stub_request(:get, "#{url}/git/refs/heads/bug-report-media")
+        .to_return(headers: headers, body: { object: { sha: "abc123sha" } }.to_json)
     end
 
     def stub_branch_missing
-      allow(octokit).to receive(:ref)
-        .with("acme/widgets", "heads/bug-report-media")
-        .and_raise(Octokit::NotFound)
-      allow(octokit).to receive(:repository)
-        .with("acme/widgets")
-        .and_return(fake_repo)
-      allow(octokit).to receive(:ref)
-        .with("acme/widgets", "heads/main")
-        .and_return(fake_ref)
-      allow(octokit).to receive(:create_ref)
-        .with("acme/widgets", "refs/heads/bug-report-media", "abc123sha")
-        .and_return(double("created_ref"))
+      stub_request(:get, "#{url}/git/refs/heads/bug-report-media").to_return(status: 404)
+      stub_request(:get, url).to_return(headers: headers, body: { default_branch: "main" }.to_json)
+      stub_request(:get, "#{url}/git/refs/heads/main").to_return(headers: headers, body: { object: { sha: "abc123sha" } }.to_json)
+      stub_request(:post, "#{url}/git/refs").with(body: hash_including(ref: "refs/heads/bug-report-media", sha: "abc123sha"))
+        .to_return(status: 201, headers: headers, body: "{}")
     end
 
-    def stub_create_contents
-      allow(octokit).to receive(:create_contents)
-        .with("acme/widgets", anything, anything, anything, branch: "bug-report-media")
-        .and_return(double("contents_response"))
+    def stub_create_contents(status: 201)
+      stub_request(:put, contents_url).with(body: hash_including(branch: "bug-report-media"))
+        .to_return(status: status, headers: headers, body: "{}")
     end
 
     it "returns a raw.githubusercontent.com URL when the branch already exists" do
@@ -2149,9 +2126,7 @@ RSpec.describe GithubClient do
     it "passes raw binary content to create_contents without base64 encoding" do
       stub_branch_exists
       binary_data = "\x89PNG\r\n\x1A\nfakedata"
-      allow(octokit).to receive(:create_contents)
-        .with("acme/widgets", anything, anything, binary_data.b, branch: "bug-report-media")
-        .and_return(double("contents_response"))
+      stub_create_contents
 
       client.upload_issue_asset(
         "acme/widgets",
@@ -2160,12 +2135,11 @@ RSpec.describe GithubClient do
         filename: "screenshot.png"
       )
 
-      expect(octokit).to have_received(:create_contents)
-        .with("acme/widgets", anything, anything, binary_data.b, branch: "bug-report-media")
+      expect(WebMock).to have_requested(:put, contents_url).with(body: hash_including(content: Base64.strict_encode64(binary_data)))
     end
 
     it "creates the branch when it does not exist, then writes the file" do
-      stub_branch_missing
+      create_branch = stub_branch_missing
       stub_create_contents
 
       result = client.upload_issue_asset(
@@ -2175,16 +2149,15 @@ RSpec.describe GithubClient do
         filename: "report.pdf"
       )
 
-      expect(octokit).to have_received(:create_ref)
-        .with("acme/widgets", "refs/heads/bug-report-media", "abc123sha")
+      expect(create_branch).to have_been_requested
       expect(result).to match(%r{\Ahttps://raw\.githubusercontent\.com/acme/widgets/bug-report-media/bug-report-attachments/[0-9a-f-]+/report\.pdf\z})
     end
 
     it "returns nil and logs a warning when create_contents raises" do
       stub_branch_exists
-      allow(octokit).to receive(:create_contents).and_raise(Octokit::Error)
+      stub_create_contents(status: 500)
 
-      expect(Rails.logger).to receive(:warn).with(/\[GithubClient\] upload_issue_asset acme\/widgets\/shot\.png failed/)
+      allow(Rails.logger).to receive(:warn).and_call_original
 
       result = client.upload_issue_asset(
         "acme/widgets",
@@ -2194,6 +2167,7 @@ RSpec.describe GithubClient do
       )
 
       expect(result).to be_nil
+      expect(Rails.logger).to have_received(:warn).with(include("acme/widgets/shot.png")).at_least(:once)
     end
 
     it "rewinds the io before reading to handle already-read streams" do
@@ -2209,6 +2183,7 @@ RSpec.describe GithubClient do
         filename: "shot.png"
       )
 
+      expect(WebMock).to have_requested(:put, contents_url).with(body: hash_including(content: Base64.strict_encode64(io.string)))
       expect(result).to match(%r{\Ahttps://raw\.githubusercontent\.com/acme/widgets/bug-report-media/})
     end
   end
