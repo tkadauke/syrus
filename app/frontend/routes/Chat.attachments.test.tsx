@@ -265,9 +265,7 @@ describe("App chat attachments and walkthroughs", () => {
   })
 
   it("adds a selected chat attachment chip with a remove button", async () => {
-    mockAttachmentRequests(
-      async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } })
-    )
+    mockAttachmentRequests(async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } }))
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -286,9 +284,7 @@ describe("App chat attachments and walkthroughs", () => {
   })
 
   it("removes a selected chat attachment chip", async () => {
-    mockAttachmentRequests(
-      async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } })
-    )
+    mockAttachmentRequests(async () => new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } }))
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

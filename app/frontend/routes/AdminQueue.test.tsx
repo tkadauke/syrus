@@ -289,7 +289,8 @@ describe("AdminQueue configurable columns", () => {
 
     const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
     const hiddenColumn = screen.getByRole("columnheader", { name: "Queue" })
-    const remaining = screen.getAllByRole("columnheader")
+    const remaining = screen
+      .getAllByRole("columnheader")
       .filter((header) => header !== hiddenColumn)
       .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))

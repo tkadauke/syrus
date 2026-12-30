@@ -159,9 +159,7 @@ describe("SignInRoute passkey button", () => {
     const get = vi.fn()
     vi.stubGlobal("navigator", Object.create(window.navigator, { credentials: { value: { get } } }))
     vi.spyOn(window, "fetch").mockImplementation(async (input) =>
-      String(input) === "/api/v1/app/passkeys/authentication_options"
-        ? jsonResponse({ challenge: "AQID" })
-        : jsonResponse({ sign_in_providers: [] })
+      String(input) === "/api/v1/app/passkeys/authentication_options" ? jsonResponse({ challenge: "AQID" }) : jsonResponse({ sign_in_providers: [] })
     )
     return get
   }
