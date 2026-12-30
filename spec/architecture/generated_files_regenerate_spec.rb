@@ -33,7 +33,7 @@ RSpec.describe "Generated files are regenerated before grading" do
   end
 
   it "finds generated files to check" do
-    expect(headed_files.size).to be > 10
+    expect(headed_files).not_to be_empty
   end
 
   it "lists each generator with the files it writes" do

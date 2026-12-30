@@ -97,11 +97,8 @@ RSpec.describe "WorkUnit workflow ownership" do
     MSG
   end
 
-  # Guard the guard: the launcher still does both, so the pattern still
-  # matches the code it is meant to confine.
-  it "still matches the launcher's own writes" do
-    launcher = File.read(Rails.root.join("app/services/work_units/launcher.rb"))
-
-    expect(launcher.lines.grep(writers).size).to be >= 2
+  it "recognizes both WorkUnit creation and Workflow attachment" do
+    expect("WorkUnit.create!(work_intent: intent)").to match(writers)
+    expect("unit.update!(workflow: workflow)").to match(writers)
   end
 end

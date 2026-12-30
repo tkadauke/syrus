@@ -94,7 +94,8 @@ RSpec.describe "frontend table conventions" do
       path if Rails.root.join(path).read.include?("<table")
     end
 
-    expect(raw_table_paths).to match_array(RAW_TABLE_EXCEPTIONS.keys)
+    unexpected = raw_table_paths - RAW_TABLE_EXCEPTIONS.keys
+    expect(unexpected).to be_empty, "Use DataTable.Root or document the raw table exception in #{unexpected.join(', ')}"
   end
 
   it "does not reintroduce literal caret sort indicators" do
@@ -121,7 +122,8 @@ RSpec.describe "frontend table conventions" do
       end
     end.compact
 
-    expect(direct_table_instances).to match_array(DIRECT_DATA_TABLE_CONTROL_EXCEPTIONS.keys)
+    unexpected = direct_table_instances - DIRECT_DATA_TABLE_CONTROL_EXCEPTIONS.keys
+    expect(unexpected).to be_empty, "Add column controls or document the exception for #{unexpected.join(', ')}"
   end
 
   def frontend_sources

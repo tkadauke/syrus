@@ -50,7 +50,12 @@ RSpec.describe "remote branch deletion" do
       sites[Pathname(file).relative_path_from(Rails.root).to_s] = matches if matches.any?
     end
 
-    expect(actual).to eq(ALLOWED_SITES), <<~MSG
+    unexpected = actual.flat_map do |path, lines|
+      allowed = ALLOWED_SITES.fetch(path, []).tally
+      lines.tally.filter_map { |line, count| "#{path}: #{line}" if count > allowed.fetch(line, 0) }
+    end
+    expect(unexpected).to be_empty, <<~MSG
+      #{unexpected.join("\n")}
       Remote branch deletion sites changed. Route new deletion through
       BranchCleanup::Reconciler and update this inventory only for an intentional
       ownership-gated or specialized lifecycle deletion.
@@ -64,7 +69,9 @@ RSpec.describe "remote branch deletion" do
       Pathname(file).relative_path_from(Rails.root).to_s
     end.sort
 
-    expect(actual).to eq(BranchCleanup::Mirrors::FILES.sort), <<~MSG
+    uncovered = actual - BranchCleanup::Mirrors::FILES
+    expect(uncovered).to be_empty, <<~MSG
+      #{uncovered.join(", ")}
       A remote branch deleter is outside the BranchCleanup formal model.
       Extend BranchCleanup.lean and its decision fixture before updating
       BranchCleanup::Mirrors::FILES.

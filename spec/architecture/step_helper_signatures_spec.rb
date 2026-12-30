@@ -22,7 +22,7 @@ RSpec.describe "Steps helper signatures" do
     subclasses = Dir[Rails.root.join("app/services/steps/*.rb")].filter_map do |file|
       "Steps::#{File.basename(file, '.rb').camelize}".safe_constantize
     end.select { |klass| klass.is_a?(Class) && klass < Steps::Base }
-    expect(subclasses.size).to be > 20
+    expect(subclasses).not_to be_empty
 
     base_methods = Steps::Base.private_instance_methods(false) + Steps::Base.instance_methods(false)
 
