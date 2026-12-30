@@ -593,6 +593,7 @@ optional_attributes:
   - diff_review_comments base_ref(varchar) diff_hunk(TEXT) head_ref(varchar) new_line(INTEGER) old_line(INTEGER) path(varchar) resolved_at(datetime(6)) side(varchar) submitted_at(datetime(6)) superseded_at(datetime(6))
   - diff_review_versions base_ref(varchar) head_ref(varchar) label(varchar) reason(varchar) trigger_kind(varchar)
   - documents byte_size(bigint) content_cache(text(65536)) content_type(varchar) filename(varchar)
+  - epic_dependencies required_deployment_stage_name(varchar)
   - epic_versions description_after(TEXT) description_before(TEXT) title_after(TEXT) title_before(TEXT)
   - epics archived_at(datetime(6)) claimed_at(datetime(6)) description(TEXT) done_at(datetime(6)) github_issue_url(varchar) goal_prompt_snapshot(json)
   - features description(TEXT)
