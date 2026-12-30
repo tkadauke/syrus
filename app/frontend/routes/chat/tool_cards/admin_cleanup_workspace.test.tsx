@@ -116,21 +116,26 @@ describe("admin_cleanup_workspace tool card", () => {
 
   it("wraps long Markdown prose inside an overflow-safe mobile card", () => {
     const longReason = `**Cleanup context:** ${"long explanation ".repeat(80)}`
-    render(
+    const longMessage = `**Cleanup request:** ${"long message ".repeat(80)}`
+    const { container } = render(
       <>
         {adminCleanupWorkspaceToolCard.renderExpanded(
           redactedContext(
-            { structured_content: { pending_action_id: 501, state: "pending", reason: longReason, message: longReason } },
+            { structured_content: { pending_action_id: 501, state: "pending", reason: longReason, message: longMessage } },
             { input: { workflow_id: 71, reason: longReason } }
           )
         )}
       </>
     )
 
-    const card = screen.getByText("Pending action #501").closest("div.rounded-\\[var\\(--radius-panel\\)\\]")
+    const card = container.firstElementChild
+    expect(card).toContainElement(screen.getByText("Pending action #501"))
     expect(card).toHaveClass("min-w-0", "max-w-full", "overflow-hidden")
-    expect(screen.getAllByTestId("markdown-preview-content")).toHaveLength(2)
-    for (const preview of screen.getAllByTestId("markdown-preview-content")) {
+    const previews = screen.getAllByTestId("markdown-preview-content")
+    for (const label of ["Cleanup context:", "Cleanup request:"]) {
+      expect(previews.some((preview) => preview.textContent?.includes(label)), label).toBe(true)
+    }
+    for (const preview of previews) {
       expect(preview).toHaveClass("break-words", "[overflow-wrap:anywhere]")
     }
   })

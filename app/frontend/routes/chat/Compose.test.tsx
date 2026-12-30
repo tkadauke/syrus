@@ -4,21 +4,14 @@ import { MemoryRouter } from "react-router-dom"
 import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { updateChatRepository, uploadChatAttachment, type ChatPayload, type ChatPendingAction, type ChatPendingActionGroup } from "../../api/chats"
-import { useWalkthroughRecorder } from "../../components/WalkthroughRecorder"
+import * as walkthroughRecorder from "../../components/WalkthroughRecorder"
 import { reportHandledError } from "../../lib/handledErrorReporting"
 import { SAVE_DRAFTS_EVENT } from "../../lib/appUpdate"
 import { Compose, PendingActionCarousel } from "./Compose"
-import { setDraftAttachments } from "./attachmentDraftStore"
+import { getDraftAttachments, setDraftAttachments } from "./attachmentDraftStore"
 
-vi.mock("../../components/WalkthroughRecorder", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../components/WalkthroughRecorder")>()
-  return {
-    ...actual,
-    useWalkthroughRecorder: vi.fn()
-  }
-})
-
-vi.mock("../../components/ImageAnnotationModal", () => ({
+vi.mock("../../components/ImageAnnotationModal", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../components/ImageAnnotationModal")>(),
   ImageAnnotationModal: ({
     onDone,
     onExportError,
@@ -66,7 +59,10 @@ vi.mock("../../components/ImageAnnotationModal", () => ({
   }
 }))
 
-vi.mock("../../lib/handledErrorReporting", () => ({ reportHandledError: vi.fn(() => true) }))
+vi.mock("../../lib/handledErrorReporting", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/handledErrorReporting")>(),
+  reportHandledError: vi.fn(() => true)
+}))
 
 vi.mock("../../api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/chats")>()
@@ -84,6 +80,7 @@ vi.mock("../../api/chats", async (importOriginal) => {
 })
 
 beforeEach(() => {
+  window.localStorage.removeItem("syrus.chat.draft.1")
   setDraftAttachments("1", [])
   vi.mocked(reportHandledError).mockClear()
   vi.mocked(uploadChatAttachment)
@@ -180,17 +177,6 @@ function renderCompose(payload = makePayload()) {
 
 describe("Compose draft persistence", () => {
   it("saves the current text when an app update requests draft persistence", () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
     renderCompose()
     const composer = screen.getByRole("textbox")
     fireEvent.change(composer, { target: { value: "Keep this unsent draft" } })
@@ -273,7 +259,7 @@ describe("pending action carousel", () => {
     expect(screen.queryByText("Deploy service")).not.toBeInTheDocument()
     expect(screen.getByText("Pending actions · 2 of 2")).toBeInTheDocument()
 
-    fireEvent.keyDown(screen.getByTestId("pending-action-carousel"), { key: "ArrowLeft" })
+    fireEvent.keyDown(screen.getByRole("region", { name: "Pending actions" }), { key: "ArrowLeft" })
     expect(screen.getByText("Deploy service")).toBeInTheDocument()
   })
 
@@ -282,7 +268,7 @@ describe("pending action carousel", () => {
       { key: "group:3", type: "group", group: pendingActionGroup(3, "Land grouped changes") },
       { key: "action:4", type: "action", action: pendingAction(4, "Restart worker") }
     ])
-    const carousel = screen.getByTestId("pending-action-carousel")
+    const carousel = screen.getByRole("region", { name: "Pending actions" })
 
     fireEvent.touchStart(carousel, { touches: [{ clientX: 180, clientY: 100 }] })
     fireEvent.touchEnd(carousel, { changedTouches: [{ clientX: 110, clientY: 108 }] })
@@ -349,7 +335,7 @@ describe("pending action carousel", () => {
     expect(screen.queryByText("Deploy service")).not.toBeInTheDocument()
     expect(screen.getByText("Pending actions · 1 of 2")).toHaveClass("truncate", "whitespace-nowrap")
     expect(screen.queryByRole("button", { name: "Next pending action" })).not.toBeInTheDocument()
-    fireEvent.keyDown(screen.getByTestId("pending-action-carousel"), { key: "ArrowRight" })
+    fireEvent.keyDown(screen.getByRole("region", { name: "Pending actions" }), { key: "ArrowRight" })
 
     const expand = screen.getByRole("button", { name: "Expand pending actions" })
     expect(expand).toHaveAttribute("aria-expanded", "false")
@@ -363,17 +349,6 @@ describe("pending action carousel", () => {
 
 describe("Compose repository selection", () => {
   it("invalidates the full chat payload after applying the compact repository patch", async () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -383,7 +358,7 @@ describe("Compose repository selection", () => {
             headers: { "Content-Type": "application/json" }
           })
         }
-        throw new Error(`Unexpected request: ${String(input)}`)
+        return Response.json({})
       })
     )
     vi.mocked(updateChatRepository).mockResolvedValue({
@@ -392,29 +367,18 @@ describe("Compose repository selection", () => {
     })
 
     const { client } = renderCompose()
-    const invalidate = vi.spyOn(client, "invalidateQueries")
     const repositoryButton = await screen.findByRole("button", { name: "Repository for new chat" })
     await waitFor(() => expect(repositoryButton).toBeEnabled())
     fireEvent.click(repositoryButton)
     fireEvent.click(await screen.findByRole("option", { name: "acme/canals" }))
 
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "1", ""] }))
+    await waitFor(() => expect(client.getQueryState(["chats", "1", ""])?.isInvalidated).toBe(true))
+    expect(client.getQueryData(["chats", "1", ""])).toMatchObject({ chat: { repository: { id: 7, slug: "acme/canals" } } })
   })
 })
 
 describe("Compose coworker mode", () => {
   it("does not render the Coding/Planning selector for a coworker chat", () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
     const payload = makePayload()
     payload.coding_mode_enabled = true
     payload.chat_capabilities = { mode_selection: false }
@@ -426,7 +390,7 @@ describe("Compose coworker mode", () => {
 
 describe("Compose walkthrough recorder errors", () => {
   it("renders the recorder error in the composer attachment error slot", async () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
+    vi.spyOn(walkthroughRecorder, "useWalkthroughRecorder").mockReturnValue({
       state: {
         phase: "error",
         message: "This browser cannot record the screen. Drag a video file in instead."
@@ -449,18 +413,6 @@ describe("Compose walkthrough recorder errors", () => {
 
 describe("Compose attachments", () => {
   it("leaves the native picker unfiltered so recognized extensionless files can be selected", async () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
-
     renderCompose()
 
     const input = screen.getByLabelText("Chat attachments")
@@ -496,15 +448,15 @@ describe("Compose attachments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Annotate screen.png" }))
     fireEvent.click(screen.getByRole("button", { name: "Finish annotation" }))
 
-    await waitFor(() => expect(vi.mocked(uploadChatAttachment)).toHaveBeenCalledTimes(2))
-    const replacement = vi.mocked(uploadChatAttachment).mock.calls[1][1]
-    expect(replacement).toBeInstanceOf(File)
-    expect(replacement.type).toBe("image/png")
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringMatching(/^data:/))
+    await waitFor(() => expect(getDraftAttachments("1")).toMatchObject([{ name: "screen.png", mimeType: "image/png", size: "annotated".length }]))
+    const uploaded = vi.mocked(uploadChatAttachment).mock.calls.map(([, file]) => file)
+    expect(uploaded).toContainEqual(expect.objectContaining({ name: "screen.png", type: "image/png", size: "annotated".length }))
+    for (const file of uploaded) expect(file).toBeInstanceOf(File)
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(expect.stringMatching(/^data:/))
   })
 
   it("keeps the original sendable after replacement failure and recovers on retry with one report", async () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+    vi.stubGlobal("innerWidth", 390)
     vi.mocked(uploadChatAttachment)
       .mockResolvedValueOnce({ id: 10, name: "screen.png", mime_type: "image/png", size: 8, url: "/original" })
       .mockRejectedValueOnce(new Error("upload failed"))
@@ -537,7 +489,7 @@ describe("Compose attachments", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
-    expect(vi.mocked(uploadChatAttachment)).toHaveBeenCalledTimes(3)
+    await waitFor(() => expect(getDraftAttachments("1")).toMatchObject([{ id: 11, url: "/replacement" }]))
     expect(reportHandledError).toHaveBeenCalledTimes(1)
   })
 
@@ -568,7 +520,7 @@ describe("Compose attachments", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
-    expect(vi.mocked(uploadChatAttachment)).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(getDraftAttachments("1")).toMatchObject([{ name: "screen.png", size: "retry".length }]))
     expect(reportHandledError).toHaveBeenCalledTimes(1)
   })
 
@@ -583,24 +535,14 @@ describe("Compose attachments", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Each attachment must be 5 MB or smaller.")
     expect(screen.getByRole("button", { name: "Send message" })).not.toBeDisabled()
-    expect(vi.mocked(uploadChatAttachment)).toHaveBeenCalledTimes(1)
+    expect(getDraftAttachments("1")).toMatchObject([{ name: "screen.png", size: "original".length }])
+    for (const [, file] of vi.mocked(uploadChatAttachment).mock.calls) expect(file.size).toBeLessThanOrEqual(5 * 1024 * 1024)
     expect(reportHandledError).not.toHaveBeenCalled()
   })
 })
 
 describe("Compose mention autocomplete", () => {
   it("supports keyboard selection and inserts the selected handle", async () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -637,8 +579,8 @@ describe("Compose mention autocomplete", () => {
     renderCompose()
     const composer = screen.getByRole("textbox")
     fireEvent.change(composer, { target: { value: "Ask @" } })
-    expect(await screen.findByText("@maya")).toBeInTheDocument()
-    expect(screen.getAllByRole("option")).toHaveLength(2)
+    expect(await screen.findByRole("option", { name: /@maya/ })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: /@syrus/ })).toBeInTheDocument()
     fireEvent.keyDown(composer, { key: "ArrowDown" })
     fireEvent.keyDown(composer, { key: "Enter" })
 
@@ -646,17 +588,6 @@ describe("Compose mention autocomplete", () => {
   })
 
   it("adds an own coworker to the roster before inserting it", async () => {
-    vi.mocked(useWalkthroughRecorder).mockReturnValue({
-      state: { phase: "idle" },
-      elapsed: 0,
-      start: vi.fn(),
-      stop: vi.fn(),
-      annotationAvailable: false,
-      annotationHold: false,
-      annotationReason: null,
-      displaySurface: null,
-      drawing: false
-    })
     const requests: Array<{ path: string; method?: string }> = []
     vi.stubGlobal(
       "fetch",

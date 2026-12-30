@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { Table, TBody, Td, THead } from "./adminToolCard"
 
@@ -38,14 +38,15 @@ describe("admin tool card table", () => {
 
     expect(screen.getByRole("table")).toHaveClass("block", "sm:table")
     expect(screen.getByRole("columnheader", { name: "Run" }).closest("thead")).toHaveClass("hidden", "sm:table-header-group")
-    const primaryCell = screen.getByText("RUN-1").closest("td")
+    const primaryCell = screen.getByRole("cell", { name: /RUN-1/ })
     expect(primaryCell).toHaveAttribute("data-label", "Run")
     expect(primaryCell).toHaveTextContent("RunRUN-1")
     expect(primaryCell).toHaveClass("font-semibold")
-    const diagnosticCell = screen.getByText("A long diagnostic message").closest("td")
+    const diagnosticCell = screen.getByRole("cell", { name: /A long diagnostic message/ })
     expect(diagnosticCell).toHaveClass("whitespace-normal", "break-words")
-    expect(diagnosticCell?.querySelector(":scope > span")).toHaveClass("min-w-0", "whitespace-normal", "break-words", "[overflow-wrap:anywhere]")
-    expect(screen.getByRole("link", { name: "RUN-1" }).closest("td")).toHaveClass("[&_a]:min-h-11")
+    expect(within(diagnosticCell).getByText("GitHub installation ID")).toHaveClass("min-w-0", "whitespace-normal", "break-words", "[overflow-wrap:anywhere]")
+    expect(primaryCell).toContainElement(screen.getByRole("link", { name: "RUN-1" }))
+    expect(primaryCell).toHaveClass("[&_a]:min-h-11")
   })
 
   it("can keep dense tables stacked until their container is wide enough", () => {
@@ -64,7 +65,7 @@ describe("admin tool card table", () => {
     expect(screen.getByRole("table")).toHaveClass("block", "@[64rem]:table")
     expect(screen.getByRole("table").parentElement).toHaveClass("[container-type:inline-size]")
     expect(screen.getByRole("columnheader", { name: "Job" }).closest("thead")).toHaveClass("hidden", "@[64rem]:table-header-group")
-    expect(screen.getByText("JOB-1").closest("td")).toHaveAttribute("data-label", "Job")
-    expect(screen.getAllByText("Job").at(-1)).toHaveClass("@[64rem]:hidden")
+    expect(screen.getByRole("cell", { name: /JOB-1/ })).toHaveAttribute("data-label", "Job")
+    expect(within(screen.getByRole("cell", { name: /JOB-1/ })).getByText("Job")).toHaveClass("@[64rem]:hidden")
   })
 })
