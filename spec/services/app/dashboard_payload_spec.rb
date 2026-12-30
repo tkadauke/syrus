@@ -376,6 +376,17 @@ RSpec.describe App::DashboardPayload, :ci_only do
     end
   end
 
+  it "marks Jobs waiting for an answer only while their workflow question is active" do
+    job = Factories.job(user:, repository: repo)
+    question = AgentQuestion.create!(run: job.initial_run, asked_at: Time.current,
+      questions: [ { "question" => "Which branch?", "options" => nil, "multiple" => false } ])
+    row = -> { call(subject: "job", section: "rows")[:items].find { |item| item[:id] == job.id } }
+
+    expect(row.call).to include(has_open_agent_question: true)
+    question.withdraw!
+    expect(row.call).to include(has_open_agent_question: false)
+  end
+
   describe "latest workflow progress" do
     it "reads one narrow batch for the page and refreshes on step-only changes" do
       workflows = 3.times.map do |i|

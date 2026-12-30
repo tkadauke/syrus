@@ -730,6 +730,9 @@ module App
     def preload_job_runtime_state(jobs)
       preload_prerequisite_visibility(jobs)
       job_ids = jobs.map(&:id)
+      if view == "list"
+        @jobs_awaiting_answer = AgentQuestion.active.joins(:run).where(runs: { job_id: job_ids }).pluck("runs.job_id").to_set
+      end
       @job_runtime_workflow_counts_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.workflow_counts", count: job_ids.size) do
         job_ids.empty? ? {} : Workflow.where(job_id: job_ids).group(:job_id).count
       end

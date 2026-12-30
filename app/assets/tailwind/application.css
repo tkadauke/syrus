@@ -545,8 +545,14 @@ body {
 .dark .dashboard-progress-track { background: var(--color-border); }
 .dark .dashboard-progress-track > div { background: var(--color-success-text); }
 
+.dashboard-mobile-progress .dashboard-progress-track {
+  height: 3px;
+  background: var(--color-border);
+}
+.dashboard-mobile-progress .dashboard-progress-track > div { background: var(--color-success); }
+
 .dashboard-mobile-badges [data-status-pill] {
-  font-size: 11px;
+  font-size: 0.75rem;
   padding-inline: 6px;
 }
 @container (max-width: 535px) {

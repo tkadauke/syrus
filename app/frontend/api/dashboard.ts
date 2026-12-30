@@ -138,6 +138,7 @@ export type DashboardJobItem = {
     graders?: { completed: number; total: number }
     repair_round?: number
   } | null
+  has_open_agent_question?: boolean
   latest_workflow_started_at?: string | null
   latest_deployment_stage?: DashboardDeploymentStage | null
   landing_queue_position: number | null
