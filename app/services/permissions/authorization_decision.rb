@@ -83,6 +83,10 @@ module Permissions
 
     def issue_invocation!(operation, authority: nil)
       descriptor = permission_descriptor
+      unless RequestResource.current?(request, operation, descriptor)
+        raise RequestResource::Changed, I18n.t("api.permission_requests.smart_decision.stale")
+      end
+
       arguments = request.payload.fetch("arguments")
       selector_type, selector_id = subject_selector
       authority ||= Management.new(user).grant_authority!(

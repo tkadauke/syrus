@@ -306,6 +306,89 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
       response.parsed_body
     end
 
+    context "when a reviewed coworker name changes hands" do
+      let!(:target) { Coworkers::Coworker.create!(owner_user: user, name: "Robin", handle: "robin", workspace_repo: repository.remote_url) }
+
+      def named_page(page)
+        context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, repository:,
+          chat_session: chat, agent_actor: agent)
+        arguments = { page:, scope: target.name }
+        Permissions::AuthorizationRequest.new(context:, descriptor:, arguments: agent.permission_arguments_for("list_chats", arguments),
+          purpose: "List chats", action: "coworker_tool_call", payload: { tool_name: "list_chats", arguments: }).call.request
+      end
+
+      def reassign_name
+        target.update!(name: "Renamed")
+        Coworkers::Coworker.create!(owner_user: user, name: "Robin", handle: "replacement", workspace_repo: repository.remote_url)
+      end
+
+      it "rejects the reviewed batch and excludes stale pages from remembered decisions" do
+        first, second = named_page(1), named_page(2)
+        snapshot = summary.dig("requests", 0, "group", "snapshot")
+        expect(snapshot).to be_present
+        reassign_name
+        post "/api/v1/app/permission_requests/batch_decide", params: {
+          request_ids: [ first.id, second.id ], snapshot:, decision: "approved"
+        }
+        expect(response).to have_http_status(:conflict)
+        expect(summary.fetch("requests")).to all(satisfy { |row| !row.key?("group") })
+        source = named_page(3)
+        draft = Permissions::RuleDraft.from_request_item(user:, request: source, item: source.authorization_items.sole, duration: "permanent")
+        expect(draft.preview).to be_valid
+        expect(draft.additional_matches(source)).to eq(0)
+        rule = draft.apply!(digest: draft.preview.digest, actor: user)
+        expect(Permissions::PermanentAuthorityReconciler.call(rule:, source_request: source)).to be_empty
+        expect([ first.reload, second.reload ]).to all(be_pending)
+      end
+
+      it "rolls back individual approvals and edited grants for a stale target" do
+        source = named_page(1)
+        item = source.authorization_items.sole
+        option = Permissions::SmartDecision.new(request: source, item:, user:).options.find do |choice|
+          choice[:duration] == "permanent" && choice[:breadth] == "resource"
+        end
+        fields = Permissions::RuleDraft.request_subject(source).merge(
+          policy: "allow", duration: "permanent", role: source.runtime_role, capability: descriptor.capability,
+          operation: descriptor.operation, resource_scope: item.resource_scope)
+        params = { request_id: source.id, item_id: item.id, draft: fields }
+        post "/api/v1/app/permission_rule_drafts/preview", params:, as: :json
+        digest = response.parsed_body.fetch("preview").fetch("digest")
+        reassign_name
+
+        expect do
+          post "/api/v1/app/permission_requests/#{source.id}/items/#{item.id}/smart_decision",
+            params: option.slice(:duration, :breadth, :digest)
+          expect(response).to have_http_status(:conflict)
+          post "/api/v1/app/permission_rule_drafts/apply", params: params.merge(digest:), as: :json
+          expect(response).to have_http_status(:conflict)
+        end.not_to change { PermissionRule.for_owner(user).count }
+        expect(item.reload).to be_pending
+        expect(source.reload).to be_pending
+      end
+
+      it "delivers a reserved page when the named target still matches" do
+        Coworkers::Chat.create!(coworker: agent, chat_session: chat, role: "main")
+        source, sibling = named_page(1), named_page(2)
+        draft = Permissions::RuleDraft.from_request_item(user:, request: source, item: source.authorization_items.sole, duration: "chat_session")
+        lease = draft.apply!(digest: draft.preview.digest, actor: user)
+        expect(Permissions::PermanentAuthorityReconciler.call(rule: lease, source_request: source)).to contain_exactly(sibling)
+        expect(sibling.reload.execute_confirmation!(raise_on_error: true)).to be_truthy
+        expect(JSON.parse(sibling.reload.payload.fetch("tool_result"))).to include("scope" => target.name)
+      end
+
+      it "invalidates an already reserved page if its name resolves to another target at claim" do
+        Coworkers::Chat.create!(coworker: agent, chat_session: chat, role: "main")
+        source, sibling = named_page(1), named_page(2)
+        draft = Permissions::RuleDraft.from_request_item(user:, request: source, item: source.authorization_items.sole, duration: "chat_session")
+        lease = draft.apply!(digest: draft.preview.digest, actor: user)
+        expect(Permissions::PermanentAuthorityReconciler.call(rule: lease, source_request: source)).to contain_exactly(sibling)
+        reassign_name
+        expect(sibling.reload.execute_confirmation!).to be_falsey
+        expect(sibling.authorization_items.sole.authorized_invocation).to be_invalidated
+        expect(sibling.reload.payload).not_to have_key("tool_result")
+      end
+    end
+
     it "distinguishes coworkers waiting in the same chat" do
       other = Coworkers::Coworker.create!(owner_user: user, name: "Max", handle: "max", workspace_repo: repository.remote_url)
       [ read_request(1), read_request(2), read_request(3, actor: other) ].each(&:checkpoint_authorization!)
