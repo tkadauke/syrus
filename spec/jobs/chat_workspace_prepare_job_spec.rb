@@ -28,6 +28,19 @@ RSpec.describe ChatWorkspacePrepareJob do
     path
   end
 
+  def capture_commands(result)
+    executed = []
+    allow(ProcessRunner).to receive(:new) do |command:, **|
+      runner = double("ProcessRunner")
+      allow(runner).to receive(:run) do
+        executed << command.last
+        result
+      end
+      runner
+    end
+    executed
+  end
+
   def success_result
     ProcessRunner::Result.new(
       exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
@@ -253,10 +266,11 @@ RSpec.describe ChatWorkspacePrepareJob do
     plan = RepoPrepPlan::Result.new(commands: [ "bundle install", "npm ci" ], source: ".syrus.yml", note: nil)
     allow(RepoPrepPlan).to receive(:for).and_return(plan)
 
-    runner_double = double("ProcessRunner", run: success_result)
-    expect(ProcessRunner).to receive(:new).twice.and_return(runner_double)
+    executed = capture_commands(success_result)
 
     described_class.perform_now(chat_session.id, repository.id)
+
+    expect(executed).to eq(plan.commands)
   end
 
   context "with a guessed (auto-detected) plan" do
@@ -288,11 +302,12 @@ RSpec.describe ChatWorkspacePrepareJob do
       )
       allow(RepoPrepPlan).to receive(:for).and_return(two_cmd_plan)
 
-      runner_double = double("ProcessRunner", run: failure_result)
-      expect(ProcessRunner).to receive(:new).once.and_return(runner_double)
+      executed = capture_commands(failure_result)
 
       allow(Rails.logger).to receive(:warn)
       described_class.perform_now(chat_session.id, repository.id)
+
+      expect(executed).to eq([ two_cmd_plan.commands.first ])
     end
   end
 
@@ -325,11 +340,12 @@ RSpec.describe ChatWorkspacePrepareJob do
       )
       allow(RepoPrepPlan).to receive(:for).and_return(two_cmd_plan)
 
-      runner_double = double("ProcessRunner", run: failure_result)
-      expect(ProcessRunner).to receive(:new).once.and_return(runner_double)
+      executed = capture_commands(failure_result)
 
       allow(Rails.logger).to receive(:error)
       described_class.perform_now(chat_session.id, repository.id)
+
+      expect(executed).to eq([ two_cmd_plan.commands.first ])
     end
   end
 end
