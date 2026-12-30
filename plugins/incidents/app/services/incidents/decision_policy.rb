@@ -114,7 +114,7 @@ module Incidents
           (proposal.keys - fields).empty? && proposal.values.all? { |v| v.is_a?(String) && v.bytesize <= 16_000 }
         raise Decisions::Invalid if proposal.key?("level") && !%w[L1 L2 L3].include?(proposal["level"])
         raise Decisions::Invalid if proposal.key?("impact") && proposal["impact"].blank?
-        timestamp("next_update") if proposal["next_update"].present?
+        timestamp("next_update") unless proposal["next_update"].to_s.empty?
       end
 
       def apply!(user)
