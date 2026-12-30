@@ -1,21 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { jsonResponse } from "../../testSupport"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DiffReviewComment, DiffReviewCommentsPayload } from "../../api/jobs"
 import { useDiffReviewFeedback } from "./DiffReviewFeedback"
-
-const apiMocks = vi.hoisted(() => ({
-  fetchComments: vi.fn(),
-  resolveComment: vi.fn(),
-  updateComment: vi.fn()
-}))
-
-vi.mock("../../api/jobs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../api/jobs")>()),
-  fetchDiffReviewComments: apiMocks.fetchComments,
-  resolveDiffReviewComment: apiMocks.resolveComment,
-  updateDiffReviewComment: apiMocks.updateComment
-}))
 
 const file = {
   path: "app/models/job.rb",
@@ -100,11 +88,21 @@ function renderFeedback(props: { includeAllVersions?: boolean; viewedVersionId?:
 
 describe("diff review mutation failures", () => {
   beforeEach(() => {
-    apiMocks.fetchComments.mockResolvedValue(payload)
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      const path = String(url).split("?")[0]
+      if (path === "/api/v1/app/jobs/1/diff_review_comments/7" && init?.method === "PATCH") {
+        throw new TypeError("Network unavailable")
+      }
+      if (path === "/api/v1/app/jobs/1/diff_review_comments/7/resolve" && init?.method === "POST") {
+        throw new TypeError("Network unavailable")
+      }
+      return jsonResponse(payload)
+    })
   })
 
+  afterEach(() => vi.restoreAllMocks())
+
   it("shows a failed inline edit and preserves its draft", async () => {
-    apiMocks.updateComment.mockRejectedValue(new Error("Edit failed"))
     renderFeedback()
 
     await screen.findByText("Original draft")
@@ -118,7 +116,6 @@ describe("diff review mutation failures", () => {
   })
 
   it("shows a failed resolve beside the affected comment", async () => {
-    apiMocks.resolveComment.mockRejectedValue(new Error("Resolve failed"))
     renderFeedback()
 
     fireEvent.click(await screen.findByRole("button", { name: "Resolve" }))
@@ -137,7 +134,7 @@ describe("diff review mutation failures", () => {
   it("keeps Submit Feedback disabled for another version's draft when not loading all versions", async () => {
     renderFeedback({ viewedVersionId: 3 })
 
-    await waitFor(() => expect(apiMocks.fetchComments).toHaveBeenCalled())
+    await screen.findByText("Original draft")
     expect(screen.getByRole("button", { name: "Submit Feedback" })).toBeDisabled()
   })
 })
