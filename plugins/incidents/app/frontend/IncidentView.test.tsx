@@ -676,6 +676,7 @@ it("distinguishes failures of the same step in links and unlink controls", async
 })
 
 it("previews the selected incident and audience difference before explicit merge confirmation", async () => {
+  const scroll = stubScrollIntoView()
   const live = { state: "active", peak_level: "L2", version: 1, revision: "seen", readers: 3, responding: true, fields: {}, intervals: [] }
   const target = { display_id: "INC-8", title: "Build queue", web_path: "/incidents/INC-8" }
   const row = {
@@ -694,7 +695,8 @@ it("previews the selected incident and audience difference before explicit merge
       requested = true
       return jsonResponse({ request_id: 9 })
     }
-    if (String(url).includes("incident_decisions")) return jsonResponse({ decisions: requested ? [row] : [] })
+    if (String(url).includes("incident_decisions"))
+      return jsonResponse({ decisions: requested ? [{ ...row, id: 10, action: "resolve", proposal: {}, can_decide: false }, row] : [] })
     return jsonResponse({ incident: { ...incident, repositories: [], response: live, matches: [target] } })
   })
   visit(incident.web_path)
@@ -704,7 +706,12 @@ it("previews the selected incident and audience difference before explicit merge
     fireEvent.change(screen.getByLabelText(label), { target: { value } })
   }
   fireEvent.click(screen.getByRole("button", { name: "Request confirmation" }))
-  expect(await screen.findByText(/The audiences differ/)).toBeInTheDocument()
+  const warning = await screen.findByText(/The audiences differ/)
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
+  const preview = scroll.mock.contexts[0] as HTMLElement
+  expect(preview).toContainElement(warning)
+  expect(preview).toContainElement(screen.getByRole("button", { name: "Confirm merge" }))
+  expect(preview).not.toContainElement(screen.getByRole("heading", { name: "Decisions" }))
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Confirm merge" }))
   await waitFor(() => {
