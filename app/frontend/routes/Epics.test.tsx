@@ -235,8 +235,8 @@ describe("App Epics", () => {
     expect(screen.getByText("Dependency graph").closest("details")).toHaveClass("dark:bg-gray-900", "dark:border-gray-700")
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
     expect(screen.getByRole("menuitem", { name: "Move to backlog" })).toBeInTheDocument()
-    expect(screen.getByRole("progressbar")).toBeInTheDocument()
-    expect(screen.getByText("1 Closed")).toBeInTheDocument()
+    expect(screen.getByLabelText("Closed · 1 of 1").closest("details")).toHaveClass("work-progress")
+    expect(screen.getByText("Closed").closest("[data-work-tone]")).toHaveTextContent("Closed1")
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Start" }))
 
@@ -251,7 +251,7 @@ describe("App Epics", () => {
       )
     })
     expect(await screen.findByText("Epic updated.")).toBeInTheDocument()
-    expect(screen.getByText("In Progress")).toBeInTheDocument()
+    expect(screen.getByText("In progress")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/app-shell/epics/7/edit")
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
     expect(screen.getByRole("menuitem", { name: "Move back to ready" })).toBeInTheDocument()
