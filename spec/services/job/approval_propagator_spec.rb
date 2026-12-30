@@ -86,21 +86,25 @@ RSpec.describe Job::ApprovalPropagator do
     end
 
     it "skips when the repository opts out" do
+      github_api = stub_request(:any, %r{\Ahttps://api[.]github[.]com/}).to_return_json(body: {})
+      user.update!(github_token: "operator-pat")
       repository.update!(approval_propagates_to_github: false)
       job.update!(pr_number: 123)
 
       result = described_class.approve(job, user: user)
 
       expect(result).to be_skipped
-      expect(a_request(:post, reviews_url)).not_to have_been_made
+      expect(github_api).not_to have_been_requested
       expect(result.message).to be_nil
     end
 
     it "skips when the job has no PR" do
+      github_api = stub_request(:any, %r{\Ahttps://api[.]github[.]com/}).to_return_json(body: {})
+      user.update!(github_token: "operator-pat")
       result = described_class.approve(job, user: user)
 
       expect(result).to be_skipped
-      expect(a_request(:post, reviews_url)).not_to have_been_made
+      expect(github_api).not_to have_been_requested
     end
 
     it "swallows Octokit errors and returns an operator-facing note" do
