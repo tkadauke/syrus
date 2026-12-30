@@ -2686,7 +2686,7 @@
     },
     "monitors_incidents": {
       "models": [
-        "Monitors::Incident"
+        "Monitors::Failure"
       ],
       "plugin_migrations": [
         "plugins/monitors/db/migrate/20261224100000_create_monitor_incidents.rb",
@@ -2694,10 +2694,10 @@
       ],
       "classification": "structural",
       "rules": {
-        "monitors_incidents_domain_state": {"family": "domain","key": "state","sources": ["Monitors::Incident.inclusion"],"adapters": ["mysql","sqlite"]},
-        "monitors_incidents_orphan_first_run_id": {"family": "orphan","key": "first_run_id","sources": ["Monitors::Incident.first_run"],"adapters": ["mysql","sqlite"]},
-        "monitors_incidents_orphan_last_run_id": {"family": "orphan","key": "last_run_id","sources": ["Monitors::Incident.last_run"],"adapters": ["mysql","sqlite"]},
-        "monitors_incidents_orphan_monitor_id": {"family": "orphan","key": "monitor_id","sources": ["Monitors::Incident.monitor"],"adapters": ["mysql","sqlite"]},
+        "monitors_incidents_domain_state": {"family": "domain","key": "state","sources": ["Monitors::Failure.inclusion"],"adapters": ["mysql","sqlite"]},
+        "monitors_incidents_orphan_first_run_id": {"family": "orphan","key": "first_run_id","sources": ["Monitors::Failure.first_run"],"adapters": ["mysql","sqlite"]},
+        "monitors_incidents_orphan_last_run_id": {"family": "orphan","key": "last_run_id","sources": ["Monitors::Failure.last_run"],"adapters": ["mysql","sqlite"]},
+        "monitors_incidents_orphan_monitor_id": {"family": "orphan","key": "monitor_id","sources": ["Monitors::Failure.monitor"],"adapters": ["mysql","sqlite"]},
         "monitors_incidents_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "monitors_incidents_unique_idx_monitor_efbbe7afb710": {"family": "unique","key": "idx_monitors_incidents_one_open","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
@@ -2722,7 +2722,7 @@
         "monitors_investigations_domain_state": {"family": "domain","key": "state","sources": ["Monitors::Investigation.inclusion"],"adapters": ["mysql","sqlite"]},
         "monitors_investigations_domain_verdict": {"family": "domain","key": "verdict","sources": ["Monitors::Investigation.inclusion"],"adapters": ["mysql","sqlite"]},
         "monitors_investigations_orphan_fix_job_id": {"family": "orphan","key": "fix_job_id","sources": ["Monitors::Investigation.fix_job"],"adapters": ["mysql","sqlite"]},
-        "monitors_investigations_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Monitors::Investigation.incident"],"adapters": ["mysql","sqlite"]},
+        "monitors_investigations_orphan_incident_id": {"family": "orphan","key": "incident_id","sources": ["Monitors::Investigation.failure"],"adapters": ["mysql","sqlite"]},
         "monitors_investigations_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["Monitors::Investigation.job"],"adapters": ["mysql","sqlite"]},
         "monitors_investigations_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "monitors_investigations_unique_idx_mo_902f9ccf4f4c": {"family": "unique","key": "idx_monitors_investigations_one_per_incident","sources": ["Monitors::Investigation.uniqueness","db/schema.rb"],"adapters": ["mysql","sqlite"]}
@@ -2902,6 +2902,7 @@
     },
     "mysql_connections": {
       "models": [
+        "DatabaseProfile",
         "MysqlConnection"
       ],
       "plugin_migrations": [],
@@ -2909,6 +2910,8 @@
       "owner": "Syrus",
       "reason": "syrus_core/v1/connection_port — A stored database connection must have a routable TCP port.",
       "rules": {
+        "mysql_connections_domain_engine": {"family": "domain","key": "engine","sources": ["DatabaseProfile.inclusion"],"adapters": ["mysql","sqlite"]},
+        "mysql_connections_domain_tls_mode": {"family": "domain","key": "tls_mode","sources": ["DatabaseProfile.inclusion"],"adapters": ["mysql","sqlite"]},
         "mysql_connections_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
       "unresolved_ids": [
@@ -2924,7 +2927,7 @@
       ],
       "classification": "structural",
       "rules": {
-        "mysql_query_audits_orphan_mysql_connection_id": {"family": "orphan","key": "mysql_connection_id","sources": ["MysqlQueryAudit.mysql_connection"],"adapters": ["mysql","sqlite"]},
+        "mysql_query_audits_orphan_mysql_connection_id": {"family": "orphan","key": "mysql_connection_id","sources": ["MysqlQueryAudit.database_profile","MysqlQueryAudit.mysql_connection"],"adapters": ["mysql","sqlite"]},
         "mysql_query_audits_orphan_user_id": {"family": "orphan","key": "user_id","sources": ["MysqlQueryAudit.user"],"adapters": ["mysql","sqlite"]},
         "mysql_query_audits_pair_agent_actor_id": {"family": "pair","key": "agent_actor_id","sources": ["MysqlQueryAudit.agent_actor"],"adapters": ["mysql","sqlite"]},
         "mysql_query_audits_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
