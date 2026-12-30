@@ -128,14 +128,27 @@ RSpec.describe BreakGlass::Fence do
       expect(target).to eq(path)
       snapshot
     end
-    journal.call(method: "PATCH", path:, body: '{"base":"release"}') { double(success?: true, status: 200) }
+    journal.call(method: "PATCH", path:, body: '{"base":"release"}') do
+      double(success?: true, status: 200, body: { base: { ref: "Release" } }.to_json)
+    end
     journal.call(method: "PATCH", path:, body: '{"base":"release"}') { double(success?: false) }
     effect = BreakGlassEffect.where(run:).sole
     expect(effect).to have_attributes(operator:, subject: job.repository, before_value: { "base" => "main" })
-    expect(effect.inverse).to eq("method" => "PATCH", "path" => path, "body" => { "base" => "main" })
-    expect(effect.after_value.fetch("fields")).to eq("base" => "release")
+    expect(effect.inverse).to eq("method" => "PATCH", "path" => path, "body" => { "base" => "main" },
+      "expected" => { "base" => "Release" })
+    expect(effect.after_value.fetch("fields")).to eq("base" => "Release")
     expect { journal.call(method: "PUT", path: "#{path}/merge", body: "{}") { raise "sent" } }
       .to raise_error(BreakGlass::GithubWrite::NoInverse)
+  end
+
+  it "records the full accepted label set for a partial label addition" do
+    record_intervention
+    path = "/repos/#{job.repository.slug}/issues/7/labels"
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: '{"labels":[{"name":"trigger"}]}') }
+    journal.call(method: "POST", path:, body: '{"labels":["extra"]}') do
+      double(success?: true, status: 200, body: '[{"name":"trigger"},{"name":"extra"}]')
+    end
+    expect(BreakGlassEffect.sole.inverse).to include("expected" => { "labels" => %w[extra trigger] })
   end
 
   it "uses the created comment id and both Git tips for compensation" do

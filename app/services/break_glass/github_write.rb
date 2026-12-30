@@ -4,6 +4,17 @@ module BreakGlass
   class GithubWrite
     class NoInverse < StandardError; end
 
+    # GitHub represents bases and labels as objects on reads and as names
+    # on writes. Compare only the fields this particular request changed.
+    def self.fields(resource, keys)
+      values = resource.deep_stringify_keys.slice(*keys)
+      values["base"] = values.fetch("base").fetch("ref") if keys.include?("base")
+      values["labels"] = values.fetch("labels").map { |label| label.fetch("name") }.sort if keys.include?("labels")
+      raise NoInverse unless values.size == keys.size
+
+      values
+    end
+
     def initialize(run, &read)
       @read = read
       @run = run
@@ -37,7 +48,9 @@ module BreakGlass
         after = { method:, path: target, status: response.status }
         after[:refs] = inverse["restore_refs"].transform_values { |update| update.fetch("expected") } if inverse["restore_refs"]
         after[:comment_id] = id if id
-        after[:fields] = JSON.parse(body).slice(*before.keys) if method == "PATCH"
+        if inverse.key?("body")
+          after[:fields] = inverse["expected"] = accepted_fields(response, inverse)
+        end
         BreakGlassEffect.create!(run: @run, operator:, subject: @repository, tool: "github",
           before_value: before, after_value: after, inverse:)
       end
@@ -45,6 +58,21 @@ module BreakGlass
     end
 
     private
+
+    def accepted_fields(response, inverse)
+      resource = if inverse["method"] == "PUT"
+        # Removing all labels returns 204. Other label mutations return
+        # the complete resulting list.
+        { "labels" => response.status == 204 ? [] : JSON.parse(response.body) }
+      else
+        JSON.parse(response.body)
+      end
+      self.class.fields(resource, inverse.fetch("body").keys)
+    rescue JSON::ParserError, NoInverse, KeyError, TypeError, NoMethodError
+      # Preserve the effect even when GitHub did not return usable proof.
+      # Replay will report an incomplete inverse rather than guess.
+      nil
+    end
 
     def prepare(method, target, body)
       resource = target.delete_prefix(@root)
@@ -57,11 +85,7 @@ module BreakGlass
 
       keys = JSON.parse(body).keys if method == "PATCH"
       if method == "PATCH" && resource.match?(%r{\A/(issues|pulls)/\d+\z}) && (keys - %w[title body state base labels]).empty?
-        prior = snapshot(target)
-        values = prior.slice(*keys)
-        values["base"] = prior.fetch("base").fetch("ref") if keys.include?("base")
-        values["labels"] = prior.fetch("labels").map { |label| label.fetch("name") } if keys.include?("labels")
-        raise NoInverse unless values.size == keys.size
+        values = self.class.fields(snapshot(target), keys)
         return [ values, { "method" => method, "path" => target, "body" => values } ]
       end
       if %w[POST PUT DELETE].include?(method) && resource.match?(%r{\A/issues/\d+/labels(?:/[^/]+)?\z})
