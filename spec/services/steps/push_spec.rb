@@ -110,19 +110,38 @@ RSpec.describe Steps::Push do
     allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, branch_name: "repair",
       path: Pathname.new("/tmp/workspace")))
     allow(handler).to receive(:head_sha).and_return("tip")
-    allow(handler).to receive(:streaming_git).and_return(instance_double(GitRunner))
+    git = instance_double(GitRunner)
+    allow(handler).to receive(:streaming_git).and_return(git)
     allow(handler).to receive(:authenticated_git).and_yield("https://push.example/repo.git")
-    allow(handler).to receive(:push_branch)
+    expect(git).to receive(:run).with("--no-replace-objects", "merge-base", "--is-ancestor", "previous", "tip", chdir: "/tmp/workspace")
+    expect(git).to receive(:run).with("push", "--porcelain", "--force-with-lease=refs/heads/repair:previous",
+      "https://push.example/repo.git", "tip:refs/heads/repair", chdir: "/tmp/workspace").and_return(" \ttip:refs/heads/repair\tprevious..tip\n")
     allow(handler).to receive(:persist_pushed_all_changes_version!)
     client = instance_double(GithubClient, branch_head_sha: "previous", pull_request: Struct.new(:body).new("original"))
     allow(GithubClient).to receive(:for).and_return(client)
-    expect(client).to receive(:update_pull_request_body)
+    expect(client).to receive(:update_pull_request_body).and_return({ body: "accepted" })
 
     handler.call
 
     push, edit = BreakGlassEffect.where(run:, operator:).order(:id)
     expect(push.inverse.dig("restore_refs", "refs/heads/repair")).to eq("sha" => "previous", "expected" => "tip")
-    expect(edit.inverse).to eq("method" => "PATCH", "path" => "/repos/acme/widgets/pulls/9", "body" => { "body" => "original" })
+    expect(edit.inverse).to eq("method" => "PATCH", "path" => "/repos/acme/widgets/pulls/9", "body" => { "body" => "original" },
+      "expected" => { "body" => "accepted" })
+  end
+
+  [ "a" * 40, "0" * 40 ].each do |previous|
+    it "does not undo another writer publishing the same tip over #{previous.first(6)}" do
+      handler = described_class.new(run)
+      git = instance_double(GitRunner)
+      tip = "b" * 40
+      allow(handler).to receive(:workspace).and_return(double(branch_name: "repair", path: "/tmp/workspace"))
+      allow(handler).to receive(:break_glass_remote_head).and_return(previous)
+      allow(handler).to receive(:head_sha).and_return(tip)
+      allow(git).to receive(:run).with("--no-replace-objects", "merge-base", "--is-ancestor", previous, tip, chdir: "/tmp/workspace")
+      expect(git).to receive(:run).with("push", "--porcelain", "--force-with-lease=refs/heads/repair:#{previous}",
+        "origin", "#{tip}:refs/heads/repair", chdir: "/tmp/workspace").and_return("=\t#{tip}:refs/heads/repair\t[up to date]\n")
+      expect { handler.send(:publish_branch, git, "origin") }.not_to change(BreakGlassEffect, :count)
+    end
   end
 
   it "skips publication for manual agentic runs with push disabled" do

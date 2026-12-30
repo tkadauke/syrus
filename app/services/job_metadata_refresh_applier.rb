@@ -37,8 +37,8 @@ class JobMetadataRefreshApplier
 
     title = metadata["title"].presence
     body = compose_pr_body(metadata)
-    client.update_pull_request_metadata(@job.effective_pr_repository.slug, @job.pr_number, title: title, body: body)
-    yield current_pr, { title:, body: }.compact if block_given?
+    updated = client.update_pull_request_metadata(@job.effective_pr_repository.slug, @job.pr_number, title: title, body: body)
+    yield current_pr, { title:, body: }.compact, updated if block_given?
   end
 
   def compose_pr_body(metadata)
