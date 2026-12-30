@@ -60,7 +60,10 @@ describe("Coworkers chat message contribution", () => {
 
     // The incoming bubbles have no accessible role. Scope each author's text and link together.
     const bubbles = screen.getAllByTestId("coworker-incoming-message")
-    const replies = [{ author: "Maya", href: "/chats/101" }, { author: "Rin", href: "/chats/102" }]
+    const replies = [
+      { author: "Maya", href: "/chats/101" },
+      { author: "Rin", href: "/chats/102" }
+    ]
     expect(bubbles).toHaveLength(replies.length)
     replies.forEach(({ author, href }, index) => {
       const bubble = within(bubbles[index])
