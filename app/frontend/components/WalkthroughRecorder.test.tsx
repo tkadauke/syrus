@@ -18,9 +18,17 @@ import {
 } from "./WalkthroughRecorder"
 import { MAX_WALKTHROUGH_DURATION_SECONDS } from "../api/videoWalkthroughs"
 import type { SyrusAnnotationBridge, SyrusRecorderHudBridge } from "../lib/desktopShell"
-import { reportHandledError } from "../lib/handledErrorReporting"
+import { jsonResponse } from "../testSupport"
+import type { BrowserErrorPayload } from "../api/browserErrors"
 
-vi.mock("../lib/handledErrorReporting", () => ({ reportHandledError: vi.fn() }))
+function captureBrowserErrors() {
+  const reports: BrowserErrorPayload[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (url === "/api/v1/app/browser_errors") reports.push(JSON.parse(String(init?.body)).browser_error)
+    return jsonResponse({})
+  })
+  return reports
+}
 
 describe("formatClock", () => {
   it("renders zero as 0:00", () => {
@@ -63,12 +71,13 @@ describe("pickRecorderMimeType", () => {
   })
 
   it("probes the candidates in preference order", () => {
-    expect(RECORDER_MIME_CANDIDATES).toEqual([
-      "video/webm;codecs=vp9,opus",
-      "video/webm;codecs=vp8,opus",
-      "video/webm",
-      "video/mp4"
-    ])
+    const preferred = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+    for (const [index, candidate] of preferred.entries()) {
+      expect(pickRecorderMimeType((type) => preferred.slice(index).includes(type))).toBe(candidate)
+    }
+    for (const candidate of RECORDER_MIME_CANDIDATES) {
+      expect(pickRecorderMimeType((type) => type === candidate)).toBe(candidate)
+    }
   })
 })
 
@@ -252,7 +261,7 @@ describe("useWalkthroughRecorder lifecycle cleanup", () => {
   })
 
   it("surfaces MediaRecorder construction failures as an error state", async () => {
-    vi.mocked(reportHandledError).mockClear()
+    const reports = captureBrowserErrors()
     vi.stubGlobal("MediaRecorder", class {
       static isTypeSupported = () => true
       constructor() {
@@ -278,7 +287,7 @@ describe("useWalkthroughRecorder lifecycle cleanup", () => {
       phase: "error",
       message: "This browser cannot record the screen. Drag a video file in instead."
     })
-    expect(reportHandledError).toHaveBeenCalledWith(expect.any(Error), {
+    expect(reports[0]?.metadata.handled_error).toMatchObject({
       surface: "walkthrough_recorder",
       operation: "start_recording",
       stage: "media_recorder",
@@ -511,7 +520,7 @@ describe("useWalkthroughRecorder annotation", () => {
   })
 
   it("reports an unexpected desktop annotation bridge rejection while continuing recording", async () => {
-    vi.mocked(reportHandledError).mockClear()
+    const reports = captureBrowserErrors()
     stubMedia()
     const bridgeError = new Error("annotation IPC failed")
     const { bridge } = fakeAnnotation({ enable: vi.fn().mockRejectedValue(bridgeError) })
@@ -521,12 +530,12 @@ describe("useWalkthroughRecorder annotation", () => {
 
     await act(async () => {
       await result.current.start()
-      await Promise.resolve()
     })
 
     expect(result.current.state.phase).toBe("recording")
     expect(result.current.annotationAvailable).toBe(false)
-    expect(reportHandledError).toHaveBeenCalledWith(bridgeError, {
+    expect(reports[0]?.message).toBe(bridgeError.message)
+    expect(reports[0]?.metadata.handled_error).toMatchObject({
       surface: "walkthrough_recorder",
       operation: "enable_annotation",
       stage: "desktop_bridge",
@@ -558,7 +567,6 @@ describe("useWalkthroughRecorder annotation", () => {
     })
     await act(async () => {
       releaseEnable({ available: true, hold: false })
-      await Promise.resolve()
     })
     expect(result.current.annotationAvailable).toBe(false)
   })

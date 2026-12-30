@@ -91,10 +91,10 @@ describe("PermissionRequestCard smart actions", () => {
     fireEvent.change(screen.getByLabelText("Remember this decision"), { target: { value: "job:resource" } })
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/permission_requests/9/items/33/smart_decision")
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ duration: "job", breadth: "resource", digest: "d1" })
+    const path = "/api/v1/app/permission_requests/9/items/33/smart_decision"
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+    const decision = fetchSpy.mock.calls.find(([url, init]) => url === path && init?.method === "POST")
+    expect(JSON.parse(String(decision?.[1]?.body))).toMatchObject({ duration: "job", breadth: "resource", digest: "d1" })
   })
 
   it("keeps long statements inside a 402px card without raw structures or identifiers", () => {

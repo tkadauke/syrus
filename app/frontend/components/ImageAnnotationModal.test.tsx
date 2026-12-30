@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ShortcutsProvider, useShortcut } from "../contexts/ShortcutsContext"
@@ -947,7 +947,7 @@ describe("ImageAnnotationModal", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The annotated image could not be exported.")
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible()
-    expect(screen.getByRole("alert")).toContainElement(screen.getAllByRole("button", { name: "Cancel" })[0])
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "Cancel" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ type: "image/png" }), expect.any(Array))
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()

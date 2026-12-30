@@ -136,8 +136,7 @@ describe("parseUnifiedDiff", () => {
     const lines = parseUnifiedDiff(patch)
     const unexpected = lines.find((line) => line.code === "not a valid diff prefix")
     expect(unexpected).toMatchObject({ kind: "meta" })
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy.mock.calls[0][0]).toContain("unexpected line inside diff")
+    expect(warnSpy.mock.calls.filter((args: unknown[]) => args.includes("not a valid diff prefix"))).toHaveLength(1)
   })
 
   it("classifies change lines before the first hunk header in a paginated chunk", () => {

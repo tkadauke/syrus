@@ -1,5 +1,5 @@
 import { jsonResponse } from "../testSupport"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { createRoot } from "react-dom/client"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -159,7 +159,7 @@ describe("FilterBar", () => {
         // MutationObserver callbacks run as microtasks right after the commit
         // touches the DOM, before the scheduler task that flushes effects.
         const observer = new MutationObserver(() => {
-          const button = Array.from(container.querySelectorAll("button")).find((element) => element.textContent === "+ Add filter")
+          const button = within(container).queryByRole<HTMLButtonElement>("button", { name: "+ Add filter" })
           if (!button) return
           observer.disconnect()
           resolve(button)
@@ -172,8 +172,7 @@ describe("FilterBar", () => {
         )
       })
 
-      addButton.click()
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      await act(async () => addButton.click())
 
       expect(within(container).getByPlaceholderText("Search filters...")).toBeInTheDocument()
       expect(within(container).getByRole("button", { name: "State list" })).toBeInTheDocument()
@@ -1448,9 +1447,9 @@ describe("FilterBar German locale", () => {
     fireEvent.click(screen.getByRole("button", { name: "Created in den letzten 7 Tagen" }))
 
     const unitSelect = screen.getByLabelText("Einheit")
-    expect(within(unitSelect.closest("label")!).getByRole("option", { name: "Tagen" })).toBeInTheDocument()
-    expect(within(unitSelect.closest("label")!).getByRole("option", { name: "Wochen" })).toBeInTheDocument()
-    expect(within(unitSelect.closest("label")!).getByRole("option", { name: "Monaten" })).toBeInTheDocument()
+    expect(within(unitSelect).getByRole("option", { name: "Tagen" })).toBeInTheDocument()
+    expect(within(unitSelect).getByRole("option", { name: "Wochen" })).toBeInTheDocument()
+    expect(within(unitSelect).getByRole("option", { name: "Monaten" })).toBeInTheDocument()
   })
 
   it("renders bucket labels in German in the add-filter menu", async () => {

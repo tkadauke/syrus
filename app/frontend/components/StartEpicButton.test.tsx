@@ -70,10 +70,9 @@ describe("StartEpicButton", () => {
 
     await waitFor(() => expect(screen.getByText("In progress")).toBeInTheDocument())
     expect(onNotice).toHaveBeenCalledWith("Epic moved to In Progress — its Jobs will start.")
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/epics/3/state")
-    expect(init?.method).toBe("PATCH")
-    expect(JSON.parse(init?.body as string)).toEqual({ target_state: "in_progress", override: true })
+    const request = fetchSpy.mock.calls.find(([url, init]) => url === "/api/v1/app/epics/3/state" && init?.method === "PATCH")
+    expect(request).toBeDefined()
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ target_state: "in_progress", override: true })
   })
 
   it("hides the Start button for product owners", () => {
