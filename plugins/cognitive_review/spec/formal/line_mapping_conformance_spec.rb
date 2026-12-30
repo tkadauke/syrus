@@ -46,9 +46,14 @@ RSpec.describe "LineMapping model conformance" do
 
   it "reads the committed sampled fixture" do
     expect(fixture.mode).to eq("sampled")
-    expect(fixture.pairs.size).to eq(342)
+    fixture.pairs.each do |input, output|
+      old_lines = input.fetch("script").count("kd")
+      expect(output.fetch("unmoved").size).to eq(old_lines), "Expected one answer per old line for #{input.inspect}"
+    end
     expect(fixture.pairs.sum { |_input, output| output.fetch("unmoved").size }).to be > 2_000
-    expect(fixture.pairs.map { |input, _| input.fetch("rendering") }.uniq).to contain_exactly("unified0", "full_context")
+    # Both renderings need coverage with and without a heading and a final newline.
+    variants = fixture.pairs.map { |input, _| input.values_at("rendering", "heading", "no_newline_at_end") }
+    expect(variants).to include(*%w[unified0 full_context].product([ true, false ], [ true, false ]))
     expect(fixture.pairs.count { |input, _| input.fetch("no_newline_at_end") }).to be > 20
   end
 

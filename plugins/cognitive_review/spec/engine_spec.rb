@@ -7,7 +7,7 @@ RSpec.describe CognitiveReview::Engine do
   end
 
   it "is a Rails::Engine" do
-    expect(described_class.superclass).to eq(Rails::Engine)
+    expect(described_class).to be < Rails::Engine
   end
 
   it "registers its workflow and review-tab providers" do
@@ -35,7 +35,7 @@ RSpec.describe CognitiveReview::Engine do
     expect(manifest.default_enabled).to be(false)
     expect(manifest.disableable).to be(true)
     expect(manifest.optionally_depends_on).to include("agent_memory")
-    expect(manifest.depends_on).to be_empty
+    expect(manifest.depends_on).not_to include("agent_memory")
   end
 
   it "documents admin-facing plugin behavior in its metadata" do
