@@ -19,12 +19,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   before do
     allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
-    # Stub filesystem cleanup so DB-sweep examples exercise query logic
-    # without touching disk. WorkflowWorkspace.cleanup_for is tested
-    # separately in the WorkflowWorkspace spec.
-    allow(WorkflowWorkspace).to receive(:cleanup_for) do |wf|
-      wf.update_columns(cleaned_up_at: Time.current)
-    end
   end
 
   def make_workflow(state:, finished_at: nil, cleaned_up_at: nil, trigger_kind: "initial")
@@ -254,12 +248,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   # ---- filesystem_sweep -------------------------------------------
 
-  # For filesystem_sweep tests we need real disk state, so un-stub
-  # WorkflowWorkspace.cleanup_for for the examples below.
-
   it "filesystem_sweep removes a directory whose Workflow no longer exists in the DB" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     orphan_path = Pathname.new(data_root).join("workflows", "99999999")
     FileUtils.mkdir_p(orphan_path.to_s)
 
@@ -269,8 +258,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes a succeeded workflow dir past the short retention" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     wf = make_workflow(
       state: "succeeded",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago
@@ -285,8 +272,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep leaves a failed workflow dir inside the retry retention window" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     wf = make_workflow(
       state: "failed",
       finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago
@@ -300,8 +285,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes a non-latest failed workflow dir immediately" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     job = Factories.job
     older_wf = Workflow.create!(job: job, trigger_kind: "initial")
     newer_wf = Workflow.create!(job: job, trigger_kind: "retry")
@@ -318,8 +301,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep cannot remove a workflow checkout while a ProcessRunner subprocess is still using it even with stale DB state" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     job = Factories.job
     older_wf = Workflow.create!(job: job, trigger_kind: "initial")
     newer_wf = Workflow.create!(job: job, trigger_kind: "retry")
@@ -366,8 +347,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes the latest failed workflow dir when the job is closed, past the short window" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     job = Factories.job
     wf = Workflow.create!(job: job, trigger_kind: "initial")
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago)
@@ -382,8 +361,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes a leaked workspace whose stack_agent_rebase head was never durable" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     wf = make_workflow(state: "succeeded", finished_at: 2.days.ago, cleaned_up_at: 1.day.ago)
     wf.job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
     step = wf.steps.create!(kind: "stack_agent_rebase", position: 0, state: "succeeded")
@@ -398,7 +375,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes already-cleaned terminal workflow dirs left on this worker by distributed graders" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("local-storage")
     allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-remote-storage").and_return(true)
 
@@ -423,8 +399,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   # for a workflow has on disk. Sweeping the workspace root alone never
   # visited that worker's leftovers, so they grew until the PVC filled.
   it "filesystem_sweep removes a destroyed workflow's grader scratch with no workspace beside it" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
-
     scratch_path = Pathname.new(data_root).join(WorkflowWorkspace::SCRATCH_DIR, "99999123")
     FileUtils.mkdir_p(scratch_path.join("immutable-checkouts", "steps", "123").to_s)
 
@@ -439,8 +413,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   # no workspace at all, where the check ran git in a missing directory and
   # failed with ENOENT on every pass, filling a worker's disk.
   describe "scratch beside a workspace that cleanup must keep" do
-    before { allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original }
-
     def undurable_workflow(**attrs)
       make_workflow(state: "succeeded", finished_at: 3.hours.ago, **attrs).tap do |wf|
         step = Step.create!(workflow: wf, kind: "implement", position: 0, state: "succeeded")
@@ -479,7 +451,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep keeps retryable failed workflow dirs on this worker inside the retry window" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("local-storage")
     allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-remote-storage").and_return(true)
 
@@ -501,7 +472,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep is a no-op when the workflows/ dir does not exist" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     # data_root has no workflows/ subdir — should not raise
     expect { described_class.perform_now }.not_to raise_error
   end
@@ -610,7 +580,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "prunes chat workspaces idle past the retention window" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     chat = ChatSession.create!(user: Factories.user, last_message_at: (described_class::RETAIN_CHAT_WORKSPACES + 1.day).ago)
     path = ChatWorkspace.ensure_root!(chat)
     chat.update_columns(last_message_at: (described_class::RETAIN_CHAT_WORKSPACES + 1.day).ago,
@@ -623,7 +592,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "reclaims idle coding checkouts and enforces the coding byte budget" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     repository = Factories.repository
     paths = [ ChatWorkspace::RECLAIM_IDLE_CODING_AFTER + 1.minute, 2.hours, 1.hour ].map do |age|
       chat = ChatSession.create!(user: repository.user, repository: repository)
@@ -650,7 +618,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "instruments the chat workspace sweep as a performance phase with item counts" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     allow(ChatWorkspace).to receive(:reclaim_idle_coding_checkouts!).and_return(2048)
     allow(ChatWorkspace).to receive(:reclaim_coding_over_budget!).and_return(4096)
 
@@ -679,7 +646,6 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "removes orphaned chat workspace and agent home directories whose ChatSession is gone" do
-    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     root = Pathname.new(data_root)
     orphan_workspace = root.join("chat-workspaces", "424242")
     orphan_home = root.join("agent_homes", "chats", "424242")

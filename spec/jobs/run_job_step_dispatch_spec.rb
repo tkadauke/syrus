@@ -730,6 +730,16 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
   end
 
   describe "guards" do
+    let(:executed_run_ids) { [] }
+
+    before do
+      executed = executed_run_ids
+      handler = Class.new(Steps::Base) do
+        define_method(:call) { executed << run.id }
+      end
+      allow(Steps).to receive(:handler_for).with(s_implement.kind).and_return(handler)
+    end
+
     it "abandons the Run as cancelled if the Workflow is already terminal" do
       workflow.update!(state: "succeeded")
       StepDispatcher.start_workflow(workflow)
@@ -792,6 +802,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       described_class.perform_now(run.id)
 
+      expect(executed_run_ids).to include(run.id)
       expect(run.reload.agent_outcome).not_to eq("execution_owner_mismatch")
       expect(run).to be_succeeded
     end
@@ -804,6 +815,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       described_class.perform_now(run.id)
 
+      expect(executed_run_ids).not_to include(run.id)
       expect(run.reload.agent_outcome).to eq("execution_owner_mismatch")
       expect(run.step.reload.failure_problem.evidence).to include(reason: "execution_owner_mismatch")
     end
@@ -817,6 +829,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
       expect(run.reload.state).to eq("failed")
       expect(run.agent_outcome).to eq("execution_owner_mismatch")
+      expect(executed_run_ids).not_to include(run.id)
       expect(run.started_at).to be_nil
     end
   end
