@@ -28,7 +28,10 @@ module BreakGlass
 
         run = Mcp::Tools.run_from_context(server_context)
         effect = new(run, args).execute(id)
-        Mcp::Tools.success(effect_id: effect.id, after: effect.after_value.except("steps", "runs", "questions", "owner", "owner_locks", "intent", "cancellation"))
+        # Keep private approval evidence and ownership details in the journal.
+        after = effect.after_value.slice("state", "branch_name", "pr_number", "active_lock_key", "released_at",
+          "queue_job_id", "finished_at", "preemption_reason", "locks")
+        Mcp::Tools.success(effect_id: effect.id, after:)
       rescue Refused => e
         failure(e.code)
       rescue ActiveRecord::RecordNotFound
@@ -81,6 +84,22 @@ module BreakGlass
       def holder = subject
       def snapshot = subject.slice(:state)
 
+      # JSON's default millisecond precision loses part of database timestamps.
+      def projection(record, *columns)
+        record.slice(*columns).transform_values { |value| value.is_a?(Time) ? value.iso8601(6) : value }
+      end
+
+      def ownership_snapshot(unit)
+        return {} unless unit
+
+        {
+          owner: projection(unit, :id, :state, :active_dedup_key, :finished_at, :blocked_at, :blocked_until,
+            :blocked_by_user_id, :blocked_reason, :blocked_details, :preemption_reason, :preempted_by_work_unit_id),
+          intent: projection(unit.work_intent, :id, :state, :cancelled_at, :satisfied_at),
+          owner_locks: unit.work_unit_locks.order(:id).lock.map { |lock| projection(lock, :id, :active_lock_key, :released_at) }
+        }
+      end
+
       def authorize!(repair)
         kind = Workflows::BreakGlassRepair.trigger_kind
         step = Step.lock.find_by(id: run.step_id, kind:, state: "running")
@@ -129,16 +148,11 @@ module BreakGlass
 
       def cancellation_snapshot
         # Base already locked the workflow subtree before the calling Run.
-        unit = subject.work_unit
-        subject.slice(:state, :finished_at).merge(
+        projection(subject, :state, :finished_at).merge(ownership_snapshot(subject.work_unit)).merge(
           cancellation: subject.artifact("cancellation"),
-          steps: subject.steps.map { |step| step.slice(:id, :state, :finished_at, :cancellation_reason, :details) },
-          runs: subject.runs.map { |item| item.slice(:id, :state, :finished_at) },
-          questions: AgentQuestion.active.where(run_id: subject.runs.select(:id)).lock.map { |q| q.slice(:id, :withdrawn_at) },
-          owner: unit&.slice(:id, :state, :active_dedup_key, :finished_at, :blocked_at, :blocked_until, :blocked_by_user_id,
-            :blocked_reason, :blocked_details, :preemption_reason, :preempted_by_work_unit_id),
-          intent: unit&.work_intent&.slice(:id, :state, :cancelled_at),
-          owner_locks: unit&.work_unit_locks&.order(:id)&.lock&.map { |lock| lock.slice(:id, :active_lock_key, :released_at) }
+          steps: subject.steps.map { |step| projection(step, :id, :state, :finished_at, :cancellation_reason, :details) },
+          runs: subject.runs.map { |item| projection(item, :id, :state, :finished_at) },
+          questions: AgentQuestion.active.where(run_id: subject.runs.select(:id)).lock.map { |q| q.slice(:id, :withdrawn_at) }
         )
       end
     end
@@ -180,6 +194,11 @@ module BreakGlass
       transition Job, JobStateRepair::ForceTransition::ALLOWED_EVENTS
 
       private
+
+      def snapshot
+        projection(subject, :state, :approved_at, :approved_via, :approved_by_user_id, :approval_evidence,
+          :approval_withdrawn_at, :landing_failure_reason)
+      end
 
       def apply!
         event = args.fetch(:event)
@@ -242,9 +261,8 @@ module BreakGlass
       def resolve(id) = WorkUnit.where(scope_type: "job", scope_id: job.id).find(id)
 
       def snapshot
-        subject.slice(:state, :preemption_reason, :finished_at).merge(
-          locks: subject.work_unit_locks.order(:id).lock.map { |lock| lock.slice(:id, :active_lock_key, :released_at) }
-        )
+        ownership = ownership_snapshot(subject)
+        ownership.fetch(:owner).except("id").merge(locks: ownership.fetch(:owner_locks), intent: ownership.fetch(:intent))
       end
 
       def apply!

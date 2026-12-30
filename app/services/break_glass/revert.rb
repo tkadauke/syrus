@@ -66,7 +66,11 @@ module BreakGlass
         questions = AgentQuestion.where(run_id: subject.runs.select(:id))
         restore_rows(questions, values.delete("questions"))
       end
-      restore_rows(subject.work_unit_locks, values.delete("locks")) if values.key?("locks")
+      if values.key?("locks")
+        restore_rows(subject.work_unit_locks, values.delete("locks"))
+        intent = values.delete("intent")
+        restore_rows(WorkIntent.where(id: subject.work_intent_id), [ intent ]) if intent
+      end
       values.delete("queue_job_id")
       restore_columns(subject, values) unless values.empty?
     end
