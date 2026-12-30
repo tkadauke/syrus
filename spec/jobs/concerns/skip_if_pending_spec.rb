@@ -80,21 +80,23 @@ RSpec.describe SkipIfPending do
       pending.each { |id| expect(SkipIfPendingTestJob).not_to have_been_enqueued.with(id) }
     end
 
-    it "retries transient lock conflicts while batch-enqueueing" do
-      conflicts = SkipIfPending::BULK_ENQUEUE_LOCK_RETRY_ATTEMPTS
-      allow(ActiveJob).to receive(:perform_all_later).and_wrap_original do |original, *jobs|
-        if conflicts.positive?
-          conflicts -= 1
-          raise ActiveRecord::Deadlocked
+    [ ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout ].each do |error_class|
+      it "retries transient #{error_class} conflicts while batch-enqueueing" do
+        conflicts = SkipIfPending::BULK_ENQUEUE_LOCK_RETRY_ATTEMPTS
+        allow(ActiveJob).to receive(:perform_all_later).and_wrap_original do |original, *jobs|
+          if conflicts.positive?
+            conflicts -= 1
+            raise error_class
+          end
+
+          original.call(*jobs)
         end
 
-        original.call(*jobs)
+        SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 42 ] ])
+
+        expect(conflicts).to be_zero, "expected recovery after the last permitted lock conflict"
+        expect(SkipIfPendingTestJob).to have_been_enqueued.with(42).once
       end
-
-      SkipIfPendingTestJob.perform_later_missing_simple_args([ [ 42 ] ])
-
-      expect(conflicts).to be_zero, "expected recovery after the last permitted lock conflict"
-      expect(SkipIfPendingTestJob).to have_been_enqueued.with(42).once
     end
 
     it "raises when batch-enqueue lock conflicts persist" do
