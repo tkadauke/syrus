@@ -579,6 +579,20 @@ highlight for a human responder to apply. Adding or removing a highlight
 keeps your draft and your place in the timeline. Save or cancel an edit
 before changing the highlight on that same post.
 
+Paste a screenshot into a comment or reply, drop a file on the composer,
+or choose a file. To upload directly, select **Media**, add a caption and
+choose **Attach file**. Each submission accepts one file up to 20 MiB.
+Images are limited to 40 megapixels.
+Use PNG, JPEG, WebP, MP4, WebM, PDF or UTF-8 TXT, LOG, CSV or JSON.
+Remove secrets before sharing, especially from images, recordings and PDFs.
+Syrus masks recognized secrets in text files and captions. If an upload
+fails, retry with the same file selected.
+
+**Media** shows each upload once. Select **View source entry** to follow the
+discussion, edit your caption or redact the entry if authorized. Redacting
+the source removes the file, preview and caption history. New readers can
+see earlier uploads. Downloads and previews require current incident access.
+
 In a summary update, enter `timeline:42` as evidence to link to entry 42.
 Authors can edit their posts. A human responder with write access to an
 affected repository can redact a post and its earlier versions. Check the

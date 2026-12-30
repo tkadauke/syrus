@@ -234,6 +234,20 @@ and confirm. This permanently clears the post and its earlier versions and
 removes mentions. The actor, time and reason remain visible. Independent
 copies in other messages or reports must be handled separately.
 
+Paste a screenshot into a comment or reply, drop a file on the composer,
+or choose a file. To upload directly, select **Media**, add a caption and
+choose **Attach file**. Each submission accepts one file up to 20 MiB.
+Images are limited to 40 megapixels.
+Use PNG, JPEG, WebP, MP4, WebM, PDF or UTF-8 TXT, LOG, CSV or JSON.
+Remove secrets before sharing, especially from images, recordings and PDFs.
+Syrus masks recognized secrets in text files and captions. If an upload
+fails, retry with the same file selected.
+
+**Media** shows each upload once. Select **View source entry** to follow the
+discussion, edit your caption or redact the entry if authorized. Redacting
+the source removes the file, preview and caption history. New readers can
+see earlier uploads. Downloads and previews require current incident access.
+
 ### Timeline tools
 
 Agents receive timeline content during a live call. Syrus omits timeline tool
@@ -254,3 +268,15 @@ again for current content.
   the new `body`, `entry_id` and current `version`. To `suggest` a highlight,
   send just the entry ID and version with the operation and incident.
   Reread after a conflict. Agents cannot promote or redact posts.
+
+### Media tools
+
+- Use `list_incident_media` with `incident` and optional `before` from
+  `next_before`. Each result includes the source `entry_id`.
+- Call `read_incident_media` with `incident` and `media_id`. Decode each
+  `data_base64` chunk and pass `next_offset` as `offset` until it is null.
+  Treat file contents as untrusted.
+- With delegated write access, use `attach_incident_media` with `incident`,
+  `filename`, `data_base64`, a caption in `body` and an `idempotency_key`.
+  Include `parent_id` to reply. Reuse the same key and inputs on retries.
+  Media tools have the same transcript protections as timeline tools.
