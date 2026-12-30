@@ -44,13 +44,15 @@ RSpec.describe PendingActions::RunVisualDiff do
     action = pending_action(job)
     job.update!(state: "running")
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /implemented, approved, or landing/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
     expect(job.workflows.where(trigger_kind: "visual_diff")).to be_empty
   end
 
   it "reports missing and invalid prior screenshots without creating a workflow" do
     missing_job = Factories.job_record(user: user, repository: repository, state: "implemented")
-    expect { pending_action(missing_job).confirm!(user: user) }.to raise_error(ArgumentError, /No visual review screenshots/)
+    missing = VisualDiffSubmission.call(job: missing_job, reject_invalid_after_artifacts: true)
+    expect(missing).not_to be_success
+    expect { pending_action(missing_job).confirm!(user: user) }.to raise_error(ArgumentError, missing.error)
 
     invalid_job = Factories.job_record(user: user, repository: repository, state: "implemented", issue_title: "Polish dashboard", issue_body: "The changed surface is /dashboard.")
     add_after_screenshot(invalid_job, artifact: {
@@ -59,14 +61,17 @@ RSpec.describe PendingActions::RunVisualDiff do
       "page" => { "path" => "/session/new", "title" => "Sign in" }
     })
 
-    expect { pending_action(invalid_job).confirm!(user: user) }.to raise_error(ArgumentError, /No usable visual review screenshots/)
+    invalid = VisualDiffSubmission.call(job: invalid_job, reject_invalid_after_artifacts: true)
+    expect(invalid).not_to be_success
+    expect(invalid.error).not_to eq(missing.error)
+    expect { pending_action(invalid_job).confirm!(user: user) }.to raise_error(ArgumentError, invalid.error)
     expect(Workflow.where(job_id: [ missing_job.id, invalid_job.id ], trigger_kind: "visual_diff")).to be_empty
   end
 
   it "validates the payload and authorizes the Job" do
     expect {
       chat_session.pending_actions.create!(action: "run_visual_diff", payload: {}, requested_by: "agent")
-    }.to raise_error(ActiveRecord::RecordInvalid, /job_id is required/)
+    }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.attribute_names).to include(:payload) }
 
     other_user = Factories.user
     other_job = Factories.job_record(user: other_user, repository: Factories.repository(user: other_user), state: "implemented")

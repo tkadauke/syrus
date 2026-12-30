@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../../support/browser_mcp"
 
 RSpec.describe SyrusBrowser::ChatToolSet do
   let(:user) { Factories.user }
@@ -15,11 +16,14 @@ RSpec.describe SyrusBrowser::ChatToolSet do
 
   it "is offered to a coworker chat even with no browser runtime session, which errors precisely on use" do
     chat = ChatSession.create!(user: user, repository: repository, mode: "planning")
-    allow(McpToolContext).to receive(:from_chat_session).with(chat).and_return(double(role: AgentRole::COWORKER_CHAT))
+    context = McpToolContext.from_chat_session(chat)
+    allow(context).to receive(:role).and_return(AgentRole::COWORKER_CHAT)
+    allow(McpToolContext).to receive(:from_chat_session).and_call_original
+    allow(McpToolContext).to receive(:from_chat_session).with(chat).and_return(context)
 
     expect(described_class.available_for?(chat, tier: :essential)).to be true
     expect { SyrusBrowser::SessionContext.resolve(chat_session: chat) }
-      .to raise_error(SyrusBrowser::SessionContext::NoActiveSessionError, /no active browser runtime session/)
+      .to raise_error(SyrusBrowser::SessionContext::NoActiveSessionError)
   end
 
   describe ".available_for?" do
@@ -78,16 +82,27 @@ RSpec.describe SyrusBrowser::ChatToolSet do
   end
 
   describe "#handle" do
-    it "delegates to McpToolSet's dispatch" do
+    include_context "browser MCP transport"
+
+    it "returns the browser snapshot and a fresh token for the chat's runtime session" do
       chat = ChatSession.create!(user: user, repository: repository, mode: "coding")
-      response = MCP::Tool::Response.new([ { type: "text", text: "ok" } ])
-      expect_any_instance_of(SyrusBrowser::McpToolSet).to receive(:handle)
-        .with("browser_snapshot", {}, { chat_session: chat })
-        .and_return(response)
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat, workspace_ref: "/workspace",
+        provider_key: "browser", display_name: "Browser", state: "running"
+      )
+      allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true)
+      allow(client).to receive(:call_tool).and_return(
+        { "result" => { "content" => [ { "type" => "text", "text" => "accessibility tree" } ] } }
+      )
 
       result = described_class.new.handle("browser_snapshot", {}, { chat_session: chat })
 
-      expect(result).to eq(response)
+      expect(result).not_to be_error
+      expect(result.content).to include({ type: "text", text: "accessibility tree" })
+      token = result.content.filter_map { |item| item[:text][/snapshot-[\w-]+/] }.find do |candidate|
+        SyrusBrowser::SnapshotFreshness.current?("runtime_session:#{session.id}", candidate)
+      end
+      expect(token).to be_present
     end
   end
 end

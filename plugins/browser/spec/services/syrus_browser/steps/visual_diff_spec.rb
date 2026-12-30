@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../support/browser_review_workspace"
 
 RSpec.describe SyrusBrowser::VisualDiffStep do
+  include_context "browser review workspace"
+
   def visual_diff_run_for(job, artifacts:)
     workflow = Workflow.create!(
       job: job,
@@ -85,9 +88,10 @@ RSpec.describe SyrusBrowser::VisualDiffStep do
     run = visual_diff_run_for(job, artifacts: [ credential_store_sign_in_artifact ])
     handler = described_class.new(run)
 
-    accepted = handler.send(:validated_after_artifacts)
+    handler.call
 
-    expect(accepted).to be_empty
+    expect(run.reload.prompt).to be_blank
+    expect(run.workflow.reload.artifact("visual_diff_skipped_reason")).to be_present
     expect(run.workflow.reload.artifact("visual_diff_after_artifacts")).to be_empty
     expect(run.workflow.artifact("visual_diff_rejected_after_artifacts")).to contain_exactly(include(
       "title" => "Credential Store after change",
@@ -103,7 +107,8 @@ RSpec.describe SyrusBrowser::VisualDiffStep do
     )
     run = visual_diff_run_for(job, artifacts: [ credential_store_sign_in_artifact ])
     handler = described_class.new(run)
-    after_artifacts = handler.send(:validated_after_artifacts)
+    handler.call
+    after_artifacts = run.workflow.reload.artifact("visual_diff_after_artifacts")
     baselines = [
       {
         "type" => "visual_diff_baseline_screenshot_run_99_1",
@@ -131,15 +136,15 @@ RSpec.describe SyrusBrowser::VisualDiffStep do
     job = Factories.job_record
     run = visual_diff_run_for(job, artifacts: [ { "type" => "after-1", "title" => "Home", "image_url" => "/a.png" } ])
     handler = described_class.new(run)
-    allow(handler).to receive(:validated_after_artifacts).and_return([ { "title" => "Home" } ])
-    allow(handler).to receive(:workspace).and_return(double(setup: true, path: Dir.pwd))
-    allow(handler).to receive(:record_base_revision!)
-    allow(handler).to receive(:prompt).and_return("p")
+    commit_review_files({ "index.html" => "Home" })
+    workspace = WorkflowWorkspace.new(run.workflow)
+    allow(workspace).to receive_messages(setup: true, path: workspace_path)
+    allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:run_agent).and_raise(Steps::Base::CannotProceed, "start_preview timed out")
-    allow(handler).to receive(:job).and_return(job)
-    expect(job).to receive(:clear_needs_attention!).with(reason: "agent_cannot_proceed")
+    job.set_needs_attention!(reason: "agent_cannot_proceed")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepSkipped, /start_preview timed out/)
+    expect { handler.call }.to raise_error(Steps::Base::StepSkipped)
+    expect(job.reload).not_to be_needs_attention
 
     expect(run.workflow.reload.artifact("visual_diff_skipped_reason")).to include("start_preview timed out")
   end

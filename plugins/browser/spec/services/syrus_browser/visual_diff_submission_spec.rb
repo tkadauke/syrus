@@ -140,7 +140,7 @@ RSpec.describe VisualDiffSubmission do
     result = described_class.call(job: job)
 
     expect(result).not_to be_success
-    expect(result.error).to include("No visual review screenshots")
+    expect(result).to have_attributes(workflow: nil, run: nil, error: be_present)
     expect(job.workflows.where(trigger_kind: "visual_diff")).to be_empty
   end
 

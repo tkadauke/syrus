@@ -61,14 +61,14 @@ RSpec.describe ManualVisualReviewSubmission do
     result = described_class.call(job: job)
 
     expect(result).not_to be_success
-    expect(result.error).to include("implemented or approved")
+    expect(job).not_to be_visual_review_runnable
+    expect(result).to have_attributes(workflow: nil, run: nil)
     expect(job.workflows.where(trigger_kind: "manual_visual_review")).to be_empty
   end
 
   it "rejects a job that already has an active run" do
     stub_visual_review_plan(enabled: true)
-    job = Factories.job_record(user: user, repository: repository, state: "implemented")
-    job.runs.create!(trigger_kind: "manual_visual_review", agent_provider: job.agent_provider)
+    job = Factories.job_with_run(user: user, repository: repository, state: "implemented", run_attrs: { state: "running" })
 
     result = described_class.call(job: job)
 
@@ -83,7 +83,9 @@ RSpec.describe ManualVisualReviewSubmission do
     result = described_class.call(job: job)
 
     expect(result).not_to be_success
-    expect(result.error).to include("not configured")
+    expect(job).to be_visual_review_runnable
+    expect(described_class.visual_review_configured?(job)).to be(false)
+    expect(result).to have_attributes(workflow: nil, run: nil)
     expect(job.workflows.where(trigger_kind: "manual_visual_review")).to be_empty
   end
 end

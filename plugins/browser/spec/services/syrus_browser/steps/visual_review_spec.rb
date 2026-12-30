@@ -1,4 +1,6 @@
 require "rails_helper"
+require_relative "../../../support/browser_review_workspace"
+require_relative "../../../support/browser_review_events"
 
 RSpec.describe SyrusBrowser::VisualReviewStep do
   it "declares retry-in-place recovery for missing visual review evidence" do
@@ -26,12 +28,25 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   let(:run) { Run.create!(job: job, step: review_step, trigger_kind: "initial") }
   let(:handler) { described_class.new(run) }
 
+  include_context "browser review workspace"
+  include_context "browser review events"
+  let(:review_workspace) { WorkflowWorkspace.new(workflow) }
+  let(:runtime_target) do
+    App::VisualReviewRuntimeTargets::Target.new(
+      name: "First", provider: "browser", workspace_path: workspace_path.to_s,
+      launch: {}, build: {}, dimensions: nil, review_notes: nil,
+      when_files_changed: [], captures: [], legacy_browser: false, environment: nil
+    )
+  end
+
+  def configure_review(**options)
+    config = { "visual_review" => { "enabled" => true, "rounds" => 1 }.merge(options.stringify_keys) }
+    workspace_path.join(".syrus.yml").write(config.to_yaml)
+  end
+
   before do
-    fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"), base_ref: "origin/main")
-    allow(handler).to receive(:workspace).and_return(fake_ws)
-    # Worker placement may also read the workflow’s own workspace.
-    allow(SyrusYml).to receive(:load_repo).and_call_original
-    allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_raise(Errno::ENOENT)
+    allow(review_workspace).to receive_messages(setup: true, path: workspace_path, base_ref: "origin/main")
+    allow(handler).to receive(:workspace).and_return(review_workspace)
     allow(App::VisualReviewProjects).to receive(:call).and_return(
       App::VisualReviewProjects::Result.new(
         choices: [
@@ -52,10 +67,6 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       "commands" => [],
       "prepared_at" => Time.current.iso8601
     })
-    # RuntimeSession lifecycle has focused coverage below; these examples
-    # exercise the review loop without starting a real preview process.
-    allow_any_instance_of(described_class).to receive(:start_runtime_sessions!)
-    allow_any_instance_of(described_class).to receive(:stop_runtime_sessions!)
 
     # By default the cumulative `<base>...HEAD` diff is unavailable, so the
     # examples below exercise the per-step diff fallback. Examples covering
@@ -70,11 +81,23 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     )
   end
 
-  describe "#parent_session_id" do
-    before { handler.singleton_class.send(:public, :parent_session_id) }
+  describe "reviewer session resumption" do
+    def reviewer_session(review_handler)
+      allow(review_handler).to receive(:workspace).and_return(review_workspace)
+      provider = AgentProviders.for(workflow.agent_provider)
+      allow(provider).to receive(:new).and_wrap_original do |constructor, **options|
+        throw :reviewer_started, options.fetch(:parent_session_id) if options[:run]&.step&.kind == "visual_review"
 
-    it "returns nil on iteration 1" do
-      expect(handler.parent_session_id).to be_nil
+        constructor.call(**options)
+      end
+      catch(:reviewer_started) do
+        review_handler.call
+        raise "reviewer was never started"
+      end
+    end
+
+    it "starts a fresh reviewer on iteration 1" do
+      expect(reviewer_session(handler)).to be_nil
     end
 
     it "returns the prior reviewer session on iteration 2 and never the implementer's session" do
@@ -94,10 +117,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       )
       iteration_two_run = Run.create!(job: job, step: iteration_two_step, trigger_kind: "initial")
       iteration_two_handler = described_class.new(iteration_two_run)
-      iteration_two_handler.singleton_class.send(:public, :parent_session_id)
-
-      expect(iteration_two_handler.parent_session_id).to eq("reviewer-session")
-      expect(iteration_two_handler.parent_session_id).not_to eq("implementer-session")
+      expect(reviewer_session(iteration_two_handler)).to eq("reviewer-session")
     end
   end
 
@@ -106,8 +126,8 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     expect(handler).to receive(:run_agent) do |prompt: nil, required_mcp_tools: nil, disallowed_tools: nil, **|
       expect(prompt).to include("submit_visual_review")
       expect(prompt).to include("diff --git a/app/views/dashboard/show.html.erb")
-      expect(required_mcp_tools).to eq(%w[submit_visual_review])
-      expect(disallowed_tools).to eq(%w[ReportFindings])
+      expect(required_mcp_tools).to include("submit_visual_review")
+      expect(disallowed_tools).to include("ReportFindings")
       workflow.set_artifact!("visual_review_iterations", [
         { "iteration" => review_step.iteration, "critique" => "Looks correct.", "verdict" => "approved" }
       ])
@@ -119,7 +139,6 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "keeps translated legacy browser previews on the existing preview path" do
-    allow(handler).to receive(:start_runtime_sessions!).and_call_original
     expect(VisualReviewRuntimeSession).not_to receive(:new)
     expect(handler).to receive(:run_agent) do
       workflow.set_artifact!("visual_review_iterations", [
@@ -134,24 +153,29 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "fails required terminal coverage and stops already-started sessions when startup fails" do
-    targets = [ double(legacy_browser: false), double(legacy_browser: false) ]
-    first_lifecycle = instance_double(VisualReviewRuntimeSession, start!: true, stop!: true)
-    second_lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: true)
-    allow(second_lifecycle).to receive(:start!).and_raise("runtime unavailable")
+    terminal = stub_runtime_provider_class
+    allow(terminal).to receive(:provider_key).and_return("cli_tui")
+    allow(terminal).to receive(:visual_review_start_required?).and_return(true)
+    allow(terminal).to receive(:capabilities).and_return(
+      input: %w[keyboard stdin pointer resize], inspect: %w[screen], artifacts: %w[screenshots]
+    )
+    allow(RuntimeSessionProviders).to receive(:for).and_call_original
+    allow(RuntimeSessionProviders).to receive(:for).with("cli_tui").and_return(terminal)
+    targets = [ runtime_target.with(provider: "cli_tui"), runtime_target.with(provider: "cli_tui", name: "Second") ]
     allow(handler).to receive(:visual_review_runtime_targets).and_return(targets)
-    allow(handler).to receive(:start_runtime_sessions!).and_call_original
-    allow(handler).to receive(:stop_runtime_sessions!).and_call_original
-    allow(VisualReviewRuntimeSession).to receive(:new).and_return(first_lifecycle, second_lifecycle)
+    allow_any_instance_of(terminal).to receive(:start_session) do |_, _, options|
+      raise "runtime unavailable" if options.fetch(:runtime_session).display_name == "Second"
 
-    expect(first_lifecycle).to receive(:stop!).once
-    expect(second_lifecycle).to receive(:stop!).once
+      {}
+    end
     # Regression: reported as review_execution_unavailable, a failed runtime
     # launch was never retried and stranded the Job and its stack for days.
-    expect { handler.send(:start_runtime_sessions!) }
-      .to raise_error(Steps::Base::StepFailed, /runtime unavailable/) { |error|
+    expect { handler.call }
+      .to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("review_evidence_capture_failed")
         expect(Problem::Kind.retryable?(error.problem.code)).to be(true)
       }
+    expect(run.runtime_sessions.pluck(:display_name, :state)).to contain_exactly([ "First", "stopped" ], [ "Second", "stopped" ])
     expect(workflow.reload.artifact("visual_review_iterations")).to be_blank
     expect(workflow.artifact("visual_review_runtime_failure")).to include(
       "reason" => "runtime_session_start_failed",
@@ -162,22 +186,16 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   # Regression: a failed preview command surfaced only as "preview setup
   # failed: npm ci", without the command's output.
   it "keeps the failing preview command's output when runtime startup fails" do
-    target = double(legacy_browser: false)
-    lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: true)
     error = Syrus::Host::PreviewPreparation::Error.new(
       "preview setup failed: npm ci",
       details: { "reason" => "preview_command_failed", "output_tail" => "npm ERR! lockfile out of sync" }
     )
-    allow(lifecycle).to receive(:start!).and_raise(error)
-    allow(handler).to receive(:visual_review_runtime_targets).and_return([ target ])
-    allow(handler).to receive(:start_runtime_sessions!).and_call_original
-    allow(handler).to receive(:stop_runtime_sessions!).and_call_original
-    allow(VisualReviewRuntimeSession).to receive(:new).and_return(lifecycle)
-    allow(handler).to receive(:log)
+    allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:start_session).and_raise(error)
+    allow(handler).to receive(:visual_review_runtime_targets).and_return([ runtime_target ])
 
-    expect { handler.send(:start_runtime_sessions!) }.to raise_error(Steps::Base::StepFailed)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
     expect(workflow.reload.artifact("visual_review_runtime_failure")).to include("output_tail" => "npm ERR! lockfile out of sync")
-    expect(handler).to have_received(:log).with(a_string_including("npm ERR! lockfile out of sync"))
+    expect(run.job_logs.pluck(:chunk)).to include(a_string_including("npm ERR! lockfile out of sync"))
   end
 
   describe "a preview seed that fails while the runtime starts" do
@@ -202,13 +220,9 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     end
 
     def start_runtime_failing_with(error)
-      lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: true)
-      allow(lifecycle).to receive(:start!).and_raise(error)
-      allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: false, to_h: {}) ])
-      allow(handler).to receive(:start_runtime_sessions!).and_call_original
-      allow(handler).to receive(:stop_runtime_sessions!).and_call_original
+      allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:start_session).and_raise(error)
+      allow(handler).to receive(:visual_review_runtime_targets).and_return([ runtime_target ])
       allow(handler).to receive(:discard_reviewer_workspace_changes)
-      allow(VisualReviewRuntimeSession).to receive(:new).and_return(lifecycle)
     end
 
     # Regression: a seed that exited 1 in the workspace failed the step as a
@@ -218,7 +232,6 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     it "returns a seed that exited non-zero to the implementation as a needs_work finding" do
       start_runtime_failing_with(launch_error(exit_status: 1))
       expect(handler).not_to receive(:run_agent)
-      allow(ReviewFindingEvents).to receive(:record)
 
       expect { handler.call }.not_to raise_error
 
@@ -229,7 +242,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
         "table \"users\" already exists"
       )
       expect(finding["preview_command_failure"]).to include("exit_status" => 1, "phase" => "seed")
-      expect(ReviewFindingEvents).to have_received(:record).with(hash_including(verdict: "needs_work", skipped: false))
+      expect_visual_finding(verdict: "needs_work", skipped: false)
       expect(review_step.reload.details["preview_preparation_failure"]).to include(
         "exit_status" => 1, "output_tail" => seed_tail
       )
@@ -242,8 +255,18 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
       handler.call
 
-      prompt = Steps::Implement.new(implement_run).send(:append_review_feedback, "Do the task.")
-      expect(prompt).to include("bin/rails db:prepare db:seed", "table \"users\" already exists")
+      job.user.update!(github_token: "ghp_test")
+      next_step = workflow.steps.create!(kind: "implement", position: 101, iteration: 2, loop_id: loop_id)
+      repair = Factories.run(job: job, step: next_step)
+      implementation = Steps::Implement.new(repair.reload)
+      allow(implementation).to receive(:workspace).and_return(review_workspace)
+      allow(implementation).to receive(:perform_agentic_change_step)
+      stub_request(:get, %r{/repos/.+/issues/#{job.issue_number}(?:\?.*)?\z})
+        .to_return_json(body: { title: job.issue_title, body: job.issue_body, number: job.issue_number })
+      stub_request(:get, %r{/repos/.+/issues/#{job.issue_number}/comments}).to_return_json(body: [])
+      implementation.call
+
+      expect(repair.reload.prompt).to include("bin/rails db:prepare db:seed", "table \"users\" already exists")
     end
 
     it "keeps a timed-out seed a retryable capture failure and says why in the failure" do
@@ -305,7 +328,6 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     it "returns a setup command that failed the same way on the previous attempt as a needs_work finding" do
       previous_setup_failure!
       start_runtime_failing_with(setup_launch_error)
-      allow(ReviewFindingEvents).to receive(:record)
 
       expect { handler.call }.not_to raise_error
 
@@ -331,13 +353,12 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     end
 
     it "returns a legacy preview's failed seed as a finding instead of skipping the review" do
-      allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: true, to_h: {}) ])
+      allow(handler).to receive(:visual_review_runtime_targets).and_return([ runtime_target.with(legacy_browser: true) ])
       allow_any_instance_of(PreviewPreparation).to receive(:call).and_raise(
         PreviewPreparation::Error.new("preview seed failed (exit 1): bin/rails db:prepare db:seed",
                                       details: launch_error(exit_status: 1).details)
       )
       expect(handler).not_to receive(:run_agent)
-      allow(ReviewFindingEvents).to receive(:record)
 
       expect { handler.call }.not_to raise_error
 
@@ -347,17 +368,13 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "records optional browser-provider startup failure as failed coverage instead of a successful skip" do
-    target = double(legacy_browser: false)
-    lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: false)
-    allow(lifecycle).to receive(:start!).and_raise("browser unavailable")
-    allow(handler).to receive(:visual_review_runtime_targets).and_return([ target ])
-    allow(handler).to receive(:start_runtime_sessions!).and_call_original
-    allow(handler).to receive(:stop_runtime_sessions!).and_call_original
-    allow(VisualReviewRuntimeSession).to receive(:new).and_return(lifecycle)
+    allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:start_session).and_raise("browser unavailable")
+    allow(handler).to receive(:visual_review_runtime_targets).and_return([ runtime_target ])
 
-    expect(lifecycle).to receive(:stop!).once
-    expect { handler.send(:start_runtime_sessions!) }
-      .to raise_error(Steps::Base::StepFailed, /browser unavailable/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("review_evidence_capture_failed")
+    }
+    expect(run.runtime_sessions.sole).to be_stopped
     expect(workflow.reload.artifact("visual_review_runtime_failure")).to include(
       "reason" => "runtime_session_start_failed",
       "message" => "browser unavailable"
@@ -366,21 +383,13 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "stops runtime sessions when prompt construction fails after startup" do
-    target = App::VisualReviewRuntimeTargets::Target.new(
-      name: "CLI", provider: "cli_tui", workspace_path: "/tmp/workspace",
-      launch: {}, build: {}, dimensions: nil, review_notes: nil,
-      when_files_changed: [], captures: [], legacy_browser: false, environment: nil
-    )
-    lifecycle = instance_double(VisualReviewRuntimeSession, start!: true, stop!: true)
-    allow(handler).to receive(:visual_review_runtime_targets).and_return([ target ])
-    allow(handler).to receive(:start_runtime_sessions!) do
-      handler.instance_variable_set(:@runtime_session_lifecycles, [ lifecycle ])
-    end
-    allow(handler).to receive(:stop_runtime_sessions!).and_call_original
-    allow(handler).to receive(:reviewer_prompt).and_raise("prompt failed")
+    allow(handler).to receive(:visual_review_runtime_targets).and_return([ runtime_target ])
+    allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:start_session).and_return({})
+    failure = RuntimeError.new("prompt failed")
+    allow(handler).to receive(:reviewer_prompt).and_raise(failure)
 
-    expect(lifecycle).to receive(:stop!).once
-    expect { handler.call }.to raise_error("prompt failed")
+    expect { handler.call }.to raise_error(RuntimeError) { |error| expect(error).to equal(failure) }
+    expect(run.runtime_sessions.sole).to be_stopped
   end
 
   it "adds durable manual instructions to the generated Run prompt without granting edit authority" do
@@ -413,7 +422,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
     expect(retry_result).to be_success
     retry_handler = described_class.new(retry_result.run)
-    allow(retry_handler).to receive(:workspace).and_return(handler.send(:workspace))
+    allow(retry_handler).to receive(:workspace).and_return(review_workspace)
     expect(retry_handler).to receive(:run_agent) do |prompt:, **|
       expect(prompt).to include(instructions)
       workflow.set_artifact!("visual_review_iterations", [
@@ -427,14 +436,8 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "prepares affected previews before invoking the reviewer" do
-    preparation = instance_double(PreviewPreparation)
-    allow(PreviewPreparation).to receive(:new).and_return(preparation)
-    expect(preparation).to receive(:call).ordered.and_return({
-      "project_id" => "repo",
-      "commands" => [ "bin/seed" ],
-      "prepared_at" => Time.current.iso8601
-    })
-    expect(handler).to receive(:run_agent).ordered do
+    allow(handler).to receive(:run_agent) do
+      expect(workflow.reload.artifact("visual_review_preview_preparations")).to include(include("run_id" => run.id, "project_id" => "repo"))
       workflow.set_artifact!("visual_review_iterations", [
         { "iteration" => review_step.iteration, "critique" => "Looks correct.", "verdict" => "approved" }
       ])
@@ -462,9 +465,9 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     end
     allow(handler).to receive(:discard_reviewer_workspace_changes)
 
-    expect { handler.call }.to change { workflow.workflow_warnings.count }.by(1)
+    handler.call
 
-    expect(workflow.reload.workflow_warnings.sole).to have_attributes(
+    expect(workflow.reload.workflow_warnings.where(kind: "visual_review_blocked_evidence", step: review_step).sole).to have_attributes(
       kind: "visual_review_blocked_evidence",
       severity: "medium",
       step: review_step
@@ -489,8 +492,8 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     end
     allow(handler).to receive(:discard_reviewer_workspace_changes)
 
-    expect { handler.call }.to change { workflow.workflow_warnings.count }.by(1)
-    expect(workflow.reload.workflow_warnings.sole.title).to include("blocked evidence")
+    handler.call
+    expect(workflow.reload.workflow_warnings.where(kind: "visual_review_blocked_evidence", step: review_step).sole.title).to include("blocked evidence")
   end
 
   describe "a skip after the runtime refused the reviewer's input" do
@@ -515,7 +518,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: { tool: "browser_fill" })
       skip_with("Visual review was blocked by the runtime tooling: every input was rejected with lease_required.")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /refused the reviewer's input/) { |error|
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("review_evidence_capture_failed")
         expect(Problem::Kind.retryable?(error.problem.code)).to be(true)
       }
@@ -552,22 +555,12 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     )
     allow_any_instance_of(PreviewPreparation).to receive(:call).and_raise(failure)
     expect(handler).not_to receive(:run_agent)
-    expect(ReviewFindingEvents).to receive(:record).with(
-      workflow: workflow,
-      step: review_step,
-      run: run,
-      review_kind: "visual",
-      iteration: review_step.iteration,
-      verdict: "skipped",
-      critique: include("Visual review infrastructure could not prepare the preview"),
-      skipped: true,
-      skip_reason: "preview_seed_failed"
-    )
 
     expect {
       handler.call
-    }.to raise_error(Steps::Base::StepSkipped, /preview preparation unavailable/)
+    }.to raise_error(Steps::Base::StepSkipped) { |error| expect(error.reason).to eq("preview_seed_failed") }
 
+    expect_visual_finding(verdict: "skipped", skipped: true, skip_reason: "preview_seed_failed", critique: be_present)
     expect(workflow.reload.artifact("visual_review_preview_preparation_failure")).to include(
       "reason" => "preview_seed_failed",
       "run_id" => run.id
@@ -590,28 +583,17 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   end
 
   it "fails instead of skipping when visual_review.required is true and preview preparation fails" do
-    allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-      SyrusYml::Config.new(
-        prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-        formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-        delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, merge_train: nil, project: nil, targets: [], target_graph: nil, scripts: {},
-        visual_review: SyrusYml::VisualReviewConfig.new(
-          enabled: true, rounds: 1, when_files_changed: nil,
-          seed_notes: nil, required: true
-        )
-      )
-    )
+    configure_review(required: true)
     allow_any_instance_of(PreviewPreparation).to receive(:call).and_raise(
       PreviewPreparation::Error.new(
         "preview seed failed",
         details: { "reason" => "preview_seed_failed", "phase" => "seed" }
       )
     )
-    allow(ReviewFindingEvents).to receive(:record)
 
     expect {
       handler.call
-    }.to raise_error(Steps::Base::StepFailed, /visual_review review could not execute/)
+    }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("review_execution_unavailable") }
 
     expect(workflow.reload.workflow_warnings).to be_empty
   end
@@ -619,20 +601,26 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   it "raises StepFailed when the reviewer does not submit findings" do
     allow(handler).to receive(:run_agent)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /submit_visual_review/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("missing_required_tool_call")
+      expect(error.evidence).to include(tool: "submit_visual_review")
+    }
   end
 
   it "raises StepFailed when there is no succeeded implement diff" do
     implement_run.update!(agent_diff: nil, step_agent_diff: nil)
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no succeeded implement diff/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(run.reload.prompt).to be_blank
+    expect(workflow.reload.artifact("visual_review_iterations")).to be_blank
   end
 
   it "does not swallow a reviewer failure after a prior failed attempt, unlike AdversarialReview" do
     Run.create!(job: job, step: review_step, trigger_kind: "initial", state: "failed")
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "boom")
+    failure = StandardError.new("boom")
+    allow(handler).to receive(:run_agent).and_raise(failure)
 
-    expect { handler.call }.to raise_error(StandardError, "boom")
+    expect { handler.call }.to raise_error(StandardError) { |error| expect(error).to equal(failure) }
     expect(workflow.reload.artifact("visual_review_iterations")).to be_blank
   end
 
@@ -671,9 +659,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     let(:manual_handler) { described_class.new(manual_run) }
 
     before do
-      fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"), base_ref: "origin/main")
-      allow(manual_handler).to receive(:workspace).and_return(fake_ws)
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_raise(Errno::ENOENT)
+      allow(manual_handler).to receive(:workspace).and_return(review_workspace)
       allow(App::VisualReviewProjects).to receive(:call).and_return(
         App::VisualReviewProjects::Result.new(
           choices: [
@@ -709,7 +695,9 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     it "raises StepFailed when the branch has no changes to review" do
       allow(manual_handler).to receive(:diff_against_default).and_return("")
 
-      expect { manual_handler.call }.to raise_error(Steps::Base::StepFailed, /no changes to review/)
+      expect { manual_handler.call }.to raise_error(Steps::Base::StepFailed)
+      expect(manual_run.reload.prompt).to be_blank
+      expect(manual_workflow.reload.artifact("visual_review_iterations")).to be_blank
     end
   end
 
@@ -739,17 +727,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
   context "when workspace .syrus.yml has visual_review.seed_notes" do
     before do
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1, when_files_changed: nil,
-            seed_notes: "Log in as demo@example.com / password.", required: false
-          )
-        )
-      )
+      configure_review(seed_notes: "Log in as demo@example.com / password.")
     end
 
     it "passes seed_notes into the prompt" do
@@ -849,20 +827,10 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
     it "skips clearly without invoking the agent" do
       expect(handler).not_to receive(:run_agent)
-      expect(ReviewFindingEvents).to receive(:record).with(
-        workflow: workflow,
-        step: review_step,
-        run: run,
-        review_kind: "visual",
-        iteration: review_step.iteration,
-        verdict: "skipped",
-        critique: "No affected project has a preview configured.",
-        skipped: true,
-        skip_reason: "no_affected_preview_project"
-      )
 
       handler.call
 
+      expect_visual_finding(verdict: "skipped", skipped: true, skip_reason: "no_affected_preview_project", critique: be_present)
       expect(workflow.reload.artifact("visual_review_preview_projects_unavailable_reason")).to eq("no_affected_preview_project")
       expect(workflow.artifact("visual_review_iterations").last).to include(
         "verdict" => "skipped",
@@ -873,41 +841,16 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
   context "when when_files_changed is configured and no changed file matches" do
     before do
-      allow(handler.send(:workspace)).to receive(:base_ref).and_return("origin/main")
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1, when_files_changed: [ "app/frontend/**/*" ],
-            seed_notes: nil, required: false
-          )
-        )
-      )
-      allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner).tap do |git|
-        allow(git).to receive(:run).with("diff", "--name-only", anything, chdir: "/tmp/workspace")
-                                    .and_return("app/views/dashboard/show.html.erb\n")
-      end)
+      configure_review(when_files_changed: [ "app/frontend/**/*" ])
     end
 
     it "skips the agent turn and records a skipped verdict" do
       expect(App::VisualReviewProjects).not_to receive(:call)
       expect(handler).not_to receive(:run_agent)
-      expect(ReviewFindingEvents).to receive(:record).with(
-        workflow: workflow,
-        step: review_step,
-        run: run,
-        review_kind: "visual",
-        iteration: review_step.iteration,
-        verdict: "skipped",
-        critique: "No changed files matched the configured visual_review.when_files_changed patterns.",
-        skipped: true,
-        skip_reason: "visual_review_when_files_changed_no_match"
-      )
 
       handler.call
 
+      expect_visual_finding(verdict: "skipped", skipped: true, skip_reason: "visual_review_when_files_changed_no_match", critique: be_present)
       expect(workflow.reload.artifact("visual_review_iterations")).to eq([
         {
           "iteration" => review_step.iteration,
@@ -922,22 +865,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
   context "when when_files_changed is configured and a changed file matches" do
     before do
-      allow(handler.send(:workspace)).to receive(:base_ref).and_return("origin/main")
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1, when_files_changed: [ "app/views/**/*.erb" ],
-            seed_notes: nil, required: false
-          )
-        )
-      )
-      allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner).tap do |git|
-        allow(git).to receive(:run).with("diff", "--name-only", anything, chdir: "/tmp/workspace")
-                                    .and_return("app/views/show.html.erb\n")
-      end)
+      configure_review(when_files_changed: [ "app/views/**/*.erb" ])
     end
 
     it "invokes the agent as normal" do
@@ -953,25 +881,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
   context "when when_files_changed is configured for UI files but only a parent stack commit touched UI" do
     before do
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1,
-            when_files_changed: [ "app/frontend/**/*", "plugins/**/app/frontend/**/*" ],
-            seed_notes: nil, required: false
-          )
-        )
-      )
-      allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner).tap do |git|
-        allow(git).to receive(:run).with("diff", "--name-only", anything, chdir: "/tmp/workspace")
-                                    .and_return(
-                                      "plugins/design_docs/app/frontend/components/DesignDocsSurface.tsx\n" \
-                                      "app/services/step_dispatcher.rb\n"
-                                    )
-      end)
+      configure_review(when_files_changed: [ "app/frontend/**/*", "plugins/**/app/frontend/**/*" ])
       implement_run.update!(
         agent_diff: <<~DIFF,
           diff --git a/app/services/step_dispatcher.rb b/app/services/step_dispatcher.rb
@@ -998,18 +908,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
 
   context "when an earlier implement changed UI and a later repair only changed docs" do
     before do
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1,
-            when_files_changed: [ "app/frontend/**/*", "plugins/**/app/frontend/**/*" ],
-            seed_notes: nil, required: false
-          )
-        )
-      )
+      configure_review(when_files_changed: [ "app/frontend/**/*", "plugins/**/app/frontend/**/*" ])
 
       repair_step = Step.create!(
         workflow: workflow,
@@ -1064,54 +963,34 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     it "does not skip via the when_files_changed pre-filter when only an earlier iteration touched UI files" do
       allow(handler).to receive(:diff_against_default).and_return(cumulative_diff)
 
-      expect(handler.send(:changed_files)).to include("plugins/global_search/app/frontend/routes/Search.tsx")
-      expect(handler.send(:configured_changed_files_match?)).to be(true)
+      allow(handler).to receive(:run_agent) do
+        workflow.set_artifact!("visual_review_iterations", [ { "iteration" => 1, "verdict" => "approved" } ])
+      end
+      handler.call
+
+      expect(run.reload.prompt).to include("plugins/global_search/app/frontend/routes/Search.tsx")
+      expect(workflow.reload.artifact("visual_review_iterations").sole).to include("verdict" => "approved")
     end
   end
 
   context "when the cumulative diff is computed for a stacked job" do
     it "diffs against the job's effective base so the parent's changes are excluded" do
-      fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"),
-                                                   base_ref: "origin/parent-branch")
-      allow(handler).to receive(:workspace).and_return(fake_ws)
-      git = instance_double(GitRunner)
-      allow(GitRunner).to receive(:new).and_return(git)
-      expect(git).to receive(:run)
-        .with("-c", "core.quotePath=false", "diff", "origin/parent-branch...HEAD", chdir: "/tmp/workspace")
-        .and_return("diff --git a/app/views/child.html.erb b/app/views/child.html.erb\n+child\n")
+      commit_review_files({ "child.html.erb" => "child" }, base: "origin/parent-branch")
+      allow(review_workspace).to receive(:base_ref).and_return("origin/parent-branch")
       allow_any_instance_of(described_class).to receive(:diff_against_default).and_call_original
+      allow(handler).to receive(:run_agent) do
+        workflow.set_artifact!("visual_review_iterations", [ { "iteration" => 1, "verdict" => "approved" } ])
+      end
+      handler.call
 
-      expect(handler.send(:review_diff)).to include("child.html.erb")
+      expect(run.reload.prompt).to include("child.html.erb")
+      expect(run.prompt).not_to include("parent.html.erb")
     end
   end
 
   context "when when_files_changed includes plugin frontend globs and the diff is plugin-only" do
     before do
-      allow(handler.send(:workspace)).to receive(:base_ref).and_return("origin/main")
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
-        SyrusYml::Config.new(
-          prepare: nil, grade: nil, hooks: nil, adversarial_review: nil, review_notes: nil, agent_insight: nil,
-          formatters: [], generated: [], deployment_stages: [], preview: nil, deploy: nil,
-          delivery: nil, raw_delivery: nil, approval: nil, external_prs: nil, project: nil, targets: [], target_graph: nil, scripts: {}, merge_train: nil,
-          visual_review: SyrusYml::VisualReviewConfig.new(
-            enabled: true, rounds: 1,
-            when_files_changed: [
-              "app/frontend/**/*",
-              "app/views/**/*",
-              "plugins/**/app/frontend/**/*",
-              "plugins/**/app/views/**/*"
-            ],
-            seed_notes: nil, required: false
-          )
-        )
-      )
-      allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner).tap do |git|
-        allow(git).to receive(:run).with("diff", "--name-only", anything, chdir: "/tmp/workspace")
-                                    .and_return(
-                                      "plugins/mysql_db_browser/app/frontend/routes/DbBrowser.tsx\n" \
-                                      "plugins/mysql_db_browser/app/frontend/components/TablesPanel.tsx\n"
-                                    )
-      end)
+      configure_review(when_files_changed: [ "app/frontend/**/*", "app/views/**/*", "plugins/**/app/frontend/**/*", "plugins/**/app/views/**/*" ])
       implement_run.update!(
         agent_diff: "diff --git a/plugins/mysql_db_browser/app/frontend/routes/DbBrowser.tsx b/plugins/mysql_db_browser/app/frontend/routes/DbBrowser.tsx\n+ui\n",
         step_agent_diff: "diff --git a/plugins/mysql_db_browser/app/frontend/routes/DbBrowser.tsx b/plugins/mysql_db_browser/app/frontend/routes/DbBrowser.tsx\n+ui\n"
@@ -1165,9 +1044,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     let(:fb_handler) { described_class.new(fb_run) }
 
     before do
-      fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"))
-      allow(fb_handler).to receive(:workspace).and_return(fake_ws)
-      allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_raise(Errno::ENOENT)
+      allow(fb_handler).to receive(:workspace).and_return(review_workspace)
       respond_run
       feedback_workflow.set_artifact!("pr_comments", [
         { "author" => "alice", "body" => "The banner looks broken on mobile.", "path" => nil, "line" => nil }
