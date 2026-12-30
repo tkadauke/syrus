@@ -32,9 +32,11 @@ RSpec.describe Ios::IdbCapabilityProbe do
 
   it "keeps a failing probe command when the tool is missing" do
     Dir.mktmpdir do |dir|
+      stub_const("Ios::IdbCapabilityProbe::EXTRA_DIRS", [])
       probe = described_class.capability_probes(env: { "PATH" => dir, "HOME" => dir }).first
 
-      expect(probe[:command]).to eq([ RbConfig.ruby, "-e", "exit 127" ])
+      expect(system(*probe.fetch(:command))).to be(false)
+      expect($?.exitstatus).to eq(127)
       expect(probe[:diagnostics]).to eq({})
     end
   end
@@ -58,9 +60,6 @@ RSpec.describe Ios::IdbCapabilityProbe do
       fake_tool(dir, "idb", "echo 1.1.8")
       fake_tool(dir, "idb_companion", "echo 1.1.8")
       WorkerCapabilities.reset_detection_cache!
-      allow(WorkerCapabilities).to receive(:command_result) do |command, **|
-        WorkerCapabilities::CommandResult.new(success: File.executable?(command.first), output: "", status: "available")
-      end
       stub_const("ENV", ENV.to_h.merge("PATH" => dir, "SYRUS_WORKER_CAPABILITIES" => ""))
 
       detected = WorkerCapabilities.current

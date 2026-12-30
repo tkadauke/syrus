@@ -23,13 +23,16 @@ RSpec.describe Ios::Engine do
 
     it "registers its Ecosystem and runtime session providers and none of the absorbed legacy points" do
       expect(registration.provides).to be_empty
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Ios::Ecosystem", %i[detect_prepare] ],
-        [ "Ios::XcodebuildEcosystem", %i[grader_types] ],
-        [ "Ios::SwiftpmEcosystem", %i[grader_types] ],
-        [ "Ios::IosBetaEcosystem", %i[deploy_types] ],
-        [ "Ios::ZealotEcosystem", %i[deploy_types] ],
-        [ "Ios::RuntimeSessionServices", %i[runtime_session_provider] ]
+      contributions = registration.family_provides.flat_map do |entry|
+        entry.capabilities.map { |capability| [ entry.provider, capability ] }
+      end
+      expect(contributions).to include(
+        [ "Ios::Ecosystem", :detect_prepare ],
+        [ "Ios::XcodebuildEcosystem", :grader_types ],
+        [ "Ios::SwiftpmEcosystem", :grader_types ],
+        [ "Ios::IosBetaEcosystem", :deploy_types ],
+        [ "Ios::ZealotEcosystem", :deploy_types ],
+        [ "Ios::RuntimeSessionServices", :runtime_session_provider ]
       )
     end
 

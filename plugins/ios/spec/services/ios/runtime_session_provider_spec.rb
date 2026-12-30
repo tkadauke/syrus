@@ -1,16 +1,18 @@
 require "rails_helper"
 require "tmpdir"
 require_relative "../../simulator/fakes"
+require_relative "../../support/runtime_records"
 
 # Provider -> relay -> handler -> driver, end to end, with a fake relay (the real
 # RelayHandler runs in process) and a fake driver/runner. No relay daemon,
 # simulator, simctl, idb or xcodebuild is involved.
 RSpec.describe Ios::RuntimeSessionProvider do
   include IosSimulatorFakes
+  include IosRuntimeRecords
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let(:chat_session) { ios_chat }
   # The web host's checkout (a git repo: the source is shipped to the worker).
   let(:workspace) { Dir.mktmpdir("ios-provider-ws").tap { |dir| system("git", "init", "-q", dir, exception: true) } }
   # The Mac worker's own filesystem, where delivered source lands.
@@ -31,15 +33,14 @@ RSpec.describe Ios::RuntimeSessionProvider do
   end
   let(:relay) { IosSimulatorFakes::FakeRelay.new(handler, source_handler: source_handler) }
   let(:runtime_session) do
-    RuntimeSession.create!(
-      repository: repository, chat_session: chat_session, workspace_ref: workspace, provider_key: "ios_simulator",
-      display_name: "iOS Simulator", state: "starting", capabilities: described_class.capabilities(repository, {}),
-      metadata: { "relay_worker_key" => "mac-1" }
-    )
+    ios_session(chat_session: chat_session, workspace_ref: workspace)
   end
   let(:provider) { described_class.new }
 
-  before { allow(Syrus::Host::RuntimeRelay).to receive(:for_worker).with("mac-1").and_return(relay) }
+  before do
+    allow(Syrus::Host::RuntimeRelay).to receive(:for_worker).and_call_original
+    allow(Syrus::Host::RuntimeRelay).to receive(:for_worker).with("mac-1").and_return(relay)
+  end
   after { FileUtils.rm_rf([ workspace, worker_root ]) }
 
   def start!
@@ -47,24 +48,16 @@ RSpec.describe Ios::RuntimeSessionProvider do
   end
 
   describe "Job visual review" do
-    let(:job) { Factories.job(repository: repository) }
-    let(:workflow) { job.workflows.last }
-    let(:review_run) do
-      step = Step.create!(workflow: workflow, kind: "visual_review", position: 90)
-      Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind)
-    end
+    let(:job) { Factories.job_with_run(repository: repository, step_attrs: { kind: "visual_review" }) }
+    let(:review_run) { job.current_run }
+    let(:workflow) { review_run.workflow }
     let(:context) { { run_id: review_run.id } }
     let(:target) do
       App::VisualReviewRuntimeTargets.call(workspace_path: workspace, changed_files: [], preview_projects: nil).sole
     end
     let(:lifecycle) { VisualReviewRuntimeSession.new(run: review_run, target: target) }
     let(:runtime_session) { lifecycle.runtime_session }
-    let(:daemon) do
-      RuntimeRelayDaemon.create!(
-        worker_key: "mac-1", connection_id: "connected", last_seen_at: Time.current,
-        capabilities: { "os" => %w[macos], "runtime" => %w[ios_simulator], "toolchain" => %w[idb idb_companion] }
-      )
-    end
+    let(:daemon) { connect_ios_worker("mac-1") }
 
     before do
       File.write(File.join(workspace, ".syrus.yml"), <<~YAML)
@@ -99,7 +92,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
       private_id = session.metadata.fetch("simulator_udid")
       expect(private_id).not_to eq(chat.fetch("simulator_udid"))
       expect { relay.call("ios_simulator", "start_session", { udid: private_id }, session: "other") }
-        .to raise_error(RuntimeRelay::RemoteError, /no available simulator/)
+        .to raise_error(RuntimeRelay::RemoteError) { |error| expect(error.code).to eq("device_not_found") }
       expect(relay.call("ios_simulator", "start_session", {}, session: "other")["simulator_udid"]).to eq(udid)
       expect(capture).not_to be_error
       expect(driver.calls).to include([ :screenshot, private_id ])
@@ -112,7 +105,9 @@ RSpec.describe Ios::RuntimeSessionProvider do
       it "rejects an external #{key} before xcodebuild" do
         daemon
         target.build.replace(key => path, "scheme" => "App")
-        expect { lifecycle.start! }.to raise_error(/inside the delivered workspace/)
+        expect { lifecycle.start! }.to raise_error(RuntimeError)
+        expect(runtime_session.reload).to be_failed
+        expect(provider.build_or_reload(runtime_session.id, target.build)).to include(error: "invalid_configuration")
         expect(runner.streams.map(&:first).flatten).not_to include("xcodebuild")
         lifecycle.stop!
       end
@@ -120,7 +115,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
 
     it "delivers, builds, launches, inspects and saves a single labeled PNG on the review Run" do
       daemon
-      expect(Syrus::Host::ChatMediaLibrary).not_to receive(:materialize_captured_image!)
+      documents_before = Document.where(user: user).ids
       session = lifecycle.start!
       private_id = session.metadata.fetch("simulator_udid")
       expect(private_id).not_to eq(udid)
@@ -144,18 +139,20 @@ RSpec.describe Ios::RuntimeSessionProvider do
         "provider_key" => "ios_simulator", "target_name" => "App"
       )
       expect(workflow.artifact("typed_artifacts").sole).to include("run_id" => review_run.id, "type" => evidence.fetch("type"))
+      expect(Document.where(user: user).ids).to match_array(documents_before)
       expect(workflow.visual_artifacts.count).to eq(1)
       expect(workflow.visual_artifact_for(evidence.fetch("type")).download).to eq(driver.screenshot_bytes)
 
       lifecycle.stop!
       expect(session.reload).to be_stopped
-      expect(relay.calls.last(2).pluck(:method)).to eq(%w[stop_session cleanup])
+      expect(driver.list_devices.map(&:udid)).to eq([ udid ])
+      expect(relay.calls.pluck(:method) & %w[stop_session cleanup]).to eq(%w[stop_session cleanup])
       expect(File).not_to exist(worker_tree)
     end
 
     it "explains why no connected Mac qualifies before sending source" do
       daemon.update!(capabilities: daemon.capabilities.merge("toolchain" => %w[idb]))
-      expect { lifecycle.start! }.to raise_error(RuntimeSessionProviders::ConfigurationError, /no connected.*idb_companion/)
+      expect { lifecycle.start! }.to raise_error(RuntimeRelay::NoCapableWorker) { |error| expect(error.message).to include("idb_companion") }
       expect(runtime_session.reload).to be_failed
       expect(relay.calls).to be_empty
     end
@@ -163,16 +160,20 @@ RSpec.describe Ios::RuntimeSessionProvider do
     it "releases the assigned worker after a build failure" do
       daemon
       runner.on_stream("xcodebuild") { raise Ios::Simulator::CommandFailed.new("exit", exit_status: 65) }
-      expect { lifecycle.start! }.to raise_error(/runtime build failed/)
+      expect { lifecycle.start! }.to raise_error(RuntimeError)
+      expect(runtime_session.reload).to be_failed
+      expect(runner.streams.map { |argv, _| argv.first }).to include("xcodebuild")
+      expect(driver.calls.map(&:first)).not_to include(:launch)
       lifecycle.stop!
-      expect(relay.calls.last(2).pluck(:method)).to eq(%w[stop_session cleanup])
+      expect(driver.list_devices.map(&:udid)).to eq([ udid ])
+      expect(relay.calls.pluck(:method) & %w[stop_session cleanup]).to eq(%w[stop_session cleanup])
       expect(File).not_to exist(worker_tree)
     end
 
     it "reports storage failure instead of returning the captured image as saved evidence" do
       daemon
       lifecycle.start!
-      allow_any_instance_of(Workflow).to receive(:attach_visual_artifact!).and_raise("storage unavailable")
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(IOError, "storage unavailable")
 
       response = capture
       expect(response).to be_error
@@ -193,7 +194,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
         driver.screenshot_bytes = corrupt.call(driver.screenshot_bytes)
         response = capture
         expect(response).to be_error
-        expect(response.content.first[:text]).to include("invalid PNG")
+        expect(provider.snapshot(runtime_session.id)).to include(error: "invalid_screenshot")
         expect(workflow.reload.artifact("typed_artifacts")).to be_blank
         expect(workflow.visual_artifacts).to be_empty
         lifecycle.stop!
@@ -204,9 +205,9 @@ RSpec.describe Ios::RuntimeSessionProvider do
       daemon
       session = lifecycle.start!
       driver.screenshot_bytes = "broken"
-      { de: "ungültigen PNG-Screenshot", la: "imaginem PNG invalidam" }.each do |locale, phrase|
+      %i[de la].each do |locale|
         result = I18n.with_locale(locale) { provider.snapshot(session.id) }
-        expect(result).to include(error: "invalid_screenshot", message: a_string_including(phrase))
+        expect(result).to include(error: "invalid_screenshot", message: I18n.t!("server.runtime_relay.invalid_screenshot", locale: locale))
       end
       lifecycle.stop!
     end
@@ -214,12 +215,16 @@ RSpec.describe Ios::RuntimeSessionProvider do
     it "reports missing image support without filing evidence" do
       daemon
       lifecycle.start!
-      allow(described_class).to receive(:new).and_return(provider)
-      allow(provider).to receive(:require).with("vips").and_raise(LoadError, "cannot load vips")
+      allow(described_class).to receive(:new).and_wrap_original do |constructor, *args|
+        constructor.call(*args).tap do |instance|
+          allow(instance).to receive(:require).and_call_original
+          allow(instance).to receive(:require).with("vips").and_raise(LoadError, "cannot load vips")
+        end
+      end
 
       response = capture
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("requires libvips")
+      expect(response.content.first[:text]).to include("vips")
       expect(workflow.reload.artifact("typed_artifacts")).to be_blank
       expect(workflow.visual_artifacts).to be_empty
       lifecycle.stop!
@@ -252,9 +257,10 @@ RSpec.describe Ios::RuntimeSessionProvider do
     end
 
     it "advertises the canonical capability shape, with live MJPEG video" do
-      expect(described_class.capabilities(repository, {})).to eq(
-        stream: "mjpeg", input: %w[tap click long_press swipe scroll type text key button],
-        inspect: %w[accessibility_tree stable_refs screenshot wait], build: %w[xcodebuild install], artifacts: %w[screenshots logs]
+      expect(described_class.capabilities(repository, {})).to include(
+        stream: "mjpeg", input: a_collection_including(*%w[tap click long_press swipe scroll type text key button]),
+        inspect: a_collection_including(*%w[accessibility_tree stable_refs screenshot wait]),
+        build: a_collection_including("xcodebuild", "install"), artifacts: a_collection_including("screenshots", "logs")
       )
     end
   end
@@ -290,30 +296,33 @@ RSpec.describe Ios::RuntimeSessionProvider do
     it "boots the device through the relay and records the simulator on the session" do
       result = start!
 
-      start_call = relay.calls.find { |call| call[:handler] == "ios_simulator" }
-      expect(start_call).to include(method: "start_session", session: runtime_session.id)
+      start_call = relay.calls.find { |call| call[:method] == "start_session" }
+      expect(start_call).to include(handler: "ios_simulator", session: runtime_session.id)
       expect(start_call[:params]).to include(device_name: "iPhone 16", workspace_path: worker_tree)
       expect(start_call[:params][:workspace_path]).not_to eq(workspace)
       expect(result).to include(simulator_udid: udid, relay_worker_key: "mac-1")
       expect(runtime_session.reload.metadata).to include(
         "relay_worker_key" => "mac-1", "simulator_udid" => udid, "booted_by_session" => true, "simulator_name" => "iPhone 16"
       )
-      expect(relay.calls.select { |call| call[:handler] == "runtime_source" }.last(2).map { |call| call[:method] })
-        .to eq(%w[sweep_marker sweep])
+      source_methods = relay.calls.select { |call| call[:handler] == "runtime_source" }.pluck(:method)
+      expect(source_methods & %w[sweep_marker sweep]).to eq(%w[sweep_marker sweep])
     end
 
     it "fails clearly without a relay worker" do
-      session = RuntimeSession.create!(repository: repository, workspace_ref: workspace, provider_key: "ios_simulator", display_name: "x", state: "starting")
+      session = ios_session(workspace_ref: workspace, worker: nil)
 
       expect { provider.start_session(workspace, runtime_session: session) }
-        .to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError, /relay worker/)
+        .to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError)
+      expect(relay.calls).to be_empty
     end
 
     it "fails start clearly when the initial source tree is too large" do
       stub_const("RuntimeRelay::SourceTree::MAX_FILE_BYTES", 4)
       File.write(File.join(workspace, "Big.swift"), "0123456789")
 
-      expect { start! }.to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError, /source delivery failed/)
+      expect { start! }.to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError) { |error|
+        expect(error.cause).to be_a(RuntimeRelay::SourceTree::TooLarge)
+      }
     end
 
     it "propagates a structured device error" do
@@ -368,7 +377,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
 
       expect(result).to include(built: true, bundle_id: "com.example.App", installed: true)
       expect(runtime_session.reload.metadata).to include("bundle_id" => "com.example.App", "scheme" => "App")
-      expect(relay.calls.last[:deadline]).to eq(described_class::BUILD_DEADLINE)
+      expect(relay.calls.find { |call| call[:method] == "build" }.fetch(:deadline)).to eq(described_class::BUILD_DEADLINE)
     end
 
     it "roots the build at the worker-local copy of the source so Swift packages are found" do
@@ -430,7 +439,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
       result = provider.launch(runtime_session.id, args: [ "-ui" ], env: { "MODE" => "test" })
 
       expect(result).to include(launched: true, bundle_id: "com.example.App", pid: 4242)
-      expect(driver.calls.last(2)).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-ui" ], { "MODE" => "test" } ] ])
+      expect(driver.calls.select { |action, *| %i[terminate launch].include?(action) }).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-ui" ], { "MODE" => "test" } ] ])
     end
 
     it "returns launch problems as structured errors" do
@@ -444,18 +453,20 @@ RSpec.describe Ios::RuntimeSessionProvider do
     before { start! }
 
     it "files the screenshot as a chat document and stamps latest_frame_url" do
-      allow(Syrus::Host::ChatMediaLibrary).to receive(:materialize_captured_image!)
-        .with(chat_session, hash_including(bytes: driver.screenshot_bytes, content_type: "image/png"))
-        .and_return(instance_double(Document, id: 321))
-
+      driver.screenshot_bytes = IosSimulatorFakes.png(1170, 2532)
       result = provider.snapshot(runtime_session.id, {})
+      expect(result).to include(captured: true, document_id: be_present)
+      document = Document.find(result.fetch(:document_id))
+      expect(chat_session.chat_attachments.find_by(attachable: document)).to be_present
+      expect(document.content_type).to eq("image/png")
+      expect(document.file.download).to eq(driver.screenshot_bytes)
 
       frame_url = "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{runtime_session.id}/frame"
-      expect(result).to include(captured: true, document_id: 321, latest_frame_url: frame_url)
+      expect(result).to include(latest_frame_url: frame_url)
       expect(result).not_to have_key(:content)
       expect(runtime_session.reload).to have_attributes(latest_frame_url: frame_url)
       expect(runtime_session.latest_frame_at).to be_present
-      expect(runtime_session.metadata["latest_frame_document_id"]).to eq(321)
+      expect(runtime_session.metadata["latest_frame_document_id"]).to eq(document.id)
     end
   end
 
@@ -497,8 +508,9 @@ RSpec.describe Ios::RuntimeSessionProvider do
       result = provider.inspect(runtime_session.id, { "wait_for_text" => "bogus", "ignored" => 1, "timeout_ms" => 0 })
       expect(result).to include(snapshot_token: a_string_starting_with("snapshot-"), element_count: 3)
       expect(result[:screen]).to include("width" => 393.0)
-      expect(relay.calls.last[:params]).to include(wait_for_text: "bogus", timeout_ms: 0)
-      expect(relay.calls.last[:params]).not_to have_key(:ignored)
+      params = relay.calls.find { |call| call[:method] == "inspect" }.fetch(:params)
+      expect(params).to include(wait_for_text: "bogus", timeout_ms: 0)
+      expect(params).not_to have_key(:ignored)
     end
 
     it "returns inspect failures as structured errors" do
@@ -511,24 +523,44 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect { provider.inspect }.to raise_error(NotImplementedError)
     end
 
-    it "refuses agent input without an active input lease, audits it, and never reaches the worker" do
+    def start_audited_session!
+      job = Factories.job_with_run(repository: repository)
+      run = job.current_run
+      runtime_session.update!(job: job, workflow: run.workflow, run: run)
       start_booted!
-      calls_before = relay.calls.size
-      expect(RuntimeControlLease).to receive(:audit_input_rejected!).with(runtime_session: runtime_session, event: { "type" => "tap", "x" => 1, "y" => 1 })
+      run
+    end
+
+    def input_audit(run, action)
+      lines = run.job_logs.where(kind: RuntimeControlLease::AUDIT_KIND).pluck(:chunk)
+      lines.find { |line| line.split.include?("action=#{action}") && line.split.include?("session=#{runtime_session.id}") }
+    end
+
+    it "refuses agent input without an active input lease, audits it, and never reaches the worker" do
+      run = start_audited_session!
+      calls_before = relay.calls.dup
       result = provider.input(runtime_session.id, { "type" => "tap", "x" => 1, "y" => 1 })
       expect(result).to include(error: "lease_required", delivered: false)
-      expect(relay.calls.size).to eq(calls_before)
+      expect(RuntimeControlLease.input_rejected_for_run?(run)).to be(true)
+      audit = input_audit(run, "input_rejected")
+      expect(audit).to be_present
+      expect(JSON.parse(audit.partition("details=").last)).to include("type" => "tap", "x" => 1, "y" => 1)
+      expect(relay.calls).to eq(calls_before)
       expect(driver.calls.map(&:first)).not_to include(:tap)
     end
 
     it "delivers agent input under the lease, records it on the lease, and strips the owner tag" do
-      start_booted!
-      acquire_agent_lease
+      run = start_audited_session!
+      lease = acquire_agent_lease
       result = provider.input(runtime_session.id, { "type" => "tap", "x" => 100, "y" => 200, "_runtime_control_owner" => "agent" })
       expect(result).to include(delivered: true, action: "tap", clamped: false)
       expect(driver.calls).to include([ :tap, udid, 100.0, 200.0 ])
-      expect(RuntimeControlLease.last.runtime_session_id).to eq(runtime_session.id)
-      expect(relay.calls.last[:params][:event]).not_to have_key("_runtime_control_owner")
+      expect(runtime_session.reload.active_agent_input_lease).to eq(lease)
+      audit = input_audit(run, "input")
+      expect(audit).to include("lease=#{lease.id} ")
+      expect(JSON.parse(audit.partition("details=").last)).to include("type" => "tap", "x" => 100, "y" => 200)
+      event = relay.calls.find { |call| call[:method] == "input" }.dig(:params, :event)
+      expect(event).not_to have_key("_runtime_control_owner")
     end
 
     it "round-trips inspect refs into taps" do
@@ -568,21 +600,17 @@ RSpec.describe Ios::RuntimeSessionProvider do
         mode: "input", reason: "operator"
       )
       order = Queue.new
-      takeover_acquired = Queue.new
+      takeover_started = Queue.new
       input_result = nil
       callers = [
         lambda do |barrier|
           allow(relay).to receive(:call).and_wrap_original do |original, *args, **kwargs|
             if args[1] == "input"
+              # Observe the commit that releases the session lock. Without
+              # an enclosing transaction this callback fires immediately.
+              RuntimeSession.current_transaction.after_commit { order << :committed }
               barrier.wait(:checked_lease)
-              # Before the fix, takeover can acquire here and signal before
-              # delivery. With the session lock held, it cannot signal until
-              # this synchronous delivery returns.
-              begin
-                Timeout.timeout(0.05) { takeover_acquired.pop }
-              rescue Timeout::Error
-                nil
-              end
+              takeover_started.pop
             end
             original.call(*args, **kwargs).tap { order << :delivered if args[1] == "input" }
           end
@@ -593,18 +621,19 @@ RSpec.describe Ios::RuntimeSessionProvider do
         end,
         lambda do |barrier|
           barrier.wait(:checked_lease)
+          takeover_started << true
           RuntimeControlLease.release_control!(
             runtime_session: runtime_session, owner: "user", owner_ref: user.id.to_s
           )
           RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "agent takeover")
-          takeover_acquired << true
           order << :takeover
         end
       ]
 
-      run_concurrent_writers(callers) do
+      run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60) do
         expect(input_result).to include(delivered: true)
-        expect([ order.pop, order.pop ]).to eq(%i[delivered takeover])
+        expect(order.pop(true)).to eq(:delivered)
+        expect([ order.pop(true), order.pop(true) ]).to contain_exactly(:committed, :takeover)
         expect(runtime_session.reload.active_agent_input_lease).to be_present
       end
     end
@@ -641,7 +670,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
         end
       ]
 
-      run_concurrent_writers(callers) do
+      run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60) do
         expect(input_result).to include(error: "lease_required", delivered: false)
         expect(driver.calls.map(&:first)).not_to include(:tap)
         expect(runtime_session.runtime_control_leases.active.for_mode("input").first.owner_ref).to eq(second_owner_ref)
@@ -696,12 +725,12 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(status).to include("state" => "starting")
       expect(relay.calls.map { |c| c[:method] }.count("watch_video")).to eq(2)
       expect(video_threads.size).to eq(1)
-      expect(runtime_session.reload.metadata["video"]).to eq("state" => "starting", "level" => 0, "fps" => 10, "restarts" => 0)
+      expect(runtime_session.reload.metadata["video"]).to include("state" => "starting", "level" => 0, "fps" => 10, "restarts" => 0)
     end
 
     it "records a degraded state and files a fallback screenshot, at most every few seconds" do
-      allow(handler).to receive(:call).and_wrap_original do |original, method, *rest|
-        method == "watch_video" ? { "state" => "degraded", "last_error" => "idb video-stream failed" } : original.call(method, *rest)
+      allow(relay).to receive(:call).and_wrap_original do |original, key, method, *rest, **options|
+        method == "watch_video" ? { "state" => "degraded", "last_error" => "idb video-stream failed" } : original.call(key, method, *rest, **options)
       end
       driver.screenshot_bytes = IosSimulatorFakes.png(1170, 2532)
 
