@@ -1,5 +1,19 @@
 # Permission authority
 
+## Reviewing similar requests
+
+Activity, the desktop drawer and the approval inbox group comparable pending
+reads from the same agent. Badges count decisions. Expand a group to compare
+origins and redacted arguments. **Allow once** applies to one call. **Allow
+all** and **Deny all** apply only to the calls shown. A changed request
+requires a fresh review. Each call keeps its own history and execution.
+
+Before you remember an approval, check its scope and the estimated number of
+other pending requests it covers. A chat or Job grant stays within that chat
+or Job. A permanent rule can cover calls across chats. Syrus checks each
+request against the saved authority and current policy, then shows how many
+additional requests it resolved. A request for permission alone runs no tool.
+
 ## Agent essentials are never deniable
 
 Every tool call goes through the permission system: it is classified,

@@ -360,6 +360,88 @@ describe("Activity shell", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activity" })).not.toBeInTheDocument())
   })
 
+  it.each([true, false])("refreshes grouped reads and blocked indicators immediately on mobile=%s", async (isMobile) => {
+    mobile = isMobile
+    const members = Array.from({ length: 7 }, (_, index) => ({
+      ...request(index + 1, "List chats"),
+      executable: true,
+      origin: { type: "ChatSession", id: (index % 2) + 1, label: index % 2 ? "Research" : "Main" },
+      items: [
+        {
+          id: index + 20,
+          kind: "operation",
+          state: "pending",
+          capability: "chats.read_shared",
+          operation: "list",
+          resource_type: "none",
+          resource_scope: {},
+          arguments: { page: index + 1 },
+          effects: ["confidential_read"],
+          risk: "medium",
+          purpose: null,
+          policy_chain: [],
+          decisive_rule: {},
+          requested_durations: ["invocation", "chat_session"],
+          selected_duration: null,
+          decision_reason: null,
+          decided_at: null,
+          smart_option: {
+            kind: "allow_chat" as const,
+            duration: "chat_session" as const,
+            breadth: "tool" as const,
+            digest: "review",
+            draft: { duration: "chat_session", chat_session_id: (index % 2) + 1 },
+            ceiling: {},
+            summary: { allows: [], excludes: [] },
+            context: { coworker: "Maya", operation: "list", repository: null, resource_scope_label: null, duration: "chat_session" }
+          }
+        }
+      ]
+    }))
+    const group = { members, origin_count: 2, snapshot: "reviewed" }
+    const before = { pending_count: 1, raw_pending_count: 7, blocked_agent_count: 7 }
+    const after = { pending_count: 1, raw_pending_count: 3, blocked_agent_count: 3 }
+    let saved = false
+    const remaining = members.filter((member) => member.origin.id === 2)
+    vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => ({
+      requests: saved ? [{ ...remaining[0], group: { members: remaining, origin_count: 1, snapshot: "next" } }] : [{ ...members[0], group }],
+      summary: saved ? after : before,
+      pagination: { page: 1, per_page: 5, total: 1, total_pages: 1 }
+    }))
+    vi.spyOn(permissionApi, "fetchPermissionRequestCount").mockImplementation(async () => ({ summary: saved ? after : before }))
+    vi.spyOn(window, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ preview: { valid: true, additional_matches: 3 } }), {
+          headers: { "Content-Type": "application/json" }
+        })
+    )
+    vi.spyOn(permissionApi, "smartDecidePermissionRequest").mockImplementation(async () => {
+      saved = true
+      return { request: { ...members[0], state: "confirming" }, additional_resolved: 3 }
+    })
+    const { client } = renderChrome()
+    client.setQueryData(["permission_requests", "detail", 90], { request: members[0] })
+    fireEvent.click(await screen.findByRole("button", { name: /Approvals, 1 pending.*7 blocked/ }))
+    const panel = within(await screen.findByRole(isMobile ? "dialog" : "complementary"))
+    const disclosure = await panel.findByRole("button", { name: "7 requests · 2 origins" })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(disclosure)
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(panel.getByRole("button", { name: "Allow all 7" })).toBeVisible()
+    expect(panel.getByRole("button", { name: "Deny all 7" })).toBeVisible()
+    const first = within(panel.getByTestId("permission-request-1"))
+    expect(first.getByRole("button", { name: "Allow once" })).toBeVisible()
+    fireEvent.change(first.getByLabelText("Remember this decision"), { target: { value: "chat_session:tool" } })
+    expect(await first.findByText("Estimated additional matches: 3")).toBeVisible()
+    expect(first.getByText(/Chat #1/)).toBeVisible()
+    fireEvent.click(first.getByRole("button", { name: "Confirm" }))
+    expect(await panel.findByText("Additional requests resolved: 3")).toBeVisible()
+    expect(await panel.findByRole("button", { name: /3 requests/ })).toBeVisible()
+    expect(panel.queryByTestId("permission-request-1")).toBeNull()
+    expect(client.getQueryData(["permission_requests", "count"])).toEqual({ summary: after })
+    expect(client.getQueryState(["permission_requests", "detail", 90])?.isInvalidated).toBe(true)
+  })
+
   it("retires a resolved approval even when the refreshed inbox still includes it", async () => {
     const { client } = renderChrome()
     fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }))
