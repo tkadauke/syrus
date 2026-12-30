@@ -49,9 +49,7 @@ describe("AttachmentCard", () => {
   const contentPath = "/api/v1/app/jobs/7/attachments/1/content"
 
   beforeEach(() => {
-    vi.spyOn(window, "fetch").mockImplementation(async () =>
-      jsonResponse({ path: "notes.md", content: "# Notes\n\nHello", binary: false, too_large: false })
-    )
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ path: "notes.md", content: "# Notes\n\nHello", binary: false, too_large: false }))
   })
 
   afterEach(() => vi.restoreAllMocks())

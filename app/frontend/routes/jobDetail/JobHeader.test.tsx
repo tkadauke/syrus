@@ -213,7 +213,12 @@ describe("HeaderActions destructive actions", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Open pull requests and the Job branch may be removed.")
     expect(post).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "POST" }))
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/repair", expect.objectContaining({ method: "POST", body: JSON.stringify({ operation: "abandon" }) })))
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/api/v1/app/jobs/7/repair",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ operation: "abandon" }) })
+      )
+    )
   })
 
   it.each([{ can_manage_execution: false }, { recovery_decision: null }, { repair_availability: {} }])(
