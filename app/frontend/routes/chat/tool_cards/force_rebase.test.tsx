@@ -272,12 +272,6 @@ describe("force_rebase tool card", () => {
   })
 
   it("includes catalog examples for required scenarios", () => {
-    expectCatalogExamples(examples, [
-      "requested",
-      "executed_live_action",
-      "already_current_noop",
-      "conflict_failure",
-      "permission_pending_action"
-    ])
+    expectCatalogExamples(examples, ["requested", "executed_live_action", "already_current_noop", "conflict_failure", "permission_pending_action"])
   })
 })

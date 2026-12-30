@@ -97,7 +97,7 @@ describe("submit_coding_changes tool card", () => {
     )
 
     expectExpandedPreviews({
-      "Description": "Line 8",
+      Description: "Line 8",
       "Status message": "Line 8"
     })
   })
