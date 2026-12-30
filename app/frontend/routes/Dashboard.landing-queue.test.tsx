@@ -280,7 +280,7 @@ describe("App dashboard landing queue", () => {
       expect(await screen.findByText("Blocker hover preview body.")).toBeInTheDocument()
 
       const rows = screen.getAllByRole("row")
-      const rowFor = (title: string) => rows.find(row => row.textContent?.includes(title))
+      const rowFor = (title: string) => rows.find((row) => row.textContent?.includes(title))
       expect(rowFor("Prepare data layer")).toAppearBefore(rowFor("Land API surface")!)
       expect(rowFor("Document rollout")).toAppearAfter(rowFor("Land API surface")!)
     } finally {
@@ -398,7 +398,7 @@ describe("App dashboard landing queue", () => {
       expect(screen.getByRole("link", { name: "PR #22" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/22")
 
       const rows = screen.getAllByRole("article")
-      const rowFor = (title: string) => rows.find(row => row.textContent?.includes(title))
+      const rowFor = (title: string) => rows.find((row) => row.textContent?.includes(title))
       expect(rowFor("Prepare data layer")).toAppearBefore(rowFor("Land API surface")!)
       expect(rowFor("Document rollout")).toAppearAfter(rowFor("Land API surface")!)
       expect(screen.queryByRole("table")).not.toBeInTheDocument()

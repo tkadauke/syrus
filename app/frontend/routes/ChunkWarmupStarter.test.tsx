@@ -36,9 +36,11 @@ describe("ChunkWarmupStarter", () => {
   it("starts warm-up only after the startup marker records react_commit", ({ onTestFinished }) => {
     const milestones: string[] = []
     window.SyrusStartupDiagnostics = { mark: (milestone: string) => milestones.push(milestone) }
-    onTestFinished(chunkWarmup.subscribe(() => {
-      if (chunkWarmup.snapshot().queue.length) milestones.push("warmup")
-    }))
+    onTestFinished(
+      chunkWarmup.subscribe(() => {
+        if (chunkWarmup.snapshot().queue.length) milestones.push("warmup")
+      })
+    )
 
     render(
       <>
@@ -58,9 +60,9 @@ describe("ChunkWarmupStarter", () => {
     render(<ChunkWarmupStarter />, { admin: false })
 
     const { entries, queue } = chunkWarmup.snapshot()
-    const routes = new Set(Object.values(routeChunks).map(route => route.warmupId))
+    const routes = new Set(Object.values(routeChunks).map((route) => route.warmupId))
     expect(queue).not.toContain(routeChunks.adminOverview.warmupId)
-    for (const entry of entries.filter(entry => routes.has(entry.id))) {
+    for (const entry of entries.filter((entry) => routes.has(entry.id))) {
       if (entry.group === ADMIN_CHUNK_GROUP) expect(queue).not.toContain(entry.id)
       else expect(queue).toContain(entry.id)
     }
@@ -75,10 +77,16 @@ describe("ChunkWarmupStarter", () => {
     render(<ChunkWarmupStarter />, { admin: false }, client)
 
     let finish!: () => void
-    const pending = new Promise<void>(resolve => { finish = resolve })
-    const request = kind === "query"
-      ? client.fetchQuery({ queryKey: ["page-data"], queryFn: () => pending.then(() => "done") })
-      : client.getMutationCache().build(client, { mutationFn: () => pending }).execute(undefined)
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const request =
+      kind === "query"
+        ? client.fetchQuery({ queryKey: ["page-data"], queryFn: () => pending.then(() => "done") })
+        : client
+            .getMutationCache()
+            .build(client, { mutationFn: () => pending })
+            .execute(undefined)
 
     await vi.advanceTimersByTimeAsync(FOREGROUND_QUIET_MS)
     expect(idle).not.toHaveLength(0)

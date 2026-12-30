@@ -83,8 +83,10 @@ describe("EpicProgressBar", () => {
     const total = 4
     render(<EpicProgressBar epic={epicItem({ jobs_count: total, job_state_counts: counts })} />)
     const bar = screen.getByRole("progressbar")
-    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), segment => segment.style.width).filter(Boolean)
-    const expected = Object.values(counts).filter(count => count > 0).map(count => `${count / total * 100}%`)
+    const widths = Array.from(bar.querySelectorAll<HTMLElement>("[style]"), (segment) => segment.style.width).filter(Boolean)
+    const expected = Object.values(counts)
+      .filter((count) => count > 0)
+      .map((count) => `${(count / total) * 100}%`)
     expect(widths.sort()).toEqual(expected.sort())
   })
 

@@ -18,7 +18,9 @@ function serveGraph(nodes: ReturnType<typeof graphNode>[] = [], edges: { from_id
   return requests
 }
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 function buildJobPayload(): DashboardPayload {
   return {
@@ -143,8 +145,8 @@ describe("DashboardDependencyView", () => {
     renderDependencyView(buildEpicPayload())
 
     await screen.findByText("No epics match this view.")
-    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/epics/graph")
-    expect(requests.map(url => url.pathname)).not.toContain("/api/v1/app/jobs/graph")
+    expect(requests.map((url) => url.pathname)).toContain("/api/v1/app/epics/graph")
+    expect(requests.map((url) => url.pathname)).not.toContain("/api/v1/app/jobs/graph")
   })
 
   it("requests only the job graph for the job subject", async () => {
@@ -153,8 +155,8 @@ describe("DashboardDependencyView", () => {
     renderDependencyView(buildJobPayload())
 
     await screen.findByText("No jobs match this view.")
-    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/jobs/graph")
-    expect(requests.map(url => url.pathname)).not.toContain("/api/v1/app/epics/graph")
+    expect(requests.map((url) => url.pathname)).toContain("/api/v1/app/jobs/graph")
+    expect(requests.map((url) => url.pathname)).not.toContain("/api/v1/app/epics/graph")
   })
 
   it("shows load error when fetch fails", async () => {
@@ -173,7 +175,7 @@ describe("DashboardDependencyView", () => {
     renderDependencyView(buildJobPayload(), "?repo=acme%2Fwidgets&state=open")
 
     await screen.findByText("No jobs match this view.")
-    const graph = requests.find(url => url.pathname === "/api/v1/app/jobs/graph")
+    const graph = requests.find((url) => url.pathname === "/api/v1/app/jobs/graph")
     expect(graph?.searchParams.get("repo")).toBe("acme/widgets")
     expect(graph?.searchParams.get("state")).toBe("open")
   })
@@ -369,6 +371,6 @@ describe("DashboardContent — dependencies view on mobile", () => {
 
     expect(screen.queryByText("The dependencies view is not available on mobile.")).not.toBeInTheDocument()
     expect(await screen.findByText("No jobs match this view.")).toBeVisible()
-    expect(requests.map(url => url.pathname)).toContain("/api/v1/app/jobs/graph")
+    expect(requests.map((url) => url.pathname)).toContain("/api/v1/app/jobs/graph")
   })
 })
