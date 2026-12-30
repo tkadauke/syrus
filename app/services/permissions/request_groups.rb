@@ -7,6 +7,7 @@ module Permissions
 
     def group(requests)
       RequestLifetime.preload_jobs(requests)
+      @projections = RequestResource.projections(requests)
       requests.group_by { |request| read_key(request) || request.id }.values
     end
 
@@ -42,6 +43,7 @@ module Permissions
       descriptor = Catalog.find!(capability: item.versioned_capability,
         operation: item.versioned_operation, from: @descriptors ||= Catalog.descriptors)
       return unless descriptor.requestable_roles.include?(request.runtime_role) && descriptor.resource_scope.type.to_s == item.resource_type
+      return unless RequestResource.current?(request, item, descriptor, projections: @projections || {})
       return if descriptor.resource_scope.normalize(item.resource_scope, context: { user: request.user }).fail_closed?
 
       classification = InvocationClassifier.call(descriptor:, arguments: item.normalized_arguments)

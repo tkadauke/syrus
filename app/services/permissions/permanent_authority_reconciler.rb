@@ -13,19 +13,27 @@ module Permissions
     def call
       return [] unless eligible_rule?
 
-      candidate_scope.find_each.filter_map { |candidate| reconcile(candidate) }
+      matching_candidates.filter_map { |candidate| reconcile(candidate) }
     end
 
-    def estimate
-      candidates = candidate_scope.preload(:origin, :subject, authorization_items: :prerequisites).to_a
-      RequestLifetime.preload_jobs(candidates)
-      rules = policy_rules
-      candidates.count do |candidate|
-        covered_items(candidate, candidate.authorization_items, rules:).any?
-      end
-    end
+    def estimate = matching_candidates.count
 
     private
+
+    # Discard unrelated requests with batched reads. This pass never grants
+    # authority. Recheck the remaining candidates under their own row locks.
+    def matching_candidates
+      return enum_for(__method__) unless block_given?
+
+      rules = policy_rules
+      candidate_scope.preload(:origin, :subject, :user, authorization_items: :prerequisites).find_in_batches do |batch|
+        RequestLifetime.preload_jobs(batch)
+        projections = RequestResource.projections(batch)
+        batch.each do |candidate|
+          yield candidate if covered_items(candidate, candidate.authorization_items, rules:, projections:).any?
+        end
+      end
+    end
 
     def lease? = rule.is_a?(PermissionLease)
     def duration = lease? ? rule.duration_kind : "permanent"
@@ -79,7 +87,7 @@ module Permissions
       nil
     end
 
-    def covered_items(candidate, items, rules: nil)
+    def covered_items(candidate, items, rules: nil, projections: {})
       return [] if AuthorizationRequest.individual_review?(candidate)
       return [] unless candidate.actionable? && RequestLifetime.active?(candidate)
       return [] unless candidate.action == PermissionRequest::ACTION || candidate.payload["tool_name"].present?
@@ -87,8 +95,9 @@ module Permissions
 
       pending = items.select(&:actionable?)
       return [] if lease? && rule.max_uses && rule.used_count + pending.size > rule.max_uses
+      audit = rules.nil?
       rules ||= policy_rules
-      return [] unless pending.all? { |item| item.prerequisites.all?(&:approved?) && covered?(candidate, item, rules:) }
+      return [] unless pending.all? { |item| item.prerequisites.all?(&:approved?) && covered?(candidate, item, rules:, audit:, projections:) }
 
       pending
     rescue Catalog::UnknownCapability, ArgumentError
@@ -101,7 +110,7 @@ module Permissions
       rules
     end
 
-    def covered?(candidate, item, rules:)
+    def covered?(candidate, item, rules:, audit:, projections:)
       descriptor = Catalog.find!(
         capability: item.versioned_capability,
         operation: item.versioned_operation, from: @descriptors ||= Catalog.descriptors
@@ -117,10 +126,11 @@ module Permissions
       context = evaluation_context(candidate)
       decision = management.explain(descriptor:, role: candidate.runtime_role, resource_scope: item.resource_scope,
         arguments: item.normalized_arguments, context:, rules:, leases: lease? ? [ rule ] : [])
-      if rule.persisted?
+      if audit
         DecisionAudit.record(decision:, actor: source_request.user, context:, fingerprint: item.invocation_fingerprint)
       end
-      decision.allow? && decision.decisive_rule&.id == rule.to_policy_rule.id
+      decision.allow? && decision.decisive_rule&.id == rule.to_policy_rule.id &&
+        RequestResource.current?(candidate, item, descriptor, projections:)
     end
 
     def issue_invocation!(candidate, item)

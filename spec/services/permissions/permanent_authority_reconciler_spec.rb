@@ -128,6 +128,27 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     expect(reads.call(4)).to be <= baseline
   end
 
+  it "does not lock or load associations individually for unrelated pending operations" do
+    source = request("source")
+    rule = permanent_rule(source)
+    reads = lambda do
+      queries = []
+      listener = lambda do |*, payload|
+        queries << payload[:sql] if payload[:sql].match?(/FROM\s+["`]?(?:permission_rules|jobs|runs|users|pending_action_items|chat_pending_actions)\b/i)
+      end
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        expect(described_class.call(rule:, source_request: source)).to be_empty
+      end
+      queries.size
+    end
+    request("first", operation: "communication.chat/delete").update!(origin: Factories.run(user:, repository:))
+    baseline = reads.call
+    4.times do |i|
+      request("more-#{i}", operation: "communication.chat/delete").update!(origin: Factories.run(user:, repository:, issue_number: i + 100))
+    end
+    expect(reads.call).to be <= baseline
+  end
+
   it "leaves a partly covered request and its lease untouched until every operation is covered" do
     source = request("source")
     candidate = request("candidate")
