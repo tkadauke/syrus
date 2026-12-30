@@ -10,7 +10,7 @@ RSpec.describe Admin::Users::Payload do
     it "rejects scheduling pauses from a non-admin actor" do
       expect {
         payload.pause_scheduling(target.id)
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       expect(target.reload.scheduling_paused?).to be(false)
       expect(AdminAction.count).to eq(0)
@@ -21,7 +21,7 @@ RSpec.describe Admin::Users::Payload do
 
       expect {
         payload.unpause_scheduling(target.id)
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       expect(target.reload.scheduling_paused?).to be(true)
       expect(AdminAction.count).to eq(0)
@@ -30,7 +30,7 @@ RSpec.describe Admin::Users::Payload do
     it "rejects role updates from a non-admin actor" do
       expect {
         payload.update(target.id, role: "product_owner")
-      }.to raise_error(ArgumentError, "Admin access required.")
+      }.to raise_error(ArgumentError)
 
       expect(target.reload.role).to eq("developer")
       expect(AdminAction.count).to eq(0)

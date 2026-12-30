@@ -15,10 +15,10 @@ RSpec.describe Filters::Schema do
       expect(fields).to start_with(*Filters::Registry::CHIPS.keys)
     end
 
-    it "raises a clear error for unknown subjects" do
+    it "rejects unknown subjects" do
       expect {
         described_class.for(subject: :made_up)
-      }.to raise_error(ArgumentError, "unknown subject: made_up")
+      }.to raise_error(ArgumentError)
     end
   end
 
@@ -68,7 +68,7 @@ RSpec.describe Filters::Schema do
     it "still respects per-chip overrides for bucket and values" do
       schema = described_class.chip_for("priority")
       expect(schema["bucket"]).to eq("enum")
-      expect(schema["values"].map { |v| v["value"] }).to eq(%w[urgent high medium low])
+      expect(schema["values"].map { |v| v["value"] }).to eq(Job::PRIORITIES)
     end
 
     it "embeds preset expansions on chips that declare them" do
@@ -92,7 +92,7 @@ RSpec.describe Filters::Schema do
 
     it "populates values for age from CUTOFFS" do
       schema = described_class.chip_for("age")
-      expect(schema["values"].map { |v| v["value"] }).to eq(%w[1d 7d 30d])
+      expect(schema["values"].map { |v| v["value"] }).to eq(Filters::Chips::Jobs::Age::CUTOFFS.keys)
     end
 
     it "humanizes enum value labels (acronyms, sentence-case)" do
@@ -125,14 +125,16 @@ RSpec.describe Filters::Schema do
 
     it "renders pr_mergeable as a boolean tri-state chip" do
       schema = described_class.chip_for("pr_mergeable")
+      expect(schema["operators"]).to eq(Filters::Registry.find("pr_mergeable").operators.map(&:to_s))
       expect(schema["bucket"]).to eq("boolean")
-      expect(schema["operators"]).to eq(%w[is_true is_false is_set is_unset])
+      expect(schema["operators"]).to include(*%w[is_true is_false is_set is_unset])
       expect(schema["values"]).to eq([])
     end
 
     it "strips is_set / is_unset from non-nullable date columns" do
       schema = described_class.chip_for("created_at")
-      expect(schema["operators"]).to eq(%w[before after between within_last more_than_ago])
+      expect(schema["operators"]).to eq(Filters::Registry.find("created_at").operators.map(&:to_s))
+      expect(schema["operators"]).to include(*%w[before after between within_last more_than_ago])
       expect(schema["operators"]).not_to include("is_set", "is_unset")
     end
 

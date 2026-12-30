@@ -1,6 +1,11 @@
 require "rails_helper"
 
 RSpec.describe MaintenanceTasks::Runner do
+  include ActiveSupport::Testing::TimeHelpers
+  include LandedCommitHistory
+
+  before { allow(MaintenanceTasks::Registry).to receive(:fetch).and_call_original }
+
   class SpecDirtyStepMaintenanceDefinition < MaintenanceTasks::Definitions::Base
     key "spec_dirty_step"
     title "Spec dirty step"
@@ -137,7 +142,7 @@ RSpec.describe MaintenanceTasks::Runner do
   end
 
   it "finishes an owned window before handing off to a resumed chain" do
-    admin = User.create!(email_address: "in-flight-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    admin = Factories.user(admin: true)
     definition = SpecChainMaintenanceDefinition.new
     task = MaintenanceTask.create!(
       definition_key: "spec_chain", task_key: "spec:in-flight-chain", state: "running", recurrence: "one_off",
@@ -189,7 +194,7 @@ RSpec.describe MaintenanceTasks::Runner do
   end
 
   it "replaces a superseded claim after its owner is no longer live" do
-    admin = User.create!(email_address: "abandoned-claim-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    admin = Factories.user(admin: true)
     definition = SpecChainMaintenanceDefinition.new
     task = MaintenanceTask.create!(
       definition_key: "spec_chain", task_key: "spec:abandoned-claim", state: "paused", recurrence: "one_off",
@@ -207,14 +212,13 @@ RSpec.describe MaintenanceTasks::Runner do
     MaintenanceTasks::Actions.resume!(task, user: admin)
     live_owner_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "first-resumed-job")
     allow(live_owner_runner).to receive(:claim_owner_live?).with("abandoned-job").and_return(true)
-    configured_retry = class_double(MaintenanceTaskRunJob, perform_later: true)
-    allow(MaintenanceTaskRunJob).to receive(:set).and_return(configured_retry)
 
-    live_owner_runner.call
+    freeze_time do
+      expect { live_owner_runner.call }.to have_enqueued_job(MaintenanceTaskRunJob)
+        .with(task.id, 2).at(described_class::CLAIM_RETRY_DELAY.from_now)
+    end
 
     expect(definition.after_ids).to be_empty
-    expect(MaintenanceTaskRunJob).to have_received(:set).with(wait: MaintenanceTasks::Runner::CLAIM_RETRY_DELAY)
-    expect(configured_retry).to have_received(:perform_later).with(task.id, 2)
 
     resumed_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "delayed-resumed-job")
     allow(resumed_runner).to receive(:claim_owner_live?).with("abandoned-job").and_return(false)
@@ -240,18 +244,26 @@ RSpec.describe MaintenanceTasks::Runner do
       created_at: Time.current, updated_at: Time.current
     )
     SolidQueue::ClaimedExecution.create!(job: queue_job, process: process, created_at: Time.current)
-    runner = described_class.allocate
+    definition = SpecChainMaintenanceDefinition.new
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with(definition.key).and_return(definition)
+    task = MaintenanceTask.create!(definition.build_task_attributes(
+      trigger_kind: "spec", trigger_key: definition.key, task_key: "spec:live-claim"
+    ).merge(state: "running", chain_token: 2, checkpoint: {
+      described_class::CHECKPOINT_CLAIM_KEY => { "id" => "claim", "owner" => "live-owner", "chain_token" => 1 }
+    }))
 
-    expect(runner.send(:claim_owner_live?, "live-owner")).to be(true)
+    expect { described_class.new(task).call }.to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 2)
+    expect(task.reload.completed_units).to eq(0)
 
     process.destroy!
-    expect(runner.send(:claim_owner_live?, "live-owner")).to be(false)
+    described_class.new(task).call
+    expect(task.reload.completed_units).to eq(1)
   ensure
     clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
   end
 
   it "lets only the resumed chain process the next checkpoint window" do
-    admin = User.create!(email_address: "chain-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    admin = Factories.user(admin: true)
     definition = SpecChainMaintenanceDefinition.new
     task = MaintenanceTask.create!(
       definition_key: "spec_chain", task_key: "spec:chain", state: "running", recurrence: "one_off",
@@ -291,23 +303,20 @@ RSpec.describe MaintenanceTasks::Runner do
 
     it "waits the definition's pause before the next batch" do
       allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
-      configured = class_double(MaintenanceTaskRunJob, perform_later: true)
-      allow(MaintenanceTaskRunJob).to receive(:set).and_return(configured)
 
-      described_class.new(task).call
-
-      expect(MaintenanceTaskRunJob).to have_received(:set).with(wait: 2.0)
-      expect(configured).to have_received(:perform_later).with(task.id, task.chain_token)
+      freeze_time do
+        expect { described_class.new(task).call }.to have_enqueued_job(MaintenanceTaskRunJob)
+          .with(task.id, task.chain_token).at(2.seconds.from_now)
+      end
     end
 
     it "steps aside for a minute while the database is busy" do
       allow_any_instance_of(described_class).to receive(:database_busy?).and_return(true)
-      configured = class_double(MaintenanceTaskRunJob, perform_later: true)
-      allow(MaintenanceTaskRunJob).to receive(:set).and_return(configured)
 
-      described_class.new(task).call
-
-      expect(MaintenanceTaskRunJob).to have_received(:set).with(wait: 60.0)
+      freeze_time do
+        expect { described_class.new(task).call }.to have_enqueued_job(MaintenanceTaskRunJob)
+          .with(task.id, task.chain_token).at(1.minute.from_now)
+      end
     end
   end
 
@@ -436,22 +445,12 @@ RSpec.describe MaintenanceTasks::Runner do
 
   it "clears stale failed units when a terminal landed-commit backfill has no retryable unresolved repositories" do
     definition = MaintenanceTasks::Definitions::LandedCommitsBackfill.new
-    task = MaintenanceTask.create!(
-      definition_key: definition.key,
-      task_key: "spec:landed-commits-backfill-complete-after-irrecoverable-skips",
-      state: "running",
-      recurrence: definition.recurrence,
-      category: definition.category,
-      title: definition.title,
-      summary: definition.summary,
-      trigger_kind: "spec",
-      trigger_key: definition.key,
-      required_role: definition.required_role,
-      total_units: 28,
-      completed_units: 26,
-      failed_units: 1_452,
-      batch_size: definition.batch_size,
-      max_parallelism: definition.max_parallelism,
+    attributes = definition.build_task_attributes(
+      trigger_kind: "spec", trigger_key: definition.key,
+      task_key: "spec:landed-commits-backfill-complete-after-irrecoverable-skips"
+    )
+    task = MaintenanceTask.create!(attributes.merge(
+      state: "running", total_units: 28, completed_units: 26, failed_units: 1_452,
       checkpoint: {
         "processed_repository_ids" => [ 1, 2 ],
         "unresolved_repositories" => [],
@@ -472,9 +471,7 @@ RSpec.describe MaintenanceTasks::Runner do
           }
         ]
       }
-    )
-
-    allow(MaintenanceTasks::Registry).to receive(:fetch).with(definition.key).and_return(definition)
+    ))
 
     described_class.new(task).call
 
@@ -554,7 +551,7 @@ RSpec.describe MaintenanceTasks::Runner do
 
   it "advances Definitions::LandedCommitsBackfill to the next candidate repository across sequential runner calls" do
     definition = MaintenanceTasks::Definitions::LandedCommitsBackfill.new
-    user = Factories.user
+    user = Factories.user(github_token: "ghp_test")
     repository_one = Factories.repository(user: user)
     repository_two = Factories.repository(user: user)
     Factories.job_record(user: user, repository: repository_one, state: "closed", issue_number: 300, pr_number: 301, landed_sha: "sha1")
@@ -563,26 +560,12 @@ RSpec.describe MaintenanceTasks::Runner do
     ordered_repository_ids = Repository.where(id: [ repository_one.id, repository_two.id ]).order(:id).pluck(:id)
 
     task = MaintenanceTask.create!(
-      definition_key: definition.key,
-      task_key: "spec:landed-commits-backfill-runner",
-      state: "running",
-      recurrence: definition.recurrence,
-      category: definition.category,
-      title: definition.title,
-      summary: definition.summary,
-      trigger_kind: "spec",
-      trigger_key: definition.key,
-      required_role: definition.required_role,
-      total_units: definition.estimate_total_units,
-      batch_size: definition.batch_size,
-      max_parallelism: definition.max_parallelism
+      definition.build_task_attributes(trigger_kind: "spec", trigger_key: definition.key,
+        task_key: "spec:landed-commits-backfill-runner").merge(state: "running")
     )
 
-    allow(MaintenanceTasks::Registry).to receive(:fetch).with(definition.key).and_return(definition)
-
-    service_result = Jobs::LandedCommitsBackfill::Result.new(checked: 1, recorded: 1, commits_recorded: 1, skipped: 0, errors: 0)
-    service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-    allow(Jobs::LandedCommitsBackfill).to receive(:new).and_return(service)
+    stub_landing_history(repository_one)
+    stub_landing_history(repository_two)
 
     described_class.new(task).call
     expect(task.reload.checkpoint["processed_repository_ids"]).to eq([ ordered_repository_ids.first ])
@@ -593,49 +576,16 @@ RSpec.describe MaintenanceTasks::Runner do
 
   it "fails Definitions::LandedCommitsBackfill after a pass with unresolved repository errors" do
     definition = MaintenanceTasks::Definitions::LandedCommitsBackfill.new
-    user = Factories.user
+    user = Factories.user(github_token: "ghp_test")
     repository = Factories.repository(user: user)
-    Factories.job_record(user: user, repository: repository, state: "closed", issue_number: 304, pr_number: 305, landed_sha: "sha3")
+    job = Factories.job_record(user: user, repository: repository, state: "closed", issue_number: 304, pr_number: 305, landed_sha: "sha3")
 
     task = MaintenanceTask.create!(
-      definition_key: definition.key,
-      task_key: "spec:landed-commits-backfill-unresolved",
-      state: "running",
-      recurrence: definition.recurrence,
-      category: definition.category,
-      title: definition.title,
-      summary: definition.summary,
-      trigger_kind: "spec",
-      trigger_key: definition.key,
-      required_role: definition.required_role,
-      total_units: definition.estimate_total_units,
-      batch_size: definition.batch_size,
-      max_parallelism: definition.max_parallelism
+      definition.build_task_attributes(trigger_kind: "spec", trigger_key: definition.key,
+        task_key: "spec:landed-commits-backfill-unresolved").merge(state: "running")
     )
 
-    allow(MaintenanceTasks::Registry).to receive(:fetch).with(definition.key).and_return(definition)
-
-    service_result = Jobs::LandedCommitsBackfill::Result.new(
-      checked: 1,
-      recorded: 0,
-      commits_recorded: 0,
-      skipped: 0,
-      errors: 1,
-      failures: [
-        {
-          "repository_slug" => repository.slug,
-          "landable_type" => "Job",
-          "landable_id" => 305,
-          "landable_slug" => "JOB-305",
-          "exception_class" => "ArgumentError",
-          "message" => "expected 1 commit"
-        }
-      ]
-    )
-    retry_result = Jobs::LandedCommitsBackfill::Result.new(checked: 1, recorded: 1, commits_recorded: 1, skipped: 0, errors: 0)
-    service = instance_double(Jobs::LandedCommitsBackfill, call: service_result)
-    retry_service = instance_double(Jobs::LandedCommitsBackfill, call: retry_result)
-    allow(Jobs::LandedCommitsBackfill).to receive(:new).and_return(service, retry_service)
+    stub_landing_history(repository, git_log: ArgumentError.new("expected 1 commit"))
 
     described_class.new(task).call
     expect(task.reload).to have_attributes(state: "running", completed_units: 1, failed_units: 1)
@@ -645,7 +595,7 @@ RSpec.describe MaintenanceTasks::Runner do
         "slug" => repository.slug,
         "errors" => 1,
         "failure_details" => [
-          hash_including("landable_slug" => "JOB-305", "exception_class" => "ArgumentError")
+          hash_including("landable_slug" => job.slug, "exception_class" => "ArgumentError")
         ]
       )
     )
@@ -653,7 +603,7 @@ RSpec.describe MaintenanceTasks::Runner do
       hash_including(
         "slug" => repository.slug,
         "failure_details" => [
-          hash_including("landable_slug" => "JOB-305", "message" => "expected 1 commit")
+          hash_including("landable_slug" => job.slug, "message" => "expected 1 commit")
         ]
       )
     )
@@ -670,6 +620,7 @@ RSpec.describe MaintenanceTasks::Runner do
     expect(task.last_error).to include(repository.slug)
     expect(task.checkpoint["retry_unresolved_repository_ids"]).to eq([ repository.id ])
 
+    stub_landing_history(repository, git_log: job.landed_sha)
     task.update!(state: "running", last_error: nil)
     described_class.new(task).call
 

@@ -53,14 +53,10 @@ RSpec.describe Metrics::MaintenanceSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:queue_source) { FakeMaintenanceQueueSource.new }
 
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     AppEvents.declare_metrics!
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before { allow(Rails).to receive(:cache).and_return(cache) }
@@ -77,7 +73,7 @@ RSpec.describe Metrics::MaintenanceSampler do
   # AutoRetryAttempt rows directly, but building the Job/Workflow/Run graph
   # they belong to with `Factories.job` routes through the full WorkUnits
   # launcher/admission path, which references `syrus_admission_decisions_total`
-  # -- a metric this spec's registry reset (see `around` above) has wiped.
+  # -- a metric this spec's registry reset (see `before` above) has wiped.
   # `job_with_run` builds the minimal graph without that launcher, the same
   # seam Metrics::ResilienceSampler's and Metrics::LandingSampler's own specs
   # use for exactly this reason.
@@ -381,14 +377,11 @@ RSpec.describe Metrics::MaintenanceSource do
 
   describe "#provider_sessions_bytes" do
     it "uses MySQL table metadata instead of scanning transcript text" do
-      connection = instance_double(
-        ActiveRecord::ConnectionAdapters::AbstractAdapter,
-        adapter_name: "Mysql2"
-      )
-
-      allow(ProviderSession).to receive(:connection).and_return(connection)
+      connection = ProviderSession.connection
+      allow(connection).to receive(:adapter_name).and_return("Mysql2")
+      allow(connection).to receive(:select_value).and_call_original
+      allow(connection).to receive(:select_value).with(/information_schema\.TABLES/, any_args).and_return(12_345)
       allow(ProviderSession).to receive(:sum).and_raise("should not scan provider_sessions transcripts")
-      expect(connection).to receive(:select_value).with(/information_schema\.TABLES/).and_return(12_345)
 
       expect(described_class.new.provider_sessions_bytes).to eq(12_345)
     end

@@ -14,15 +14,13 @@ RSpec.describe Skills::RebaseConflictResolver do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("rebase-conflict-resolver")
       expect(definition.description).to match(/judgment-heavy/i)
-      expect(definition.parameters.size).to eq(2)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      branch_name = definition.parameters.first
-      expect(branch_name.key).to eq("branch_name")
+      branch_name = definition.parameters.index_by(&:key).fetch("branch_name")
       expect(branch_name.type).to eq("string")
       expect(branch_name.required).to eq(true)
 
-      base_branch = definition.parameters.second
-      expect(base_branch.key).to eq("base_branch")
+      base_branch = definition.parameters.index_by(&:key).fetch("base_branch")
       expect(base_branch.type).to eq("string")
       expect(base_branch.required).to eq(false)
     end

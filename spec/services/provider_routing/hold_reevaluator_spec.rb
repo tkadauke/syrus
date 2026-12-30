@@ -92,18 +92,20 @@ RSpec.describe ProviderRouting::HoldReevaluator do
     )
     workflow = Workflows::Initial.instantiate(job: job)
     hold = workflow.provider_routing_holds.active.sole
-    allow(WorkflowPhaseAdmissionJob).to receive(:enqueue_once).and_raise("queue unavailable")
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    WorkflowPhaseAdmissionJob.enqueue_once(workflow.id)
+    allow(WorkflowPhaseAdmissionJob).to receive(:perform_later).and_raise(ActiveJob::EnqueueError)
 
     expect {
       ProviderRouting::HoldRelease.call(hold: hold, user: job.user, reason: "Approved")
-    }.to raise_error("queue unavailable")
+    }.to raise_error(ActiveJob::EnqueueError)
     expect(hold.reload).to have_attributes(status: "released", release_reason: "Approved")
     expect(workflow.reload.artifact("released_provider_routing_hold_rule_ids")).to include(rule.id)
 
-    allow(WorkflowPhaseAdmissionJob).to receive(:enqueue_once).and_return(true)
-    ProviderRouting::HoldRelease.call(hold: hold, user: job.user, reason: "Approved")
-
-    expect(WorkflowPhaseAdmissionJob).to have_received(:enqueue_once).with(workflow.id, nil, force: true).twice
+    allow(WorkflowPhaseAdmissionJob).to receive(:perform_later).and_call_original
+    expect {
+      ProviderRouting::HoldRelease.call(hold: hold, user: job.user, reason: "Approved")
+    }.to have_enqueued_job(WorkflowPhaseAdmissionJob).with(workflow.id)
   end
 
   it "allows a workflow to be held again after its previous hold was released" do

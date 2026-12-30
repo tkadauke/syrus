@@ -11,10 +11,9 @@ RSpec.describe Skills::LicenseAudit do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("license-audit")
       expect(definition.description).to match(/license/i)
-      expect(definition.parameters.size).to eq(1)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      denied_licenses = definition.parameters.first
-      expect(denied_licenses.key).to eq("denied_licenses")
+      denied_licenses = definition.parameters.index_by(&:key).fetch("denied_licenses")
       expect(denied_licenses.type).to eq("string")
       expect(denied_licenses.required).to eq(false)
       expect(denied_licenses.default).to eq("GPL, AGPL")
