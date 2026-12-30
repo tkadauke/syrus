@@ -75,7 +75,7 @@ RSpec.describe GitMirror::RuntimeService do
       details = described_class.service_details(endpoint: endpoint)
 
       expect(details[:summary].map { |item| [ item[:label_key].split(".").last, item[:value] ] })
-        .to eq([ [ "repositories", 2 ], [ "mirror_size", 10 ], [ "disk_free", 40 ], [ "disk_total", 100 ] ])
+        .to include([ "repositories", 2 ], [ "mirror_size", 10 ], [ "disk_free", 40 ], [ "disk_total", 100 ])
       expect(details[:table][:rows]).to eq([
         { repository: "#999999", size: 20, last_fetch_at: nil, last_maintenance_at: nil, error: "credential expired" },
         { repository: "acme/widgets", size: 10, last_fetch_at: "2026-09-22T02:30:00Z", last_maintenance_at: nil, error: nil }

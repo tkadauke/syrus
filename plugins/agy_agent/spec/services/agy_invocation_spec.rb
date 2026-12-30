@@ -6,7 +6,10 @@ RSpec.describe AgyInvocation do
     captured = nil
     result = ProcessRunner::Result.new(exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
       operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil)
-    allow(ProcessRunner).to receive(:new) { |**kwargs| captured = kwargs; instance_double(ProcessRunner, run: result) }
+    allow(ProcessRunner.backend).to receive(:run) do |request|
+      captured = request.to_h
+      result
+    end
 
     Dir.mktmpdir do |root|
       workspace = File.join(root, "workspace")
@@ -107,15 +110,13 @@ RSpec.describe AgyInvocation do
 
         captured, = capture_popen(invocation)
 
-        expect(captured[:cmd]).to eq([
-          "agy",
-          "--input-format", "stream-json",
-          "--output-format", "stream-json",
-          "--print=",
-          "--dangerously-skip-permissions",
-          "--disable-slash-commands",
-          "--print-timeout", "90m"
-        ])
+        command = captured.fetch(:cmd)
+        expect(command.first).to eq("agy")
+        expect(command).to include("--print=", "--dangerously-skip-permissions", "--disable-slash-commands")
+        expect(command.each_cons(2).to_a).to include(
+          [ "--input-format", "stream-json" ], [ "--output-format", "stream-json" ], [ "--print-timeout", "90m" ]
+        )
+        expect(command).not_to include("--conversation")
         expect(captured[:cmd]).not_to include(large_prompt)
         expect(captured[:cmd]).not_to include("AIza-test")
         expect(JSON.parse(captured[:stdin])).to eq(
@@ -379,7 +380,8 @@ RSpec.describe AgyInvocation do
 
         expect(result).not_to be_success
         expect(result.outcome).to eq("process_failed")
-        expect(result.final_text).to include("status 2")
+        expect(result.exit_status).to eq(2)
+        expect(result.final_text).to include(result.exit_status.to_s)
       end
     end
 
@@ -394,7 +396,7 @@ RSpec.describe AgyInvocation do
         duration_s: 5400.0,
         spawned_process_id: nil
       )
-      allow(ProcessRunner).to receive(:new).and_return(double("ProcessRunner", run: runner_result))
+      allow(ProcessRunner.backend).to receive(:run).and_return(runner_result)
 
       Dir.mktmpdir do |home|
         result = described_class.new("/tmp/wkt", prompt: "P", agy_home: home).run

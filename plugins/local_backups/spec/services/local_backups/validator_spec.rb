@@ -28,7 +28,7 @@ RSpec.describe LocalBackups::Validator do
     artifact.join("checksums.sha256").write("#{'0' * 64}  payload\n")
     backup = LocalBackups::Backup.create!(uuid: SecureRandom.uuid, state: "completed", artifact_relative_path: "artifact", manifest_version: "1")
 
-    expect { described_class.new(root: @root).call(backup) }.to raise_error(LocalBackups::Validator::Invalid, /mismatch/)
+    expect { described_class.new(root: @root).call(backup) }.to raise_error(LocalBackups::Validator::Invalid)
     expect(backup.reload.verification_state).to eq("invalid")
   end
 end

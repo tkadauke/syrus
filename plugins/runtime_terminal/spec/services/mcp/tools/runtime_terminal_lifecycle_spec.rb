@@ -46,6 +46,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
 
     Dir.mktmpdir do |workspace|
       init_git_checkout(workspace)
+      allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
 
       start_response = Mcp::Tools::RuntimeStartTool.call(
@@ -108,6 +109,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
 
     Dir.mktmpdir do |workspace|
       init_git_checkout(workspace)
+      allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
       started = Mcp::Tools::RuntimeStartTool.call(
         provider: "cli_tui", options: { columns: 96, rows: 30 }, server_context: { chat_session: chat_session }

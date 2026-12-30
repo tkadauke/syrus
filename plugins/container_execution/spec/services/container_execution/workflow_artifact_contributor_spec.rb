@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ContainerExecution::WorkflowArtifactContributor do
-  let(:job) { instance_double(Job) }
+  let(:job) { Factories.job_record }
 
   around do |example|
     previous = ENV["SYRUS_CONTAINER_EXECUTION_DEVCONTAINER"]
@@ -12,25 +12,19 @@ RSpec.describe ContainerExecution::WorkflowArtifactContributor do
 
   it "does not read repository content while the feature is disabled" do
     ENV.delete("SYRUS_CONTAINER_EXECUTION_DEVCONTAINER")
-    expect(ContainerExecution::DevcontainerSpec).not_to receive(:for_job)
-
-    expect(described_class.for_job(job)).to eq({})
+    stub_repository_content(job.repository, files: { ".devcontainer.json" => '{"image":"ruby:3.4"}' })
+    expect { expect(described_class.for_job(job)).to eq({}) }.not_to change { FakeRepositoryContentProvider.calls.dup }
   end
 
   it "serializes the immutable default-branch spec into workflow input" do
     ENV["SYRUS_CONTAINER_EXECUTION_DEVCONTAINER"] = "true"
-    spec = ContainerExecution::DevcontainerSpec::Result.new(
-      config: { "image" => "ruby:3.4" },
-      source: ".devcontainer.json",
-      revision: "abc123"
-    )
-    allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).with(job).and_return(spec)
+    revision = stub_repository_content(job.repository, files: { ".devcontainer.json" => '{"image":"ruby:3.4"}' })
 
     expect(described_class.for_job(job)).to eq(
       "container_execution_devcontainer" => {
         "config" => { "image" => "ruby:3.4" },
         "source" => ".devcontainer.json",
-        "revision" => "abc123"
+        "revision" => revision.id
       }
     )
   end

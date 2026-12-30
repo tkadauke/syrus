@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -385,9 +386,16 @@ func TestExpiredCredentialStopsFetching(t *testing.T) {
 	if err := s.Register(context.Background(), "42", Registration{VCS: "git", URL: u.url(), Password: "x", ExpiresAt: &past}); err != nil {
 		t.Fatal(err)
 	}
-	r, _ := s.get("42")
-	if err := s.fetch(context.Background(), r); err == nil || !strings.Contains(err.Error(), "expired") {
-		t.Fatalf("got %v, want an expired-credential error", err)
+	ctx := context.Background()
+	if _, _, err := s.Resolve(ctx, "42", "main", time.Minute); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expired credential: got %v, want ErrUnavailable", err)
+	}
+	future := c.now.Add(time.Minute)
+	if err := s.Register(ctx, "42", Registration{VCS: "git", URL: u.url(), Password: "x", ExpiresAt: &future}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Resolve(ctx, "42", "main", time.Minute); err != nil {
+		t.Fatalf("fetch with renewed credential: %v", err)
 	}
 }
 
@@ -571,14 +579,27 @@ func TestAfterARestartRepositoriesServeFromDiskButWaitForRegistration(t *testing
 func TestSyncAllFetchesRepositoriesConcurrently(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "git")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$1\" = fetch ]; then sleep 0.3; fi\n"), 0o755); err != nil {
+	// Opening opposite ends of the FIFO requires both fetch processes to be alive.
+	if err := syscall.Mkfifo(filepath.Join(dir, "barrier"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const git = `#!/bin/sh
+set -e
+[ "$1" = fetch ] || exit 0
+case "$PWD" in
+  */one) echo ready > ../barrier ;;
+  */two) read -r signal < ../barrier; test "$signal" = ready ;;
+esac
+touch fetched
+`
+	if err := os.WriteFile(script, []byte(git), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := &Store{
 		cfg: Config{
 			Git:          gitexec.Runner{Binary: script},
-			FetchTimeout: 2 * time.Second,
-			ReadTimeout:  2 * time.Second,
+			FetchTimeout: time.Minute,
+			ReadTimeout:  time.Minute,
 			Now:          time.Now,
 		},
 		repos: map[string]*repo{},
@@ -591,10 +612,11 @@ func TestSyncAllFetchesRepositoriesConcurrently(t *testing.T) {
 		s.repos[id] = &repo{id: id, dir: repoDir, url: "https://example.test/" + id, registered: true}
 	}
 
-	started := time.Now()
 	s.SyncAll(context.Background())
-	if elapsed := time.Since(started); elapsed > 550*time.Millisecond {
-		t.Fatalf("SyncAll took %v; repository fetches appear to have run serially", elapsed)
+	for id, repo := range s.repos {
+		if _, err := os.Stat(filepath.Join(repo.dir, "fetched")); err != nil {
+			t.Errorf("fetch for %s did not meet the other fetch at the barrier: %v", id, err)
+		}
 	}
 }
 

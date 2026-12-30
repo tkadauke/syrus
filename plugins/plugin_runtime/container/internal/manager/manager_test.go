@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tkadauke/syrus/plugins/plugin_runtime/container/internal/docker"
@@ -30,18 +31,6 @@ func newManager(d *fakeDocker) *Manager {
 	m := New(d, policy.New([]string{"ghcr.io/tkadauke/"}), "syrus", "syrus_default")
 	m.Probe = func(context.Context, string) error { return nil }
 	return m
-}
-
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
 }
 
 func TestEnsureCreatesAContainerTheWayThePolicyPromises(t *testing.T) {
@@ -551,83 +540,89 @@ func TestEnsureRestartsAStoppedContainerWithTheSameSpec(t *testing.T) {
 // A first pull can be gigabytes. Ensure must return straight away and let the
 // pull finish in the background rather than hold Syrus's request open.
 func TestEnsurePullsInTheBackgroundThenCreates(t *testing.T) {
-	d := newFakeDocker()
-	d.pullGate = make(chan error)
-	m := newManager(d)
+	synctest.Test(t, func(t *testing.T) {
+		d := newFakeDocker()
+		d.pullGate = make(chan error)
+		m := newManager(d)
 
-	st, err := m.Ensure(context.Background(), "git-mirror", service())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.State != StatePulling || st.Pull == nil {
-		t.Fatalf("state = %s, want pulling with progress", st.State)
-	}
-	waitFor(t, "progress to be reported", func() bool {
-		s, _ := m.Status(context.Background(), "git-mirror")
-		return s.Pull != nil && s.Pull.Total == 100
+		st, err := m.Ensure(context.Background(), "git-mirror", service())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.State != StatePulling || st.Pull == nil {
+			t.Fatalf("state = %s, want pulling with progress", st.State)
+		}
+		synctest.Wait()
+		if s, _ := m.Status(context.Background(), "git-mirror"); !(s.Pull != nil && s.Pull.Total == 100) {
+			t.Fatalf("expected progress to be reported, got %+v", s)
+		}
+
+		// A second Ensure while pulling must not start a second pull.
+		if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
+			t.Fatal(err)
+		}
+		d.pullGate <- nil
+
+		synctest.Wait()
+		if s, _ := m.Status(context.Background(), "git-mirror"); !(s.State == StateRunning) {
+			t.Fatalf("expected the container to be created after the pull, got %+v", s)
+		}
+		if d.pulls != 1 {
+			t.Errorf("pulls = %d, want 1", d.pulls)
+		}
 	})
-
-	// A second Ensure while pulling must not start a second pull.
-	if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
-		t.Fatal(err)
-	}
-	d.pullGate <- nil
-
-	waitFor(t, "the container to be created after the pull", func() bool {
-		s, _ := m.Status(context.Background(), "git-mirror")
-		return s.State == StateRunning
-	})
-	if d.pulls != 1 {
-		t.Errorf("pulls = %d, want 1", d.pulls)
-	}
 }
 
 func TestAFailedPullIsReportedAndRetriedByTheNextEnsure(t *testing.T) {
-	d := newFakeDocker()
-	d.pullGate = make(chan error, 1)
-	d.pullGate <- errors.New("manifest unknown")
-	m := newManager(d)
+	synctest.Test(t, func(t *testing.T) {
+		d := newFakeDocker()
+		d.pullGate = make(chan error, 1)
+		d.pullGate <- errors.New("manifest unknown")
+		m := newManager(d)
 
-	if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the failure to surface", func() bool {
-		s, _ := m.Status(context.Background(), "git-mirror")
-		return s.State == StateError && s.Error == "manifest unknown"
-	})
+		if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if s, _ := m.Status(context.Background(), "git-mirror"); !(s.State == StateError && s.Error == "manifest unknown") {
+			t.Fatalf("expected the failure to surface, got %+v", s)
+		}
 
-	d.pullGate <- nil
-	if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the retry to succeed", func() bool {
-		s, _ := m.Status(context.Background(), "git-mirror")
-		return s.State == StateRunning
+		d.pullGate <- nil
+		if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if s, _ := m.Status(context.Background(), "git-mirror"); !(s.State == StateRunning) {
+			t.Fatalf("expected the retry to succeed, got %+v", s)
+		}
 	})
 }
 
 // Disabling a plugin mid-pull must win: the pull finishing afterwards must not
 // resurrect a container the operator just switched off.
 func TestRemoveDuringAPullStopsItFromCreatingTheContainer(t *testing.T) {
-	d := newFakeDocker()
-	d.pullGate = make(chan error)
-	m := newManager(d)
+	synctest.Test(t, func(t *testing.T) {
+		d := newFakeDocker()
+		d.pullGate = make(chan error)
+		m := newManager(d)
 
-	if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Remove(context.Background(), "git-mirror", false); err != nil {
-		t.Fatal(err)
-	}
-	d.pullGate <- nil
+		if _, err := m.Ensure(context.Background(), "git-mirror", service()); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Remove(context.Background(), "git-mirror", false); err != nil {
+			t.Fatal(err)
+		}
+		d.pullGate <- nil
 
-	time.Sleep(50 * time.Millisecond)
-	if d.containerCount() != 0 {
-		t.Fatal("the finished pull created a container for a removed service")
-	}
-	if s, _ := m.Status(context.Background(), "git-mirror"); s.State != StateAbsent {
-		t.Fatalf("state = %s, want absent", s.State)
-	}
+		synctest.Wait()
+		if d.containerCount() != 0 {
+			t.Fatal("the finished pull created a container for a removed service")
+		}
+		if s, _ := m.Status(context.Background(), "git-mirror"); s.State != StateAbsent {
+			t.Fatalf("state = %s, want absent", s.State)
+		}
+	})
 }
 
 // Disable keeps the data a mirror took hours to build; uninstall throws it away.
