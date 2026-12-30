@@ -161,7 +161,7 @@
   "suggested": "Highlight suggested",
   "redact": "Redact",
   "redacted": "Content redacted",
-  "erase": "Permanently erase text and all edits",
+  "erase": "Permanently erase the text and all edits of entry #{{id}} ({{time}})",
   "chooseReason": "Choose a reason",
   "secret": "Exposed secret",
   "personal": "Personal data",
