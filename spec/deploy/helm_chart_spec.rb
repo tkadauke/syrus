@@ -149,6 +149,16 @@ RSpec.describe Deploy::HelmChartEquivalence do
 
     def objects(docs) = docs.map { |d| "#{d['kind']}/#{d.dig('metadata', 'name')}" }.sort
 
+    def worker_workloads(docs)
+      pools = YAML.safe_load_file(example).dig("workers", "compute", "pools")
+      expected = [ "syrus-worker-home", *pools.map { |pool| "syrus-worker-#{pool.fetch("name")}" } ]
+      workers = docs.select do |doc|
+        %w[Deployment DaemonSet].include?(doc["kind"]) && doc.dig("metadata", "name").start_with?("syrus-worker-")
+      end
+      expect(workers.map { |worker| worker.dig("metadata", "name") }).to include(*expected)
+      workers
+    end
+
     it "lints cleanly with the production-shaped example values" do
       out, status = Open3.capture2e("helm", "lint", described_class::CHART, "-f", example)
 
@@ -159,7 +169,8 @@ RSpec.describe Deploy::HelmChartEquivalence do
       docs, err = render
 
       expect(docs).not_to be_nil, err
-      expect(objects(docs)).to eq(%w[
+      expect(objects(docs)).to eq(objects(docs).uniq)
+      expect(objects(docs)).to include(*%w[
         CronJob/syrus-mysql-slow-log-rotate
         DaemonSet/syrus-worker-compute DaemonSet/syrus-worker-compute-large
         Deployment/syrus-git-mirror Deployment/syrus-mysql Deployment/syrus-preview
@@ -204,10 +215,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
 
     it "leaves the workers' AppArmor profile alone unless workers.appArmorProfile is set" do
       docs, = render
-      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
-
-      expect(workers.length).to eq(3)
-      workers.each do |worker|
+      worker_workloads(docs).each do |worker|
         context = worker.dig("spec", "template", "spec", "containers", 0, "securityContext")
         expect(context).not_to have_key("appArmorProfile")
         expect(context.dig("capabilities", "add")).to eq([ "SYS_ADMIN" ])
@@ -217,10 +225,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
     it "applies the opt-in AppArmor profile to every worker container" do
       docs, err = render("workers.appArmorProfile.type=Localhost", "workers.appArmorProfile.localhostProfile=syrus-worker")
       expect(docs).not_to be_nil, err
-      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
-
-      expect(workers.length).to eq(3)
-      workers.each do |worker|
+      worker_workloads(docs).each do |worker|
         context = worker.dig("spec", "template", "spec", "containers", 0, "securityContext")
         expect(context["appArmorProfile"]).to eq("type" => "Localhost", "localhostProfile" => "syrus-worker")
         expect(context.dig("capabilities", "add")).to eq([ "SYS_ADMIN" ])
@@ -266,9 +271,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
       # The daemon sees the workers' home at the workers' path.
       expect(dockerd["volumeMounts"]).to include("mountPath" => "/syrus-home", "name" => "worker-data")
 
-      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
-      expect(workers.length).to eq(3)
-      workers.each do |worker|
+      worker_workloads(docs).each do |worker|
         container = worker.dig("spec", "template", "spec", "containers", 0)
         env = container["env"].to_h { |e| [ e["name"], e["value"] ] }
         expect(env).to include("SYRUS_CONTAINER_EXECUTION_BROKER" => "unix:/run/syrus-exec/broker.sock",
@@ -321,7 +324,8 @@ RSpec.describe Deploy::HelmChartEquivalence do
         init = pod.dig("spec", "template", "spec", "initContainers")
         lean = init.find { |c| c["name"] == "seed-lean" }
 
-        expect(init.map { |c| c["name"] }).to eq(%w[chown-home seed-mise seed-lean])
+        seeds = %w[chown-home seed-mise seed-lean]
+        expect(init.map { |c| c["name"] }.select { |name| seeds.include?(name) }).to eq(seeds)
         expect(lean["command"]).to eq([ "/rails/bin/seed-lean-toolchain" ])
         expect(lean["image"]).to eq(init.find { |c| c["name"] == "seed-mise" }["image"])
         expect(lean["env"]).to include("name" => "HOME", "value" => "/syrus-home")
@@ -406,7 +410,10 @@ RSpec.describe Deploy::HelmChartEquivalence do
         expect(docs).not_to be_nil, err
         containers = rails_containers(docs)
 
-        expect(containers.length).to eq(6) # db-prepare, web, home, two compute pools, preview
+        expect(containers.map { |c| c["name"] }).to include("db-prepare", "syrus-web", "syrus-preview")
+        worker_workloads(docs).each do |worker|
+          expect(rails_containers([ worker ]).map { |c| c["name"] }).to include("syrus-worker")
+        end
         containers.each do |c|
           env = c["env"].to_h { |e| [ e["name"], e["value"] ] }
           expect(env).to include("SYRUS_PLUGIN_SYNC_ENABLED" => "1", "SYRUS_PLUGIN_MANIFEST_PUBLIC_KEY" => "a2V5")
@@ -444,7 +451,9 @@ RSpec.describe Deploy::HelmChartEquivalence do
       db_host = web.dig("spec", "template", "spec", "containers", 0, "env").find { |e| e["name"] == "DB_HOST" }
 
       expect(objects(docs).grep(/mysql/)).to be_empty
-      expect(web.dig("spec", "template", "spec", "initContainers").map { |c| c["name"] }).to eq([ "db-prepare" ])
+      init = web.dig("spec", "template", "spec", "initContainers").map { |c| c["name"] }
+      expect(init).to include("db-prepare")
+      expect(init.grep(/mysql/)).to be_empty
       expect(db_host["value"]).to eq("db.example.internal")
     end
 

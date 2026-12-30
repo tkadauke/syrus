@@ -5,9 +5,14 @@ RSpec.describe "Local Backups Compose storage" do
   let(:compose) { Rails.root.join("docker-compose.yml").read }
 
   it "uses a dedicated host-visible mount with web read-only and worker read-write" do
-    expect(compose.scan(/SYRUS_BACKUP_HOST_PATH/).length).to eq(3)
-    expect(compose).to include('${SYRUS_BACKUP_HOST_PATH:-./local-backups}:/home/rails/.syrus-backups:ro')
-    expect(compose).to include('${SYRUS_BACKUP_HOST_PATH:-./local-backups}:/home/rails/.syrus-backups')
+    services = YAML.safe_load(compose, aliases: true).fetch("services")
+    path = "${SYRUS_BACKUP_HOST_PATH:-./local-backups}:/home/rails/.syrus-backups"
+    expected = { "setup" => [ path ], "worker" => [ path ], "web" => [ "#{path}:ro" ] }
+    expect(services.keys).to include(*expected.keys)
+    services.each do |name, service|
+      volumes = Array(service["volumes"]).grep(/SYRUS_BACKUP_HOST_PATH/)
+      expect(volumes).to eq(expected.fetch(name, [])), "Unexpected backup access for #{name}"
+    end
   end
 
 

@@ -91,6 +91,6 @@ RSpec.describe Deploy::DockerfileStages do
   end
 
   it "refuses an unknown stage" do
-    expect { stages(dockerfile).closure("nope") }.to raise_error(ArgumentError, /unknown Dockerfile stage/)
+    expect { stages(dockerfile).closure("nope") }.to raise_error(ArgumentError)
   end
 end

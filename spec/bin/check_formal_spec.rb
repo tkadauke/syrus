@@ -29,11 +29,15 @@ RSpec.describe "bin/check-formal" do
   before do
     FileUtils.mkdir_p(home)
     write_executable(File.join(tools, "lake"), "#!/bin/sh\necho \"lake $*\" >> #{log}\n")
-    # A slow install, so runs that start together overlap.
+
     write_executable(File.join(tools, "elan"), <<~SH)
       #!/bin/sh
       echo "elan $*" >> #{log}
-      sleep 1
+      if [ -p "#{root}/waiting" ]; then
+        # Publish the toolchain only after both competing runs hit the lock.
+        bash -c 'exec 3<>"$1"; read -t 60 -u 3 && read -t 60 -u 3' _ "#{root}/waiting" ||
+          { echo "contenders never reached the install lock" >&2; exit 1; }
+      fi
       mkdir -p "#{toolchain_dir}/bin" && cp "#{tools}/lake" "#{toolchain_dir}/bin/lake"
     SH
   end
@@ -66,6 +70,14 @@ RSpec.describe "bin/check-formal" do
   end
 
   it "installs a missing toolchain once when several runs start together" do
+    File.mkfifo(File.join(root, "waiting"))
+    write_executable(File.join(tools, "sleep"), <<~SH)
+      #!/bin/sh
+      if mkdir "#{root}/waiting-$PPID" 2>/dev/null; then
+        echo "$PPID" >> "#{root}/waiting"
+      fi
+      exec /bin/sleep "$@"
+    SH
     results = Array.new(3) { Thread.new { check_formal } }.map(&:value)
 
     results.each { |out, err, status| expect(status).to be_success, "#{out}\n#{err}" }

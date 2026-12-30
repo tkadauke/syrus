@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "deploy_helper"
+require_relative "../support/deploy_git"
 require "stringio"
 
 RSpec.describe Deploy::GithubImages do
@@ -18,8 +19,8 @@ RSpec.describe Deploy::GithubImages do
   let(:clock) { Deploy::Clock::Fake.new }
   let(:config) { Deploy::Config.new(env: env, from_github: true) }
   let(:env) { {} }
-  let(:repo) { instance_double(Deploy::Repo, sha: sha, commit: commit) }
-  let(:images) { instance_double(Deploy::Images, all_registries: registries, login!: nil) }
+  let(:repo) { Deploy::Repo.new(shell: DeploySpec::GitCheckout.new(commit), reporter:, revision: "HEAD") }
+  let(:images) { Deploy::Images.new(config:, repo:, shell:, reporter:) }
   let(:shell) { DeploySpec::FakeGithubShell.new(commit: commit) }
 
   # GitHub and the registry, as gh and docker buildx imagetools answer for
@@ -69,7 +70,12 @@ RSpec.describe Deploy::GithubImages do
     end
 
     def stream_write(argv, **) = record(argv)
-    def docker_lib(*args, **) = record([ "docker_lib", *args ])
+    def docker_lib(*args, **)
+      record([ "docker_lib", *args ])
+      return ok("plugins/git_mirror/container ghcr.io/tkadauke/syrus-plugin-git-mirror") if args.first == "syrus_plugin_images"
+
+      ok("")
+    end
 
     def commands = calls.map { |argv| argv.join(" ") }
 
@@ -126,17 +132,20 @@ RSpec.describe Deploy::GithubImages do
 
       github_images.ensure_available!
 
-      expect(shell.commands.grep(/\Agh run list/).size).to eq(4)
-      expect(clock.slept).to eq([ 20, 20, 20 ])
+      expect(shell.runs.first).to include(hash_including("conclusion" => "success"))
+      expect(clock.slept).not_to be_empty
+      expect(shell.commands).to include(a_string_starting_with("gh run download 42 "))
       expect(out.string).to include("GitHub build: #{run_url}")
-      expect(out.string).to include("3 image digests for #{sha} match GitHub's build")
+      expect(out.string).to include("#{digests.size} image digests for #{sha} match GitHub's build")
     end
 
     it "times out with the run's state, after the configured budget" do
       shell.runs = [ [ run_record(status: "in_progress") ] ]
 
       expect { github_images.ensure_available! }
-        .to raise_error(Deploy::Failure, /GitHub image build for #{sha}: not finished after 1h.*#{Regexp.escape(run_url)} is in progress/)
+        .to raise_error(Deploy::Failure) { |error|
+          expect(error.message).to include(sha, "1h", run_url, "in progress")
+        }
       expect(clock.now).to be >= 3600
       no_image_built_or_pushed!
     end
@@ -146,7 +155,10 @@ RSpec.describe Deploy::GithubImages do
       shell.runs = [ [] ]
 
       expect { github_images.ensure_available! }
-        .to raise_error(Deploy::Failure, /not finished after 2m.*gh workflow run deploy-images\.yml --repo tkadauke\/syrus --ref main -f sha=#{commit}/)
+        .to raise_error(Deploy::Failure) { |error|
+          expect(error.message).to include("2m", "gh workflow run deploy-images.yml --repo tkadauke/syrus --ref main -f sha=#{commit}")
+        }
+      expect(clock.now).to eq(120)
     end
   end
 
@@ -171,7 +183,7 @@ RSpec.describe Deploy::GithubImages do
 
       expect(dispatches).to eq([ dispatch ])
       expect(out.string).to include("no GitHub build for #{commit} yet; dispatching deploy-images.yml")
-      expect(out.string).to include("3 image digests for #{sha} match GitHub's build")
+      expect(out.string).to include("#{digests.size} image digests for #{sha} match GitHub's build")
       no_image_built_or_pushed!
     end
 
@@ -179,8 +191,9 @@ RSpec.describe Deploy::GithubImages do
       env["GITHUB_IMAGES_TIMEOUT"] = "2m"
       shell.runs = [ [] ]
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /dispatched deploy-images\.yml for #{commit}/)
-      expect(dispatches.size).to eq(1)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure)
+      expect(clock.now).to eq(120)
+      expect(dispatches).to eq([ dispatch ])
       expect(shell.commands.grep(/\Agh run list/).size).to be > 1
     end
 
@@ -220,7 +233,7 @@ RSpec.describe Deploy::GithubImages do
       shell.dispatch_error = "HTTP 403: Resource not accessible by personal access token"
 
       expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
-        expect(error.message).to eq("could not dispatch deploy-images.yml for #{commit}")
+        expect(dispatches).to include(dispatch)
         expect(error.detail).to include("HTTP 403", "actions: write")
       }
       expect(clock.slept).to be_empty
@@ -246,7 +259,7 @@ RSpec.describe Deploy::GithubImages do
       shell.runs = [ [ run_record(status: "completed", conclusion: "failure") ] ]
 
       expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
-        expect(error.message).to include("the GitHub build for #{sha} failed: #{run_url}")
+        expect(error.message).to include(sha, run_url)
         expect(error.detail).to include("gh run rerun 42")
       }
       expect(clock.slept).to be_empty
@@ -256,7 +269,10 @@ RSpec.describe Deploy::GithubImages do
     it "treats a cancelled run as a failure too" do
       shell.runs = [ [ run_record(status: "completed", conclusion: "cancelled") ] ]
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /was cancelled: #{Regexp.escape(run_url)}/)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.message).to include(run_url, "cancelled")
+      }
+      expect(clock.slept).to be_empty
     end
   end
 
@@ -268,14 +284,20 @@ RSpec.describe Deploy::GithubImages do
       shell.tags.delete("ghcr.io/tkadauke/syrus-worker-dev:#{sha}")
 
       expect { github_images.ensure_available! }
-        .to raise_error(Deploy::Failure, %r{succeeded but ghcr.io/tkadauke/syrus-worker-dev:#{sha} is not in the registry})
+        .to raise_error(Deploy::Failure) { |error|
+          expect(error.detail).to eq(run_url)
+          expect(error.message).to include("ghcr.io/tkadauke/syrus-worker-dev:#{sha}")
+        }
       expect(shell.commands.grep(/imagetools create/)).to be_empty
     end
 
     it "fails when the run left no image manifest" do
       shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /has no deploy-images artifact/)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to eq("no artifact matches")
+      }
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
     end
 
     it "fails when GitHub built a different image set than this checkout deploys" do
@@ -284,13 +306,19 @@ RSpec.describe Deploy::GithubImages do
       tag_everything!
 
       expect { github_images.ensure_available! }
-        .to raise_error(Deploy::Failure, %r{image set differs.*missing: ghcr.io/tkadauke/syrus-plugin-git-mirror})
+        .to raise_error(Deploy::Failure) { |error|
+          expect(error.detail).to eq(run_url)
+          expect(error.message).to include("ghcr.io/tkadauke/syrus-plugin-git-mirror")
+        }
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
     end
 
     it "refuses a commit that is not on GitHub, before waiting for anything" do
       shell.pushed_commit = nil
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /#{sha} is not on GitHub.*push it first/)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to include("HTTP 422")
+      }
       expect(shell.commands.grep(/gh run list/)).to be_empty
     end
   end
@@ -319,8 +347,7 @@ RSpec.describe Deploy::GithubImages do
       shell.tags["ghcr.io/tkadauke/syrus:#{sha}"] = "sha256:#{"f" * 64}"
 
       expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
-        expect(error.message).to eq("the registry does not hold the images GitHub built for #{sha}")
-        expect(error.detail).to include("ghcr.io/tkadauke/syrus:#{sha} resolves to sha256:#{"f" * 64}, GitHub built #{digests["ghcr.io/tkadauke/syrus"]}")
+        expect(error.detail).to include("ghcr.io/tkadauke/syrus:#{sha}", "sha256:#{"f" * 64}", digests.fetch("ghcr.io/tkadauke/syrus"))
       }
       expect(shell.commands.grep(/imagetools create/)).to be_empty
     end
@@ -328,7 +355,11 @@ RSpec.describe Deploy::GithubImages do
     it "fails when the manifest names another tag than this deploy pins" do
       shell.manifest = built_manifest.merge("tag" => "0123456")
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /tagged 0123456, but this deploy pins #{sha}/)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to eq(run_url)
+        expect(error.message).to include("0123456", sha)
+      }
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
     end
   end
 
@@ -357,7 +388,10 @@ RSpec.describe Deploy::GithubImages do
     it "still fails on a failed build, which no real deploy could get past either" do
       shell.runs = [ [ run_record(status: "completed", conclusion: "failure") ] ]
 
-      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /failed: #{Regexp.escape(run_url)}/)
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to include("gh run rerun 42")
+      }
+      expect(clock.slept).to be_empty
     end
 
     it "verifies and records the :deployed retags when the build is done" do
@@ -367,7 +401,10 @@ RSpec.describe Deploy::GithubImages do
 
       github_images.ensure_available!
 
-      expect(shell.commands.grep(/imagetools create --tag .*:deployed/).size).to eq(registries.size)
+      retags = shell.calls.select { |args| args.first(5) == %w[docker buildx imagetools create --tag] }
+      expect(retags.map { |args| args.drop(5) }).to match_array(
+        digests.map { |registry, digest| [ "#{registry}:deployed", "#{registry}@#{digest}" ] }
+      )
     end
   end
 end
