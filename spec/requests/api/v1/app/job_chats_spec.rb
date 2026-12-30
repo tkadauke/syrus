@@ -28,10 +28,6 @@ RSpec.describe "App API job chats", type: :request do
   def diff_draft_note = "Please check this."
   def diff_draft_params = { message_context: diff_draft_context, draft_note: diff_draft_note }
 
-  before do
-    allow(User).to receive(:chat_providers).and_return(%w[claude])
-  end
-
   context "as the job's creator" do
     before { sign_in_as(user) }
 
