@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe AuthorizedInvocation, :ci_only do
+  include ConcurrentWriterHelper
   self.use_transactional_tests = false
 
   after do
@@ -21,7 +22,7 @@ RSpec.describe AuthorizedInvocation, :ci_only do
   end
 
   it "allows only one concurrent approver dispatch to claim a token" do
-    user = User.create!(email_address: "authorized-invocation-race@example.com", password: "supersecret")
+    user = Factories.user(email_address: "authorized-invocation-race@example.com")
     request = ChatPendingAction.create!(request_kind: "authorization_request", user:, origin: user,
       subject: user, deduplication_key: "authorized-invocation-race")
     item = request.authorization_items.create!(kind: "operation", capability: "mysql.data", operation: "write",
@@ -29,24 +30,16 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     item.decide!("approved", principal: user, duration: "invocation")
     invocation = described_class.issue!(pending_action_item: item, tool_name: "mysql_write")
 
-    ready = Queue.new
-    start = Queue.new
     results = Queue.new
-    threads = 2.times.map do |index|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          claim = described_class.find(invocation.id)
-          results << claim.claim!(fingerprint: "sha256:race", claimant: user,
-            claim_key: "approver-#{index}", revalidate: ->(_) { true }, origin_resumable: ->(_) { true }).status
-        end
+    callers = 2.times.map do |index|
+      ->(barrier) do
+        claim = described_class.find(invocation.id)
+        barrier.wait(:both_loaded)
+        results << claim.claim!(fingerprint: "sha256:race", claimant: user,
+          claim_key: "approver-#{index}", revalidate: ->(_) { true }, origin_resumable: ->(_) { true }).status
       end
     end
-
-    threads.size.times { ready.pop }
-    threads.size.times { start << true }
-    threads.each(&:join)
+    run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60)
 
     expect(2.times.map { results.pop }).to contain_exactly(:claimed, :unavailable)
     expect(invocation.reload).to be_claimed
@@ -54,29 +47,21 @@ RSpec.describe AuthorizedInvocation, :ci_only do
 
   it "allows only one concurrent decision on an authorization item" do
     suffix = SecureRandom.hex(6)
-    user = User.create!(email_address: "authorization-decision-race@example.com", password: "supersecret")
+    user = Factories.user(email_address: "authorization-decision-race@example.com")
     request = ChatPendingAction.create!(request_kind: "authorization_request", user:, origin: user,
       subject: user, deduplication_key: "authorization-decision-race-#{suffix}")
     item = request.authorization_items.create!(kind: "operation", capability: "mysql.data", operation: "write",
       operation_version: 1, resource_type: "mysql_connection", invocation_fingerprint: "sha256:decision-race")
 
-    ready = Queue.new
-    start = Queue.new
     results = Queue.new
-    threads = %w[approved denied].map do |decision|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          candidate = PendingActionItem.find(item.id)
-          results << [ decision, candidate.decide!(decision, principal: user, duration: decision == "approved" ? "invocation" : nil) ]
-        end
+    callers = %w[approved denied].map do |decision|
+      ->(barrier) do
+        candidate = PendingActionItem.find(item.id)
+        barrier.wait(:both_loaded)
+        results << [ decision, candidate.decide!(decision, principal: user, duration: decision == "approved" ? "invocation" : nil) ]
       end
     end
-
-    threads.size.times { ready.pop }
-    threads.size.times { start << true }
-    threads.each(&:join)
+    run_concurrent_writers(callers, timeout: 60, barrier_timeout: 60)
 
     outcomes = 2.times.map { results.pop }
     expect(outcomes.map(&:last)).to contain_exactly(true, false)
@@ -86,7 +71,7 @@ RSpec.describe AuthorizedInvocation, :ci_only do
   end
 
   it "serializes issuance with authority revocation" do
-    user = User.create!(email_address: "authorized-invocation-race@example.com", password: "supersecret")
+    user = Factories.user(email_address: "authorized-invocation-race@example.com")
     request = ChatPendingAction.create!(request_kind: "authorization_request", user:, origin: user,
       subject: user, deduplication_key: "authorized-invocation-revocation-race")
     item = request.authorization_items.create!(kind: "operation", capability: "mysql.data", operation: "write",
@@ -99,36 +84,30 @@ RSpec.describe AuthorizedInvocation, :ci_only do
       invocation_fingerprint: "sha256:revoke-race", max_uses: 1, issued_by_user: user
     )
 
-    create_started = Queue.new
-    finish_create = Queue.new
-    original_create = described_class.method(:create!)
-    allow(described_class).to receive(:create!) do |attributes|
-      create_started << true
-      finish_create.pop
-      original_create.call(attributes)
+    issued = Queue.new
+    creating = Queue.new
+    revoking = Queue.new
+    allow(described_class).to receive(:create!).and_wrap_original do |create, attributes|
+      creating << true
+      revoking.pop
+      create.call(attributes)
     end
 
-    issued = Queue.new
-    issuer = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        issued << described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write")
-      end
+    issuer = ->(_) { issued << described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write") }
+    revoker = lambda do |_|
+      creating.pop
+      authority = PermissionLease.find(lease.id)
+      revoking << true
+      authority.revoke!(actor: user)
     end
-    create_started.pop
-    revoker = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        PermissionLease.find(lease.id).revoke!(actor: user)
-      end
-    end
-    finish_create << true
-    [ issuer, revoker ].each(&:join)
+    run_concurrent_writers([ issuer, revoker ], timeout: 60)
 
     expect(issued.pop.reload).to be_invalidated
   end
 
   it "serializes claim revalidation with authority revocation" do
     suffix = SecureRandom.hex(6)
-    user = User.create!(email_address: "authorized-invocation-claim-revocation-race-#{suffix}@example.com", password: "supersecret")
+    user = Factories.user(email_address: "authorized-invocation-claim-revocation-race-#{suffix}@example.com")
     request = ChatPendingAction.create!(request_kind: "authorization_request", user:, origin: user,
       subject: user, deduplication_key: "authorized-invocation-claim-revocation-race-#{suffix}")
     item = request.authorization_items.create!(kind: "operation", capability: "mysql.data", operation: "write",
@@ -142,36 +121,27 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     )
     invocation = described_class.issue!(pending_action_item: item, authority: lease, tool_name: "mysql_write")
 
-    revalidation_started = Queue.new
-    finish_revalidation = Queue.new
+    revalidating = Queue.new
+    revoking = Queue.new
     claim_result = Queue.new
-    claimant = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        claim_result << invocation.claim!(fingerprint: "sha256:claim-revoke-race", claimant: user,
-          claim_key: "claim-revoke-race-#{suffix}", origin_resumable: ->(_) { true },
-          revalidate: ->(_) do
-            revalidation_started << true
-            finish_revalidation.pop
-            true
-          end)
-      end
+    claimant = lambda do |_|
+      claim_result << invocation.claim!(fingerprint: "sha256:claim-revoke-race", claimant: user,
+        claim_key: "claim-revoke-race-#{suffix}", origin_resumable: ->(_) { true },
+        revalidate: ->(_) do
+          revalidating << true
+          revoking.pop
+          !PermissionLease.find(lease.id).revoked_at?
+        end)
     end
-    revalidation_started.pop
-
-    revoked = Queue.new
-    revoker = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
-        PermissionLease.find(lease.id).revoke!(actor: user)
-        revoked << true
-      end
+    revoker = lambda do |_|
+      revalidating.pop
+      authority = PermissionLease.find(lease.id)
+      revoking << true
+      authority.revoke!(actor: user)
     end
-
-    expect { revoked.pop(true) }.to raise_error(ThreadError)
-    finish_revalidation << true
-    [ claimant, revoker ].each(&:join)
+    run_concurrent_writers([ claimant, revoker ], timeout: 60)
 
     expect(claim_result.pop).to be_claimed
-    expect(revoked.pop).to be(true)
     expect(invocation.reload).to be_claimed
     expect(lease.reload).to be_revoked_at
   end

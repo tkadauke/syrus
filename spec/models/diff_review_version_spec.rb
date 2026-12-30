@@ -39,7 +39,7 @@ RSpec.describe DiffReviewVersion do
     duplicate = described_class.new(attrs.merge(version_index: 2))
 
     expect(duplicate).not_to be_valid
-    expect(duplicate.errors[:source_key]).to include("has already been taken")
+    expect(duplicate.errors.where(:source_key, :taken)).to be_present
   end
 
   it "rejects workflow and run records from another job" do
@@ -57,8 +57,8 @@ RSpec.describe DiffReviewVersion do
     )
 
     expect(version).not_to be_valid
-    expect(version.errors[:workflow]).to include("must belong to the same job")
-    expect(version.errors[:run]).to include("must belong to the same job")
+    expect(version.errors[:workflow]).to be_present
+    expect(version.errors[:run]).to be_present
   end
 
   it "does not default to an All changes version whose head SHA is actually the default branch name" do

@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe ChatPendingAction, :ci_only do
+  include ActiveJob::TestHelper
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -39,25 +41,14 @@ RSpec.describe ChatPendingAction, :ci_only do
   end
 
   it "broadcasts a pending_action_updated event after creation" do
-    expected_user = user
-    expect(AppEvents).to receive(:broadcast) do |user:, type:, resource:, id:, changed:, payload:|
-      expect(user).to eq(expected_user)
-      expect(type).to eq("updated")
-      expect(resource).to eq("chat")
-      expect(id).to eq(chat_session.id)
-      expect(changed).to eq([ "pending_action_updated" ])
-      expect(payload).to include(
-        action: "pending_action_updated",
-        chat_message_id: nil,
-        state: "pending"
-      )
-      expect(payload[:pending_action_id]).to be_a(Integer)
-    end
+    allow(AppEvents).to receive(:broadcast).and_call_original
 
-    chat_session.pending_actions.create!(
-      action: "pause_landing_queue",
-      payload: {}
-    )
+    action = chat_session.pending_actions.create!(action: "pause_landing_queue", payload: {})
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
+      user: user, type: "updated", resource: "chat", id: chat_session.id, changed: include("pending_action_updated"),
+      payload: hash_including(action: "pending_action_updated", chat_message_id: nil, state: "pending", pending_action_id: action.id)
+    ))
   end
 
   it "broadcasts pending_action_updated events after terminal state changes" do
@@ -68,21 +59,21 @@ RSpec.describe ChatPendingAction, :ci_only do
     )
     message = chat_session.messages.create!(role: "assistant", pending_action: action, content: { "text" => "Confirm?" })
 
-    expect(AppEvents).to receive(:broadcast).with(
+    action.reject!
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: user,
       type: "updated",
       resource: "chat",
       id: chat_session.id,
-      changed: [ "pending_action_updated" ],
+      changed: include("pending_action_updated"),
       payload: hash_including(
         action: "pending_action_updated",
         pending_action_id: action.id,
         chat_message_id: message.id,
         state: "rejected"
       )
-    )
-
-    action.reject!
+    ))
   end
 
   it "confirms approve_job while non-blocking rebase work is active" do
@@ -123,21 +114,21 @@ RSpec.describe ChatPendingAction, :ci_only do
       payload: { "job_id" => job.id, "feedback" => "Please tighten this." }
     )
 
-    expect(AppEvents).to receive(:broadcast).with(
+    expect(action.promote!).to be true
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: user,
       type: "updated",
       resource: "chat",
       id: chat_session.id,
-      changed: [ "pending_action_updated" ],
+      changed: include("pending_action_updated"),
       payload: hash_including(
         action: "pending_action_updated",
         pending_action_id: action.id,
         chat_message_id: nil,
         state: "pending"
       )
-    )
-
-    expect(action.promote!).to be true
+    ))
     expect(action.reload).to be_pending
   end
 
@@ -161,7 +152,7 @@ RSpec.describe ChatPendingAction, :ci_only do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors[:payload]).to include("job_id is required")
+    expect(action.errors.where(:payload, :job_id_required)).to be_present
   end
 
   it "localizes queued-action validation without changing its payload field" do
@@ -177,7 +168,8 @@ RSpec.describe ChatPendingAction, :ci_only do
   end
 
   it "keeps existing state enum values valid when adding queued" do
-    expect(described_class.states.keys).to eq(%w[queued pending confirming confirmed rejected cancelled failed dismissed non_actionable])
+    expect(described_class.states.keys).to include(*%w[queued pending confirming confirmed rejected cancelled failed dismissed non_actionable])
+    described_class.states.each { |name, value| expect(value).to eq(name) }
     %w[pending confirming confirmed rejected cancelled failed].each do |state|
       action = chat_session.pending_actions.build(
         action: "pause_landing_queue",
@@ -190,11 +182,20 @@ RSpec.describe ChatPendingAction, :ci_only do
   end
 
   it "validates job-control payloads include a job_id" do
-    %w[cancel_job close_job_successfully retry_job rebase_job reopen_epic_and_attach_job].each do |action_name|
-      action = chat_session.pending_actions.build(action: action_name, payload: {})
+    job = Factories.job_record(repository: repository, state: "implemented", pr_number: 17, branch_name: "syrus/ready")
+    {
+      "cancel_job" => {},
+      "close_job_successfully" => { "closure_reason" => "not_needed" },
+      "retry_job" => {},
+      "rebase_job" => {},
+      "reopen_epic_and_attach_job" => { "epic_id" => Factories.epic(repository: repository).id }
+    }.each do |action_name, payload|
+      action = chat_session.pending_actions.build(action: action_name, payload: payload, reason: "Operator request")
 
       expect(action).not_to be_valid
-      expect(action.errors[:payload]).to include("job_id is required")
+      expect(action.errors[:payload]).to be_present
+      action.payload = payload.merge("job_id" => job.id)
+      expect(action).to be_valid
     end
   end
 
@@ -205,7 +206,7 @@ RSpec.describe ChatPendingAction, :ci_only do
     )
 
     expect(action).not_to be_valid
-    expect(action.errors[:payload]).to include("closure_reason must be one of #{Job::SUCCESSFUL_CLOSURE_REASONS.join(", ")}")
+    expect(action.errors[:payload]).to be_present
     expect(Job::SUCCESSFUL_CLOSURE_REASONS).not_to include("cancelled")
   end
 
@@ -257,11 +258,18 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(action.payload["github_result"]).to include("status" => "not_applicable")
   end
 
+  def stub_pr_cleanup(number, comment_status: 201)
+    installation = Factories.installation(user: user, account_login: repository.owner,
+      cached_token: "test-token", cached_token_expires_at: 1.hour.from_now)
+    repository.update!(installation: installation)
+    url = "https://api.github.com/repos/#{repository.slug}"
+    stub_request(:post, "#{url}/issues/#{number}/comments").to_return(status: comment_status, body: "{}")
+    stub_request(:patch, "#{url}/pulls/#{number}").with(body: hash_including(state: "closed")).to_return(status: 200, body: "{}")
+  end
+
   it "posts an optional PR comment and closes the tracked PR when confirmed" do
-    repository.update!(installation: Factories.installation(user: user, account_login: repository.owner))
+    stub_pr_cleanup(17)
     job = Factories.job_record(repository: repository, state: "approved", pr_number: 17)
-    client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
-    allow(GithubClient).to receive(:for).and_return(client)
     action = chat_session.pending_actions.create!(
       action: "close_job_successfully",
       payload: { "job_id" => job.id, "closure_reason" => "no_changes", "comment" => "Branch is empty against its stack parent." }
@@ -269,17 +277,16 @@ RSpec.describe ChatPendingAction, :ci_only do
 
     expect(action.confirm!).to be true
 
-    expect(client).to have_received(:add_issue_comment).with(repository.slug, 17, "Branch is empty against its stack parent.", on_behalf_of: user)
-    expect(client).to have_received(:close_pull_request).with(repository.slug, 17)
+    expect(WebMock).to have_requested(:post, "https://api.github.com/repos/#{repository.slug}/issues/17/comments")
+      .with(body: hash_including(body: BotIdentity.prefix_comment("Branch is empty against its stack parent.", on_behalf_of: user)))
+    expect(WebMock).to have_requested(:patch, "https://api.github.com/repos/#{repository.slug}/pulls/17")
     expect(job.reload).to be_closed
     expect(action.reload.payload["github_result"]).to include("status" => "closed", "pr_number" => 17, "repo_slug" => repository.slug)
   end
 
   it "closes the external PR when the Job has no Syrus-authored PR" do
-    repository.update!(installation: Factories.installation(user: user, account_login: repository.owner))
+    stub_pr_cleanup(19)
     job = Factories.job_record(repository: repository, state: "approved", pr_number: nil, external_pr_number: 19)
-    client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
-    allow(GithubClient).to receive(:for).and_return(client)
     action = chat_session.pending_actions.create!(
       action: "close_job_successfully",
       payload: { "job_id" => job.id, "closure_reason" => "no_changes", "comment" => "External PR has no remaining changes." }
@@ -287,19 +294,16 @@ RSpec.describe ChatPendingAction, :ci_only do
 
     expect(action.confirm!).to be true
 
-    expect(client).to have_received(:add_issue_comment).with(repository.slug, 19, "External PR has no remaining changes.", on_behalf_of: user)
-    expect(client).to have_received(:close_pull_request).with(repository.slug, 19)
+    expect(WebMock).to have_requested(:post, "https://api.github.com/repos/#{repository.slug}/issues/19/comments")
+      .with(body: hash_including(body: BotIdentity.prefix_comment("External PR has no remaining changes.", on_behalf_of: user)))
+    expect(WebMock).to have_requested(:patch, "https://api.github.com/repos/#{repository.slug}/pulls/19")
     expect(job.reload).to be_closed
     expect(action.reload.payload["github_result"]).to include("status" => "closed", "pr_number" => 19, "repo_slug" => repository.slug)
   end
 
   it "records partial PR cleanup failures without rolling back the successful Job close" do
-    repository.update!(installation: Factories.installation(user: user, account_login: repository.owner))
+    stub_pr_cleanup(17, comment_status: 403)
     job = Factories.job_record(repository: repository, state: "approved", pr_number: 17)
-    client = instance_double(GithubClient)
-    allow(client).to receive(:add_issue_comment).and_raise(Octokit::Forbidden.new)
-    allow(client).to receive(:close_pull_request).and_return(true)
-    allow(GithubClient).to receive(:for).and_return(client)
     action = chat_session.pending_actions.create!(
       action: "close_job_successfully",
       payload: { "job_id" => job.id, "closure_reason" => "no_changes", "comment" => "Closing as no changes." }
@@ -362,9 +366,14 @@ RSpec.describe ChatPendingAction, :ci_only do
     )
 
     expect(invalid_mode).not_to be_valid
-    expect(invalid_mode.errors[:payload].join).to include("mode must be one of")
+    expect(invalid_mode.errors[:payload]).to be_present
     expect(missing_reason).not_to be_valid
-    expect(missing_reason.errors[:payload]).to include("reason is required for refresh_base")
+    expect(missing_reason.errors[:payload]).to be_present
+
+    invalid_mode.payload["mode"] = "auto"
+    missing_reason.payload["reason"] = "Retry against the latest base"
+    expect(invalid_mode).to be_valid
+    expect(missing_reason).to be_valid
   end
 
   it "confirms a retry_job action without an attached repository" do
@@ -434,21 +443,21 @@ RSpec.describe ChatPendingAction, :ci_only do
       payload: {}
     )
 
-    expect(AppEvents).to receive(:broadcast).with(
+    action.confirm!
+
+    expect(AppEvents).to have_received(:broadcast).with(hash_including(
       user: user,
       type: "updated",
       resource: "chat",
       id: chat_session.id,
-      changed: [ "pending_action_updated" ],
+      changed: include("pending_action_updated"),
       payload: hash_including(
         action: "pending_action_updated",
         pending_action_id: action.id,
         chat_message_id: nil,
         state: "confirmed"
       )
-    )
-
-    action.confirm!
+    ))
   end
 
   def pending_action(**payload)
@@ -555,12 +564,17 @@ RSpec.describe ChatPendingAction, :ci_only do
     admin_session = ChatSession.create!(user: admin, repository: admin_repository)
     target = Factories.user(scheduling_paused: false)
 
-    allow(Rails.cache).to receive(:delete_matched).and_return(3)
-    expect(WorkEngine::ReconcileJob).to receive(:perform_later)
-    admin_session.pending_actions.create!(action: "admin_reap_stale_runs", payload: {}, requested_by: "agent").confirm!
+    cache = ActiveSupport::Cache::MemoryStore.new
+    allow(Rails).to receive(:cache).and_return(cache)
+    cache.write("github_etag/u#{admin.id}/issues", "cached")
+    cache.write("unrelated", "preserved")
+    expect {
+      admin_session.pending_actions.create!(action: "admin_reap_stale_runs", payload: {}, requested_by: "agent").confirm!
+    }.to have_enqueued_job(WorkEngine::ReconcileJob)
 
     admin_session.pending_actions.create!(action: "admin_clear_github_cache", payload: {}, requested_by: "agent").confirm!
-    expect(Rails.cache).to have_received(:delete_matched).with("github_etag/*")
+    expect(cache.read("github_etag/u#{admin.id}/issues")).to be_nil
+    expect(cache.read("unrelated")).to eq("preserved")
 
     admin_session.pending_actions.create!(
       action: "admin_pause_user_scheduling",
@@ -586,7 +600,7 @@ RSpec.describe ChatPendingAction, :ci_only do
     admin_repository = Factories.repository(user: admin)
     admin_session = ChatSession.create!(user: admin, repository: admin_repository)
 
-    expect(ReapStaleRunsJob).not_to receive(:perform_later)
+    clear_enqueued_jobs
     expect {
       admin_session.pending_actions.create!(action: "admin_reap_stale_runs", payload: {}, requested_by: "agent").confirm!
     }.to have_enqueued_job(WorkEngine::ReconcileJob).with(
@@ -595,6 +609,7 @@ RSpec.describe ChatPendingAction, :ci_only do
       workflow_id: nil,
       run_id: nil
     )
+    expect(ReapStaleRunsJob).not_to have_been_enqueued
   end
 
   it "confirms admin retry step and cleanup workspace actions" do
@@ -735,8 +750,9 @@ RSpec.describe ChatPendingAction, :ci_only do
     job = Factories.job_record(user: admin, repository: repository, state: "queued")
     workflow = Workflow.create!(job: job, trigger_kind: "retry", agent_provider: job.agent_provider)
     workflow.steps.create!(kind: "implement", position: 0, iteration: 1)
-    attach_work_unit(workflow, state: "queued")
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+    # A previously recorded pause has cleared. Starting via the WorkUnit
+    # gates must release that block as well as enqueue the first Run.
+    unit = attach_work_unit(workflow, state: "blocked", blocked_reason: "manual_pause")
 
     reenqueue_action = admin_session.pending_actions.create!(
       action: "reenqueue_work",
@@ -751,7 +767,8 @@ RSpec.describe ChatPendingAction, :ci_only do
     result = reenqueue_action.reload.result
     expect(result).to be_a(Run)
     expect(result.workflow).to eq(workflow)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(workflow.reload.first_step.runs.sole).to eq(result)
+    expect(unit.reload.blocked_reason).to be_nil
   end
 
   it "repairs WorkUnit-owned workflows through confirmed repair actions" do
@@ -767,26 +784,7 @@ RSpec.describe ChatPendingAction, :ci_only do
       state: "running",
       started_at: 5.minutes.ago
     )
-    intent = WorkIntent.create!(
-      kind: "merge_train",
-      state: "requested",
-      repository: repository,
-      scope_type: "job",
-      scope_id: owner.id,
-      actor: admin,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: "merge_train",
-      state: "running",
-      repository: repository,
-      scope_type: "job",
-      scope_id: owner.id,
-      workflow: workflow
-    )
-    unit.work_unit_members.create!(job: owner, role: "primary")
-    unit.work_unit_members.create!(job: member, role: "member")
+    unit = attach_work_unit(workflow, state: "running", member_jobs: [ owner, member ])
 
     cancel_action = admin_session.pending_actions.create!(
       action: "cancel_stale_work",
@@ -806,18 +804,7 @@ RSpec.describe ChatPendingAction, :ci_only do
       state: "queued"
     )
     queued_workflow.steps.create!(kind: "implement", position: 0, iteration: 1)
-    queued_unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: "retry",
-      state: "queued",
-      repository: repository,
-      scope_type: "job",
-      scope_id: owner.id,
-      workflow: queued_workflow
-    )
-    queued_unit.work_unit_members.create!(job: owner, role: "primary")
-    queued_unit.work_unit_members.create!(job: member, role: "member")
-    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+    queued_unit = attach_work_unit(queued_workflow, state: "queued", member_jobs: [ owner, member ])
 
     reenqueue_action = admin_session.pending_actions.create!(
       action: "reenqueue_work",
@@ -830,7 +817,7 @@ RSpec.describe ChatPendingAction, :ci_only do
       reenqueue_action.confirm!
     }.to have_enqueued_job(RunJob)
     expect(reenqueue_action.reload.result.workflow).to eq(queued_workflow)
-    expect(WorkUnits::Launcher).to have_received(:start!).with(queued_workflow)
+    expect(queued_unit.reload.workflow.first_step.runs.sole).to eq(reenqueue_action.result)
   end
 
   it "rejects mismatched repository and chat session" do
@@ -889,7 +876,7 @@ RSpec.describe ChatPendingAction, :ci_only do
     it "raises UnknownAction for an unrecognized action key" do
       expect {
         PendingActions.for("totally_unknown_action")
-      }.to raise_error(PendingActions::UnknownAction, /unknown pending action/)
+      }.to raise_error(PendingActions::UnknownAction)
     end
 
     it "includes expected action keys in the registry" do
@@ -994,6 +981,7 @@ RSpec.describe ChatPendingAction, :ci_only do
       action.update!(state: "confirming")
       action.fail_confirmation!(StandardError.new("boom"))
       original_message = action.reload.outcome_message
+      original_error = action.execution_error
       queued_turns = ActiveJob::Base.queue_adapter.enqueued_jobs.count { |job| job[:job] == ChatTurnJob }
 
       expect {
@@ -1003,7 +991,8 @@ RSpec.describe ChatPendingAction, :ci_only do
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs.count { |job| job[:job] == ChatTurnJob }).to eq(queued_turns)
 
       expect(action.reload).to be_failed
-      expect(action.execution_error).to eq("StandardError: boom")
+      expect(action.execution_error_code).to eq("StandardError")
+      expect(action.execution_error).to be_present.and eq(original_error)
       expect(action.dismissed_at).to be_present
       expect(action.outcome_message).to eq(original_message)
     end

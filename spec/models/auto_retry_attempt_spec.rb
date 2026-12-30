@@ -34,10 +34,12 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
     it "skips the attempt when the queue does not accept its job" do
       attempt = described_class.create!(valid_attrs)
-      allow(AutoRetryJob).to receive(:set).and_return(instance_double(ActiveJob::ConfiguredJob, perform_later: false))
+      adapter = AutoRetryJob.queue_adapter
+      allow(adapter).to receive(:enqueue_at).and_call_original
+      allow(adapter).to receive(:enqueue_at).with(an_instance_of(AutoRetryJob), anything).and_raise(ActiveJob::EnqueueError)
 
       expect(attempt.enqueue_retry_job!).to be(false)
-      expect(attempt.reload.skipped_reason).to eq("auto-retry job could not be enqueued")
+      expect(attempt.reload.skipped_reason).to eq(described_class::ENQUEUE_FAILED_SKIP_REASON)
       expect(described_class.pending.where(id: attempt.id)).to be_empty
     end
   end
@@ -299,7 +301,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
       expect {
         expect(described_class.prune_stale_pending!).to eq(1)
-      }.to change { attempt.reload.skipped_reason }.from(nil).to("job is terminal")
+      }.to change { attempt.reload.skipped_reason_code }.from(nil).to("job_terminal")
+      expect(attempt.skipped_reason).to be_present
     end
 
     it "skips pending attempts superseded by a newer successful workflow" do
@@ -316,7 +319,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
       expect {
         expect(described_class.prune_stale_pending!).to eq(1)
-      }.to change { attempt.reload.skipped_reason }.from(nil).to("source workflow was already superseded by a successful workflow")
+      }.to change { attempt.reload.skipped_reason_code }.from(nil).to("source_workflow_superseded")
+      expect(attempt.skipped_reason).to be_present
     end
 
     it "skips pending attempts whose source step has already recovered" do
@@ -325,7 +329,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
       expect {
         expect(described_class.prune_stale_pending!).to eq(1)
-      }.to change { attempt.reload.skipped_reason }.from(nil).to("source step already recovered")
+      }.to change { attempt.reload.skipped_reason_code }.from(nil).to("source_step_recovered")
+      expect(attempt.skipped_reason).to be_present
     end
 
     # Regression: a failed grader_collect in a loop's first iteration kept its
@@ -340,7 +345,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
       expect {
         expect(described_class.prune_stale_pending!).to eq(1)
-      }.to change { attempt.reload.skipped_reason }.from(nil).to("source step superseded by a later loop iteration")
+      }.to change { attempt.reload.skipped_reason_code }.from(nil).to("source_step_superseded")
+      expect(attempt.skipped_reason).to be_present
     end
 
     it "keeps pending attempts for the latest iteration of a loop" do
@@ -382,7 +388,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
       expect {
         expect(described_class.prune_stale_pending!).to eq(1)
-      }.to change { attempt.reload.skipped_reason }.from(nil).to("source workflow was already superseded by a successful workflow")
+      }.to change { attempt.reload.skipped_reason_code }.from(nil).to("source_workflow_superseded")
+      expect(attempt.skipped_reason).to be_present
     end
 
     context "when the job branch head moved" do
@@ -393,12 +400,12 @@ RSpec.describe AutoRetryAttempt, type: :model do
       it "skips the attempt and routes the job to re-evaluation" do
         attempt = described_class.create!(valid_attrs)
         job.update_columns(mergeability_head_sha: "b" * 40, mergeability_checked_at: 1.minute.ago)
-        allow(WorkEngine::Reconciler).to receive(:request)
 
-        expect(described_class.prune_stale_pending!).to eq(1)
+        expect { expect(described_class.prune_stale_pending!).to eq(1) }
+          .to have_enqueued_job(WorkEngine::ReconcileJob).with(hash_including(job_id: job.id))
 
-        expect(attempt.reload.skipped_reason).to eq(described_class::BRANCH_REWRITTEN_SKIP_REASON)
-        expect(WorkEngine::Reconciler).to have_received(:request).with(hash_including(job: job))
+        expect(attempt.reload.skipped_reason_code).to eq("branch_rewritten")
+        expect(attempt.skipped_reason).to be_present
         expect(described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "worker_died")).not_to include(attempt)
       end
 
@@ -414,11 +421,10 @@ RSpec.describe AutoRetryAttempt, type: :model do
         run.update_columns(base_sha: "c" * 40)
         attempt = described_class.create!(valid_attrs)
         job.update_columns(mergeability_head_sha: "a" * 40, mergeability_base_sha: "d" * 40, mergeability_checked_at: 1.minute.ago)
-        allow(WorkEngine::Reconciler).to receive(:request)
 
-        expect(attempt.stale_pending_reason).to eq(described_class::BRANCH_REWRITTEN_SKIP_REASON)
-        attempt.skip_stale_pending!(attempt.stale_pending_reason)
-        expect(WorkEngine::Reconciler).to have_received(:request).with(hash_including(job: job))
+        expect(attempt.stale_pending_reason_code).to eq("branch_rewritten")
+        expect { attempt.skip_stale_pending!(attempt.stale_pending_reason) }
+          .to have_enqueued_job(WorkEngine::ReconcileJob).with(hash_including(job_id: job.id))
       end
 
       it "leaves the attempt pending when head and base are both unchanged" do

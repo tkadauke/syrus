@@ -347,10 +347,18 @@ RSpec.describe ChatMessageSearchIndex do
 
   describe ".delete_for_chat_session" do
     it "does nothing when the search database has no chat_message_fts table" do
-      allow(SyrusSearchDatabaseTasks).to receive(:table_exists?).with("chat_message_fts").and_return(false)
+      session_id = session.id
+      SearchRecord.connection.execute("DROP TABLE chat_message_fts")
+      queries = []
+      capture = ->(*args) { queries << args.last.fetch(:sql) }
 
-      expect(SearchRecord.connection).not_to receive(:transaction)
-      expect { described_class.delete_for_chat_session(session.id) }.not_to raise_error
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        described_class.delete_for_chat_session(session_id)
+      end
+
+      expect(queries.grep(/(?:FROM|INTO|UPDATE) ["`]?chat_message_fts/i)).to be_empty
+    ensure
+      prepare_search_tables
     end
 
     it "does not swallow a statement error whose message says no such table when the table exists" do

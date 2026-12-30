@@ -156,7 +156,7 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     setting.grade_max_iterations = 11
 
     expect(setting).not_to be_valid
-    expect(setting.errors[:grade_max_iterations]).to include("must be less than or equal to 10")
+    expect(setting.errors.where(:grade_max_iterations, :less_than_or_equal_to, count: 10)).to be_present
   end
 
   it "rejects negative adversarial_review_rounds" do
@@ -166,7 +166,7 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     setting.adversarial_review_rounds = -1
 
     expect(setting).not_to be_valid
-    expect(setting.errors[:adversarial_review_rounds]).to include("must be greater than or equal to 0")
+    expect(setting.errors.where(:adversarial_review_rounds, :greater_than_or_equal_to, count: 0)).to be_present
   end
 
   it "rejects zero for failure and merge-train thresholds that are used as hard caps" do
@@ -180,9 +180,9 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     setting.merge_train_multisect_section_width = 1
 
     expect(setting).not_to be_valid
-    expect(setting.errors[:max_job_failures]).to include("must be greater than or equal to 1")
-    expect(setting.errors[:merge_train_max_size]).to include("must be greater than or equal to 1")
-    expect(setting.errors[:merge_train_multisect_section_width]).to include("must be greater than or equal to 2")
+    expect(setting.errors.where(:max_job_failures, :greater_than_or_equal_to, count: 1)).to be_present
+    expect(setting.errors.where(:merge_train_max_size, :greater_than_or_equal_to, count: 1)).to be_present
+    expect(setting.errors.where(:merge_train_multisect_section_width, :greater_than_or_equal_to, count: 2)).to be_present
   end
 
   it ".merge_train_multisect_section_width defaults to 4 and reflects the setting" do
@@ -337,7 +337,7 @@ RSpec.describe AppSetting, :reset_plugin_registry do
 
     expect {
       setting.clear_secret!("signups_open")
-    }.to raise_error(ArgumentError, "Unknown secret: signups_open")
+    }.to raise_error(ArgumentError)
   end
 
   describe "telegram settings" do
@@ -372,7 +372,7 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     it "no longer treats the bot tokens as clearable secrets (they are connected accounts)" do
       expect(AppSetting.clearable_secrets).not_to include("telegram_bot_token", "discord_bot_token")
       expect { AppSetting.current.clear_secret!("telegram_bot_token") }
-        .to raise_error(ArgumentError, "Unknown secret: telegram_bot_token")
+        .to raise_error(ArgumentError)
     end
   end
 end

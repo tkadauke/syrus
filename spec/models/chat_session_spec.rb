@@ -86,7 +86,7 @@ RSpec.describe ChatSession do
     let(:routed_user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
 
     before do
-      allow_any_instance_of(User).to receive(:promote_first_user_to_admin)
+      Factories.user(admin: true)
       allow(App::ProviderAvailability).to receive(:for_user).and_return(
         state: "available", usage: { remaining_percent: 20, observed_at: Time.current.iso8601 }
       )
@@ -529,8 +529,14 @@ RSpec.describe ChatSession do
     current_message = session.messages.create!(role: "user", content: { "text" => "Ave" })
     next_message = session.messages.create!(role: "user", content: { "text" => "Salve" })
     session.begin_turn_for!(current_message)
-    liveness = instance_double(ChatTurnLiveness, live_agent_process?: false, pending_chat_turn_job?: true)
-    allow(ChatTurnLiveness).to receive(:new).with(session).and_return(liveness)
+    # Solid Queue tables are absent in the single-database test environment.
+    pending = ChatTurnJob.new(session.id, current_message.id).serialize
+    allow(SolidQueue::ReadyExecution).to receive(:joins).and_call_original
+    ready = SolidQueue::ReadyExecution.none
+    allow(ready).to receive(:where).and_call_original
+    allow(ready).to receive(:where).with(hash_including(solid_queue_jobs: hash_including(class_name: "ChatTurnJob"))).and_return(ready)
+    allow(ready).to receive(:pluck).and_return([ pending ])
+    allow(SolidQueue::ReadyExecution).to receive(:joins).with(:job).and_return(ready)
 
     expect(session.begin_turn_for!(next_message)).to be(false)
     expect(session.reload.current_turn_message_id).to eq(current_message.id)
@@ -691,9 +697,10 @@ RSpec.describe ChatSession do
     end
 
     it "does not broadcast a header update for the initial repository attachment" do
-      expect(AppEvents).not_to receive(:broadcast)
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
-      described_class.create!(repository: repo, user: repo.user)
+      session = described_class.create!(repository: repo, user: repo.user)
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(id: session.id, changed: include("header")))
     end
 
     it "emits a header update payload for cached chat metadata" do
@@ -707,16 +714,20 @@ RSpec.describe ChatSession do
         cumulative_output_tokens: 250,
         cumulative_cost_usd: 0.125
       )
-      expect(AppEvents).to receive(:broadcast).with(
+      allow(AppEvents).to receive(:broadcast).and_call_original
+
+      session.broadcast_header
+
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
         user: repo.user,
         type: "updated",
         resource: "chat",
         id: session.id,
-        changed: [ "header" ],
+        changed: include("header"),
         revision: session.entity_revision,
-        payload: {
+        payload: hash_including(
           action: "update_header",
-          chat: {
+          chat: hash_including(
             chat_provider: "claude",
             effective_chat_provider: "claude",
             effective_chat_provider_label: "Claude Code",
@@ -731,31 +742,33 @@ RSpec.describe ChatSession do
             local_daemon_state: nil,
             local_daemon_repo: nil,
             local_daemon_branch: nil,
-            repository: {
+            repository: hash_including(
               id: repo.id,
               slug: repo.slug
-            },
+            ),
             stop_requested_at: stopped_at.iso8601,
             cumulative_input_tokens: 1500,
             cumulative_output_tokens: 250,
             cumulative_cost_usd: 0.125
-          }
-        }
-      )
-
-      session.broadcast_header
+          )
+        )
+      ))
     end
 
     it "emits a controls update payload when requested outside message-tail broadcasts" do
       stopped_at = Time.zone.parse("2026-05-30 12:00:00 UTC")
       session = described_class.create!(repository: repo, user: repo.user, stop_requested_at: stopped_at)
-      expect(AppEvents).to receive(:broadcast).with(
+      allow(AppEvents).to receive(:broadcast).and_call_original
+
+      session.broadcast_controls
+
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
         user: repo.user,
         type: "updated",
         resource: "chat",
         id: session.id,
-        changed: [ "controls" ],
-        payload: {
+        changed: include("controls"),
+        payload: hash_including(
           action: "update_controls",
           turn_in_flight: false,
           agent_busy: false,
@@ -764,17 +777,16 @@ RSpec.describe ChatSession do
           stop_requested_at: stopped_at.iso8601,
           queued_messages: [],
           scratchpad_items: []
-        }
-      )
-
-      session.broadcast_controls
+        )
+      ))
     end
 
     it "can skip the controls app event when a message-tail event already carries the same state" do
       session = described_class.create!(repository: repo, user: repo.user)
-      expect(AppEvents).not_to receive(:broadcast)
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_controls(app_event: false)
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(id: session.id, changed: include("controls")))
     end
   end
 
@@ -831,10 +843,11 @@ RSpec.describe ChatSession do
 
     it "returns nil and stores nothing for blank suggestions" do
       session
-      expect(AppEvents).not_to receive(:broadcast)
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       expect(session.record_suggested_next_step!("   ")).to be_nil
       expect(session.reload.suggested_next_step).to be_nil
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(id: session.id, changed: include("suggestion")))
     end
 
     it "clears a stored suggestion and broadcasts the cleared value" do
@@ -854,9 +867,10 @@ RSpec.describe ChatSession do
 
     it "does not broadcast when clearing an already-empty suggestion" do
       session
-      expect(AppEvents).not_to receive(:broadcast)
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.clear_suggested_next_step!
+      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(id: session.id, changed: include("suggestion")))
     end
   end
 
@@ -1340,20 +1354,30 @@ RSpec.describe ChatSession do
       other_user = Factories.user
       session.chat_participants.create!(user: other_user, role: "member")
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: repo.user, resource: "chat", changed: [ "participants" ]))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: other_user, resource: "chat", changed: [ "participants" ]))
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_participants_update!
+
+      [ repo.user, other_user ].each do |recipient|
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(
+          user: recipient, resource: "chat", id: session.id, changed: include("participants")
+        ))
+      end
     end
 
     it "broadcasts to an explicit recipient list, including a just-removed participant" do
       session = described_class.create!(user: repo.user, conversation_kind: "group")
       removed_user = Factories.user
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: repo.user))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: removed_user))
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_participants_update!(recipients: [ repo.user, removed_user ])
+
+      [ repo.user, removed_user ].each do |recipient|
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(
+          user: recipient, resource: "chat", id: session.id, changed: include("participants")
+        ))
+      end
     end
   end
 
@@ -1363,10 +1387,15 @@ RSpec.describe ChatSession do
       other_user = Factories.user
       session.chat_participants.create!(user: other_user, role: "member")
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: repo.user))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: other_user))
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_app_header_update
+
+      [ repo.user, other_user ].each do |recipient|
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(
+          user: recipient, resource: "chat", id: session.id, changed: include("header")
+        ))
+      end
     end
 
     it "broadcasts controls updates to all participants" do
@@ -1374,19 +1403,28 @@ RSpec.describe ChatSession do
       other_user = Factories.user
       session.chat_participants.create!(user: other_user, role: "member")
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: repo.user))
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: other_user))
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_app_controls_update
+
+      [ repo.user, other_user ].each do |recipient|
+        expect(AppEvents).to have_received(:broadcast).with(hash_including(
+          user: recipient, resource: "chat", id: session.id, changed: include("controls")
+        ))
+      end
     end
 
     it "falls back to the session user if no participants exist" do
       session = described_class.create!(user: repo.user)
       session.chat_participants.destroy_all
 
-      expect(AppEvents).to receive(:broadcast).with(hash_including(user: repo.user)).once
+      allow(AppEvents).to receive(:broadcast).and_call_original
 
       session.broadcast_app_header_update
+
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
+        user: repo.user, resource: "chat", id: session.id, changed: include("header")
+      )).once
     end
   end
 end

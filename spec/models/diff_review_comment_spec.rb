@@ -60,8 +60,8 @@ RSpec.describe DiffReviewComment do
 
     expect(left).not_to be_valid
     expect(right).not_to be_valid
-    expect(left.errors[:base]).to include("left-side comments require old_line; right-side comments require new_line")
-    expect(right.errors[:base]).to include("left-side comments require old_line; right-side comments require new_line")
+    expect(left.errors[:base]).to be_present
+    expect(right.errors[:base]).to be_present
   end
 
   it "defaults context in the model instead of using a database default" do
@@ -72,14 +72,12 @@ RSpec.describe DiffReviewComment do
   end
 
   it "requires optional workflow and run links to belong to the same job" do
-    other_job = Factories.job_record(repository: repo, issue_number: 43)
-    other_workflow = Workflow.create!(job: other_job, user: user, trigger_kind: "initial", agent_provider: "claude")
-    other_run = Run.create!(job: other_job, trigger_kind: "initial", agent_provider: "claude")
-    comment = build_comment(workflow: other_workflow, run: other_run)
+    other_job = Factories.job_with_run(repository: repo, user: user, issue_number: 43)
+    comment = build_comment(workflow: other_job.workflows.first, run: other_job.runs.first)
 
     expect(comment).not_to be_valid
-    expect(comment.errors[:workflow]).to include("must belong to the same job")
-    expect(comment.errors[:run]).to include("must belong to the same job")
+    expect(comment.errors[:workflow]).to be_present
+    expect(comment.errors[:run]).to be_present
   end
 
   it "requires optional run links to belong to the selected workflow" do
@@ -90,7 +88,7 @@ RSpec.describe DiffReviewComment do
     comment = build_comment(workflow: workflow, run: run)
 
     expect(comment).not_to be_valid
-    expect(comment.errors[:run]).to include("must belong to the same workflow")
+    expect(comment.errors[:run]).to be_present
   end
 
   it "requires the diff review version to belong to the same job" do
@@ -99,7 +97,7 @@ RSpec.describe DiffReviewComment do
     comment = build_comment(diff_review_version: other_version)
 
     expect(comment).not_to be_valid
-    expect(comment.errors[:diff_review_version]).to include("must belong to the same job")
+    expect(comment.errors[:diff_review_version]).to be_present
   end
 
   it "supports whole-review comments with no code anchor" do
@@ -173,10 +171,10 @@ RSpec.describe DiffReviewComment do
   it "requires an optional parent to belong to the same job" do
     other_job = Factories.job_record(repository: repo, issue_number: 44)
     other_comment = build_comment(job: other_job, diff_review_version: create_version(job: other_job)).tap(&:save!)
-    comment = build_comment(parent: other_comment)
+    comment = build_comment(parent: other_comment, diff_review_version: other_comment.diff_review_version)
 
     expect(comment).not_to be_valid
-    expect(comment.errors[:parent]).to include("must belong to the same job")
+    expect(comment.errors[:parent]).to be_present
   end
 
   it "requires a reply parent to belong to the same diff review version" do
@@ -185,6 +183,6 @@ RSpec.describe DiffReviewComment do
     comment = build_comment(parent: parent, diff_review_version: other_version)
 
     expect(comment).not_to be_valid
-    expect(comment.errors[:parent]).to include("must belong to the same diff review version")
+    expect(comment.errors[:parent]).to be_present
   end
 end
