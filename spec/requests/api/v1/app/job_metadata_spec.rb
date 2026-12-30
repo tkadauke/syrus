@@ -1,6 +1,9 @@
 require "rails_helper"
+require "support/app_user_broadcasts"
 
 RSpec.describe "App API job metadata commands", type: :request do
+  include AppUserBroadcasts
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(repository: repo, issue_number: 42, issue_title: "Repair the forum") }
@@ -11,61 +14,65 @@ RSpec.describe "App API job metadata commands", type: :request do
   def app_job_path(path) = "/api/v1/app/jobs/#{job.id}#{path}"
 
   it "adds and removes tags for one of the current user's jobs" do
-    expect(AppEvents).to receive(:broadcast).twice.with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "tags" ]
+    events = user_broadcasts(user) do
+      expect {
+        post app_job_path("/tags"), params: { tag_name: "theme:cleanup" }, as: :json
+      }.to change { user.tags.count }.by(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("tags"))
     )
-
-    expect {
-      post app_job_path("/tags"), params: { tag_name: "theme:cleanup" }, as: :json
-    }.to change { user.tags.count }.by(1)
 
     tag = user.tags.find_by!(name: "theme:cleanup")
     expect(response).to have_http_status(:ok)
     expect(job.reload.tags).to contain_exactly(tag)
     expect(parse_body).to include(
-      "message" => "Tag added.",
+      "message" => I18n.t("api.job_metadata.tag_added"),
       "tags" => [ include("id" => tag.id, "name" => "theme:cleanup", "color" => "gray") ]
     )
 
-    delete app_job_path("/tags/#{tag.id}"), as: :json
+    events = user_broadcasts(user) do
+      delete app_job_path("/tags/#{tag.id}"), as: :json
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("tags"))
+    )
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.tags).to be_empty
-    expect(parse_body).to include("message" => "Tag removed.", "tags" => [])
+    expect(parse_body).to include("message" => I18n.t("api.job_metadata.tag_removed"), "tags" => [])
   end
 
   it "adds and removes manual dependencies" do
     target = Factories.job_record(repository: repo, issue_number: 41, issue_title: "Prepare marble")
-    expect(AppEvents).to receive(:broadcast).twice.with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "dependencies" ]
+    events = user_broadcasts(user) do
+      expect {
+        post app_job_path("/dependencies"), params: { dependency_target: "job:#{target.id}" }, as: :json
+      }.to change { job.dependencies.count }.by(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("dependencies"))
     )
-
-    expect {
-      post app_job_path("/dependencies"), params: { dependency_target: "job:#{target.id}" }, as: :json
-    }.to change { job.dependencies.count }.by(1)
 
     dependency = job.reload.dependencies.sole
     expect(response).to have_http_status(:ok)
     expect(dependency).to be_manual
     expect(dependency.created_by_user).to eq(user)
     expect(parse_body).to include(
-      "message" => "Dependency added.",
+      "message" => I18n.t("api.job_metadata.dependency_added"),
       "dependencies" => [ include("id" => dependency.id, "depends_on_job_id" => target.id, "manual" => true) ]
     )
 
-    delete app_job_path("/dependencies/#{dependency.id}"), as: :json
+    events = user_broadcasts(user) do
+      delete app_job_path("/dependencies/#{dependency.id}"), as: :json
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("dependencies"))
+    )
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.dependencies).to be_empty
-    expect(parse_body).to include("message" => "Dependency removed.", "dependencies" => [])
+    expect(parse_body).to include("message" => I18n.t("api.job_metadata.dependency_removed"), "dependencies" => [])
   end
 
   it "allows repository collaborators to see dependency options" do
@@ -147,23 +154,20 @@ RSpec.describe "App API job metadata commands", type: :request do
     delete app_job_path("/dependencies/#{dependency.id}"), as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Parsed dependencies are kept for audit.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_metadata.parsed_dependency_retained"))
     expect(job.reload.dependencies).to contain_exactly(dependency)
   end
 
   it "adds and removes manual epic dependencies" do
     epic = Factories.epic(user: user, repository: repo, title: "Platform migration")
-    expect(AppEvents).to receive(:broadcast).twice.with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "dependencies" ]
+    events = user_broadcasts(user) do
+      expect {
+        post app_job_path("/epic_dependencies"), params: { depends_on_epic_id: epic.id }, as: :json
+      }.to change { job.dependencies.count }.by(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("dependencies"))
     )
-
-    expect {
-      post app_job_path("/epic_dependencies"), params: { depends_on_epic_id: epic.id }, as: :json
-    }.to change { job.dependencies.count }.by(1)
 
     dependency = job.reload.dependencies.sole
     expect(response).to have_http_status(:ok)
@@ -171,22 +175,27 @@ RSpec.describe "App API job metadata commands", type: :request do
     expect(dependency.depends_on_epic).to eq(epic)
     expect(dependency.created_by_user).to eq(user)
     expect(parse_body).to include(
-      "message" => "Epic dependency added.",
+      "message" => I18n.t("api.job_metadata.epic_dependency_added"),
       "dependencies" => [ include("depends_on_epic_id" => epic.id, "manual" => true) ]
     )
 
-    delete app_job_path("/epic_dependencies/#{epic.id}"), as: :json
+    events = user_broadcasts(user) do
+      delete app_job_path("/epic_dependencies/#{epic.id}"), as: :json
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("dependencies"))
+    )
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.dependencies).to be_empty
-    expect(parse_body).to include("message" => "Epic dependency removed.", "dependencies" => [])
+    expect(parse_body).to include("message" => I18n.t("api.job_metadata.epic_dependency_removed"), "dependencies" => [])
   end
 
   it "returns 404 when the epic is not found for the current user" do
     post app_job_path("/epic_dependencies"), params: { depends_on_epic_id: 99_999 }, as: :json
 
     expect(response).to have_http_status(:not_found)
-    expect(parse_body.dig("error", "message")).to eq("Epic not found.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_metadata.epic_not_found"))
   end
 
   it "returns 404 when the epic dependency to remove is not found" do
@@ -195,27 +204,22 @@ RSpec.describe "App API job metadata commands", type: :request do
     delete app_job_path("/epic_dependencies/#{epic.id}"), as: :json
 
     expect(response).to have_http_status(:not_found)
-    expect(parse_body.dig("error", "message")).to eq("Epic dependency not found.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_metadata.epic_dependency_not_found"))
   end
 
   it "lets admins override dependency gates and start pending work" do
-    prerequisite = Job.create!(user: user, repository: repo, issue_number: 41)
-    target = Job.create!(user: user, repository: repo, issue_number: 42, issue_body: "Depends-on: #41")
-    target.advance_after_triage!
+    prerequisite = Factories.job_record(user: user, repository: repo, issue_number: 41)
+    target = Factories.job(user: user, repository: repo, issue_number: 42, issue_body: "Depends-on: #41")
     user.update!(global_role: "admin")
     expect(target.runs).to be_empty
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: target.id,
-      changed: [ "dependencies" ]
+    events = user_broadcasts(user) do
+      expect {
+        post "/api/v1/app/admin/jobs/#{target.id}/dependencies/override", as: :json
+      }.to have_enqueued_job(RunJob)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => target.id, "changed" => include("dependencies"))
     )
-
-    expect {
-      post "/api/v1/app/admin/jobs/#{target.id}/dependencies/override", as: :json
-    }.to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok)
     expect(target.reload.dependencies_overridden_by_user).to eq(user)
@@ -230,7 +234,7 @@ RSpec.describe "App API job metadata commands", type: :request do
     post "/api/v1/app/admin/jobs/#{job.id}/dependencies/override", as: :json
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Admin access required.")
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
   end
 
   it "does not route dependency override through the non-admin app namespace" do
@@ -242,25 +246,21 @@ RSpec.describe "App API job metadata commands", type: :request do
   end
 
   it "updates stack base" do
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "stack_base" ]
+    events = user_broadcasts(user) do
+      patch app_job_path("/stack_base"), params: { stack_base: "main" }, as: :json
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("stack_base"))
     )
-
-    patch app_job_path("/stack_base"), params: { stack_base: "main" }, as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.stack_base).to eq("main")
-    expect(parse_body).to include("message" => "Stack base updated.")
+    expect(parse_body).to include("message" => I18n.t("api.job_metadata.stack_base_updated"))
     expect(parse_body.dig("job", "stack_base")).to eq("main")
   end
 
   it "marks invalid jobs valid and queues them" do
-    invalid = Job.create!(user: user, repository: repo, issue_number: 50, issue_title: "Rebuild the aqueduct")
+    invalid = Factories.job_record(user: user, repository: repo, issue_number: 50, issue_title: "Rebuild the aqueduct")
     invalid.update!(
       state: "closed",
       closure_reason: "duplicate",
@@ -269,25 +269,21 @@ RSpec.describe "App API job metadata commands", type: :request do
       invalidation_reason: "Already covered.",
       invalidation_evidence: [ "https://github.com/acme/widgets/issues/2" ]
     )
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: invalid.id,
-      changed: [ "validity", "state" ]
+    events = user_broadcasts(user) do
+      expect {
+        post "/api/v1/app/jobs/#{invalid.id}/mark_valid", as: :json
+      }.to change { invalid.reload.state }.from("closed").to("queued")
+        .and change { invalid.runs.count }.from(0).to(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => invalid.id, "changed" => include("validity", "state"))
     )
-
-    expect {
-      post "/api/v1/app/jobs/#{invalid.id}/mark_valid", as: :json
-    }.to change { invalid.reload.state }.from("closed").to("queued")
-      .and change { invalid.runs.count }.from(0).to(1)
 
     expect(response).to have_http_status(:ok)
     expect(invalid.validity).to eq("valid")
     expect(invalid.invalidation_reason).to be_nil
     expect(invalid.invalidation_evidence).to eq([])
-    expect(parse_body).to include("message" => "Job marked valid and re-queued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_metadata.marked_valid"))
   end
 
   it "does not expose another user's job" do
@@ -302,16 +298,15 @@ RSpec.describe "App API job metadata commands", type: :request do
   end
 
   it "localizes metadata responses in German and Latin" do
-    allow(AppEvents).to receive(:broadcast)
     user.update!(locale: "de")
 
     post app_job_path("/tags"), params: { tag_name: "lokalisiert" }, as: :json
-    expect(parse_body["message"]).to eq("Tag hinzugefügt.")
+    expect(parse_body["message"]).to eq(I18n.t("api.job_metadata.tag_added", locale: :de))
 
     user.update!(locale: "la")
     delete app_job_path("/dependencies/999999"), as: :json
     expect(parse_body.dig("error", "code")).to eq("not_found")
-    expect(parse_body.dig("error", "message")).to eq("Dependentia inventa non est.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_metadata.dependency_not_found", locale: :la))
   end
 
   it "localizes shared authorization failures without changing the error code" do

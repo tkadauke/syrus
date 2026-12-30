@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "App API local daemon sessions", type: :request do
   let(:user) { Factories.user }
 
-  before { allow(Feature).to receive(:local_mode_enabled?).and_return(true) }
+  before { Feature.find_or_initialize_by(slug: "local_mode").update!(category: "Labs", name: "Local Mode", enabled: true) }
 
   def parse_body = JSON.parse(response.body)
   def daemon_session_path(chat_session) = "/api/v1/app/chats/#{chat_session.id}/local_daemon_session"
@@ -52,7 +52,7 @@ RSpec.describe "App API local daemon sessions", type: :request do
     end
 
     it "404s when Local Mode is not enabled" do
-      allow(Feature).to receive(:local_mode_enabled?).and_return(false)
+      Feature.find_or_initialize_by(slug: "local_mode").update!(category: "Labs", name: "Local Mode", enabled: false)
       sign_in_as(user)
       chat = ChatSession.create!(user: user, mode: "local")
 

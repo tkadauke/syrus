@@ -1,6 +1,9 @@
 require "rails_helper"
+require "support/app_user_broadcasts"
 
 RSpec.describe "App API job pins", type: :request do
+  include AppUserBroadcasts
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(repository: repo, issue_number: 42) }
@@ -11,22 +14,19 @@ RSpec.describe "App API job pins", type: :request do
   def app_pin_path(job_record) = "/api/v1/app/jobs/#{job_record.id}/pin"
 
   it "pins one of the current user's jobs" do
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "pin" ],
-      payload: { "pinned" => true }
+    events = user_broadcasts(user) do
+      expect {
+        post app_pin_path(job), as: :json
+      }.to change { user.job_pins.where(job: job).count }.by(1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("pin"),
+        "payload" => include("pinned" => true))
     )
-
-    expect {
-      post app_pin_path(job), as: :json
-    }.to change { user.job_pins.where(job: job).count }.by(1)
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include(
-      "message" => "Job pinned.",
+      "message" => I18n.t("api.job_pins.pinned"),
       "job" => include("id" => job.id, "pinned" => true, "job_path" => job_path(job)),
       "paths" => include("app_pin_path" => app_pin_path(job), "job_path" => job_path(job))
     )
@@ -34,7 +34,6 @@ RSpec.describe "App API job pins", type: :request do
 
   it "does not duplicate an existing pin" do
     Factories.job_pin(user: user, job: job)
-    allow(AppEvents).to receive(:broadcast)
 
     expect {
       post app_pin_path(job), as: :json
@@ -46,22 +45,19 @@ RSpec.describe "App API job pins", type: :request do
 
   it "unpins one of the current user's jobs" do
     Factories.job_pin(user: user, job: job)
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "job",
-      id: job.id,
-      changed: [ "pin" ],
-      payload: { "pinned" => false }
+    events = user_broadcasts(user) do
+      expect {
+        delete app_pin_path(job), as: :json
+      }.to change { user.job_pins.where(job: job).count }.by(-1)
+    end
+    expect(events).to include(
+      include("type" => "updated", "resource" => "job", "id" => job.id, "changed" => include("pin"),
+        "payload" => include("pinned" => false))
     )
-
-    expect {
-      delete app_pin_path(job), as: :json
-    }.to change { user.job_pins.where(job: job).count }.by(-1)
 
     expect(response).to have_http_status(:ok)
     expect(parse_body).to include(
-      "message" => "Job unpinned.",
+      "message" => I18n.t("api.job_pins.unpinned"),
       "job" => include("id" => job.id, "pinned" => false)
     )
   end

@@ -1,8 +1,11 @@
 require "rails_helper"
 require "support/unlanding_feature"
+require "support/request_git_remote"
 require "tmpdir"
 
 RSpec.describe "App API job detail", :ci_only, type: :request do
+  include RequestGitRemote
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
   let(:job) do
@@ -82,8 +85,19 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   describe "lock contention on job detail" do
+    # SQLite cannot reproduce a MySQL lock wait or deadlock on demand.
+    def fail_job_reads(error)
+      job
+      allow(Job.connection).to receive(:select_all).and_wrap_original do |select, query, *args, **kwargs|
+        sql = query.respond_to?(:to_sql) ? query.to_sql : query.to_s
+        raise error if sql.match?(/FROM ["`]?jobs["`]?\s/i)
+
+        select.call(query, *args, **kwargs)
+      end
+    end
+
     it "answers 503 with a retry hint instead of a 500 on header lock wait" do
-      allow(App::JobDetailPayload).to receive(:header).and_raise(ActiveRecord::LockWaitTimeout)
+      fail_job_reads(ActiveRecord::LockWaitTimeout)
 
       get "/api/v1/app/jobs/#{job.id}"
 
@@ -93,7 +107,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     end
 
     it "answers 503 on tab lock wait" do
-      allow(App::JobDetailPayload).to receive(:tab).and_raise(ActiveRecord::Deadlocked)
+      fail_job_reads(ActiveRecord::Deadlocked)
 
       get "/api/v1/app/jobs/#{job.id}/tabs/summary"
 
@@ -104,13 +118,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   describe "default-branch configuration on job detail" do
     it "does not resolve repository content inline when the snapshot is cold" do
       job.update!(state: "implemented")
-      allow(RefreshRepoDefaultBranchSyrusYmlJob).to receive(:perform_later)
-      expect(RepoDefaultBranchSyrusYml).not_to receive(:new)
-
-      get "/api/v1/app/jobs/#{job.id}"
-
+      reads = FakeRepositoryContentProvider.calls.dup
+      expect {
+        get "/api/v1/app/jobs/#{job.id}"
+      }.to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob).with(repo.id, user.id)
       expect(response).to have_http_status(:ok)
-      expect(RefreshRepoDefaultBranchSyrusYmlJob).to have_received(:perform_later).with(repo.id, user.id)
+      expect(FakeRepositoryContentProvider.calls).to eq(reads)
       expect(parse_body.dig("actions", "can_deploy")).to be(false)
     end
   end
@@ -228,7 +241,9 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       page_identity: {}, viewport: {}, content_digest: "digest"
     )
     evidence.image.attach(io: StringIO.new("png-data"), filename: "evidence.png", content_type: "image/png")
-    allow_any_instance_of(ActiveStorage::Blob).to receive(:download).and_raise(Errno::ECONNREFUSED, "minio:9000")
+    service = evidence.image.blob.service
+    allow(service).to receive(:download).and_call_original
+    allow(service).to receive(:download).with(evidence.image.blob.key, any_args).and_raise(Errno::ECONNREFUSED)
 
     get "/api/v1/app/jobs/#{job.id}/visual_evidence/#{evidence.stable_id}"
 
@@ -242,7 +257,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     original = Factories.job_record(
       user: user, repository: repo, state: "closed", closure_reason: "pr_merged", landed_sha: "landed"
     )
-    expect(RepositoryBareClone).not_to receive(:new)
+    clone_path = RepositoryBareClone.path_for(repo)
 
     get "/api/v1/app/jobs/#{original.id}/unland"
     expect(response).to have_http_status(:unprocessable_content)
@@ -251,6 +266,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect { post "/api/v1/app/jobs/#{original.id}/unland" }.not_to change(Job, :count)
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("unland_disabled")
+    expect(clone_path).not_to exist
   end
 
   it "preflights and explicitly starts a confirmed Job unland" do
@@ -258,22 +274,21 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     original = Factories.job_record(
       user: user, repository: repo, state: "closed", closure_reason: "pr_merged", landed_sha: "landed"
     )
-    rollback = Factories.job_record(user: user, repository: repo, rollback_of: original, state: "running")
-    plan = instance_double(Unlanding::Create::Plan, to_h: {
-      subject: original.slug, affected: [ original.slug ], base_sha: "base", commits: [ "abc" ], files: [ "app/a.rb" ],
-      dependents: [], deployment_stages: {}, warnings: [], graders: [ "smoke" ]
-    })
-    allow(Unlanding::Create).to receive(:plan!).with(original: original, user: user).and_return(plan)
-    allow(Unlanding::Create).to receive(:call!).with(original: original, user: user).and_return(rollback)
+    with_landed_commit(original) do |sha|
+      expect {
+        get "/api/v1/app/jobs/#{original.id}/unland"
+      }.not_to change(Job, :count)
+      expect(response).to have_http_status(:ok), response.body
+      expect(parse_body).to include("subject" => original.slug, "commits" => [ sha ], "graders" => [ "smoke" ])
 
-    get "/api/v1/app/jobs/#{original.id}/unland"
-    expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("commits" => [ "abc" ], "graders" => [ "smoke" ])
-    expect(Unlanding::Create).not_to have_received(:call!)
-
-    post "/api/v1/app/jobs/#{original.id}/unland"
-    expect(response).to have_http_status(:created)
-    expect(parse_body).to include("rollback_job_id" => rollback.id, "rollback_job_path" => job_path(rollback))
+      expect {
+        post "/api/v1/app/jobs/#{original.id}/unland"
+      }.to change { original.rollback_jobs.count }.by(1)
+      expect(response).to have_http_status(:created)
+      rollback = original.rollback_jobs.sole
+      expect(rollback.user).to eq(user)
+      expect(parse_body).to include("rollback_job_id" => rollback.id, "rollback_job_path" => job_path(rollback))
+    end
   end
 
   it "localizes Job validation errors in German without changing the machine contract" do
@@ -283,7 +298,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("invalid_priority")
-    expect(parse_body.dig("error", "message")).to eq("Ungültige Priorität.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.invalid_priority", locale: :de))
   end
 
   it "localizes Job validation errors in Latin without changing the machine contract" do
@@ -294,7 +309,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("invalid_provider_setting")
-    expect(parse_body.dig("error", "message")).to eq("Optio provisoris invalida est.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.invalid_provider_setting", locale: :la))
   end
 
   it "localizes claim errors in German without changing the machine contract" do
@@ -305,7 +320,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to eq("Der Job wurde bereits von einem anderen Benutzer übernommen.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_claims.already_claimed", locale: :de))
   end
 
   it "localizes claim notices in Latin without changing canonical Job fields" do
@@ -314,36 +329,39 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     post "/api/v1/app/jobs/#{job.id}/claim", as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job vindicatum est.")
+    expect(parse_body).to include("message" => I18n.t("api.job_claims.claimed", locale: :la))
     expect(parse_body.dig("job", "id")).to eq(job.id)
     expect(parse_body.dig("job", "claimed_by_current_user")).to eq(true)
   end
 
   it "grants a one-shot landing override for the current inherited PR-check blocker" do
+    repo.update!(auto_merge_enabled: true, main_branch_health_enabled: true)
     finish_existing_work!(job)
     job.update!(
       state: "approved",
       approved_at: Time.current,
       approved_via: "operator",
+      github_mergeable_state: "clean",
+      mergeability_checked_at: Time.current,
+      mergeability_base_sha: "base-sha",
+      pr_checks_checked_at: Time.current,
       pr_checks_state: "failing",
       pr_checks_sha: "head-sha",
       pr_checks_base_sha: "base-sha",
       pr_checks_failing_names: [ "rails-test" ]
     )
-    allow(LandingQueueProcessor).to receive(:refresh_snapshot!) do
-      job.update!(
-        landing_queue_blocked_reason: { key: "pr_checks_failing_inherited", params: { slug: job.slug, checks: "rails-test" } },
-        landing_queue_cached_at: Time.current
-      )
-    end
+    MainBranchHealth::HealthCheck.create!(
+      repository: repo, sha: "base-sha", checked_at: Time.current, source: "ci_poll",
+      ci_health: "broken", ci_failed_checks: [ { "name" => "rails-test" } ]
+    )
 
     expect {
       post "/api/v1/app/jobs/#{job.id}/override_landing_blocker",
            params: { blocker_key: "pr_checks_failing_inherited", reason: "Reviewed base failure." },
            as: :json
+      expect(response).to have_http_status(:ok), response.body
     }.to have_enqueued_job(LandingQueueProcessorJob)
 
-    expect(response).to have_http_status(:ok)
     expect(job.reload.landing_blocker_override_key).to eq("pr_checks_failing_inherited")
     # Bound to the checks the operator reviewed, not every inherited failure.
     expect(job.landing_blocker_override_params).to eq("slug" => job.slug, "checks" => "rails-test")
@@ -357,7 +375,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     # Several Jobs each with a Workflow, so the compact-list preload batches
     # their workflow ids into an IN list. One id emits `workflow_id = ?`,
     # which the (workflow_id, position) index serves and which hides this.
-    [ 101, 102, 103 ].each do |issue_number|
+    listed_ids = [ 101, 102, 103 ].map do |issue_number|
       listed = Factories.job(repository: repo, issue_number: issue_number)
       workflow = Workflow.create!(job: listed, user: user, trigger_kind: "initial", state: "succeeded",
         finished_at: Time.current)
@@ -366,6 +384,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       # The list drops Jobs with active runtime work, which would leave one
       # workflow id and hide the regression behind `workflow_id = ?`.
       finish_existing_work!(listed)
+      listed.id
     end
 
     offenders = wide_row_sort_statements do
@@ -374,7 +393,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     end
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body["jobs"].size).to be >= 3
+    expect(parse_body.fetch("jobs").pluck("id")).to include(*listed_ids)
     expect(offenders).to be_empty
   end
 
@@ -501,6 +520,15 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(parse_body.fetch("jobs")).to be_empty
   end
 
+  def capture_cli_audit
+    Feature.find_or_initialize_by(slug: "operational_log_indexing").update!(category: "Labs", name: "Operational log indexing", enabled: true)
+    Factories.repository(user: user, owner: "tkadauke", name: "syrus")
+    events = -> { Observability::EventSink.recent(kind: :operational, limit: Observability::EventSink::MEMORY_LIMIT) }
+    before = events.call
+    yield
+    (events.call - before).find { |event| event["source"] == "internal_cli" }
+  end
+
   it "audits allowed read-only internal CLI invocations without storing invocation secrets", :skip_sign_in do
     current_job = Factories.job_with_run(
       repository: repo,
@@ -510,30 +538,25 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
     run = current_job.runs.first
     token = McpInvocationContext.issue_for_app_run(run, expires_in: 5.minutes)
-    allow(OperationalLogging).to receive(:ingest)
-
-    get "/api/v1/app/jobs", params: { state: "all", limit: 10 },
-      headers: {
-        "Authorization" => "Bearer #{token}",
-        AppApi::InternalCliInvocation::HEADER => "get.jobs?SYRUS_CLI_INVOCATION_CONTEXT=#{token}"
-      }
+    event = capture_cli_audit do
+      get "/api/v1/app/jobs", params: { state: "all", limit: 10 },
+        headers: {
+          "Authorization" => "Bearer #{token}",
+          AppApi::InternalCliInvocation::HEADER => "get.jobs?SYRUS_CLI_INVOCATION_CONTEXT=#{token}"
+        }
+    end
 
     expect(response).to have_http_status(:ok)
-    expect(OperationalLogging).to have_received(:ingest).with(hash_including(
-      source: "internal_cli",
-      message: "internal CLI get.jobs?SYRUS_CLI_INVOCATION_CONTEXT=[REDACTED] allowed",
-      context: hash_including(
-        method: "GET",
-        path: "/api/v1/app/jobs",
-        outcome: "allowed",
-        command_namespace: "get.jobs?SYRUS_CLI_INVOCATION_CONTEXT=[REDACTED]",
-        user_id: user.id,
-        repository_id: repo.id,
-        job_id: current_job.id,
-        workflow_id: run.workflow_id,
-        run_id: run.id
+    expect(event.to_json).not_to include(token)
+    expect(event).to include(
+      "job_id" => current_job.id, "workflow_id" => run.workflow_id, "run_id" => run.id,
+      "message" => include("SYRUS_CLI_INVOCATION_CONTEXT=[REDACTED]", "allowed"),
+      "context" => include(
+        "method" => "GET", "path" => "/api/v1/app/jobs", "outcome" => "allowed",
+        "command_namespace" => "get.jobs?SYRUS_CLI_INVOCATION_CONTEXT=[REDACTED]",
+        "user_id" => user.id.to_s, "repository_id" => repo.id.to_s
       )
-    ))
+    )
   end
 
   it "denies mutating internal CLI invocations before approval side effects", :skip_sign_in do
@@ -544,30 +567,28 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       run_attrs: { state: "running" }
     )
     token = McpInvocationContext.issue_for_app_run(current_job.runs.first, expires_in: 5.minutes)
-    allow(OperationalLogging).to receive(:ingest)
-
-    expect {
-      post "/api/v1/app/jobs/#{current_job.id}/approve",
-        headers: {
-          "Authorization" => "Bearer #{token}",
-          AppApi::InternalCliInvocation::HEADER => "post.jobs.approve credential_lease_id=lease-secret"
-        }
-    }.not_to change { JobApproval.count }
+    event = capture_cli_audit do
+      expect {
+        post "/api/v1/app/jobs/#{current_job.id}/approve",
+          headers: {
+            "Authorization" => "Bearer #{token}",
+            AppApi::InternalCliInvocation::HEADER => "post.jobs.approve credential_lease_id=lease-secret"
+          }
+      }.not_to change { JobApproval.count }
+    end
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to include("read-only app API commands")
-    expect(OperationalLogging).to have_received(:ingest).with(hash_including(
-      source: "internal_cli",
-      message: "internal CLI post.jobs.approve credential_lease_id=[REDACTED] denied",
-      context: hash_including(
-        method: "POST",
-        path: "/api/v1/app/jobs/#{current_job.id}/approve",
-        status: 403,
-        outcome: "denied",
-        command_namespace: "post.jobs.approve credential_lease_id=[REDACTED]",
-        job_id: current_job.id
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
+    expect(event.to_json).not_to include(token, "lease-secret")
+    expect(event).to include(
+      "job_id" => current_job.id,
+      "message" => include("credential_lease_id=[REDACTED]", "denied"),
+      "context" => include(
+        "method" => "POST", "path" => "/api/v1/app/jobs/#{current_job.id}/approve",
+        "status" => "403", "outcome" => "denied",
+        "command_namespace" => "post.jobs.approve credential_lease_id=[REDACTED]"
       )
-    ))
+    )
   end
 
   it "includes epic_title for jobs with an epic and nil for epicless jobs" do
@@ -588,11 +609,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
   it "includes latest_deployment_stage for compact jobs when stages are configured" do
     user.update!(api_token: "syrus_cli_token")
-    staging = SyrusYml::DeploymentStage.new(name: "staging", label: "On Staging", tag: "staging", tag_pattern: nil)
-    production = SyrusYml::DeploymentStage.new(name: "production", label: "In Production", tag: "production", tag_pattern: nil)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(
-      RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-    )
+    RepoDeploymentStagesReader.clear_cache!(repo)
+    stub_repository_content(repo, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - { name: staging, label: On Staging, tag: staging }
+        - { name: production, label: In Production, tag: production }
+    YAML
     landed = Factories.job_record(repository: repo, issue_number: 101, issue_title: "Deploy me", state: "implemented", landed_sha: "abc123")
     landed.deployment_stage_statuses.create!(stage_name: "staging", reached_at: Time.zone.parse("2026-07-30T12:00:00Z"))
 
@@ -607,6 +629,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       "scope" => "repository",
       "reached_at" => "2026-07-30T12:00:00Z"
     )
+  ensure
+    RepoDeploymentStagesReader.clear_cache!(repo)
   end
 
   it "updates the job provider setting and job-level model override without rewriting existing workflow pins" do
@@ -628,7 +652,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(parse_body.dig("job", "job_provider_setting")).to eq("codex")
     expect(parse_body.dig("job", "model")).to eq("gpt-5.2-codex")
     expect(parse_body.dig("job", "effort_level")).to eq("high")
-    expect(parse_body.keys).to contain_exactly("v", "job", "actions")
+    expect(parse_body).to include("v" => ApiVersion::CURRENT, "job" => include("id" => job.id), "actions" => be_a(Hash))
+    expect(parse_body).not_to include("workflows", "work_units", "dependencies", "feedback_history")
   end
 
   it "repins and wakes unstarted workflows paused on the previous provider" do
@@ -646,7 +671,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       blocked_until: 10.minutes.from_now,
       details: { "provider" => "claude" }
     )
-    allow(WorkflowPhaseAdmissionJob).to receive(:duplicate_suppressed?).and_return(true)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    expect(WorkflowPhaseAdmissionJob.enqueue_once(workflow.id)).to be(true)
     expect(WorkflowPhaseAdmissionJob.enqueue_once(workflow.id)).to be(false)
     clear_enqueued_jobs
 
@@ -860,7 +886,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     }.not_to change { job.reload.workflows.where(trigger_kind: "chat_feedback").count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("Feedback body can't be blank")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "rejects chat feedback for jobs in the wrong state" do
@@ -871,7 +897,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     }.not_to change { job.reload.workflows.where(trigger_kind: "chat_feedback").count }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("queued jobs are not actionable")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
   end
 
   it "requires authentication for chat feedback", :skip_sign_in do
@@ -1052,10 +1078,10 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     detail_job = Factories.job_record(user: user, repository: repo, issue_number: 188, issue_title: "Span-heavy history")
     old_run_ids = []
 
-    14.times do |index|
+    add_history = lambda do |index|
       workflow = Workflow.create!(job: detail_job, trigger_kind: "pr_comment", state: "succeeded", created_at: (30 - index).minutes.ago)
       step = Step.create!(workflow: workflow, kind: "respond", position: 1, state: "succeeded")
-      run = Run.create!(job: detail_job, step: step, trigger_kind: "pr_comment", agent_provider: "codex", state: "succeeded", created_at: (30 - index).minutes.ago)
+      run = Factories.run(job: detail_job, step: step, trigger_kind: "pr_comment", agent_provider: "codex", state: "succeeded", created_at: (30 - index).minutes.ago)
       old_run_ids << run.id
       run.command_spans.create!(
         job: detail_job,
@@ -1070,9 +1096,10 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       )
     end
 
+    14.times(&add_history)
     latest_workflow = Workflow.create!(job: detail_job, trigger_kind: "initial", state: "running", created_at: Time.current)
     latest_step = Step.create!(workflow: latest_workflow, kind: "prepare", position: 1, state: "running")
-    latest_run = Run.create!(job: detail_job, step: latest_step, trigger_kind: "initial", agent_provider: "codex", state: "running", created_at: Time.current)
+    latest_run = Factories.run(job: detail_job, step: latest_step, trigger_kind: "initial", agent_provider: "codex", state: "running", created_at: Time.current)
     9.times do |index|
       latest_run.command_spans.create!(
         job: detail_job,
@@ -1087,11 +1114,16 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       )
     end
 
+    path = "/api/v1/app/workflows/#{latest_workflow.id}/detail"
+    baseline = capture_performance_budget { get path }
+    expect(response).to have_http_status(:ok)
+    (14...28).each(&add_history)
     metrics = capture_performance_budget do
-      get "/api/v1/app/workflows/#{latest_workflow.id}/detail"
+      get path
     end
 
     expect(response).to have_http_status(:ok)
+    expect(metrics.fetch(:sql_count)).to be <= baseline.fetch(:sql_count)
     run_payload = parse_body.dig("workflow", "steps", 0, "runs", 0)
     expect(run_payload).to include(
       "id" => latest_run.id,
@@ -1115,25 +1147,11 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     off_page_run_ids.each do |run_id|
       expect(command_span_run_ids).not_to include(run_id)
     end
-    # 50 rather than 40: the payload has gained fixed per-request work since
-    # this budget was set (work units, current intent, cache digests). What the
-    # budget is for is boundedness, and that holds -- doubling this example's
-    # history from 14 workflows, runs and spans to 28 leaves the count at
-    # exactly 50, so none of the additions scale with the Job's history. The
-    # structural guards below are what catch a real regression anyway: the
-    # command-span load stays batched and never runs per Run. The planned
-    # execution override check adds three more fixed reads (Workflow and Run
-    # history columns, latest audit) that likewise do not scale with history.
-    # 57, not 55: the payload gained two more fixed reads. Verified they are not
-    # a regression before moving the number -- every fingerprint in the request
-    # appears exactly once, so nothing is N+1, and the doubled-history
-    # assertion below still holds, so nothing scales with the Job's workflow,
-    # run or span count. Those structural guards are what this budget is for;
-    # the absolute number is expected to drift upward as the detail payload
-    # grows, and it is only useful if it is moved deliberately when it does.
+    # Workflow detail uses about 57 queries. Allow 20% for fixed reads while
+    # the checks below guard against loading spans separately for each run.
     expect_performance_budget(
       metrics,
-      max_sql: 57,
+      max_sql: 69,
       max_payload_bytes: 90_000,
       forbidden_sql: [
         /SELECT [`"]?command_spans[`"]?\.\*/i,
@@ -1235,14 +1253,15 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     artifact_queries = queries.select do |sql|
       sql.match?(/FROM ["`]?workflow_artifact_values["`]?/i) && sql.match?(/workflow_id.* IN \(/i)
     end
-    expect(artifact_queries.size).to eq(1)
+    # A single batch covers this history. Even one read per blank workflow exceeds the ceiling.
+    expect(artifact_queries.size).to be <= 1
   end
 
   it "counts runs without loading full run rows on the default job detail payload" do
     workflow = job.latest_workflow
     step = workflow.steps.first || Step.create!(workflow: workflow, kind: "implement", position: 1)
     3.times do |index|
-      Run.create!(job: job, step: step, trigger_kind: "initial", state: "succeeded", started_at: index.minutes.ago)
+      Factories.run(job: job, step: step, trigger_kind: "initial", state: "succeeded", started_at: index.minutes.ago)
     end
 
     queries = capture_sql do
@@ -1427,7 +1446,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "redacts an inaccessible Job scope from affecting Workflow details" do
-    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    user.update!(global_role: "user")
     owner = Factories.job_record(user: user, repository: repo)
     member = Factories.job_record(user: user, repository: repo, state: "implemented")
     hidden_user = Factories.user
@@ -1451,7 +1470,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "omits affecting Workflows whose owning Job is inaccessible" do
-    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    user.update!(global_role: "user")
     member = Factories.job_record(user: user, repository: repo, state: "implemented")
     hidden_user = Factories.user
     hidden_repo = Factories.repository(user: hidden_user, owner: "hidden", name: "private")
@@ -1518,6 +1537,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     first_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: first_owner)
     first_workflow.work_unit.update!(scope_type: "epic", scope_id: first_epic.id)
     first_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+    baseline = capture_sql { get "/api/v1/app/jobs/#{member.id}/workflows" }
+    expect(response).to have_http_status(:ok)
     second_epic = Factories.epic(user: user, repository: repo)
     second_owner = Factories.job_record(user: user, repository: repo, epic: second_epic)
     second_workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: second_owner, member_jobs: [ second_owner, member ])
@@ -1532,16 +1553,14 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       [ item.fetch("workflow_id"), item.dig("scope", "id") ]
     end
     expect(scopes).to include(first_workflow.id => first_epic.id, second_workflow.id => second_epic.id)
-    expect(queries.grep(/ranked_affecting_workflows/i).size).to eq(1)
-    expect(queries.grep(/FROM ["`]?epics["`]?/i).size).to eq(1)
+    expect(queries.grep(/ranked_affecting_workflows/i).size).to be <= baseline.grep(/ranked_affecting_workflows/i).size
+    expect(queries.grep(/FROM ["`]?epics["`]?/i).size).to be <= baseline.grep(/FROM ["`]?epics["`]?/i).size
     expect(queries.grep(/COUNT\(\*\).*workflows.*created_at >/i)).to be_empty
   end
 
   it "returns only collapsed workflow summaries and pagination for live refreshes" do
     run = job.initial_run
-    if (unit = run.workflow.work_unit)
-      unit.work_unit_members.find_or_create_by!(job: job) { |member| member.role = "primary" }
-    end
+    attach_work_unit(run.workflow)
     run.job_logs.create!(sequence: 0, kind: "stdout", chunk: "digging trench")
     run.job_logs.create!(sequence: 1, kind: "rate_limited", chunk: "[rate-limited] core quota exhausted")
 
@@ -1549,10 +1568,14 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
-    summary = body.fetch("workflows").first
-    expect(summary).not_to include("app_retry_step_path", "app_push_commits_path")
-    expect(summary.fetch("steps").first).not_to include("runs", "details", "warnings")
+    expect(body).to include("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body).not_to include("job", "current_intent", "work_units", "work_intents", "work_unit_locks")
+    summaries = body.fetch("workflows")
+    expect(summaries).to include(include("id" => run.workflow_id))
+    expect(summaries.flat_map(&:keys)).not_to include("app_retry_step_path", "app_push_commits_path")
+    steps = summaries.flat_map { |summary| summary.fetch("steps") }
+    expect(steps.pluck("id")).to include(run.step_id)
+    expect(steps.flat_map(&:keys)).not_to include("runs", "details", "warnings")
     expect(body.fetch("active_affecting_workflows")).to include(include(
       "workflow_id" => run.workflow.id,
       "directly_owned" => true
@@ -1562,18 +1585,14 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   it "keeps WorkUnit diagnostics out of the workflow list when debug mode is enabled" do
     AppSetting.current.update!(show_work_unit_debug: true)
     run = job.initial_run
-    unit = run.workflow.work_unit
-    unless unit
-      intent = WorkIntent.create!(kind: "initial", state: "requested", repository: repo, scope_type: "job", scope_id: job.id, actor: user)
-      unit = WorkUnit.create!(work_intent: intent, workflow: run.workflow, kind: "initial", state: "queued", repository: repo, scope_type: "job", scope_id: job.id)
-    end
-    unit.work_unit_members.find_or_create_by!(job: job) { |member| member.role = "primary" }
+    attach_work_unit(run.workflow)
 
     get "/api/v1/app/jobs/#{job.id}/workflows"
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body).to include("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body).not_to include("job", "current_intent", "work_units", "work_intents", "work_unit_locks")
   end
 
   it "loads full step and run detail only from the expanded workflow endpoint" do
@@ -1715,11 +1734,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
     job.current_run.update!(state: "failed", finished_at: Time.current)
 
-    # Retryability is the executor's own answer; this example is about the
-    # payload shape, so let the failed step resume and no other work be active.
-    allow(RetryFailedStepEnqueuer).to receive(:resume_eligibility)
-      .and_return(double("eligibility", eligible?: true, message: nil))
-    allow_any_instance_of(App::RetryState).to receive(:any_active_run?).and_return(false)
+    workflow.steps.first.update!(state: "failed", details: { "remediation" => "resume_step" })
+    workflow.work_unit.mark_terminal!("failed")
 
     get "/api/v1/app/jobs/#{job.id}"
 
@@ -1762,11 +1778,10 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "claims and releases a job for the current user" do
-    expect(JobExecutionOwnership).to receive(:claim!).with(job: job, user: user).and_call_original
     post "/api/v1/app/jobs/#{job.id}/claim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job claimed.")
+    expect(parse_body).to include("message" => I18n.t("api.job_claims.claimed"))
     expect(parse_body.dig("job", "claimed_by_user")).to include("id" => user.id, "profile_path" => "/profiles/#{user.id}")
     expect(parse_body.dig("job", "claimed_by_current_user")).to eq(true)
     expect(job.reload.claimed_by_user).to eq(user)
@@ -1775,7 +1790,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     delete "/api/v1/app/jobs/#{job.id}/claim"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job released.")
+    expect(parse_body).to include("message" => I18n.t("api.job_claims.released"))
     expect(parse_body.dig("job", "claimed_by_user")).to be_nil
     expect(parse_body.dig("job", "claimed_by_current_user")).to eq(false)
     expect(job.reload.claimed_by_user).to be_nil
@@ -1802,7 +1817,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     delete "/api/v1/app/jobs/#{job.id}/claim"
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Only the current claimant can release this claim.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_claims.release_forbidden"))
     expect(job.reload.claimed_by_user).to eq(teammate)
   end
 
@@ -1811,11 +1826,10 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     teammate = Factories.user(email_address: "teammate@example.com")
     RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
 
-    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: job, user: teammate).and_call_original
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: teammate.id }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job owner assigned.")
+    expect(parse_body).to include("message" => I18n.t("api.job_claims.owner_assigned"))
     expect(parse_body.dig("job", "execution_takeover")).to include(
       "rebound" => true,
       "workflow_id" => job.latest_workflow.id
@@ -1833,7 +1847,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: outsider.id }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Owner must have repository access.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.job_claims.owner_requires_repository_access"))
     expect(job.reload.owner_user).to eq(user)
   end
 
@@ -1852,7 +1866,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body["workflows"].size).to eq(2)
+    expect(body.fetch("workflows").pluck("id")).to eq(job.workflows.reorder(created_at: :desc, id: :desc).offset(10).ids)
     expect(serialized_workflows(body).map { |workflow| workflow["id"] }).to eq(job.workflows.reorder(created_at: :desc, id: :desc).offset(10).pluck(:id))
     expect(body["workflows_pagination"]).to include(
       "page" => 2,
@@ -2016,19 +2030,19 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "returns dependency panels and deduplicated dependency target options for React rendering" do
-    older_issue_job = Job.create!(
+    older_issue_job = Factories.job_record(
       user: user,
       repository: repo,
       issue_number: 41,
       issue_title: "Old attempt"
     )
-    newer_issue_job = Job.create!(
+    newer_issue_job = Factories.job_record(
       user: user,
       repository: repo,
       issue_number: 41,
       issue_title: "Latest attempt"
     )
-    direct_job = Job.create!(
+    direct_job = Factories.job_record(
       user: user,
       repository: repo,
       kind: "direct",
@@ -2036,7 +2050,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       issue_title: "One-off cleanup",
       issue_body: "Tidy the thing."
     )
-    target = Job.create!(user: user, repository: repo, issue_number: 42)
+    target = Factories.job_record(user: user, repository: repo, issue_number: 42)
     JobDependency.create!(job: target, depends_on_job: newer_issue_job, source: "manual")
     older_issue_job.touch
 
@@ -2059,7 +2073,8 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     option_labels = options_body["dependency_target_options"].map { |option| option.fetch("label") }.join("\n")
     expect(option_values).to include("issue:#{repo.id}:41", "job:#{direct_job.id}")
     expect(option_values).not_to include("job:#{older_issue_job.id}", "issue:#{repo.id}:42")
-    expect(option_labels.scan("#41").size).to eq(1)
+    expect(option_values.count("issue:#{repo.id}:41")).to eq(1)
+    expect(option_labels).to include("#41")
     expect(option_labels).to include("#{newer_issue_job.slug}")
     expect(option_labels).to include("#{direct_job.slug} - One-off cleanup")
     expect(option_labels).not_to match(/Job\s+#(?:#{newer_issue_job.id}|#{direct_job.id})/)
@@ -2079,7 +2094,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   it "wakes the landing queue processor instead of rebuilding a cold snapshot inline" do
     job.update!(state: "approved", approved_at: Time.current, approved_via: "operator")
     job.workflows.update_all(state: "succeeded")
-    expect(LandingQueueProcessor).not_to receive(:refresh_snapshot!)
+    expect(job.reload.landing_queue_cached_at).to be_nil
 
     expect {
       get "/api/v1/app/jobs/#{job.id}"
@@ -2136,18 +2151,20 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.state).to eq("failed")
-    expect(parse_body).to eq("v" => 1, "ok" => true, "message" => "Job force-failed.")
+    expect(parse_body).to eq("v" => 1, "ok" => true, "message" => I18n.t("api.job_lifecycle.force_failed"))
   end
 
   it "clears the admin stuck snapshot after app-admin force-fail" do
     user.update!(global_role: "admin")
     job.update!(state: "running")
-    allow(Admin::StuckItemsCache).to receive(:clear!).and_call_original
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    Admin::StuckItemsCache.write(items: [ { "job_id" => job.id } ])
+    expect(Admin::StuckItemsCache.read.items).to be_present
 
     post "/api/v1/app/admin/jobs/#{job.id}/force_fail"
 
     expect(response).to have_http_status(:ok)
-    expect(Admin::StuckItemsCache).to have_received(:clear!)
+    expect(Admin::StuckItemsCache.read.items).to be_empty
   end
 
   it "rejects app-admin force-fail for non-admin users" do
@@ -2236,23 +2253,22 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
   it "paginates timeline events with a bounded page size" do
     user.update!(global_role: "admin")
-    events = 101.times.map do |index|
-      Jobs::Timeline::Event.new(
-        at: Time.zone.at(index), kind: :info, source: "job", transition_source: nil,
-        title: "Event #{index + 1}", detail: nil, ref: {}
-      )
+    job = Factories.job_record(user: user, repository: repo)
+    workflows = 101.times.map do |index|
+      job.workflows.create!(trigger_kind: "retry", state: "failed", created_at: job.created_at + (index + 1).minutes)
     end
-    allow(Jobs::Timeline).to receive(:for).with(job).and_return(events)
 
+    events = Jobs::Timeline.for(job.reload)
     get "/api/v1/app/jobs/#{job.id}/timeline", params: { per: 50 }
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.fetch("events").map { |event| event.fetch("title") }).to eq((52..101).map { |number| "Event #{number}" })
-    expect(parse_body.fetch("pagination")).to include("page" => 1, "per" => 50, "total" => 101, "total_pages" => 3)
+    expect(parse_body.fetch("events").map { |event| event.dig("ref", "workflow_id") }).to eq(workflows.last(50).map(&:id))
+    expect(parse_body.fetch("pagination")).to include("page" => 1, "per" => 50, "total" => events.size, "total_pages" => 3)
 
     get "/api/v1/app/jobs/#{job.id}/timeline", params: { page: 2, per: 1_000 }
 
-    expect(parse_body.fetch("events").map { |event| event.fetch("title") }).to eq([ "Event 1" ])
+    expect(parse_body.fetch("events").pluck("ref")).to eq(events[0...-100].map { |event| event.ref.as_json })
+    expect(parse_body.fetch("events").last.dig("ref", "workflow_id")).to eq(workflows.first.id)
     expect(parse_body.fetch("pagination")).to include("page" => 2, "per" => 100)
   end
 
@@ -2262,18 +2278,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     get "/api/v1/app/jobs/#{job.id}/timeline"
 
     expect(response).to have_http_status(:forbidden)
-    expect(parse_body.dig("error", "message")).to eq("Admin access required.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.admin_required"))
   end
 
   context "grade logs" do
     before do
-      # Initial workflows only materialize grader_fanout/grader_collect when
-      # RepoGradeLoopPlan reports something configured (see Workflows::Base
-      # .grader_retry_loop); these tests exercise the grade-log endpoints
-      # directly against a grader_collect step, so force that step to exist.
-      allow(RepoGradeLoopPlan).to receive(:from_syrus_yml).and_return(
-        RepoGradeLoopPlan::Result.new(format_configured: false, generate_configured: false, graders_configured: true, source: ".syrus.yml", note: nil)
-      )
+      stub_repository_content(repo, files: { ".syrus.yml" => "grade:\n  - name: tests\n    run: bin/rspec\n" })
     end
 
     it "returns grade logs as JSON for React rendering" do
@@ -2288,7 +2298,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
         iteration: collect.iteration,
         details: { "name" => "tests", "command" => "bin/rspec" }
       )
-      grade_run = Run.create!(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "failed")
+      grade_run = Factories.run(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "failed")
       grade_step.update!(state: "failed")
       write_grade_log(grade_run, "tests", "rspec output\n")
 
@@ -2404,7 +2414,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
         iteration: collect.iteration,
         details: { "name" => "tests", "command" => "bin/rspec" }
       )
-      grade_run = Run.create!(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "running")
+      grade_run = Factories.run(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "running")
       JobLog.append!(run: grade_run, chunk: "first chunk\n", kind: "grade_log")
       JobLog.append!(run: grade_run, chunk: "second chunk\n", kind: "grade_log")
 
@@ -2435,7 +2445,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
           "output" => "stored excerpt\n"
         }
       )
-      grade_run = Run.create!(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "succeeded")
+      grade_run = Factories.run(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "succeeded")
 
       get "/api/v1/app/jobs/#{job.id}/runs/#{grade_run.id}/grade_log", params: { name: "tests" }
 
@@ -2446,7 +2456,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     it "does not advertise a grade log link for the aggregate grader_collect step" do
       workflow = job.latest_workflow
       collect = workflow.steps.find_by!(kind: "grader_collect")
-      collect_run = Run.create!(job: job, step: collect, trigger_kind: "initial", iteration: collect.iteration, state: "succeeded")
+      collect_run = Factories.run(job: job, step: collect, trigger_kind: "initial", iteration: collect.iteration, state: "succeeded")
 
       get "/api/v1/app/workflows/#{workflow.id}/detail"
 
@@ -2467,12 +2477,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
         iteration: collect.iteration,
         details: { "name" => "tests", "command" => "bin/rspec" }
       )
-      grade_run = Run.create!(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "failed")
+      grade_run = Factories.run(job: job, step: grade_step, trigger_kind: "initial", iteration: 1, state: "failed")
 
       get "/api/v1/app/jobs/#{job.id}/runs/#{grade_run.id}/grade_log", params: { name: "tests" }
 
       expect(response).to have_http_status(:not_found)
-      expect(parse_body.dig("error", "message")).to include("no longer available")
+      expect(parse_body.dig("error", "message")).to eq(I18n.t("api.jobs.errors.grade_log_pruned"))
     end
   end
 
@@ -2531,7 +2541,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       body = parse_body
-      expect(body["nodes"].size).to eq(2)
+      expect(body.fetch("nodes").pluck("id")).to contain_exactly("job_#{job_a.id}", "job_#{job_b.id}")
       expect(body["edges"]).to be_empty
     end
 

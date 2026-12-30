@@ -11,7 +11,7 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
     let(:other_user) { Factories.user }
 
     before do
-      user.passkeys.create!(external_id: "ext-1", public_key: "pk-1", nickname: "Work Mac")
+      user.passkeys.create!(external_id: "ext-1", public_key: "pk-1", nickname: "Work Mac", created_at: 1.day.ago)
       user.passkeys.create!(external_id: "ext-2", public_key: "pk-2", nickname: nil)
       other_user.passkeys.create!(external_id: "ext-3", public_key: "pk-3")
     end
@@ -29,10 +29,11 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
 
       expect(response).to have_http_status(:ok)
       body = parse_body
-      expect(body.keys).to eq(%w[v passkeys])
-      expect(body["passkeys"].length).to eq(2)
-      expect(body["passkeys"].first.keys).to match_array(%w[id nickname created_at last_used_at])
-      expect(body["passkeys"].none? { |passkey| passkey.key?("external_id") }).to be true
+      expect(body).to include("v" => ApiVersion::CURRENT)
+      keys = body.fetch("passkeys")
+      expect(keys.pluck("id")).to eq(user.passkeys.order(created_at: :desc).ids)
+      expect(keys).to all(include("id", "nickname", "created_at", "last_used_at"))
+      expect(keys.flat_map(&:keys)).not_to include("external_id", "public_key")
     end
 
     it "does not expose another user's passkeys" do
@@ -259,14 +260,15 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
       end
 
       it "returns 422 when WebAuthn verification fails" do
-        allow(mock_credential).to receive(:verify).and_raise(WebAuthn::Error, "Verification failed")
+        error = WebAuthn::Error.new("Verification failed")
+        allow(mock_credential).to receive(:verify).and_raise(error)
 
         post "/api/v1/app/passkeys/register",
              params: { credential: { id: external_id, type: "public-key" } }
 
         expect(response).to have_http_status(:unprocessable_content)
         expect(parse_body.dig("error", "code")).to eq("webauthn_error")
-        expect(parse_body.dig("error", "message")).to eq("Verification failed")
+        expect(parse_body.dig("error", "message")).to eq(error.message)
       end
 
       it "does not create a Passkey when verification fails" do
@@ -436,14 +438,15 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
     end
 
     it "returns 422 when WebAuthn verification fails" do
-      allow(mock_credential).to receive(:verify).and_raise(WebAuthn::Error, "Signature mismatch")
+      error = WebAuthn::Error.new("Signature mismatch")
+      allow(mock_credential).to receive(:verify).and_raise(error)
 
       post "/api/v1/app/passkeys/authenticate",
            params: { challenge: challenge_value, credential: { id: external_id, type: "public-key" } }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("webauthn_error")
-      expect(parse_body.dig("error", "message")).to eq("Signature mismatch")
+      expect(parse_body.dig("error", "message")).to eq(error.message)
     end
 
     it "returns 422 when the challenge has expired" do
