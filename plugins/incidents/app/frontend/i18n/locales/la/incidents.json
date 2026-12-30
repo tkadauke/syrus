@@ -147,7 +147,11 @@
     "next_action": "Proxima actio",
     "next_update": "Proximus nuntius",
     "intervention": "Interventus",
-    "previous_level": "Gradus prior"
+    "previous_level": "Gradus prior",
+    "canonical": "Casus servandus",
+    "canonical_title": "Titulus casus electi",
+    "source_readers": "Lectores casus pristini",
+    "canonical_readers": "Lectores casus electi"
   },
   "expand_audience": "Historiam casus cum alio repositorio communica",
   "preview": "Relationem inspicere",
@@ -250,5 +254,12 @@
   "noMedia": "Nulli adhuc fasciculi.",
   "downloadFile": "{{name}} depone",
   "sourceEntry": "Ad inscriptionem",
-  "uploadFailed": "Fasciculus addi non potuit. Formam, magnitudinem et aditum verifica, deinde iterum conare."
+  "uploadFailed": "Fasciculus addi non potuit. Formam, magnitudinem et aditum verifica, deinde iterum conare.",
+  "merge": "Casum duplicatum coniunge",
+  "mergeHelp": "Elige casum servandum. Confirmationem pete ut coniunctionem in decretis praevideas. Homo qui utrique casui respondet confirmare debet.",
+  "mergeEffect": "Nexus veteres casum electum lectoribus permissis aperient. Historia, indicia et iura apud suum quemque casum manent. Solus casus electus in indicibus numeratur.",
+  "differentAudience": "Lectores differunt. Aliqui solum casum pristinum videbunt.",
+  "confirmMerge": "Coniunctionem confirma",
+  "mergedSource": "Hic est casus pristinus cum alio coniunctus.",
+  "mergedSources": "Casus pristini coniuncti"
 }

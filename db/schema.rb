@@ -2467,6 +2467,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.bigint "lead_user_id"
     t.json "intake"
     t.bigint "lead_coworker_id"
+    t.bigint "merged_into_id"
+    t.index ["merged_into_id"], name: "index_incidents_on_merged_into_id"
   end
 
   create_table "input_sources", force: :cascade do |t|
