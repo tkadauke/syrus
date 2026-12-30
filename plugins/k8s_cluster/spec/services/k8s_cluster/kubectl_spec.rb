@@ -34,12 +34,12 @@ RSpec.describe K8sCluster::Kubectl do
   end
   let(:runner) { double("kubectl runner") }
 
-  def raise_audited_denial(credential)
+  def raise_audited_denial(credential, reason:)
     events = CredentialStore::CredentialAccessEvent.where(credential:, result: "denied")
     last_id = events.maximum(:id) || 0
     raise_error(CredentialStore::Broker::Denied) do |error|
-      expect(error.reason).to be_present
-      expect(events.where("id > ?", last_id)).to include(have_attributes(denial_reason: error.reason))
+      expect(error.reason).to eq(reason)
+      expect(events.where("id > ?", last_id)).to include(have_attributes(denial_reason: reason))
       expect(runner).not_to have_received(:call)
     end
   end
@@ -156,10 +156,10 @@ RSpec.describe K8sCluster::Kubectl do
 
     expect {
       described_class.call(context: context, credential: revoked.id, kube_context: "prod", args: [ "get", "pods" ])
-    }.to raise_audited_denial(revoked)
+    }.to raise_audited_denial(revoked, reason: "credential revoked")
     expect {
       described_class.call(context: context, credential: expired.id, kube_context: "prod", args: [ "get", "pods" ])
-    }.to raise_audited_denial(expired)
+    }.to raise_audited_denial(expired, reason: "credential expired")
   end
 
   it "denies kube context, cluster, and namespace constraint mismatches" do
@@ -168,12 +168,12 @@ RSpec.describe K8sCluster::Kubectl do
 
     expect {
       described_class.call(context: context, credential: credential.id, kube_context: "staging", args: [ "get", "pods" ])
-    }.to raise_audited_denial(credential)
+    }.to raise_audited_denial(credential, reason: "kube context not allowed")
 
     unconstrained = create_credential(name: "metadata-only", target_constraints: {})
     expect {
       described_class.call(context: context, credential: unconstrained.id, kube_context: "staging", args: [ "get", "pods" ])
-    }.to raise_audited_denial(unconstrained)
+    }.to raise_audited_denial(unconstrained, reason: "credential context metadata does not match target")
 
     constrained = create_credential(
       name: "cluster-namespace-constrained",
@@ -186,10 +186,10 @@ RSpec.describe K8sCluster::Kubectl do
     )
     expect {
       described_class.call(context: context, credential: constrained.id, kube_context: "prod", cluster: "staging", namespace: "default", args: [ "get", "pods" ])
-    }.to raise_audited_denial(constrained)
+    }.to raise_audited_denial(constrained, reason: "kube cluster not allowed")
     expect {
       described_class.call(context: context, credential: constrained.id, kube_context: "prod", cluster: "prod", namespace: "kube-system", args: [ "get", "pods" ])
-    }.to raise_audited_denial(constrained)
+    }.to raise_audited_denial(constrained, reason: "kube namespace not allowed")
   end
 
   it "denies commands likely to expose secret values" do
@@ -384,7 +384,7 @@ RSpec.describe K8sCluster::Kubectl do
 
     expect {
       described_class.call(context: context, credential: credential.id, kube_context: "prod", args: [ "get", "pods" ])
-    }.to raise_audited_denial(credential)
+    }.to raise_audited_denial(credential, reason: "agentic access is disabled for this Kubernetes cluster")
   end
 
   it "allows read-only commands for registered clusters with agentic access enabled" do
