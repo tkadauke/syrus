@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { InstallProgress } from "./InstallProgress"
 
@@ -24,7 +24,6 @@ describe("InstallProgress pull progress", () => {
       />
     )
 
-    expect(screen.getByTestId("pull-progress")).toBeTruthy()
     const bar = screen.getByRole("progressbar")
     expect(bar.getAttribute("aria-valuenow")).toBe("42")
     expect((bar.firstElementChild as HTMLElement).style.width).toBe("42%")
@@ -34,7 +33,7 @@ describe("InstallProgress pull progress", () => {
   it("stays indeterminate (spinner only) when no percent is known", () => {
     render(<InstallProgress steps={steps("running")} pullProgress={null} logLines={[]} onCancel={() => {}} />)
 
-    expect(screen.queryByTestId("pull-progress")).toBeNull()
+    expect(screen.queryByText(/%/)).toBeNull()
     expect(screen.queryByRole("progressbar")).toBeNull()
   })
 
@@ -48,16 +47,18 @@ describe("InstallProgress pull progress", () => {
       />
     )
 
-    expect(screen.queryByTestId("pull-progress")).toBeNull()
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    expect(screen.queryByText(/100%/)).toBeNull()
   })
 
   it("wraps long log lines instead of scrolling horizontally", () => {
-    const { container } = render(
+    render(
       <InstallProgress steps={steps("running")} pullProgress={null} logLines={["a".repeat(500)]} onCancel={() => {}} />
     )
 
-    const pre = container.querySelector("pre")
-    expect(pre?.className).toContain("whitespace-pre-wrap")
-    expect(pre?.className).toContain("break-words")
+    fireEvent.click(screen.getByText("Show details"))
+    const pre = screen.getByText("a".repeat(500))
+    expect(pre.className).toContain("whitespace-pre-wrap")
+    expect(pre.className).toContain("break-words")
   })
 })

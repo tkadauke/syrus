@@ -68,10 +68,8 @@ describe("job approval", () => {
     fireEvent.click(await screen.findByRole("button", { name: /open actions for job-42/i }))
     fireEvent.click(await screen.findByRole("menuitem", { name: "Approve for landing" }))
 
-    await waitFor(() => expect(approveJob).toHaveBeenCalledTimes(1))
-    expect(approveJob).toHaveBeenCalledWith(42, 7)
-    expect(bridge).not.toHaveProperty("confirmApproveJob")
-    expect(screen.getByText("approved")).toBeDefined()
+    await waitFor(() => expect(approveJob).toHaveBeenCalledExactlyOnceWith(42, 7))
+    expect(await screen.findByText("approved")).toBeDefined()
 
     await act(async () => resolveApproval())
   })

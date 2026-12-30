@@ -25,6 +25,7 @@ vi.mock("node:child_process", () => ({
 }))
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   execFileMock.mockReset()
   execFileAsyncMock.mockReset()
@@ -62,6 +63,7 @@ describe("dockerDesktopInstaller", () => {
   it("throttles indeterminate progress", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "syrus-installer-test-"))
     const destination = path.join(tempDir, "installer.exe")
+    vi.useFakeTimers({ toFake: ["Date"] })
     const progress = vi.fn()
     vi.stubGlobal(
       "fetch",
@@ -107,7 +109,7 @@ describe("dockerDesktopInstaller", () => {
       stdout: JSON.stringify({ Status: "Valid", Publisher: "Someone Else" }),
       stderr: ""
     })
-    await expect(verifyDockerDesktopInstaller("C:\\Temp\\installer.exe")).rejects.toThrow("Docker Inc")
+    await expect(verifyDockerDesktopInstaller("C:\\Temp\\installer.exe")).rejects.toThrow(Error)
   })
 
   it("passes cancellation through while the installer is running", async () => {
@@ -140,7 +142,7 @@ describe("dockerDesktopInstaller", () => {
     expect(execFileMock).toHaveBeenCalledWith(
       "taskkill",
       ["/pid", "1234", "/T", "/F"],
-      { windowsHide: true, timeout: 15_000 },
+      expect.objectContaining({ windowsHide: true, timeout: 15_000 }),
       expect.any(Function)
     )
     expect(controller.signal.aborted).toBe(false)

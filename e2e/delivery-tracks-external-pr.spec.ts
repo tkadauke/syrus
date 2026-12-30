@@ -7,6 +7,8 @@ test.slow()
 
 type DeliveryFixture = {
   stamp: string
+  defaultQueue: number
+  hotfixQueue: number
   repositoryId: number
   forkRepositoryId: number
   promotionJobTitle: string
@@ -28,14 +30,13 @@ test("shows delivery-track configuration and recent external/fork PR ingestion",
   const defaultTrack = delivery.getByRole("row").filter({ hasText: "default" })
   await expect(defaultTrack).toContainText("develop")
   await expect(defaultTrack).toContainText("review / landing / branch_health")
-  await expect(defaultTrack).toContainText("1")
-  await expect(defaultTrack).toContainText("develop")
+  await expect(defaultTrack.getByRole("cell", { name: String(fixture.defaultQueue), exact: true })).toBeVisible()
   await expect(defaultTrack).toContainText("main")
 
   const hotfixTrack = delivery.getByRole("row", { name: /^hotfix release\/1\.0/ })
   await expect(hotfixTrack).toContainText("release/1.0")
   await expect(hotfixTrack).toContainText("hotfix_review / hotfix_landing / hotfix_health")
-  await expect(hotfixTrack).toContainText("1")
+  await expect(hotfixTrack.getByRole("cell", { name: String(fixture.hotfixQueue), exact: true })).toBeVisible()
 
   await expect(delivery.getByText("Ref-movement actions")).toBeVisible()
   await expect(delivery.getByText("send_job_upstream", { exact: true })).toBeVisible()
@@ -162,6 +163,8 @@ external_prs:
 `
 
   return `
+    require "rspec/core"
+    require Rails.root.join("spec/support/factories")
     require "fileutils"
     require "json"
 
@@ -214,6 +217,7 @@ external_prs:
     Job.where(repository: repository).where("issue_title LIKE ?", "E2E delivery %").destroy_all
 
     attrs = {
+      issue_number: nil,
       user: user,
       owner_user: user,
       repository: repository,
@@ -226,7 +230,7 @@ external_prs:
       triaging_reason: "classifier_pending"
     }
 
-    promotion_job = Job.create!(attrs.merge(
+    promotion_job = Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: promote develop",
       issue_body: "E2E fixture: locally landed work waiting for promotion.",
@@ -234,8 +238,7 @@ external_prs:
       pr_number: 335,
       branch_name: "syrus/e2e-delivery-promotion"
     ))
-    Workflow.create!(
-      job: promotion_job,
+    promotion_job.workflows.create!(
       user: user,
       trigger_kind: "promotion",
       agent_provider: "codex",
@@ -248,7 +251,7 @@ external_prs:
         "promotion_target_branch" => "main"
       }
     )
-    JobPrLink.create!(
+    JobPrLink.record!(
       job: promotion_job,
       role: JobPrLink::ROLE_PROMOTION,
       source_ref: "develop",
@@ -257,30 +260,33 @@ external_prs:
       pr_number: 336,
       metadata: { "pr_state" => "open" }
     )
-    promotion_job.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: 20.minutes.ago)
 
-    waiting_promotion_job = Job.create!(attrs.merge(
+    promotion_job.close_with_reason!("pr_merged")
+
+    waiting_promotion_job = Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: dashboard waiting for promotion",
       issue_body: "E2E fixture: locally landed work with no promotion PR yet.",
-      state: "implemented",
+      state: "closed",
+      closure_reason: "pr_merged",
+      finished_at: 12.minutes.ago,
       pr_number: 335,
       branch_name: "syrus/e2e-waiting-promotion"
     ))
-    waiting_promotion_job.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: 12.minutes.ago)
 
-    hotfix_job = Job.create!(attrs.merge(
+    hotfix_job = Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: sync hotfix back",
       issue_body: "E2E fixture: hotfix-track work waiting for sync-back.",
-      state: "implemented",
+      state: "closed",
+      closure_reason: "pr_merged",
+      finished_at: 8.minutes.ago,
       pr_number: 338,
       branch_name: "syrus/e2e-hotfix",
       delivery_track: "hotfix"
     ))
-    hotfix_job.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: 8.minutes.ago)
 
-    external_job = Job.create!(attrs.merge(
+    external_job = Factories.job(**attrs.merge(
       kind: "external_pr",
       issue_title: "#{stamp}: external fork PR",
       issue_body: "E2E fixture: externally-filed fork PR ingested as a Job.",
@@ -290,7 +296,7 @@ external_prs:
       external_pr_fork: true,
       branch_name: "feature/fork-e2e"
     ))
-    JobPrLink.create!(
+    JobPrLink.record!(
       job: external_job,
       role: JobPrLink::ROLE_EXTERNAL_INGEST,
       source_repository: fork_repository,
@@ -305,7 +311,7 @@ external_prs:
       }
     )
 
-    queued_default = Job.create!(attrs.merge(
+    queued_default = Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: queued develop track",
       issue_body: "E2E fixture: default delivery queue length.",
@@ -316,7 +322,7 @@ external_prs:
       approved_via: "operator",
       approved_by_user: user
     ))
-    queued_hotfix = Job.create!(attrs.merge(
+    queued_hotfix = Factories.job_record(**attrs.merge(
       kind: "direct",
       issue_title: "#{stamp}: queued hotfix track",
       issue_body: "E2E fixture: hotfix delivery queue length.",
@@ -329,7 +335,12 @@ external_prs:
       approved_by_user: user
     ))
 
+    # The seeded repository can already have work waiting to land.
+    queued = Job.visible_to(user, scope: repository.jobs).landing_queue
+    hotfix_count = queued.where(delivery_track: "hotfix").count
     puts JSON.generate({
+      defaultQueue: queued.count - hotfix_count,
+      hotfixQueue: hotfix_count,
       stamp: stamp,
       repositoryId: repository.id,
       forkRepositoryId: fork_repository.id,

@@ -179,8 +179,7 @@ async function scrollDiffTo(page: Page, fraction: number, extraPx = 0) {
     },
     [fraction, extraPx] as const
   )
-  // Let the virtualizer render the newly visible files.
-  await page.waitForTimeout(400)
+  // Yield to scroll handlers before the DOM stability check in compareCaptures.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   // A scenario that never scrolled would silently repeat the top-of-page one.
   if (fraction > 0) expect(scrollTop, "the diff must actually scroll").toBeGreaterThan(1000)
