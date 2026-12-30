@@ -38,7 +38,8 @@ RSpec.describe Deploy::Waiter do
       waiter.until(label: "migrations", timeout: 600) do
         described_class.failed("the migration raised", detail: "stack trace")
       end
-    }.to raise_error(Deploy::Failure, /migrations: the migration raised/) { |error|
+    }.to raise_error(Deploy::Failure) { |error|
+      expect(clock.now).to eq(0)
       expect(error.detail).to eq("stack trace")
     }
   end
@@ -46,7 +47,10 @@ RSpec.describe Deploy::Waiter do
   it "times out with how long it waited and what it last saw" do
     expect {
       waiter.until(label: "rollout", timeout: 90, poll: 30) { described_class.pending("1/3 updated") }
-    }.to raise_error(Deploy::Failure, /rollout: not finished after 1m30s \(1\/3 updated\)/)
+    }.to raise_error(Deploy::Failure) { |error|
+      expect(error.message).to include("rollout", "1m30s", "1/3 updated")
+    }
+    expect(clock.now).to eq(90)
   end
 
   it "runs a timeout hook so diagnostics are gathered once, on the failure path" do
@@ -64,13 +68,14 @@ RSpec.describe Deploy::Waiter do
   # one if nothing is printed until the deadline, and that is exactly what made
   # a short migration timeout feel like the only safe setting.
   it "reports progress while it waits, less often than it polls" do
-    answers = Array.new(20) { described_class.pending("migrating: AddIndexToRuns") }
-    answers << described_class.converged
+    waiter.until(label: "migrations", timeout: 600, poll: 5, report_every: 30) do
+      next described_class.converged if clock.now >= 100
 
-    waiter.until(label: "migrations", timeout: 600, poll: 5, report_every: 30) { answers.shift }
+      described_class.pending("migrating: AddIndexToRuns at #{clock.now.to_i}s")
+    end
 
-    # Polled 20 times across 100 seconds, reported three times.
-    expect(out.string.scan("migrating: AddIndexToRuns").length).to eq(3)
+    reports = out.string.scan(/migrating: AddIndexToRuns at (\d+)s/).flatten.map(&:to_i)
+    expect(reports).to eq((30...100).step(30).to_a)
   end
 
   describe "in a dry run" do

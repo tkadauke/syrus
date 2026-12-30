@@ -158,8 +158,9 @@ RSpec.describe "the deploy-images workflow" do
       expect(spine.dig("jobs", job, "if")).to eq("inputs.build_apps")
     end
     expect(spine.dig("jobs", "merge-backend", "if")).to eq("inputs.push_image && inputs.image_set == 'release'")
-    release_steps = backend_steps.select { |s| s["name"].to_s.match?(/integration-test|by digest|Upload (plugin test )?digest/) }
-    expect(release_steps.size).to eq(4)
+    roles = [ /integration-test/, /by digest/, /Upload digest/, /Upload plugin test digest/ ]
+    release_steps = backend_steps.select { |step| Regexp.union(roles).match?(step["name"]) }
+    roles.each { |role| expect(release_steps.map { |step| step["name"] }).to include(a_string_matching(role)) }
     release_steps.each { |s| expect(s["if"]).to include("inputs.image_set == 'release'") }
   end
 

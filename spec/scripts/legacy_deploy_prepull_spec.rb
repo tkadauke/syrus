@@ -1,4 +1,5 @@
 require "spec_helper"
+require "open3"
 
 RSpec.describe "bin/deploy-legacy image pre-pull" do
   let(:root) { File.expand_path("../..", __dir__) }
@@ -53,16 +54,35 @@ RSpec.describe "bin/deploy-legacy image pre-pull" do
   end
 
   it "removes the throwaway DaemonSet on every exit path" do
-    expect(deploy).to match(/cleanup_rollout_controls\(\) \{.*?delete_prepull_daemonset/m),
+    cleanup = deploy[/^cleanup_rollout_controls\(\) \{.*?^\}/m]
+    expect(cleanup).to include("delete_prepull_daemonset"),
       "an interrupted deploy must not leave a prepull DaemonSet pinning an old image"
 
-    helper = deploy[/^prepull_worker_image\(\) \{.*?\n\}/m]
-    expect(helper.scan("delete_prepull_daemonset").size).to be >= 2,
-      "both the failure and success paths have to clean up"
+    helper = deploy[/^prepull_worker_image\(\) \{.*?^\}/m]
+    deletion = deploy[/^delete_prepull_daemonset\(\) \{.*?^\}/m]
+    %w[success apply rollout].each do |failure|
+      out, err, status = Open3.capture3({ "FAIL_AT" => failure }, "bash", "-c", <<~SH)
+        set -eu
+        PREPULL=1 PREPULL_DAEMONSET=warm PREPULL_TIMEOUT=5m WORKER_DEV_REGISTRY=worker SHA=abc
+        exec 3>&1
+        kubectl() {
+          case "$1" in
+            get) return 0 ;;
+            apply) cat >/dev/null ;;
+            delete) echo "$*" >&3 ;;
+          esac
+          [ "$1" != "$FAIL_AT" ]
+        }
+        #{helper}
+        #{deletion}
+        prepull_worker_image staging kubeconfig namespace
+      SH
+      expect(status).to be_success, err
+      expect(out).to include("delete daemonset warm -n namespace"), "missing cleanup on #{failure}: #{out}"
+    end
   end
 
-  # Every assertion here reads the script as text, which is why this bug
-  # survived: the manifest interpolated $GHCR_PULL_SECRET_NAME, a name defined
+  # The manifest once interpolated $GHCR_PULL_SECRET_NAME, a name defined
   # nowhere. Under `set -u` the heredoc aborted, the apply never ran, and the
   # "never turn a pre-pull failure into a deploy failure" guarantee below
   # swallowed it -- so every deploy silently skipped the warm-up and each node

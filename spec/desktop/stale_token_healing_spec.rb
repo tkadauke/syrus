@@ -26,10 +26,18 @@ RSpec.describe "desktop stale-token healing" do
     # Every Bearer-authenticated helper must run through the 401 check —
     # except validateCredentialsWithServer, which probes CANDIDATE
     # credentials before saving and must not mark the saved ones.
-    bearer_sites = main.scan(/Authorization: `Bearer/).size
-    checks = main.scan(/throwIfUnauthorized\(credentials, response\)/).size
-    expect(checks).to eq(bearer_sites - 1),
-      "expected #{bearer_sites - 1} throwIfUnauthorized calls for #{bearer_sites} Bearer fetches, found #{checks}"
+    helpers = main.split(/(?=^const \w+ = async )/).grep(/Authorization: `Bearer/)
+    expect(helpers).to include(a_string_starting_with("const validateCredentialsWithServer "), a_string_starting_with("const fetchBootstrap "))
+    helpers.each do |helper|
+      name = helper.lines.first
+      if name.start_with?("const validateCredentialsWithServer ")
+        expect(helper).not_to include("throwIfUnauthorized(credentials, response)")
+      else
+        helper.split("Authorization: `Bearer").drop(1).each do |request|
+          expect(request).to include("throwIfUnauthorized(credentials, response)"), "#{name.strip} must handle rejected credentials"
+        end
+      end
+    end
   end
 
   it "lets the provisioner overwrite same-instance credentials the server rejected" do
