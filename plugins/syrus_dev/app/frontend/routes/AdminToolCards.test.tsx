@@ -174,7 +174,10 @@ describe("AdminToolCards", () => {
     expect(within(region).getAllByText("area:ui").length).toBeGreaterThan(0)
     expect(within(region).queryByText("Tag #10")).not.toBeInTheDocument()
     expect(within(region).getByRole("link", { name: "JOB-7" })).toHaveAttribute("href", "/jobs/7")
-    expect(within(region).getByText((_, element) => /^area:ui\s*#10$/.test(element?.textContent ?? ""))).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
+    expect(within(region).getByText((_, element) => /^area:ui\s*#10$/.test(element?.textContent ?? ""))).toHaveStyle({
+      backgroundColor: "#dbeafe",
+      color: "#1d4ed8"
+    })
   })
 
   it("preserves prior calls used for changed-field comparisons", () => {

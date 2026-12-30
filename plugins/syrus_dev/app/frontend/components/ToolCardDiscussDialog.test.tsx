@@ -245,11 +245,16 @@ describe("ToolCardDiscussButton", () => {
 
   it("creates a job directly with the screenshot and prompt, bypassing chat, and navigates to it on success", async () => {
     mockHtml2canvas.mockResolvedValue({ toDataURL: () => "data:image/png;base64,c2NyZWVuc2hvdA==" } as unknown as HTMLCanvasElement)
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
-      message: "Job created.",
-      redirect_to: "/jobs/99",
-      job: { id: 99, job_path: "/jobs/99" }
-    }, 201))
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        {
+          message: "Job created.",
+          redirect_to: "/jobs/99",
+          job: { id: 99, job_path: "/jobs/99" }
+        },
+        201
+      )
+    )
 
     renderHarness()
     await openDialog()
