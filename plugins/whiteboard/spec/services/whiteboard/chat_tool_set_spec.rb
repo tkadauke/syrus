@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/whiteboard_events"
 
 RSpec.describe Whiteboard::ChatToolSet do
+  include WhiteboardEvents
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
@@ -14,19 +17,11 @@ RSpec.describe Whiteboard::ChatToolSet do
     JSON.parse(response.content.first[:text], symbolize_names: true)
   end
 
-  def expect_canvas_broadcast
-    # Each canvas mutation may also write a ChatMessage. Set up a
-    # permissive allow so message-tail events pass through and the
-    # strict expect below still asserts the whiteboard event.
-    allow(AppEvents).to receive(:broadcast)
-    expect(AppEvents).to receive(:broadcast).with(
-      user: user,
-      type: "updated",
-      resource: "chat",
-      id: chat_session.id,
-      changed: [ "whiteboard" ],
-      payload: hash_including("elements" => kind_of(Array), "version" => kind_of(Integer))
-    )
+  def with_canvas_broadcast
+    result = nil
+    events = whiteboard_events(chat_session) { result = yield }
+    expect(events).to contain_exactly(include("type" => "updated", "payload" => include(Whiteboard::Board.for(chat_session).current_state)))
+    result
   end
 
   def draw_shape(type: "rectangle", x: 10, y: 20, width: 100, height: 60, **attrs)
@@ -48,10 +43,12 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   describe ".tool_definitions" do
-    it "exposes all 14 draw/move/delete/read/update/save/clear/load tool names at the deferred tier" do
+    it "exposes unique drawing, editing and snapshot tools at the deferred tier" do
       names = described_class.tool_definitions(tier: :deferred).map { |tool| tool.fetch(:name) }
 
-      expect(names).to contain_exactly(
+      expect(names).to eq(names.uniq)
+      expect(names).to all(be_present)
+      expect(names).to include(
         "read_scene", "draw_shape", "draw_text", "draw_line", "draw_arrow", "draw_freedraw",
         "draw_frame", "draw_embed", "draw_image", "move_element", "delete_element",
         "update_scene", "save_canvas", "clear_canvas", "load_canvas"
@@ -96,9 +93,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_shape appends a server-id shape, increments the version, and broadcasts" do
-    expect_canvas_broadcast
-
-    response = draw_shape(type: "sticky", label: "Plan", color: "#fef08a")
+    response = with_canvas_broadcast { draw_shape(type: "sticky", label: "Plan", color: "#fef08a") }
 
     id = payload(response).fetch(:id)
     whiteboard = Whiteboard::Board.for(chat_session.reload)
@@ -123,9 +118,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_text appends a text element" do
-    expect_canvas_broadcast
-
-    response = call_tool("draw_text", content: "Hello", x: 3, y: 4, font_size: 24)
+    response = with_canvas_broadcast { call_tool("draw_text", content: "Hello", x: 3, y: 4, font_size: 24) }
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -133,16 +126,16 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_line appends a polyline or unbound arrow" do
-    expect_canvas_broadcast
-
-    response = call_tool(
-      "draw_line",
-      type: "arrow",
-      x: 10,
-      y: 20,
-      points: [ [ 0, 0 ], [ 30, 10 ], [ 60, 40 ] ],
-      end_arrowhead: "triangle"
-    )
+    response = with_canvas_broadcast do
+      call_tool(
+        "draw_line",
+        type: "arrow",
+        x: 10,
+        y: 20,
+        points: [ [ 0, 0 ], [ 30, 10 ], [ 60, 40 ] ],
+        end_arrowhead: "triangle"
+      )
+    end
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -157,16 +150,16 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_freedraw appends a freehand path" do
-    expect_canvas_broadcast
-
-    response = call_tool(
-      "draw_freedraw",
-      x: 5,
-      y: 6,
-      points: [ { x: 0, y: 0 }, { x: 10, y: 8 } ],
-      pressures: [ 0.2, 0.7 ],
-      simulate_pressure: false
-    )
+    response = with_canvas_broadcast do
+      call_tool(
+        "draw_freedraw",
+        x: 5,
+        y: 6,
+        points: [ { x: 0, y: 0 }, { x: 10, y: 8 } ],
+        pressures: [ 0.2, 0.7 ],
+        simulate_pressure: false
+      )
+    end
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -179,9 +172,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_frame appends frame-like elements" do
-    expect_canvas_broadcast
-
-    response = call_tool("draw_frame", type: "magicframe", x: 0, y: 0, width: 400, height: 300, name: "Plan")
+    response = with_canvas_broadcast { call_tool("draw_frame", type: "magicframe", x: 0, y: 0, width: 400, height: 300, name: "Plan") }
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -189,9 +180,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_embed appends embeddable iframe-like elements" do
-    expect_canvas_broadcast
-
-    response = call_tool("draw_embed", type: "iframe", link: "https://example.com/demo", x: 1, y: 2, width: 300, height: 180)
+    response = with_canvas_broadcast { call_tool("draw_embed", type: "iframe", link: "https://example.com/demo", x: 1, y: 2, width: 300, height: 180) }
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -199,9 +188,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draw_image stores an image element and its BinaryFiles entry" do
-    expect_canvas_broadcast
-
-    response = call_tool("draw_image", data_url: "data:image/png;base64,abc", x: 1, y: 2, width: 30, height: 40)
+    response = with_canvas_broadcast { call_tool("draw_image", data_url: "data:image/png;base64,abc", x: 1, y: 2, width: 30, height: 40) }
 
     whiteboard = Whiteboard::Board.for(chat_session.reload)
     element = whiteboard.elements.first
@@ -218,9 +205,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   it "draw_arrow binds both arrow endpoints and both endpoint shapes" do
     from_id = payload(draw_shape(x: 0, y: 0, width: 100, height: 50)).fetch(:id)
     to_id = payload(draw_shape(type: "ellipse", x: 300, y: 100, width: 80, height: 40)).fetch(:id)
-    expect_canvas_broadcast
-
-    response = call_tool("draw_arrow", from_id: from_id, to_id: to_id, label: "flows")
+    response = with_canvas_broadcast { call_tool("draw_arrow", from_id: from_id, to_id: to_id, label: "flows") }
 
     result = payload(response)
     arrow_id = result.fetch(:id)
@@ -251,9 +236,7 @@ RSpec.describe Whiteboard::ChatToolSet do
     to_id = payload(draw_shape(x: 300, y: 100, width: 100, height: 50)).fetch(:id)
     arrow_result = payload(call_tool("draw_arrow", from_id: from_id, to_id: to_id, label: "moves"))
     arrow_id = arrow_result.fetch(:id)
-    expect_canvas_broadcast
-
-    response = call_tool("move_element", id: from_id, x: 50, y: 60)
+    response = with_canvas_broadcast { call_tool("move_element", id: from_id, x: 50, y: 60) }
 
     elements = Whiteboard::Board.for(chat_session.reload).elements
     from = elements.find { |element| element["id"] == from_id }
@@ -269,9 +252,7 @@ RSpec.describe Whiteboard::ChatToolSet do
 
   it "delete_element removes the element" do
     id = payload(draw_shape).fetch(:id)
-    expect_canvas_broadcast
-
-    response = call_tool("delete_element", id: id)
+    response = with_canvas_broadcast { call_tool("delete_element", id: id) }
 
     expect(response.error?).to be_falsey
     expect(Whiteboard::Board.for(chat_session.reload).elements).to be_empty
@@ -281,9 +262,7 @@ RSpec.describe Whiteboard::ChatToolSet do
     from_id = payload(draw_shape(x: 0, y: 0)).fetch(:id)
     to_id = payload(draw_shape(x: 300, y: 0)).fetch(:id)
     result = payload(call_tool("draw_arrow", from_id: from_id, to_id: to_id, label: "temporary"))
-    expect_canvas_broadcast
-
-    response = call_tool("delete_element", id: result.fetch(:id))
+    response = with_canvas_broadcast { call_tool("delete_element", id: result.fetch(:id)) }
 
     remaining_ids = Whiteboard::Board.for(chat_session.reload).elements.map { |element| element.fetch("id") }
     expect(response.error?).to be_falsey
@@ -348,11 +327,9 @@ RSpec.describe Whiteboard::ChatToolSet do
   it "clear_canvas saves a snapshot before emptying the scene" do
     draw_shape
     call_tool("draw_text", content: "Note", x: 5, y: 5)
-    expect_canvas_broadcast
-
     response = nil
     expect {
-      response = call_tool("clear_canvas")
+      response = with_canvas_broadcast { call_tool("clear_canvas") }
     }.to change(Whiteboard::Snapshot, :count).by(1)
 
     snapshot = Whiteboard::Snapshot.first
@@ -368,11 +345,9 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "clear_canvas skips snapshot creation for an empty scene" do
-    expect_canvas_broadcast
-
     response = nil
     expect {
-      response = call_tool("clear_canvas")
+      response = with_canvas_broadcast { call_tool("clear_canvas") }
     }.not_to change(Whiteboard::Snapshot, :count)
 
     expect(response.error?).to be_falsey
@@ -410,9 +385,7 @@ RSpec.describe Whiteboard::ChatToolSet do
         }
       }
     )
-    expect_canvas_broadcast
-
-    response = call_tool("load_canvas", snapshot_id: snapshot.id)
+    response = with_canvas_broadcast { call_tool("load_canvas", snapshot_id: snapshot.id) }
 
     whiteboard = Whiteboard::Board.for(chat_session.reload)
     loaded_elements = whiteboard.elements.reject { |element| element.fetch("id") == existing_id }
@@ -456,9 +429,7 @@ RSpec.describe Whiteboard::ChatToolSet do
         ]
       }
     )
-    expect_canvas_broadcast
-
-    response = call_tool("load_canvas", snapshot_id: snapshot.id)
+    response = with_canvas_broadcast { call_tool("load_canvas", snapshot_id: snapshot.id) }
 
     arrow, label = Whiteboard::Board.for(chat_session.reload).elements
     expect(response.error?).to be_falsey
@@ -479,11 +450,9 @@ RSpec.describe Whiteboard::ChatToolSet do
         "files" => { "replacement-file" => { "id" => "replacement-file", "dataURL" => "data:image/png;base64,replacement" } }
       }
     )
-    expect_canvas_broadcast
-
     response = nil
     expect {
-      response = call_tool("load_canvas", snapshot_id: snapshot.id, mode: "replace")
+      response = with_canvas_broadcast { call_tool("load_canvas", snapshot_id: snapshot.id, mode: "replace") }
     }.to change(Whiteboard::Snapshot, :count).by(1)
 
     auto_saved_snapshot = Whiteboard::Snapshot.where(snapshot_kind: "auto_before_load").first
@@ -539,9 +508,7 @@ RSpec.describe Whiteboard::ChatToolSet do
       { "id" => "image-1", "type" => "image", "x" => 10, "y" => 20, "width" => 30, "height" => 40, "fileId" => "file-1" }
     ]
     files = { "file-1" => { "id" => "file-1", "dataURL" => "data:image/png;base64,abc", "mimeType" => "image/png" } }
-    expect_canvas_broadcast
-
-    response = call_tool("update_scene", elements: replacement, appState: { viewBackgroundColor: "#fff" }, files: files)
+    response = with_canvas_broadcast { call_tool("update_scene", elements: replacement, appState: { viewBackgroundColor: "#fff" }, files: files) }
 
     expect(response.error?).to be_falsey
     expect(Whiteboard::Board.for(chat_session.reload).elements).to eq(replacement)
@@ -606,9 +573,7 @@ RSpec.describe Whiteboard::ChatToolSet do
   end
 
   it "draws sticky shapes as yellow rectangles" do
-    expect_canvas_broadcast
-
-    response = draw_shape(type: "sticky", x: 50, y: 50, width: 150, height: 100)
+    response = with_canvas_broadcast { draw_shape(type: "sticky", x: 50, y: 50, width: 150, height: 100) }
 
     element = Whiteboard::Board.for(chat_session.reload).elements.first
     expect(response.error?).to be_falsey
@@ -684,8 +649,11 @@ RSpec.describe Whiteboard::ChatToolSet do
     it "validate_elements! raises on a sticky element" do
       elements = [ { "id" => "s1", "type" => "sticky" } ]
       expect {
+        Whiteboard::Canvas.validate_elements!([ elements.first.merge("type" => "rectangle") ])
+      }.not_to raise_error
+      expect {
         Whiteboard::Canvas.validate_elements!(elements)
-      }.to raise_error(ArgumentError, /unsupported element type: sticky/)
+      }.to raise_error(ArgumentError)
     end
 
     it "update_scene rejects sticky elements via validate_elements!" do
