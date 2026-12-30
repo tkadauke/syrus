@@ -46,6 +46,54 @@ RSpec.describe "Incident work", type: :request do
     expect(Incidents::WorkLink.active.count).to eq(2)
   end
 
+  it "retires a deleted primary with attribution but never replaces an inaccessible Job" do
+    original = link(cause)
+    replacement = Factories.job_record(repository: repo)
+    attrs = cause.merge(target_ref: replacement.id.to_s)
+    reader = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    sign_in_as(reader)
+    get path
+    expect(response.parsed_body.fetch("links")).to be_empty
+    link(attrs, 409)
+    expect(Incidents::WorkLink.active.sole.id).to eq(original)
+
+    job.destroy!
+    get path
+    expect(response.parsed_body.fetch("links")).to be_empty
+    link(attrs)
+    expect(Incidents::WorkLink.active.sole.target_ref).to eq(replacement.id.to_s)
+    retired = Incidents::WorkLink.find(original)
+    expect(retired.author["user_id"]).to eq(user.id)
+    expect(retired.removed_by["user_id"]).to eq(reader.id)
+    expect(retired.removed_at).to be_present
+  end
+
+  it "groups execution backlinks by authorized target and excludes other repositories" do
+    visible = Factories.job_with_run(repository: repo)
+    hidden = Factories.job_with_run(repository: other, issue_number: 73)
+    runs = [ visible, hidden ].map { |item| item.runs.sole.id.to_s }
+    runs.each { |ref| link(target_type: "run", target_ref: ref, relationship: "evidence") }
+    reader = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+    sign_in_as(reader)
+    get "/api/v1/app/incident_backlinks", params: { target_type: "run", target_refs: runs.join(",") }
+    results = response.parsed_body.fetch("targets")
+    expect(results.keys).to eq([ runs.first ])
+    expect(results.fetch(runs.first).fetch("links").sole.fetch("label")).to include(incident.display_id)
+  end
+
+  it "reads multiple Job targets with one scoped query" do
+    link(cause)
+    link(source.merge(target_ref: Factories.job_record(repository: repo).id.to_s, relationship: "fixed"))
+    reads = []
+    capture = ->(event) { reads << event.payload[:sql] if event.payload[:sql].match?(/FROM ["`]?jobs["`]?\s/i) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get path }
+    expect(response.parsed_body.fetch("links").size).to eq(2)
+    expect(reads.size).to eq(1)
+  end
+
   it "omits private and missing resources including rationale and refuses nonresponders" do
     link(cause)
     reader = Factories.user(admin: false)
