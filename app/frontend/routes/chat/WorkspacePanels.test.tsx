@@ -945,7 +945,7 @@ describe("ChatWorkspacePanel coding files", () => {
       fireEvent.mouseDown(divider, { clientX: 192 })
       fireEvent.mouseMove(window, { clientX: 252 })
       fireEvent.mouseUp(window)
-      act(() => vi.advanceTimersToNextTimer())
+      act(() => vi.advanceTimersByTime(0))
     } finally {
       vi.useRealTimers()
     }
@@ -1169,7 +1169,7 @@ describe("ChatWorkspacePanel coding files", () => {
       fireEvent.mouseDown(divider, { clientX: 192 })
       fireEvent.mouseMove(window, { clientX: 252 })
       fireEvent.mouseUp(window)
-      act(() => vi.advanceTimersToNextTimer())
+      act(() => vi.advanceTimersByTime(0))
     } finally {
       vi.useRealTimers()
     }
@@ -1704,7 +1704,10 @@ describe("MediaGallery images", () => {
       fireEvent.mouseLeave(dialog)
       expect(controls).toHaveClass("md:opacity-100")
 
-      act(() => vi.advanceTimersToNextTimer())
+      const openingGraceMs = 2_000
+      act(() => vi.advanceTimersByTime(openingGraceMs - 1))
+      expect(controls).toHaveClass("md:opacity-100")
+      act(() => vi.advanceTimersByTime(1))
       expect(controls).toHaveClass("md:opacity-0")
 
       fireEvent.mouseEnter(dialog)
