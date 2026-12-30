@@ -4,6 +4,13 @@ RSpec.describe "API: chat attachments", :ci_only, type: :request do
   let(:user) { Factories.user }
   let(:chat) { ChatSession.create!(user: user) }
 
+  def upload_text(name, content)
+    file = Rack::Test::UploadedFile.new(StringIO.new(content), "text/plain", original_filename: name)
+    post "/api/v1/app/chats/#{chat.id}/attachments", params: { file: file }
+    expect(response).to have_http_status(:created)
+    response.parsed_body
+  end
+
   it "uploads an authorized file and securely downloads it" do
     sign_in_as(user)
     file = Rack::Test::UploadedFile.new(StringIO.new("hello"), "text/plain", original_filename: "notes.txt")
@@ -62,9 +69,13 @@ RSpec.describe "API: chat attachments", :ci_only, type: :request do
   end
 
   it "does not expose another user's attachment" do
-    sign_in_as(Factories.user)
+    sign_in_as(user)
+    attachment = upload_text("private.txt", "Private notes")
+    get attachment.fetch("url")
+    expect(response.body).to eq("Private notes")
 
-    get "/api/v1/app/chats/#{chat.id}/attachments/1/file"
+    sign_in_as(Factories.user)
+    get attachment.fetch("url")
 
     expect(response).to have_http_status(:not_found)
   end
@@ -97,17 +108,12 @@ RSpec.describe "API: chat attachments", :ci_only, type: :request do
 
   it "does not count attachments from earlier messages against later uploads" do
     sign_in_as(user)
-    message = chat.messages.create!(role: "user", sender_user: user, content: { "text" => "Earlier attachment" })
-    existing = chat.chat_file_attachments.build(
-      attachable: message,
-      name: "existing.txt",
-      mime_type: "text/plain",
-      byte_size: ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES,
-      checksum: "pending"
-    )
-    existing.file.attach(io: StringIO.new("x"), filename: "existing.txt", content_type: "text/plain")
-    existing.save!
-    existing.update_column(:byte_size, ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES)
+    stub_const("ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES", 5)
+    existing = upload_text("existing.txt", "12345")
+    post "/api/v1/app/chats/#{chat.id}/message", params: {
+      chat_message: { text: "Earlier attachment", attachments: [ { id: existing.fetch("id") } ] }
+    }
+    expect(response).to have_http_status(:ok)
     file = Rack::Test::UploadedFile.new(StringIO.new("x"), "text/plain", original_filename: "extra.txt")
 
     post "/api/v1/app/chats/#{chat.id}/attachments", params: { file: file }
@@ -118,15 +124,8 @@ RSpec.describe "API: chat attachments", :ci_only, type: :request do
 
   it "caps the total size of pending unattached uploads" do
     sign_in_as(user)
-    existing = chat.chat_file_attachments.build(
-      name: "pending.txt",
-      mime_type: "text/plain",
-      byte_size: ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES,
-      checksum: "pending"
-    )
-    existing.file.attach(io: StringIO.new("x"), filename: "pending.txt", content_type: "text/plain")
-    existing.save!
-    existing.update_column(:byte_size, ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES)
+    stub_const("ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES", 5)
+    upload_text("pending.txt", "12345")
     file = Rack::Test::UploadedFile.new(StringIO.new("x"), "text/plain", original_filename: "extra.txt")
 
     post "/api/v1/app/chats/#{chat.id}/attachments", params: { file: file }
@@ -137,20 +136,16 @@ RSpec.describe "API: chat attachments", :ci_only, type: :request do
 
   it "enforces the aggregate size limit when uploaded refs are submitted with a message" do
     sign_in_as(user)
-    attachments = 5.times.map do |index|
-      chat.chat_file_attachments.create!(
-        name: "attachment-#{index}.txt",
-        mime_type: "text/plain",
-        byte_size: ChatMessageParams::CHAT_ATTACHMENT_MAX_BYTES,
-        checksum: "checksum-#{index}"
-      )
-    end
+    attachments = [ upload_text("first.txt", "123"), upload_text("second.txt", "456") ]
+    # A lower limit at send time exercises the independent message check.
+    stub_const("ChatMessageParams::CHAT_ATTACHMENT_TOTAL_MAX_BYTES", 5)
 
     post "/api/v1/app/chats/#{chat.id}/message", params: {
-      chat_message: { text: "Too many attachments", attachments: attachments.map { |attachment| { id: attachment.id } } }
+      chat_message: { text: "Too many attachments", attachments: attachments.map { |attachment| { id: attachment.fetch("id") } } }
     }
 
     expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "message")).to eq(I18n.t("server.errors.chat_attachments.total_too_large"))
     expect(chat.messages).to be_empty
   end
 
