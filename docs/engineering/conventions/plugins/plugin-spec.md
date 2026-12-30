@@ -243,7 +243,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::ChatProviderBase` (since 0.1.16) — Bases chat-provider classes plugins contribute alongside an agent provider; only subclassing is promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::ChatProviderConfigurationError` (since 0.1.16) — Raised by a chat provider when it is not configured for the requesting user. Only the listed members are supported. Supported members: `message`, `new`.
 - `Syrus::Host::ChatProviderOptions` (since 0.1.16) — Lists the chat-provider options offered to users; catalog contents are not promised. Only the listed members are supported.
-- `Syrus::Host::ChatQueuedMessagePromoter` (since 0.1.16) — Promotes one queued chat message when its target chat is idle. Only the listed members are supported. Supported members: `deliver_one_if_idle!`.
+- `Syrus::Host::ChatQueuedMessagePromoter` (since 0.1.16) — Delivers ready messages in order until a turn starts or the queue is blocked or empty. Only the listed members are supported. Supported members: `deliver_one_if_idle!`.
 - `Syrus::Host::ChatQueuedMessageRecord` (since 0.1.16) — Exposes the internal-role metadata key used when a plugin queues a host-delivered chat message. Only the listed members are supported. Supported members: `INTERNAL_ROLE_KEY`.
 - `Syrus::Host::ChatResultBadges` (since 0.1.16) — Builds result badges for a set of chat sessions (for); badge kinds are not promised. Only the listed members are supported. Supported members: `for`.
 - `Syrus::Host::ChatSearch` (since 0.1.16) — Matches chat messages by text; index storage and ranking are not promised. Supported members: `matching_chat_session_page`, `top_matches_by_chat_session`.
@@ -252,7 +252,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::ChatSessionLifecycle` (since 0.1.16) — Adds chat-session start and archive helpers to plugin API controllers; lifecycle internals are not promised. Only the listed members are supported.
 - `Syrus::Host::ChatSessionRecord` (since 0.1.16) — Chat-session persistence used by chat-surface plugins; only the listed queries, scopes, construction hooks, extension hooks and vocabularies are public. Only the listed members are supported. Supported members: `CrossChatMessage`, `EFFORT_LEVELS`, `active`, `create!`, `define_method`, `fallback_title_for`, `find`, `find_by`, `find_by!`, `has_one`, `instance_methods`, `none`, `prepend`, `reflect_on_association`, `remove_method`, `where`.
 - `Syrus::Host::ChatSessionRehydrator` (since 0.1.16) — Registers a per-provider rehydrator that rebuilds an agent session from chat history (register); provider plugins define their rehydrators under this namespace. Only the listed members are supported. Supported members: `register`.
-- `Syrus::Host::ChatSessions` (since 0.1.16) — Queries and creates chat sessions, enqueues a first turn, and extends the chat session model; turns, broadcasts, and other associations are not promised. Supported members: `active`, `create!`, `effort_levels`, `enqueue_turn`, `extend_model`, `fallback_title_for`, `find`, `find_by`, `where`.
+- `Syrus::Host::ChatSessions` (since 0.1.16) — Queries and creates chat sessions, enqueues a first turn, and extends the chat session model; turns, broadcasts, and other associations are not promised. Supported members: `active`, `create!`, `create_group!`, `effort_levels`, `enqueue_turn`, `extend_model`, `fallback_title_for`, `find`, `find_by`, `groups_for`, `where`.
 - `Syrus::Host::ChatSpendEntryRecord` (since 0.1.16) — Queries per-chat spend entries (all, where, joins); columns beyond the filters are not promised. Chat is planned to become a plugin, so this contract may move with it. Only the listed members are supported. Supported members: `all`, `joins`, `where`.
 - `Syrus::Host::ChatTitles` (since 0.1.16) — Queues automatic title generation for a chat; job implementation and queue details are not promised. Supported members: `enqueue`.
 - `Syrus::Host::ChatToolParity` (since 0.1.16) — Compares chat tool catalogs across surfaces; the comparison rules are not promised. Only the listed members are supported. Supported members: `plugin_definition_in_context?`, `provider_exceptions`, `provider_hidden?`.
@@ -692,4 +692,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 163820 bytes (UTF-8, including this line).
+Size: 163875 bytes (UTF-8, including this line).
