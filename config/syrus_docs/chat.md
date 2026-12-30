@@ -1043,9 +1043,11 @@ Changing the target stops publication and requires a new confirmation.
 `resume_for_execution_takeover`. Other events, including `fail`, can trigger
 changes that the repair cannot undo. Both Workflow cancellation tools refuse
 to act when a custom cancellation hook, a live process, pending feedback or
-a pending Job closure could cause additional effects. All transitions,
-including `step_transition` and `run_transition`, must be permitted in the
-current state. The agent can use `release_lock` for a stale
+a pending Job closure could cause additional effects. Cancellation and
+retirement also refuse to act on a WorkUnit with active children, which
+may belong to another Job. Direct Job, Step and Run transitions must be
+permitted in the current state. They do not trigger automatic follow-up
+work during repair. Syrus checks the resulting graph before resuming automation. The agent can use `release_lock` for a stale
 or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
 for one stale Workflow, and `reenqueue_work` for one queued Run.
 Syrus records the queue job ID before dispatch. If the journal transaction
