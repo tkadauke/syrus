@@ -23,19 +23,8 @@ RSpec.describe "Cancelling a CI repair held behind base" do
 
   def blocked_ci_repair!(kind: "branch_behind_base")
     artifacts = { "head_sha" => head_sha, "base_sha" => "abc1234567890000000000000000000000000000" }
-    workflow = Workflow.create!(job: job, trigger_kind: "ci_failure", state: "queued", artifacts: artifacts)
-    Step.create!(workflow: workflow, kind: "prepare", position: 0, state: "queued")
-    intent = WorkIntent.create!(
-      kind: "ci_failure", state: "requested", repository: repository,
-      scope_type: "job", scope_id: job.id, actor: user, source_type: "spec",
-      payload_artifacts: artifacts
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent, kind: "ci_failure", state: "queued", repository: repository,
-      scope_type: "job", scope_id: job.id, workflow: workflow
-    )
-    unit.work_unit_members.create!(job: job, role: "primary")
-    unit.block!(
+    workflow = WorkUnits::Launcher.instantiate(kind: "ci_failure", job:, artifacts:)
+    workflow.work_unit.block!(
       reason: WorkUnits::Gates::CiRepairSafety::REASON,
       blocked_until: 5.minutes.from_now,
       details: { "kind" => kind, "job_id" => job.id, "commits_behind_base" => job.commits_behind_base }
