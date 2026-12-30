@@ -449,8 +449,8 @@ describe("AdminPlugins", () => {
     renderRoute(<AdminPlugins />)
 
     const list = await screen.findByRole("region", { name: "Registered plugins" })
-    const icon = list.querySelector('img[src="/plugin-icons/spqr_eagle.svg"]')
-    expect(icon).toBeInTheDocument()
+    const icon = within(list).getByAltText("")
+    expect(icon).toHaveAttribute("src", "/plugin-icons/spqr_eagle.svg")
     expect(icon).toHaveClass("h-5", "w-5")
   })
 
@@ -1111,7 +1111,9 @@ describe("AdminPlugins", () => {
     expect(screen.getByText("detect_prepare")).toBeInTheDocument()
     expect(screen.getByText("Terminal::Ecosystem")).toBeInTheDocument()
     expect(screen.getByText("Terminal::Ecosystem implements ecosystem: detect_prepare")).toBeInTheDocument()
-    expect(screen.getAllByText("terminal").length).toBeGreaterThan(1)
+    const capability = screen.getByRole("row", { name: /detect_prepare.*Terminal::Ecosystem/ })
+    expect(within(capability).getByRole("cell", { name: "terminal" })).toBeInTheDocument()
+    expect(screen.getAllByText("terminal").some((label) => !capability.contains(label))).toBe(true)
     expect(screen.getByText("/app/plugins/terminal")).toBeInTheDocument()
 
     const homepageLinks = screen.getAllByRole("link", { name: "https://example.test/terminal" })
@@ -1666,9 +1668,11 @@ describe("AdminPlugins", () => {
     expect(screen.getByText("Environment-provided · read-only")).toBeInTheDocument()
     expect(screen.getByText("Cached data is stale.")).toBeInTheDocument()
     expect(screen.getByText("unreachable")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Disable" })).toHaveLength(2)
-    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1)
-    const partnersCard = screen.getByText("partners").closest("div.rounded") as HTMLElement
+    const registry = (name: string) => screen.getByText(name).closest("div.rounded") as HTMLElement
+    expect(within(registry("canonical")).getByRole("button", { name: "Disable" })).toBeEnabled()
+    expect(within(registry("canonical")).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument()
+    expect(within(registry("environment")).queryByRole("button", { name: /Disable|Remove/ })).not.toBeInTheDocument()
+    const partnersCard = registry("partners")
     fireEvent.click(within(partnersCard).getByRole("button", { name: "Disable" }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/registries\/2$/), expect.objectContaining({ method: "PATCH" })))
     fireEvent.click(within(partnersCard).getByRole("button", { name: "Remove" }))
@@ -1683,6 +1687,26 @@ describe("AdminPlugins", () => {
   })
 
   it("keeps registry collisions separate, filters sources, and installs from the selected registry", async () => {
+    const releases = [
+      {
+        name: "weather",
+        version: "1.0.0",
+        description: "Canonical weather",
+        trust_label: "official",
+        registry_name: "canonical",
+        registry_id: 1,
+        registry_canonical: true
+      },
+      {
+        name: "weather",
+        version: "1.0.0",
+        description: "Partner weather",
+        trust_label: "verified",
+        registry_name: "partners",
+        registry_id: 2,
+        registry_canonical: false
+      }
+    ]
     const fetchMock = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const url = String(input)
       if (url.includes("stage_release") && init?.method === "POST") return Promise.resolve(jsonResponse({ id: 8 }))
@@ -1694,26 +1718,7 @@ describe("AdminPlugins", () => {
             errors: { broken: "timeout" },
             stale: true,
             stale_registries: ["broken"],
-            entries: [
-              {
-                name: "weather",
-                version: "1.0.0",
-                description: "Canonical weather",
-                trust_label: "official",
-                registry_name: "canonical",
-                registry_id: 1,
-                registry_canonical: true
-              },
-              {
-                name: "weather",
-                version: "1.0.0",
-                description: "Partner weather",
-                trust_label: "verified",
-                registry_name: "partners",
-                registry_id: 2,
-                registry_canonical: false
-              }
-            ]
+            entries: releases.filter((entry) => !url.includes("registry=partners") || entry.registry_name === "partners")
           })
         )
       if (url.endsWith("plugin_installer")) return Promise.resolve(jsonResponse({ installations: [], available_releases: [], pending_changes: [] }))
@@ -1721,11 +1726,21 @@ describe("AdminPlugins", () => {
     })
     renderRoute(<AdminPlugins />)
     fireEvent.click(screen.getByRole("button", { name: "External" }))
-    expect((await screen.findAllByText("weather")).length).toBe(2)
+    expect(await screen.findByText("Canonical weather")).toBeInTheDocument()
+    expect(screen.getByText("Partner weather")).toBeInTheDocument()
+    const registry = screen.getByRole("combobox", { name: "Registry" })
+    for (const { registry_name: name } of releases) {
+      expect(within(registry).getByRole("option", { name })).toBeInTheDocument()
+    }
+    // Both releases have the same name and version, but each must be installable.
+    expect(screen.getAllByText("weather")).toHaveLength(releases.length)
+    expect(screen.getAllByRole("button", { name: "Review installation" })).toHaveLength(releases.length)
     expect(screen.getByText("broken: timeout")).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText("Registry"), { target: { value: "partners" } })
+    fireEvent.change(registry, { target: { value: "partners" } })
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("registry=partners"), expect.anything()))
-    fireEvent.click((await screen.findAllByRole("button", { name: "Review installation" }))[1])
+    await waitFor(() => expect(screen.queryByText("Canonical weather")).not.toBeInTheDocument())
+    expect(screen.getByText("Partner weather")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Review installation" }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/v1/app/admin/plugin_installer/stage_release",

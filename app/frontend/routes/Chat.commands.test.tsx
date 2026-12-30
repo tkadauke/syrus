@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { slashCommandPrompt } from "../lib/slashCommands"
 import { App } from "./App"
+// Keep the lazy route transform outside the first composer interaction.
+import "./Chat"
 import { NewChatLauncher } from "./AppChromeV2"
 import { bootstrapPayload } from "../test/app/bootstrap"
 import { chatPayload, pendingAction, sidebarChat, sidebarGroups } from "../test/app/chatPayloads"
@@ -701,7 +703,9 @@ describe("App chat commands", () => {
     )
 
     expect(await screen.findByText("Map auth")).toBeInTheDocument()
-    const bookmarkButton = screen.getAllByRole("button", { name: "Bookmark" })[0]
+    const message = screen.getAllByRole("article").find((article) => within(article).queryByText("Discuss aqueducts."))
+    if (!message) throw new Error("Expected the aqueduct message to be bookmarkable")
+    const bookmarkButton = within(message).getByRole("button", { name: "Bookmark" })
     fireEvent.click(bookmarkButton)
     expect(screen.getByLabelText("Label")).toBeInTheDocument()
     fireEvent.keyDown(window, { key: "Escape" })
@@ -729,7 +733,9 @@ describe("App chat commands", () => {
       expect(fetchSpy).toHaveBeenCalledWith(`/api/v1/app/chats/8/proposals/5/confirm${search}`, expect.objectContaining({ method: "POST" }))
     })
     expect(await screen.findByRole("heading", { name: "Map auth" })).toBeInTheDocument()
-    expect(screen.getAllByText("Confirmed").length).toBeGreaterThanOrEqual(2)
+    const state = screen.getByTestId("proposal-state-pill")
+    expect(state).toHaveTextContent("Confirmed")
+    expect(screen.getAllByText("Confirmed").some((label) => label !== state)).toBe(true)
     expect(screen.getByRole("link", { name: "JOB-88" })).toHaveAttribute("href", "/app-shell/jobs/88")
     expect(screen.getByText((_, element) => element?.textContent === '→ JOB-88 "Map auth"')).toBeInTheDocument()
     const proposalNotice = await screen.findByRole("status")

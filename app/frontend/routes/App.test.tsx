@@ -100,15 +100,15 @@ describe("App", () => {
         </QueryClientProvider>
       )
 
-      await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalled())
+      await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ channel: "AppUserChannel" }), expect.anything()))
       const createSubscriptionMock = actionCable.createSubscription as unknown as {
-        mock: { calls: Array<[unknown, { connected: () => void; disconnected: () => void }]> }
+        mock: { calls: Array<[{ channel: string }, { connected: () => void; disconnected: () => void }]> }
       }
-      const callbacks = createSubscriptionMock.mock.calls[0][1]
+      const callbacks = createSubscriptionMock.mock.calls.find(([params]) => params.channel === "AppUserChannel")![1]
       vi.useFakeTimers()
       act(() => callbacks.connected())
       act(() => callbacks.disconnected())
-      act(() => vi.advanceTimersByTime(4000))
+      act(() => vi.runOnlyPendingTimers())
 
       expect(screen.queryByText("Connection lost — updates paused")).not.toBeInTheDocument()
       expect(screen.getAllByRole("button", { name: "Reconnecting" }).length).toBeGreaterThan(0)

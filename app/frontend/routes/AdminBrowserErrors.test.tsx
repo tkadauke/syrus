@@ -48,7 +48,7 @@ describe("AdminBrowserErrors", () => {
     expect(screen.getByRole("button", { name: "Per page is 50" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
     expect(await screen.findByText("undefined is not an object")).toBeInTheDocument()
-    expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/v1/app/admin/browser_errors")
+    expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/admin/browser_errors", expect.anything())
   })
 
   it("sorts by a clicked column header and reverses direction on a second click", async () => {
@@ -76,13 +76,15 @@ describe("AdminBrowserErrors", () => {
     fireEvent.click(screen.getByRole("button", { name: /Path/i }))
 
     await waitFor(() => {
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("sort=path&direction=asc"))).toBe(true)
+      const requests = fetchSpy.mock.calls.map(([input]) => Object.fromEntries(new URL(String(input), window.location.origin).searchParams))
+      expect(requests).toContainEqual(expect.objectContaining({ sort: "path", direction: "asc" }))
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Path/i }))
 
     await waitFor(() => {
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("sort=path&direction=desc"))).toBe(true)
+      const requests = fetchSpy.mock.calls.map(([input]) => Object.fromEntries(new URL(String(input), window.location.origin).searchParams))
+      expect(requests).toContainEqual(expect.objectContaining({ sort: "path", direction: "desc" }))
     })
   })
 

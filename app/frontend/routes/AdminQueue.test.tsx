@@ -106,7 +106,8 @@ describe("AdminQueue worker health charts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Queue" }))
 
     await waitFor(() => {
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes("sort=queue&direction=asc"))).toBe(true)
+      const requests = fetchSpy.mock.calls.map(([input]) => Object.fromEntries(new URL(String(input), window.location.origin).searchParams))
+      expect(requests).toContainEqual(expect.objectContaining({ sort: "queue", direction: "asc" }))
     })
   })
 
@@ -263,7 +264,7 @@ describe("AdminQueue configurable columns", () => {
   })
 
   it("hides an optional column on the active jobs table through the column picker and persists it", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
       jsonResponse(
         activeQueuePayload({
           jobs: [
@@ -282,10 +283,15 @@ describe("AdminQueue configurable columns", () => {
       )
     )
 
-    renderAdminQueue("/admin/queue/active")
+    const view = renderAdminQueue("/admin/queue/active")
 
     expect(await screen.findByRole("columnheader", { name: "Queue" })).toBeInTheDocument()
 
+    const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
+    const hiddenColumn = screen.getByRole("columnheader", { name: "Queue" })
+    const remaining = screen.getAllByRole("columnheader")
+      .filter((header) => header !== hiddenColumn)
+      .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     const menu = await screen.findByRole("menu")
     fireEvent.click(within(menu).getByRole("checkbox", { name: "Queue" }))
@@ -296,14 +302,14 @@ describe("AdminQueue configurable columns", () => {
     // Class stays -- it's the required identity column and never appears in the picker.
     expect(screen.getByRole("columnheader", { name: "Class" })).toBeInTheDocument()
 
-    expect(JSON.parse(window.localStorage.getItem("syrus.admin.queue.active_jobs.visible_columns") ?? "[]")).toEqual([
-      "job_id",
-      "priority",
-      "arguments",
-      "created",
-      "scheduled",
-      "claimed"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.queue.active_jobs.visible_columns") ?? "[]")
+    expect(saved).not.toHaveLength(0)
+    expect(saved).not.toContain("queue")
+    expect(saved).not.toContain("class")
+
+    view.unmount()
+    renderAdminQueue("/admin/queue/active")
+    await waitFor(() => expect(headers()).toEqual(remaining))
   })
 
   it("reorders the processes table columns and persists the order separately from the workers table", async () => {
@@ -319,13 +325,10 @@ describe("AdminQueue configurable columns", () => {
     fireEvent.click(within(menu).getByRole("button", { name: "Move Host down" }))
 
     await waitFor(() => {
-      expect(JSON.parse(window.localStorage.getItem("syrus.admin.queue.processes.visible_columns") ?? "[]")).toEqual([
-        "pid",
-        "host",
-        "capabilities",
-        "heartbeat",
-        "state"
-      ])
+      const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.queue.processes.visible_columns") ?? "[]")
+      const ordered = ["pid", "host", "capabilities", "heartbeat", "state"]
+      expect(saved.filter((key) => ordered.includes(key))).toEqual(ordered)
+      expect(saved).not.toContain("kind")
     })
     // Workers table's own preference key is untouched by the processes reorder.
     expect(window.localStorage.getItem("syrus.admin.queue.workers.visible_columns")).toBeNull()

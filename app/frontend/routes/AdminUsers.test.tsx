@@ -103,7 +103,7 @@ function usersPayload(overrides: Record<string, unknown> = {}) {
 function renderRoute() {
   vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(usersPayload()))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/app-shell/admin/users"]}>
         <AdminUsersIndex />
@@ -163,10 +163,15 @@ describe("AdminUsers configurable columns", () => {
   })
 
   it("hides an optional column through the column picker and persists it under a users-specific key", async () => {
-    renderRoute()
+    const view = renderRoute()
 
     await screen.findByRole("columnheader", { name: "User" })
 
+    const headers = () => screen.getAllByRole("columnheader").map((header) => header.textContent)
+    const hiddenColumn = screen.getByRole("columnheader", { name: "GH rate" })
+    const remaining = screen.getAllByRole("columnheader")
+      .filter((header) => header !== hiddenColumn)
+      .map((header) => header.textContent)
     fireEvent.click(screen.getByRole("button", { name: "Columns" }))
     const menu = await screen.findByRole("menu")
     fireEvent.click(within(menu).getByRole("checkbox", { name: "GH rate" }))
@@ -177,26 +182,14 @@ describe("AdminUsers configurable columns", () => {
     // User stays -- it's the required identity column and never appears in the picker.
     expect(screen.getByRole("columnheader", { name: "User" })).toBeInTheDocument()
 
-    expect(JSON.parse(window.localStorage.getItem("syrus.admin.users.visible_columns") ?? "[]")).toEqual([
-      "github",
-      "admin",
-      "role",
-      "agent",
-      "chat_provider",
-      "auth_mode",
-      "scheduling",
-      "tokens",
-      "api_token",
-      "gh_token",
-      "claude_token",
-      "codex_token",
-      "muse_token",
-      "gh_api",
-      "gh_api_blocked_at",
-      "gh_api_blocked_reason",
-      "created_at",
-      "updated_at"
-    ])
+    const saved: string[] = JSON.parse(window.localStorage.getItem("syrus.admin.users.visible_columns") ?? "[]")
+    expect(saved).not.toHaveLength(0)
+    expect(saved).not.toContain("gh_rate")
+    expect(saved).not.toContain("user")
+
+    view.unmount()
+    renderRoute()
+    await waitFor(() => expect(headers()).toEqual(remaining))
   })
 
   it("shows role update failures", async () => {

@@ -1,17 +1,36 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
+import i18n from "../i18n"
 import { App } from "./App"
 import { bootstrapPayload, incompleteOnboardingBootstrap, setupStatus, setupStatusPayload } from "../test/app/bootstrap"
 import { chatPayload, expectSyrusBrandLink } from "../test/app/chatPayloads"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
-import { setupApiMock } from "../test/app/appMocks"
+import { jsonResponse } from "../testSupport"
 
 vi.mock("@rails/actioncable", async () => (await import("../test/app/appMocks")).actionCableModule())
 vi.mock("@excalidraw/excalidraw", async () => (await import("../test/app/appMocks")).excalidrawModule())
 vi.mock("html2canvas-pro", async () => (await import("../test/app/appMocks")).html2canvasModule())
-vi.mock("../api/setup", async () => (await import("../test/app/appMocks")).setupApiModule())
+
+function mockSetup(status = setupStatus()) {
+  return vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const path = String(input)
+    if (path === "/api/v1/app/setup") return jsonResponse(status)
+    if (path === "/api/v1/app/chats") return jsonResponse({ groups: [], repositories: [] })
+    return jsonResponse({}, 404)
+  })
+}
+
+async function expectOnboardingChecklist() {
+  const main = await screen.findByRole("main", { name: "Onboarding" })
+  const items = await within(main).findAllByRole("listitem")
+  const titles = items.map((item) => within(item).getByRole("heading").textContent)
+  for (const step of ["account", "github", "agent", "repository", "chat", "epic"]) {
+    expect(titles).toContain(i18n.t(`common:onboarding.${step}_title`))
+  }
+  expect(within(main).queryByText(/of \d+ complete/)).not.toBeInTheDocument()
+}
 
 describe("App onboarding", () => {
   installAppTestLifecycle()
@@ -22,7 +41,7 @@ describe("App onboarding", () => {
     script.type = "application/json"
     script.textContent = JSON.stringify(incompleteOnboardingBootstrap())
     document.body.appendChild(script)
-    setupApiMock.mockResolvedValue(setupStatus({ first_epic_landed: false, onboarding_chat_started: false }))
+    mockSetup(setupStatus({ first_epic_landed: false, onboarding_chat_started: false }))
 
     try {
       render(
@@ -41,6 +60,7 @@ describe("App onboarding", () => {
   })
 
   it("redirects incomplete root visits to onboarding and points the Setup tab there", async () => {
+    mockSetup()
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
     script.type = "application/json"
@@ -96,8 +116,7 @@ describe("App onboarding", () => {
       })
     )
     document.body.appendChild(script)
-    setupApiMock.mockResolvedValue(firstRunSetup)
-    const fetchSpy = vi.spyOn(window, "fetch").mockRejectedValue(new Error("unexpected fetch"))
+    const fetchSpy = mockSetup(firstRunSetup)
 
     try {
       render(
@@ -111,8 +130,7 @@ describe("App onboarding", () => {
       expect(await screen.findByRole("main", { name: "Onboarding" })).toBeInTheDocument()
       expect(await screen.findByRole("heading", { name: "Set up Syrus" })).toBeInTheDocument()
       expect(screen.queryByText("Work through the shortest path to a successful first run.")).not.toBeInTheDocument()
-      expect(screen.queryByText(/of 6 complete/)).not.toBeInTheDocument()
-      expect(await screen.findAllByRole("listitem")).toHaveLength(6)
+      await expectOnboardingChecklist()
       // "Configure GitHub" opens an in-page token modal rather than navigating away.
       expect(screen.getByRole("button", { name: "Configure GitHub" })).toBeInTheDocument()
       expect(screen.getByText("Connect a personal access token and the GitHub App — both are required.")).toBeInTheDocument()
@@ -145,7 +163,7 @@ describe("App onboarding", () => {
       })
     )
     document.body.appendChild(script)
-    setupApiMock.mockResolvedValue(firstChatSetup)
+    mockSetup(firstChatSetup)
 
     try {
       render(
@@ -157,9 +175,7 @@ describe("App onboarding", () => {
       )
 
       expect(await screen.findByRole("main", { name: "Onboarding" })).toBeInTheDocument()
-      // Six steps remain for orientation, without the old header progress counter.
-      expect(await screen.findAllByRole("listitem")).toHaveLength(6)
-      expect(screen.queryByText(/of 6 complete/)).not.toBeInTheDocument()
+      await expectOnboardingChecklist()
       expect(await screen.findByText("Land your first Epic")).toBeInTheDocument()
       expect(screen.getByText("Your first Epic is in progress. Approve its Jobs so they can land.")).toBeInTheDocument()
       expect(screen.queryByText("You've started the Syrus chat. The other tabs are now unlocked.")).not.toBeInTheDocument()
@@ -177,20 +193,18 @@ describe("App onboarding", () => {
     script.textContent = JSON.stringify(incompleteOnboardingBootstrap())
     document.body.appendChild(script)
 
-    setupApiMock.mockResolvedValue(setupStatus({ first_epic_landed: false, onboarding_chat_started: false }))
+    let started = false
 
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
       const url = String(input)
       if (url.endsWith("/api/v1/app/chats/onboarding") && (init as RequestInit)?.method === "POST") {
-        setupApiMock.mockResolvedValue(setupStatus({ first_epic_landed: false, onboarding_chat_started: true }))
+        started = true
         return new Response(JSON.stringify({ message: "Chat created.", redirect_to: "/chats/5", chat: chatPayload().chat }), {
           status: 201,
           headers: { "Content-Type": "application/json" }
         })
       }
-      if (url.endsWith("/api/v1/app/chats/5")) {
-        return new Response(JSON.stringify(chatPayload()), { status: 200, headers: { "Content-Type": "application/json" } })
-      }
+      if (url === "/api/v1/app/setup") return jsonResponse(setupStatus({ first_epic_landed: false, onboarding_chat_started: started }))
       if (url.endsWith("/api/v1/app/chats/5/mark_read") && (init as RequestInit)?.method === "PATCH") {
         return new Response(null, { status: 204 })
       }
@@ -224,6 +238,7 @@ describe("App onboarding", () => {
   })
 
   it("shows completion on onboarding once the first Epic lands", async () => {
+    mockSetup()
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
     script.type = "application/json"
