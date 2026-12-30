@@ -14,7 +14,10 @@ RSpec.describe App::LandingLanesPayload do
   end
 
   def payload(now: Time.current)
-    described_class.call(repositories: Repository.where(id: repository.id), jobs: Job.where(repository_id: repository.id), now:)
+    described_class.call(
+      repositories: Repository.where(id: repository.id), jobs: Job.where(repository_id: repository.id),
+      epics: Epic.accessible_to(user), now:
+    )
   end
 
   it "reports configured slots including empty capacity and the approved backlog in landing order" do
