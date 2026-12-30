@@ -24,7 +24,7 @@ function jobPayload(overrides: Record<string, unknown> = {}) {
 }
 
 function renderCard(prUrl = "https://github.com/owner/repo/pull/99") {
-  render(
+  return render(
     <QueryClientProvider client={client()}>
       <MemoryRouter>
         <PrPreviewCard jobId={42} prNumber={99} prUrl={prUrl} />
@@ -73,8 +73,8 @@ describe("PrPreviewCard", () => {
 
   it("does not render when prUrl is empty", () => {
     vi.spyOn(window, "fetch").mockReturnValue(new Promise(() => {}))
-    renderCard("")
-    expect(document.querySelector(".animate-pulse")).not.toBeInTheDocument()
+    const { container } = renderCard("")
+    expect(container).toBeEmptyDOMElement()
     expect(screen.queryByRole("button", { name: /Copy PR #/ })).not.toBeInTheDocument()
   })
 })

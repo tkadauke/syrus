@@ -6,20 +6,6 @@ import type { SlugReferenceRegistryEntry } from "../lib/slugReferenceRegistry"
 import { CopyableSlug } from "./CopyableSlug"
 import { SlugHoverCard, SlugReferenceCard } from "./SlugHoverCard"
 
-// Stub preview cards so tests don't need live API calls
-vi.mock("./JobPreviewCard", () => ({
-  JobPreviewCard: ({ id }: { id: number }) => <div data-testid="job-card">JOB-{id}</div>,
-  JobPreviewSkeleton: () => <div data-testid="job-skeleton" />
-}))
-vi.mock("./EpicPreviewCard", () => ({
-  EpicPreviewCard: ({ id, slug }: { id: number; slug?: string }) => <div data-testid="epic-card">{slug ?? `EPIC-${id}`}</div>,
-  EpicPreviewSkeleton: () => <div data-testid="epic-skeleton" />
-}))
-vi.mock("../pluginSlugPreviewCards", () => ({
-  pluginSlugPreviewCardComponentForPrefix: (prefix: string | null | undefined) =>
-    prefix === "DOC" ? ({ id }: { id: number }) => <div data-testid="doc-card">DOC-{id}</div> : null
-}))
-
 function mockMatchMedia(matches: boolean) {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -37,14 +23,23 @@ function mockMatchMedia(matches: boolean) {
   })
 }
 
+function seedEpic(client: QueryClient, slug: string) {
+  client.setQueryData(["epics", slug, "preview"], {
+    epic: { display_number: slug, state: "open", title: "Preview " + slug, jobs_count: 0 },
+    jobs: []
+  })
+}
+
 function renderCard(kind: "job" | "epic" | "plugin", id: number, prefix?: string, overrides: Partial<SlugReferenceRegistryEntry> = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
   const label = kind === "plugin" ? prefix : kind.toUpperCase()
   const slug = `${label}-${id}`
+  if (kind === "job") qc.setQueryData(["jobs", String(id)], { job: { id, issue_title: "Job preview " + id, state: "open" } })
+  if (kind === "epic") seedEpic(qc, slug)
   const entry = registryEntry({
     prefix: prefix ?? kind.toUpperCase(),
     type: kind === "plugin" ? "design_doc" : kind,
-    pluginPreviewComponent: kind === "plugin" && prefix === "DOC" ? ({ id }: { id: number }) => <div data-testid="doc-card">DOC-{id}</div> : null,
+    pluginPreviewComponent: kind === "plugin" && prefix === "DOC" ? ({ id }: { id: number }) => <p>Document preview {id}</p> : null,
     ...overrides
   })
   const child = entry.linkable && entry.hrefTemplate ? (
@@ -93,11 +88,11 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
 
   it("renders children without opening from hover", () => {
     renderCard("job", 1)
-    const span = screen.getByRole("link", { name: "JOB-1" }).parentElement!
+    const link = screen.getByRole("link", { name: "JOB-1" })
 
-    fireEvent.mouseEnter(span)
+    fireEvent.mouseEnter(link)
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
 
   it("opens an action sheet on tap/click and dismisses it on outside pointer down", async () => {
@@ -116,8 +111,8 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
     expect(dialog).toHaveClass("rounded-t-2xl", "inset-x-2", "transition-[transform,opacity]", "motion-reduce:transition-none")
     expect(screen.getByRole("link", { name: "Open JOB-42" })).toHaveAttribute("href", "/refs/42")
     expect(screen.getByRole("button", { name: "Copy JOB-42" })).toBeInTheDocument()
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
-    expect(screen.getByTestId("job-card").parentElement).toHaveClass("w-full", "[&>*]:!w-full")
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ }).parentElement?.parentElement).toHaveClass("w-full", "[&>*]:!w-full")
     expect(screen.getByRole("button", { name: "Close" })).toContainHTML("svg")
     expect(screen.queryByText("Close")).not.toBeInTheDocument()
 
@@ -126,13 +121,13 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
     })
 
     expect(screen.getByRole("dialog", { name: "Actions for JOB-42" })).toHaveClass("translate-y-3", "opacity-0")
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
 
     await act(async () => {
-      vi.advanceTimersByTime(160)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
     vi.useRealTimers()
   })
 
@@ -147,20 +142,20 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
 
     expect(screen.getByRole("dialog", { name: "Actions for JOB-42" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open JOB-42" })).toBeInTheDocument()
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
 
     await act(async () => {
       fireEvent.keyDown(document, { key: "Escape" })
     })
 
     expect(screen.getByRole("dialog", { name: "Actions for JOB-42" })).toHaveClass("translate-y-3", "opacity-0")
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
 
     await act(async () => {
-      vi.advanceTimersByTime(160)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
     vi.useRealTimers()
   })
 
@@ -196,7 +191,8 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
   })
 
   it("includes open actions for routed legacy slug wrappers", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    qc.setQueryData(["jobs", "42"], { job: { id: 42, issue_title: "Job preview 42", state: "open" } })
     render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
@@ -257,51 +253,51 @@ describe("SlugReferenceCard on a pointer:fine device", () => {
 
   it("does not show the card immediately on mouse enter", () => {
     renderCard("job", 42)
-    const span = screen.getByRole("link", { name: "JOB-42" }).parentElement!
-    fireEvent.mouseEnter(span)
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    const link = screen.getByRole("link", { name: "JOB-42" })
+    fireEvent.mouseEnter(link)
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
 
   it("shows the job card after 300ms delay", async () => {
     renderCard("job", 42)
-    const span = screen.getByRole("link", { name: "JOB-42" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-42" })
+    fireEvent.mouseEnter(link)
 
     await act(async () => {
       vi.advanceTimersByTime(300)
     })
 
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
-    expect(screen.getByTestId("job-card").textContent).toBe("JOB-42")
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Job preview 42" })).toHaveAttribute("href", "/jobs/42")
   })
 
   it("constrains the floating card width to the viewport", async () => {
     renderCard("job", 42)
-    const span = screen.getByRole("link", { name: "JOB-42" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-42" })
+    fireEvent.mouseEnter(link)
 
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.getByTestId("job-card").parentElement).toHaveClass("[&>*]:max-w-[calc(100vw-1rem)]")
+    expect(screen.getByRole("link", { name: /Job preview/ }).parentElement?.parentElement).toHaveClass("[&>*]:max-w-[calc(100vw-1rem)]")
   })
 
   it("shows the epic card for kind=epic", async () => {
     renderCard("epic", 7)
-    const span = screen.getByRole("link", { name: "EPIC-7" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "EPIC-7" })
+    fireEvent.mouseEnter(link)
 
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.getByTestId("epic-card")).toBeInTheDocument()
-    expect(screen.getByTestId("epic-card").textContent).toBe("EPIC-7")
+    expect(screen.getByRole("link", { name: "Preview EPIC-7" })).toHaveAttribute("href", "/epics/EPIC-7")
   })
 
   it("passes the canonical slug to registry-backed epic previews", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+    seedEpic(qc, "EPIC-51")
     const entry = registryEntry({ prefix: "EPIC", type: "epic", hrefTemplate: "/epics/EPIC-:id" })
 
     render(
@@ -314,109 +310,108 @@ describe("SlugReferenceCard on a pointer:fine device", () => {
       </QueryClientProvider>
     )
 
-    const span = screen.getByRole("link", { name: "EPIC-51" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "EPIC-51" })
+    fireEvent.mouseEnter(link)
 
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.getByTestId("epic-card").textContent).toBe("EPIC-51")
+    expect(screen.getByRole("link", { name: "Preview EPIC-51" })).toHaveAttribute("href", "/epics/EPIC-51")
   })
 
   it("shows the plugin-provided doc card for kind=plugin, prefix=DOC", async () => {
     renderCard("plugin", 20, "DOC")
-    const span = screen.getByRole("link", { name: "DOC-20" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "DOC-20" })
+    fireEvent.mouseEnter(link)
 
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.getByTestId("doc-card")).toBeInTheDocument()
-    expect(screen.getByTestId("doc-card").textContent).toBe("DOC-20")
+    expect(screen.getByText("Document preview 20")).toBeVisible()
   })
 
   it("cancels open timer when mouse leaves before 300ms", async () => {
     renderCard("job", 1)
-    const span = screen.getByRole("link", { name: "JOB-1" }).parentElement!
-    fireEvent.mouseEnter(span)
-    fireEvent.mouseLeave(span)
+    const link = screen.getByRole("link", { name: "JOB-1" })
+    fireEvent.mouseEnter(link)
+    fireEvent.mouseLeave(link)
 
     await act(async () => {
-      vi.advanceTimersByTime(400)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
 
   it("closes the card on mouse leave from the reference span", async () => {
     renderCard("job", 1)
-    const span = screen.getByRole("link", { name: "JOB-1" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-1" })
+    fireEvent.mouseEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
 
-    fireEvent.mouseLeave(span)
+    fireEvent.mouseLeave(link)
     // Advance past the 100ms close grace period
     await act(async () => {
-      vi.advanceTimersByTime(200)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
 
   it("keeps the card open when mouse moves to the floating card", async () => {
     renderCard("job", 1)
-    const span = screen.getByRole("link", { name: "JOB-1" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-1" })
+    fireEvent.mouseEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    const card = screen.getByTestId("job-card").parentElement!
+    const card = screen.getByRole("link", { name: /Job preview/ })
     // Mouse leaves reference but enters floating — grace period cancelled
-    fireEvent.mouseLeave(span)
+    fireEvent.mouseLeave(link)
     fireEvent.mouseEnter(card)
     await act(async () => {
-      vi.advanceTimersByTime(200)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
   })
 
   it("closes the card when mouse leaves the floating card", async () => {
     renderCard("job", 1)
-    const span = screen.getByRole("link", { name: "JOB-1" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-1" })
+    fireEvent.mouseEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
     // handleFloatingLeave calls setIsOpen(false) directly — no timer needed
-    const card = screen.getByTestId("job-card").parentElement!
+    const card = screen.getByRole("link", { name: /Job preview/ })
     await act(async () => {
       fireEvent.mouseLeave(card)
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
 
   it("does not warn or render a stale portal when unmounted before the open timer fires", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
     const { unmount } = renderCard("job", 42)
-    const span = screen.getByRole("link", { name: "JOB-42" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-42" })
+    fireEvent.mouseEnter(link)
 
     unmount()
 
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
 
-    expect(screen.queryByTestId("job-card")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()
   })
@@ -424,18 +419,18 @@ describe("SlugReferenceCard on a pointer:fine device", () => {
   it("does not warn or render a stale portal when unmounted before the close timer fires", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
     const { unmount } = renderCard("job", 42)
-    const span = screen.getByRole("link", { name: "JOB-42" }).parentElement!
-    fireEvent.mouseEnter(span)
+    const link = screen.getByRole("link", { name: "JOB-42" })
+    fireEvent.mouseEnter(link)
     await act(async () => {
-      vi.advanceTimersByTime(300)
+      vi.runOnlyPendingTimers()
     })
-    expect(screen.getByTestId("job-card")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Job preview/ })).toBeInTheDocument()
 
-    fireEvent.mouseLeave(span)
+    fireEvent.mouseLeave(link)
     unmount()
 
     await act(async () => {
-      vi.advanceTimersByTime(100)
+      vi.runOnlyPendingTimers()
     })
 
     expect(errorSpy).not.toHaveBeenCalled()
