@@ -386,7 +386,8 @@ theorem every_schedule_at_most_one_running (schedule : List ExecutionEvent)
 
 /-! ## Queued-message delivery protocol -/
 
-/-- One completed promotion holds the chat lock throughout. `quiet` is an
+/-- One promotion holds the chat lock for one batch. A continuation is
+another promotion, interleaved with other writers after commit. `quiet` is an
 arbitrary set of ids whose live mention decision is false when delivered.
 Unique ids are delivered once, so this also represents decisions made after
 membership changes. The histories are ghost state. We consider ready user
@@ -400,18 +401,21 @@ structure QueueState where
   delivered : List Nat
   started : List Nat
   quiet : List Nat
+  resume : Bool
 deriving DecidableEq, Repr
 
-/-- Consume the ready prefix through the first turn-triggering row. -/
-def drainReady (s : QueueState) : List Nat → QueueState
-  | [] => { s with pending := [] }
-  | message :: rest =>
+/-- Exhausting the budget on quiet messages schedules a fresh promotion
+exactly when more ready rows remain. -/
+def drainReady (s : QueueState) : Nat → List Nat → QueueState
+  | _, [] => { s with pending := [], resume := false }
+  | 0, message :: rest => { s with pending := message :: rest, resume := true }
+  | fuel + 1, message :: rest =>
     let next := { s with delivered := s.delivered ++ [message] }
-    if message ∈ s.quiet then drainReady next rest
-    else { next with busy := true, pending := rest, started := s.started ++ [message] }
+    if message ∈ s.quiet then drainReady next fuel rest
+    else { next with busy := true, pending := rest, started := s.started ++ [message], resume := false }
 
 def promoteHead (s : QueueState) : QueueState :=
-  if s.busy then s else drainReady s s.pending
+  if s.busy then s else drainReady s 20 s.pending
 
 /-- Persistence precedes a separate promotion call. Replayed ids are ignored. -/
 def enqueueQueued (s : QueueState) (message : Nat) : QueueState :=
@@ -445,25 +449,54 @@ def QueueOrdered (s : QueueState) : Prop :=
     s.started = s.delivered.filter (fun id => id ∉ s.quiet)
 
 def QueueSafe (s : QueueState) : Prop :=
-  QueueOrdered s ∧ (s.busy = false → s.pending = [])
+  QueueOrdered s ∧ (s.busy = false → s.pending = [] ∨ s.resume = true)
 
-theorem drain_ready_safe (rows : List Nat) (s : QueueState) (nodup : s.accepted.Nodup)
+theorem drain_ready_safe (fuel : Nat) (rows : List Nat) (s : QueueState) (nodup : s.accepted.Nodup)
     (order : s.delivered ++ rows = s.accepted)
     (starts : s.started = s.delivered.filter (fun id => id ∉ s.quiet)) :
-    QueueSafe (drainReady s rows) := by
-  induction rows generalizing s with
-  | nil => exact ⟨⟨nodup, order, starts⟩, fun _ => rfl⟩
+    QueueSafe (drainReady s fuel rows) := by
+  induction rows generalizing s fuel with
+  | nil => simp only [drainReady]; exact ⟨⟨nodup, order, starts⟩, fun _ => Or.inl rfl⟩
   | cons message rest ih =>
-    by_cases quiet : message ∈ s.quiet
-    · simp only [drainReady, quiet, ↓reduceIte]
-      apply ih
-      · exact nodup
-      · simpa using order
-      · simp [quiet, starts]
-    · simp only [drainReady, quiet, ↓reduceIte]
-      refine ⟨⟨nodup, ?_, ?_⟩, by simp⟩
-      · simpa using order
-      · simp [quiet, starts]
+    cases fuel with
+    | zero => exact ⟨⟨nodup, order, starts⟩, fun _ => Or.inr rfl⟩
+    | succ fuel =>
+      by_cases quiet : message ∈ s.quiet
+      · simp only [drainReady, quiet, ↓reduceIte]
+        apply ih
+        · exact nodup
+        · simpa using order
+        · simp [quiet, starts]
+      · simp only [drainReady, quiet, ↓reduceIte]
+        refine ⟨⟨nodup, ?_, ?_⟩, by simp⟩
+        · simpa using order
+        · simp [quiet, starts]
+
+/-- A continuation always makes progress on ready rows if still idle. -/
+theorem idle_batch_progress (s : QueueState) (idle : s.busy = false)
+    (pending : s.pending ≠ []) :
+    (promoteHead s).delivered.length > s.delivered.length := by
+  have grows (fuel : Nat) (rows : List Nat) (state : QueueState) :
+      state.delivered.length ≤ (drainReady state fuel rows).delivered.length := by
+    induction rows generalizing state fuel with
+    | nil => simp [drainReady]
+    | cons head tail ih =>
+      cases fuel with
+      | zero => simp [drainReady]
+      | succ fuel =>
+        simp only [drainReady]
+        split
+        · exact Nat.le_trans (by simp) (ih fuel { state with delivered := state.delivered ++ [head] })
+        · simp
+  cases h : s.pending with
+  | nil => contradiction
+  | cons head tail =>
+    simp only [promoteHead, idle, h, Bool.false_eq_true, ↓reduceIte, drainReady]
+    split
+    · have step := grows 19 tail { s with delivered := s.delivered ++ [head] }
+      simp only [idle, h, List.length_append, List.length_singleton] at step
+      exact step
+    · simp
 
 theorem promote_head_safe (s : QueueState) (nodup : s.accepted.Nodup)
     (order : s.delivered ++ s.pending = s.accepted)
@@ -472,7 +505,7 @@ theorem promote_head_safe (s : QueueState) (nodup : s.accepted.Nodup)
   unfold promoteHead
   split
   · exact ⟨⟨nodup, order, starts⟩, by simp_all⟩
-  · exact drain_ready_safe _ _ nodup order starts
+  · exact drain_ready_safe _ _ _ nodup order starts
 
 theorem enqueue_queued_safe (s : QueueState) (message : Nat) (safe : QueueOrdered s) :
     QueueOrdered (enqueueQueued s message) := by
@@ -499,7 +532,7 @@ theorem queue_step_safe (s : QueueState) (event : QueueEvent) (safe : QueueOrder
   | finish => exact safe
   | promote => exact (locked_promotion_safe s safe).1
 
-def emptyQueue (quiet : List Nat) : QueueState := ⟨false, [], [], [], [], quiet⟩
+def emptyQueue (quiet : List Nat) : QueueState := ⟨false, [], [], [], [], quiet, false⟩
 
 /-- Inserts, releases and locked promotions can interleave in any order.
 A row may be pending at idle between insertion or release and promotion. -/
@@ -515,7 +548,7 @@ theorem every_queue_prefix_ordered (quiet : List Nat) (schedule : List QueueEven
 
 /-- Every completed schedule ends in a promoter call because both enqueue
 and finish invoke it after their mutation. Whatever the preceding steps,
-that call leaves no ready message stranded at idle. -/
+idle pending work has a scheduled continuation. -/
 theorem every_queue_schedule_safe (quiet : List Nat) (schedule : List QueueEvent) :
     QueueSafe (promoteHead (queueRun (emptyQueue quiet) schedule)) :=
   locked_promotion_safe _ (every_queue_prefix_ordered quiet schedule)
