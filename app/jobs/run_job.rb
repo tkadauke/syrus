@@ -1533,10 +1533,9 @@ class RunJob < ApplicationJob
   end
 
   def dispatcher_continued_workflow?
-    return false unless @workflow
-    return false if @workflow.reload.terminal?
-
-    next_inline_run.present?
+    # Failure accounting must not consume the continuation. A recovery that
+    # needs a different worker still means the dispatcher handled the failure.
+    held_successor.present?
   end
 
   # Runs created while this job drove the Workflow were not enqueued, on the
@@ -1598,23 +1597,26 @@ class RunJob < ApplicationJob
     nil
   end
 
-  # After perform_step succeeds, Step.after_update_commit's
-  # advance_next_step! has already fired StepDispatcher.advance_from
-  # synchronously. The dispatcher either created a new Run on the
-  # next runnable Step (Run#enqueue_run_job suppressed via
-  # Thread.current[:syrus_in_run_job]) OR transitioned the Workflow
-  # to succeeded (chain end).
-  #
-  # Pick up the newly-created Run if any so the worker can process it
-  # in this same invocation. Returns nil when the chain is done — the
-  # outer loop breaks and SQ frees the worker for the next job.
-  #
+  def next_inline_run
+    queued = held_successor
+    return unless queued
+    return queued if inline_successor_executable_here?(queued)
+
+    queued.reenqueue!
+    log(
+      "successor Run ##{queued.id} for #{queued.step.kind} cannot run inline on this worker " \
+        "(required storage: #{queued.workflow&.worker_storage_key}, local: #{WorkerStorageIdentity.queue_key}); re-enqueued",
+      kind: "system"
+    )
+    nil
+  end
+
   # Only a Run this perform holds: one whose creation it kept off the queue
   # (Run#enqueue_run_job). Any other queued Run already has a queue entry of
   # its own, or an inline holder in another perform -- two RunJobs of one Job
   # each picked up the same newest queued successor and executed it twice.
-  def next_inline_run
-    return nil if @workflow.reload.terminal?
+  def held_successor
+    return nil if @workflow.nil? || @workflow.reload.terminal?
     held_ids = Array(Thread.current[::Run::INLINE_HELD_RUN_IDS])
     return nil if held_ids.empty?
 
@@ -1626,17 +1628,8 @@ class RunJob < ApplicationJob
     cursor = @step.next_step
     while cursor
       queued = cursor.runs.where(state: "queued", id: held_ids).order(:created_at).last
-      if queued && !self.class.distributed_parallel_run?(queued)
-        return queued if inline_successor_executable_here?(queued)
+      return queued if queued && !self.class.distributed_parallel_run?(queued)
 
-        queued.reenqueue!
-        log(
-          "successor Run ##{queued.id} for #{cursor.kind} cannot run inline on this worker " \
-            "(required storage: #{queued.workflow&.worker_storage_key}, local: #{WorkerStorageIdentity.queue_key}); re-enqueued",
-          kind: "system"
-        )
-        return nil
-      end
       cursor = cursor.next_step
     end
     nil

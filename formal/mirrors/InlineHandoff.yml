@@ -16,11 +16,19 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: next_inline_run
-    sha: 625de6170d74b3a7
+    sha: b4efd8118aa2f501
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: continue_inline_after_controlled_failure
     sha: 850cdcec64d29188
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: held_successor
+    sha: 624703a36df5739f
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: dispatcher_continued_workflow?
+    sha: d0c03ffcfb112771
   conformance:
     mode: pending
     note: A stateful step boundary (held Runs, picked successor, shutdown flag); simulator

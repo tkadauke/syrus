@@ -14,6 +14,16 @@ it is the Run this driver will run next. The pick abstracts all eligibility
 checks, including local capability and storage. A rejected successor is
 handed back immediately and removed from the held set, equivalent here to
 a held Run with no pick. BreakGlass models the local eligibility guard.
+
+At the failure boundary, candidate is the result of held_successor on a
+stable snapshot. It is absent for a missing or terminal Workflow, an empty
+held set or no matching successor. Otherwise it is the first non-distributed
+Run found by walking the refreshed chain and considering the latest queued
+held Run at each step. We abstract this database walk because the property
+concerns what happens after discovery, for every possible result. Assume
+successful queue writes and no concurrent changes between the failure
+accounting and handoff reads. The local flag combines the placement and
+other inline admission checks. Shutdown is checked separately.
 -/
 
 namespace SyrusModel
@@ -44,6 +54,21 @@ def AllOwned (enqueued : StepEnd → List Nat) : Prop :=
 /-- No Run is both queued and driven (no duplicate execution). -/
 def NoDouble (enqueued : StepEnd → List Nat) : Prop :=
   ∀ s r, r ∈ enqueued s → driven s ≠ some r
+
+/-- Failure accounting observes the continuation before selecting a worker. -/
+def continued (candidate : Option Nat) : Bool := candidate.isSome
+
+def handoff (held : List Nat) (candidate : Option Nat) (canRunHere shutdown : Bool) : StepEnd :=
+  ⟨held, if canRunHere then candidate else none, shutdown⟩
+
+/-- A recovery handed back to the queue still counts as a continuation. -/
+theorem remote_recovery (held : List Nat) (candidate : Option Nat) (shutdown : Bool)
+    (r : Nat) (found : candidate = some r) (heldHere : r ∈ held) :
+    continued candidate = true ∧
+    driven (handoff held candidate false shutdown) = none ∧
+    r ∈ enqueuedAfter (handoff held candidate false shutdown) := by
+  subst candidate
+  simp [continued, handoff, driven, enqueuedAfter, heldHere]
 
 theorem before_loses : ¬ AllOwned enqueuedBefore := by
   intro h

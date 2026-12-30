@@ -340,21 +340,46 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
     expect(run.job_logs.reload).to be_empty
   end
 
-  it "continues inline after a Try failure branch expands" do
-    try_workflow = workflow_with_try_push_branch
-    handler_class = Class.new(Steps::Base) do
-      define_method(:call) do
-        if step.kind == "push"
-          step.update!(
-            details: step.details.merge(
-              "failure_code" => Steps::Push::RemoteBranchAdvancedRebaseConflict::FAILURE_CODE
-            )
-          )
-          raise Steps::Push::RemoteBranchAdvancedRebaseConflict, "remote branch advanced"
-        end
+  let(:conflicting_push) do
+    Class.new(Steps::Base) do
+      def call
+        step.update!(details: step.details.merge("failure_code" => Steps::Push::RemoteBranchAdvancedRebaseConflict::FAILURE_CODE))
+        raise Steps::Push::RemoteBranchAdvancedRebaseConflict, "remote branch advanced"
       end
     end
-    allow(Steps).to receive(:handler_for).and_return(handler_class)
+  end
+
+  it "keeps a handled push conflict outside the failure limit when another worker must run the recovery" do
+    AppSetting.current.update!(max_job_failures: 1)
+    branch = Workflows::Base.follow_up_push(max_iterations: 2)
+    recovery = Workflow.create!(job:, user: job.user, trigger_kind: "pr_comment", agent_provider: job.agent_provider,
+      chain_template: [ branch.to_chain_template ])
+    push = recovery.steps.create!(kind: "push", position: 0, details: { "try_id" => branch.id })
+    allow(Steps).to receive(:handler_for).with("push").and_return(conflicting_push)
+
+    # The test database has no Solid Queue heartbeats. Only the peer can run the agent.
+    capabilities = { "os" => [ "linux" ] }
+    check = WorkerEnvironmentSmoke::Checks.agent_cli_check_name(recovery.agent_provider)
+    diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => [ check ] } }
+    allow(WorkerCapabilities).to receive(:current).and_return(capabilities:, diagnostics:)
+    local = { hostname: SyrusVersion.hostname, queues: [ "runs" ], capabilities:, capability_diagnostics: diagnostics }
+    peer = local.merge(hostname: "peer", capability_diagnostics: { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => [] } })
+    allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ local, peer ])
+
+    run = StepDispatcher.start_workflow(recovery)
+    ActiveJob::Base.queue_adapter.enqueued_jobs.clear
+    described_class.perform_now(run.id)
+
+    expect(push.reload).to be_failed
+    expect(recovery.reload).to have_attributes(state: "running", failure_count: 0)
+    successor = recovery.steps.find_by!(kind: "push_agent_rebase").runs.sole
+    expect(successor).to be_queued
+    expect(RunJob).to have_been_enqueued.with(successor.id)
+  end
+
+  it "continues inline after a Try failure branch expands" do
+    try_workflow = workflow_with_try_push_branch
+    allow(Steps).to receive(:handler_for).with("push").and_return(conflicting_push)
 
     StepDispatcher.start_workflow(try_workflow)
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
