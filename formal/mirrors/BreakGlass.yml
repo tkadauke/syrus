@@ -13,6 +13,102 @@ models:
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
   mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RetryAgentBlockedWorkflow
+    method: perform
+    sha: 29128727adc6ada0
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: reserve!
+    sha: 7492e13c40899432
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: reusable_authority?
+    sha: d310eb5bdb93d90d
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: scheduled_in_place_step_retry?
+    sha: 1c55ad788455cbf4
+  - path: app/services/break_glass/completion.rb
+    owner: Completion
+    method: self.call
+    sha: 711f837e2ed18e71
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: initialize
+    sha: 640bee8f77c8a73e
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: call
+    sha: f5b6a2db3206c8bf
+  - path: app/services/break_glass/revert.rb
+    owner: Revert
+    method: restore
+    sha: 42afe7e75dd1d0c6
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: initialize
+    sha: a104a6bc3a2d92c5
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: call
+    sha: 498125ee2ae91aa7
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: restore_ref
+    sha: 2229eacfe3da5dd3
+  - path: app/services/break_glass/github_inverse.rb
+    owner: GithubInverse
+    method: client
+    sha: 941c51c1ff7c33a6
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: initialize
+    sha: 221ca75443ef0ae3
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: violations
+    sha: d3bb8dd64f50e4f9
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: reviewed?
+    sha: e9bead7b1317bbaa
+  - path: app/services/break_glass/validator.rb
+    owner: Validator
+    method: active_work?
+    sha: 0f4098cac5a0963a
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: holds_runtime_locks?
+    sha: c54f00b069251ae5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: lock_keys_for_runtime
+    sha: 28ccb70071c33f69
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: complete_break_glass
+    sha: 280c8bf4178ef006
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: schedule_auto_retry!
+    sha: e5c0812cecbb10b5
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: break_glass
+    sha: 8f4b2444384333f9
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: ae19867bbe7d3e4c
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_cancelled_workflow
+    sha: 85d68fc49d50376a
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.requires_fresh_confirmation?
+    sha: aeed55fa0bf110f5
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: accepted_refs
@@ -248,7 +344,7 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: validate!
-    sha: 0444e0035212f884
+    sha: 5e45b6cfdfd87323
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: artifacts
@@ -264,7 +360,7 @@ models:
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: call
-    sha: 83934a6293839641
+    sha: 250ce3474b333d53
   - path: app/services/steps/push.rb
     owner: Push
     method: call
@@ -316,7 +412,7 @@ models:
   - path: app/services/mcp/tools/manual_agentic_run_tool.rb
     owner: ManualAgenticRunTool
     method: call
-    sha: c0a23be9ab966833
+    sha: e452d01728e0ffeb
   - path: app/services/mcp/tools/manual_agentic_run_tool.rb
     owner: ManualAgenticRunTool
     method: confirmation_message
