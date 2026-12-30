@@ -53,13 +53,16 @@ RSpec.describe "In-place ladder retries" do
     expect(workflow.auto_retry_attempts.pending.sole).to have_attributes(retry_kind: "fresh_session", agent_provider: "claude")
   end
 
-  it "uses the routed account even when another account is the default" do
-    classify("agent_max_turns")
-    route
-    accounts = [ 1, 2 ].map do |position|
+  let(:accounts) do
+    [ 1, 2 ].map do |position|
       job.user.provider_accounts.create!(provider_key: "codex", position:, authentication_kind: "api_key",
         credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "test" })
     end
+  end
+
+  it "uses the routed account even when another account is the default" do
+    classify("agent_max_turns")
+    route
     candidate = ProviderRouting::Resolver::Candidate.new(provider: "codex", account_id: accounts.last.public_id,
       model: "routed-model", effort_level: nil)
     allow(AgentProviders.for("codex")).to receive(:configured_for_account?).and_return(true)
@@ -67,6 +70,26 @@ RSpec.describe "In-place ladder retries" do
     reconcile
     AutoRetryJob.perform_now(workflow.auto_retry_attempts.pending.sole.id)
     expect(step.reload.latest_run).to have_attributes(provider_account: accounts.last, model: "routed-model")
+  end
+
+  it "reselects the first healthy routed account when the preferred account runs out of quota before dispatch" do
+    classify("agent_max_turns")
+    candidates = accounts.map do |account|
+      ProviderRouting::Resolver::Candidate.new(provider: "codex", account_id: account.public_id,
+        model: "model-#{account.position}", effort_level: nil)
+    end
+    allow(AgentProviders.for("codex")).to receive(:configured_for_account?).and_return(true)
+    allow(ProviderRouting::Resolver).to receive(:resolve).and_return(double(held?: false, panel?: false, candidates:))
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    reconcile
+    attempt = workflow.auto_retry_attempts.pending.sole
+    expect(Repairs::AgentRetry.new(step).automatic_switch(run).account).to eq(accounts.first)
+
+    allow(App::ProviderAvailability).to receive(:for_user).with(job.user, "codex", hash_including(provider_account: accounts.first))
+      .and_return({ open: false, usage_exhausted: true })
+    expect { AutoRetryJob.perform_now(attempt.id) }.to change { step.runs.count }.by(1)
+    expect(step.reload.latest_run).to have_attributes(provider_account: accounts.last, model: candidates.last.model,
+      agent_provider: "codex", parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
   end
 
   it "checks routing again under the retry lock" do
