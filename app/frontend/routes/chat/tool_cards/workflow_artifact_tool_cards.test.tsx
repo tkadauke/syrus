@@ -77,10 +77,8 @@ describe("workflow artifact tool cards", () => {
     for (const link of screen.getAllByRole("link", { name: "STEP-223959" })) expect(link).toHaveAttribute("href", "/jobs/7706?tab=workflows#workflow-28622")
     expect(screen.getAllByText("playwright")).not.toHaveLength(0)
     expect(screen.getAllByText("2026-10-18T12:30:00Z")).not.toHaveLength(0)
-    for (const link of screen.getAllByRole("link", { name: "Dashboard · /dashboard · https://example.test/dashboard" })) expect(link).toHaveAttribute(
-      "href",
-      "https://example.test/dashboard"
-    )
+    for (const link of screen.getAllByRole("link", { name: "Dashboard · /dashboard · https://example.test/dashboard" }))
+      expect(link).toHaveAttribute("href", "https://example.test/dashboard")
     expect(screen.getAllByText("1280×720 @ 2x")).not.toHaveLength(0)
     expect(screen.getAllByText("rails_schema_erd")).not.toHaveLength(0)
     expect(screen.getAllByText("Schema ERD")).not.toHaveLength(0)

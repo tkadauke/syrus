@@ -65,7 +65,11 @@ describe("list_jobs tool card", () => {
       "tool_card_search_docs_"
     ]
     const englishKeys = Object.keys(enChat).filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
-    for (const prefix of prefixes) expect(englishKeys.some((key) => key.startsWith(prefix)), prefix).toBe(true)
+    for (const prefix of prefixes)
+      expect(
+        englishKeys.some((key) => key.startsWith(prefix)),
+        prefix
+      ).toBe(true)
     for (const locale of [deChat, laChat]) {
       for (const key of englishKeys) expect(locale[key as keyof typeof locale], key).toBeTruthy()
     }
@@ -95,9 +99,7 @@ describe("list_jobs tool card", () => {
       ]
     }
 
-    render(
-      <>{listJobsToolCard.renderExpanded(context({ input: { state: "open", label: "syrus:skip-prepare", limit: 10 }, parsedResult }))}</>
-    )
+    render(<>{listJobsToolCard.renderExpanded(context({ input: { state: "open", label: "syrus:skip-prepare", limit: 10 }, parsedResult }))}</>)
 
     expect(screen.getByRole("table")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-4048" })).toHaveAttribute("href", "/jobs/4048")

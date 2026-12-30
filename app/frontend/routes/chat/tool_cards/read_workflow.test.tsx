@@ -82,7 +82,9 @@ describe("read_workflow tool card", () => {
     expect(screen.getByText("$0.4200")).toBeInTheDocument()
     expect(screen.getByText("changed the code")).toBeInTheDocument()
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getByRole("button", { name: "Copy WF-25606 to clipboard" }))
     await waitFor(() => expect(copied).toBe("WF-25606"))
     fireEvent.click(screen.getByRole("button", { name: "Copy RUN-9 to clipboard" }))

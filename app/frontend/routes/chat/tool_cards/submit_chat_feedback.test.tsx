@@ -44,7 +44,13 @@ describe("submit_chat_feedback tool card", () => {
       expect(submitChatFeedbackToolCard.renderExpanded(exampleContext), example.id).not.toBeNull()
     }
 
-    render(<>{submitChatFeedbackToolCard.renderExpanded(toolCardContextForExample(submitChatFeedbackToolCard.toolName, exampleById(examples, "pending_with_feedback_and_media")))}</>)
+    render(
+      <>
+        {submitChatFeedbackToolCard.renderExpanded(
+          toolCardContextForExample(submitChatFeedbackToolCard.toolName, exampleById(examples, "pending_with_feedback_and_media"))
+        )}
+      </>
+    )
     expect(screen.getByRole("img", { name: "Mobile header" })).toHaveAttribute("src", expect.stringMatching(/^data:image\/svg\+xml/))
     expect(screen.getByRole("button", { name: "Open Header hierarchy" })).toBeInTheDocument()
     expectExpandedPreviews({

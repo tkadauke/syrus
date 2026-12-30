@@ -154,7 +154,9 @@ describe("read_worker_health tool card", () => {
     expect(screen.getByText(/\[REDACTED\]/)).toBeInTheDocument()
     expect(screen.getByText(/"sample_count": 12/)).toBeInTheDocument()
     let copied = ""
-    stubClipboardWriteText(async (text) => { copied = text })
+    stubClipboardWriteText(async (text) => {
+      copied = text
+    })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy worker-1 to clipboard" })[0])
     await waitFor(() => expect(copied).toBe("worker-1"))
   })

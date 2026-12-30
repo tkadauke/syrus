@@ -45,9 +45,7 @@ describe("noisy chat tool failure cards", () => {
       }
     })
 
-    expect(proposeJobToolCard.collapsedSummary?.(toolContext)).toBe(
-      "Job proposal failed: Validation failed: title is too short"
-    )
+    expect(proposeJobToolCard.collapsedSummary?.(toolContext)).toBe("Job proposal failed: Validation failed: title is too short")
 
     render(<>{proposeJobToolCard.renderExpanded(toolContext)}</>)
 
