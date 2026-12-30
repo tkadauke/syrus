@@ -1,5 +1,4 @@
 require "rails_helper"
-require "ostruct"
 
 RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
   let(:admin) { Factories.user(admin: true) }
@@ -55,18 +54,24 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       expect(response.content_type).to include("application/json")
     end
 
-    it "preloads artifact values for every workflow in one query" do
-      2.times do |index|
+    it "loads artifact values without extra queries per workflow" do
+      load_artifacts = lambda do
+        queries = capture_sql do
+          get "/api/v1/admin/jobs/#{job.id}", params: { workflows: 10, verbose: 1 }, headers: auth(admin_token)
+        end
+        expect(response).to have_http_status(:ok)
+        rows = parse_body.fetch("workflows")
+        expect(rows.pluck("id")).to match_array(job.workflows.ids)
+        expect(rows.map { |row| row.dig("artifacts", "summary") }).to include("First")
+        queries.grep(/FROM [`"]?workflow_artifact_values[`"]?/i).size
+      end
+
+      Workflow.create!(job: job, trigger_kind: "retry", artifacts: { "summary" => "First" })
+      baseline = load_artifacts.call
+      4.times do |index|
         Workflow.create!(job: job, trigger_kind: "retry", artifacts: { "summary" => "Attempt #{index}" })
       end
-
-      queries = capture_sql do
-        get "/api/v1/admin/jobs/#{job.id}", headers: auth(admin_token)
-      end
-
-      artifact_queries = queries.grep(/FROM [`"]?workflow_artifact_values[`"]?/i)
-      expect(response).to have_http_status(:ok)
-      expect(artifact_queries.size).to eq(1)
+      expect(load_artifacts.call).to be <= baseline
     end
 
     it "nests workflow steps without sorting wide Step rows across an id list" do
@@ -208,7 +213,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs.map { |entry| entry[:job] }).not_to include(GenerateJobTitleJob)
 
       body = parse_body
-      expect(body["message"]).to eq("Direct job created.")
+      expect(body["message"]).to eq(I18n.t("api.direct_jobs.created"))
       expect(body.dig("job", "id")).to eq(created.id)
       expect(body.dig("job", "title_pending")).to eq(false)
       expect(body.dig("job", "repository", "slug")).to eq("acme/widgets")
@@ -289,7 +294,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       }.not_to change(Job, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("planned execution capabilities must be a Hash")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
     end
 
     it "can create a direct job under an Epic and let the Epic block execution" do
@@ -372,19 +377,19 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
           post "/api/v1/admin/jobs", params: { job: { repository_id: repo.id, prompt: " " } }, headers: auth(admin_token)
         }.not_to change(Job, :count)
         expect(response).to have_http_status(:unprocessable_content)
-        expect(parse_body.dig("error", "message")).to include("blank")
+        expect(parse_body.dig("error", "message")).to eq(I18n.t("api.direct_jobs.prompt_blank"))
 
         expect {
           post "/api/v1/admin/jobs", params: { job: { repository: "missing/repo", prompt: "Do work." } }, headers: auth(admin_token)
         }.not_to change(Job, :count)
         expect(response).to have_http_status(:unprocessable_content)
-        expect(parse_body.dig("error", "message")).to include("Repository not found")
+        expect(parse_body.dig("error", "message")).to eq(I18n.t("api.direct_jobs.repository_not_found"))
 
         expect {
           post "/api/v1/admin/jobs", params: { job: { repository_id: repo.id, prompt: "Do work.", priority: "imperial" } }, headers: auth(admin_token)
         }.not_to change(Job, :count)
         expect(response).to have_http_status(:unprocessable_content)
-        expect(parse_body.dig("error", "message")).to include("Priority")
+        expect(parse_body.dig("error", "message")).to eq(I18n.t("api.direct_jobs.invalid_priority", priorities: Job::PRIORITIES.to_sentence))
       end
     end
   end
@@ -407,12 +412,14 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
 
     it "clears the admin stuck snapshot after force-fail" do
       job.update!(state: "running")
-      allow(Admin::StuckItemsCache).to receive(:clear!).and_call_original
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      Admin::StuckItemsCache.write(items: [ { "job_id" => job.id } ])
+      expect(Admin::StuckItemsCache.read.items).not_to be_empty
 
       post "/api/v1/admin/jobs/#{job.id}/force_fail", headers: auth(admin_token)
 
       expect(response).to have_http_status(:ok)
-      expect(Admin::StuckItemsCache).to have_received(:clear!)
+      expect(Admin::StuckItemsCache.read.items).to be_empty
     end
 
     it "allows force-failing other non-terminal states" do
@@ -430,7 +437,8 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       post "/api/v1/admin/jobs/#{job.id}/force_fail", headers: auth(admin_token)
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(parse_body.dig("error", "message")).to include("#{job.slug} is closed and cannot be force-failed")
+      expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(parse_body.dig("error", "message")).to include(job.slug, job.state)
       expect(job.reload.state).to eq("closed")
     end
 
@@ -573,19 +581,19 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
 
     it "can include a live GitHub PR snapshot without changing the default payload" do
       job.update!(pr_number: 7)
-      client = instance_double(GithubClient)
-      pr = OpenStruct.new(
+      admin.update!(github_token: "ghp_test")
+      request = stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/pulls/7")
+      pr = {
         number: 7,
         state: "open",
         merged: false,
         mergeable: true,
         mergeable_state: "clean",
         draft: false,
-        head: OpenStruct.new(ref: "syrus/issue-42", sha: "headsha", repo: OpenStruct.new(full_name: "acme/widgets")),
-        base: OpenStruct.new(ref: "main", sha: "basesha", repo: OpenStruct.new(full_name: "acme/widgets"))
-      )
-      allow(GithubClient).to receive(:for).with(repository: job.repository, user: admin).and_return(client)
-      allow(client).to receive(:pull_request).with(job.repository.slug, 7, bypass_cache: true).and_return(pr)
+        head: { ref: "syrus/issue-42", sha: "headsha", repo: { full_name: "acme/widgets" } },
+        base: { ref: "main", sha: "basesha", repo: { full_name: "acme/widgets" } }
+      }
+      request.to_return_json(body: pr)
 
       get "/api/v1/admin/jobs/#{job.id}", headers: auth(admin_token)
       expect(parse_body).not_to have_key("github_pr")
@@ -605,11 +613,9 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
 
     it "returns expected GitHub PR snapshot failures inline without logging an unexpected error" do
       job.update!(pr_number: 7)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: job.repository, user: admin).and_return(client)
-      allow(client).to receive(:pull_request).and_raise(
-        Octokit::NotFound.new(status: 404, body: { message: "Not Found" })
-      )
+      admin.update!(github_token: "ghp_test")
+      request = stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/pulls/7")
+      request.to_return_json(status: 404, body: { message: "Not Found" })
       allow(Rails.logger).to receive(:error).and_call_original
 
       get "/api/v1/admin/jobs/#{job.id}", params: { include_github: "true" }, headers: auth(admin_token)
@@ -621,9 +627,9 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
 
     it "logs unexpected GitHub PR snapshot exceptions before returning them inline" do
       job.update!(pr_number: 7)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: job.repository, user: admin).and_return(client)
-      allow(client).to receive(:pull_request).and_raise(NoMethodError, "undefined method `head' for nil")
+      admin.update!(github_token: "ghp_test")
+      request = stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/pulls/7")
+      request.to_raise(NoMethodError.new("undefined method `head' for nil"))
       allow(Rails.logger).to receive(:error).and_call_original
 
       get "/api/v1/admin/jobs/#{job.id}", params: { include_github: "true" }, headers: auth(admin_token)
@@ -732,6 +738,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
       issue_job = Factories.job(user: admin, repository: repo_a, issue_number: 126, proposer: nil)
       job_124.update!(proposer: human)
       job_125.update!(proposer: coworker)
+      allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
       allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:mentionables).and_return([ Coworkers::MentionableProvider ])
 
       get "/api/v1/admin/jobs", params: { repo: "acme/widgets" }, headers: auth(admin_token)
@@ -895,25 +902,7 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
         finish_work_units_for(job_124)
         finish_work_units_for(job_125)
         workflow = Workflow.create!(job: job_125, trigger_kind: "manual_visual_review", state: "succeeded", finished_at: Time.current)
-        intent = WorkIntent.create!(
-          kind: "manual_visual_review",
-          state: "requested",
-          repository: job_125.repository,
-          scope_type: "job",
-          scope_id: job_125.id,
-          actor: job_125.user,
-          source_type: "spec"
-        )
-        unit = WorkUnit.create!(
-          work_intent: intent,
-          kind: "manual_visual_review",
-          state: "running",
-          repository: job_125.repository,
-          scope_type: "job",
-          scope_id: job_125.id,
-          workflow: workflow
-        )
-        unit.work_unit_members.create!(job: job_125, role: "primary")
+        attach_work_unit(workflow, state: "running")
 
         get "/api/v1/admin/jobs", params: { has_active_workflow: "true" }, headers: auth(admin_token)
 

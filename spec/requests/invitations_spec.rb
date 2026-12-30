@@ -19,7 +19,7 @@ RSpec.describe "Invitations", type: :request do
       get invitations_path
 
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/Admin access/)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
   end
 

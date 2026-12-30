@@ -25,6 +25,6 @@ RSpec.describe "API: /api/v1/app/permission_hub_preferences", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to eq("Wähle Einfach oder Erweitert.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.permission_hub_preferences.invalid_mode", locale: :de))
   end
 end

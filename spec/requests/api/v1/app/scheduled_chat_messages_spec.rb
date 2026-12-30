@@ -47,13 +47,13 @@ RSpec.describe "API: /api/v1/app/chats/:id/scheduled_messages", type: :request d
       scheduled_message: { body: "", fire_at: 1.hour.from_now.iso8601 }
     }
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Message cannot be blank.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.message_blank"))
 
     post "/api/v1/app/chats/#{chat_session.id}/scheduled_messages", params: {
       scheduled_message: { body: "Too late", fire_at: 1.minute.ago.iso8601 }
     }
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("fire_at must be in the future.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("api.chats.errors.fire_at_future"))
   end
 
   it "does not allow scheduling into another user's chat" do

@@ -12,7 +12,7 @@ RSpec.describe "Admin stuck list", type: :request do
       sign_in_as(non_admin)
       get "/admin/stuck"
       expect(response).to redirect_to(root_path)
-      expect(flash[:alert]).to match(/admin/i)
+      expect(flash[:alert]).to eq(I18n.t("application.admin_required"))
     end
 
     it "serves the React stuck-items shell for admins" do

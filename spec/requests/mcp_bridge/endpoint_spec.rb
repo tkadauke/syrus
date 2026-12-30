@@ -83,6 +83,7 @@ RSpec.describe "MCP bridge endpoint", type: :request do
     rpc("tools/list")
     chat = token.reload.chat_session
     chat.chat_attachments.create!(attachable: repository)
+    allow(RepositoryInfo).to receive(:call).and_call_original
     allow(RepositoryInfo).to receive(:call).with(repository: repository, chat_session: chat).and_return(
       RepositoryInfo::Result.new(
         recent_commits: [],
