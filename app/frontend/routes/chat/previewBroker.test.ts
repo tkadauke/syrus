@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   fetchBrokeredRequest: vi.fn()
 }))
 vi.mock("../../api/previewCapabilities", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/previewCapabilities")>(),
+  ...(await importOriginal<typeof import("../../api/previewCapabilities")>()),
   ...api
 }))
 

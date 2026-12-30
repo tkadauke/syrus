@@ -286,10 +286,26 @@ describe("admin_mcp_tool_usage tool card", () => {
   })
 
   it("shows active filters in the expanded card", () => {
-    render(<>{adminMcpToolUsageToolCard.renderExpanded(context({
-      input: { surface: "workflow", window: "7d", since: "2h", start: "start-value", end: "end-value", limit: 10, recent_limit: 5, tool: "read_epic", server: "sidecar" },
-      parsedResult: POPULATED_PAYLOAD
-    }))}</>)
+    render(
+      <>
+        {adminMcpToolUsageToolCard.renderExpanded(
+          context({
+            input: {
+              surface: "workflow",
+              window: "7d",
+              since: "2h",
+              start: "start-value",
+              end: "end-value",
+              limit: 10,
+              recent_limit: 5,
+              tool: "read_epic",
+              server: "sidecar"
+            },
+            parsedResult: POPULATED_PAYLOAD
+          })
+        )}
+      </>
+    )
 
     expect(screen.getByText("tool: read_job")).toBeInTheDocument()
     expect(screen.getByText("tool: read_epic")).toBeInTheDocument()
@@ -332,7 +348,7 @@ describe("admin_mcp_tool_usage tool card", () => {
     fireEvent.click(screen.getByText("Raw details"))
     expect(screen.getByText("Volume priorities")).toBeInTheDocument()
     const rawText = (await screen.findByText(/"input"/)).textContent || ""
-    expect(rawText).toContain("\"input\"")
+    expect(rawText).toContain('"input"')
     expect(rawText).toContain("admin_clear_github_cache")
     expect(rawText).not.toContain("input-secret-123456")
     expect(rawText).toContain("[redacted]")

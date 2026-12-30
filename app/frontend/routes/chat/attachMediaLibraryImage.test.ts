@@ -3,7 +3,7 @@ import { reportHandledError } from "../../lib/handledErrorReporting"
 import { attachMediaLibraryImage } from "./attachMediaLibraryImage"
 
 vi.mock("../../lib/handledErrorReporting", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/handledErrorReporting")>(),
+  ...(await importOriginal<typeof import("../../lib/handledErrorReporting")>()),
   reportHandledError: vi.fn()
 }))
 

@@ -133,7 +133,10 @@ describe("admin_cleanup_workspace tool card", () => {
     expect(card).toHaveClass("min-w-0", "max-w-full", "overflow-hidden")
     const previews = screen.getAllByTestId("markdown-preview-content")
     for (const label of ["Cleanup context:", "Cleanup request:"]) {
-      expect(previews.some((preview) => preview.textContent?.includes(label)), label).toBe(true)
+      expect(
+        previews.some((preview) => preview.textContent?.includes(label)),
+        label
+      ).toBe(true)
     }
     for (const preview of previews) {
       expect(preview).toHaveClass("break-words", "[overflow-wrap:anywhere]")

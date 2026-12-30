@@ -26,14 +26,16 @@ function call(overrides: Partial<ToolCall> = {}): ToolCall {
 
 describe("ToolErrorCard", () => {
   it("falls back cleanly for unknown errors without an error_class", () => {
-    const model = buildToolErrorCardModel(call({
-      tool_name: "diagnose_workspace",
-      raw_name: "mcp__plugin-sidecar__diagnose_workspace",
-      display_label: "Diagnose workspace",
-      raw_payload: { repository: "tkadauke/syrus" },
-      result_body: "",
-      result_json: { reason: "provider returned an empty error object" }
-    }))
+    const model = buildToolErrorCardModel(
+      call({
+        tool_name: "diagnose_workspace",
+        raw_name: "mcp__plugin-sidecar__diagnose_workspace",
+        display_label: "Diagnose workspace",
+        raw_payload: { repository: "tkadauke/syrus" },
+        result_body: "",
+        result_json: { reason: "provider returned an empty error object" }
+      })
+    )
 
     expect(model).toMatchObject({
       toolLabel: "Diagnose workspace",
@@ -49,14 +51,16 @@ describe("ToolErrorCard", () => {
 
   it("uses complete parsed JSON for long error messages instead of truncated result text", () => {
     const longMessage = `Validation failed: ${"tool output was too noisy. ".repeat(24)}Check the generated proposal body.`
-    const model = buildToolErrorCardModel(call({
-      tool_name: "propose_job",
-      raw_name: "syrus-chat-sidecar.propose_job",
-      display_label: "Propose job",
-      raw_payload: { title: "Add recovery cards", target_epic_id: 349 },
-      result_body: JSON.stringify({ message: longMessage }).slice(0, 80),
-      result_json: { error_class: "ActiveRecord::RecordInvalid", message: longMessage, retryable: false }
-    }))
+    const model = buildToolErrorCardModel(
+      call({
+        tool_name: "propose_job",
+        raw_name: "syrus-chat-sidecar.propose_job",
+        display_label: "Propose job",
+        raw_payload: { title: "Add recovery cards", target_epic_id: 349 },
+        result_body: JSON.stringify({ message: longMessage }).slice(0, 80),
+        result_json: { error_class: "ActiveRecord::RecordInvalid", message: longMessage, retryable: false }
+      })
+    )
 
     expect(model.errorMessage).toBe(longMessage)
     expect(model.errorMessage.length).toBeGreaterThan(300)
@@ -66,17 +70,19 @@ describe("ToolErrorCard", () => {
   })
 
   it("flags failed pending actions as side-effecting and preserves IDs", () => {
-    const model = buildToolErrorCardModel(call({
-      tool_name: "retry_job",
-      raw_name: "mcp__syrus-chat-sidecar__retry_job",
-      display_label: "Retry job",
-      raw_payload: { pending_action_id: 77, job_id: 4786 },
-      result_json: {
-        message: "confirmation expired while retrying",
-        pending_confirmation_id: 77,
-        retryable: true
-      }
-    }))
+    const model = buildToolErrorCardModel(
+      call({
+        tool_name: "retry_job",
+        raw_name: "mcp__syrus-chat-sidecar__retry_job",
+        display_label: "Retry job",
+        raw_payload: { pending_action_id: 77, job_id: 4786 },
+        result_json: {
+          message: "confirmation expired while retrying",
+          pending_confirmation_id: 77,
+          retryable: true
+        }
+      })
+    )
 
     expect(model.retryable).toBe(true)
     expect(model.sideEffectRisk).toBe("medium")
@@ -85,13 +91,15 @@ describe("ToolErrorCard", () => {
   })
 
   it("warns before retrying failed destructive tools", () => {
-    const model = buildToolErrorCardModel(call({
-      tool_name: "delete_proposal",
-      raw_name: "mcp__syrus-chat-sidecar__delete_proposal",
-      display_label: "Delete proposal",
-      raw_payload: { proposal_id: 42 },
-      result_json: { message: "database connection unavailable", retryable: true }
-    }))
+    const model = buildToolErrorCardModel(
+      call({
+        tool_name: "delete_proposal",
+        raw_name: "mcp__syrus-chat-sidecar__delete_proposal",
+        display_label: "Delete proposal",
+        raw_payload: { proposal_id: 42 },
+        result_json: { message: "database connection unavailable", retryable: true }
+      })
+    )
 
     expect(model.retryable).toBe(true)
     expect(model.sideEffectRisk).toBe("high")
@@ -99,22 +107,24 @@ describe("ToolErrorCard", () => {
   })
 
   it("redacts sensitive input and result values from the generic error card", () => {
-    const model = buildToolErrorCardModel(call({
-      tool_name: "unregistered_tool",
-      raw_name: "mcp__custom-sidecar__unregistered_tool",
-      raw_payload: {
-        job_id: 4786,
-        access_token: "ghp_abcdefghijklmnopqrstuvwxyz123456"
-      },
-      result_body: JSON.stringify({
-        message: "Request failed with api_key=sk-abcdefghijklmnopqrstuvwxyz123456",
-        details: { password: "correct-horse-battery-staple" }
-      }),
-      result_json: {
-        message: "Request failed with api_key=sk-abcdefghijklmnopqrstuvwxyz123456",
-        details: { password: "correct-horse-battery-staple" }
-      }
-    }))
+    const model = buildToolErrorCardModel(
+      call({
+        tool_name: "unregistered_tool",
+        raw_name: "mcp__custom-sidecar__unregistered_tool",
+        raw_payload: {
+          job_id: 4786,
+          access_token: "ghp_abcdefghijklmnopqrstuvwxyz123456"
+        },
+        result_body: JSON.stringify({
+          message: "Request failed with api_key=sk-abcdefghijklmnopqrstuvwxyz123456",
+          details: { password: "correct-horse-battery-staple" }
+        }),
+        result_json: {
+          message: "Request failed with api_key=sk-abcdefghijklmnopqrstuvwxyz123456",
+          details: { password: "correct-horse-battery-staple" }
+        }
+      })
+    )
 
     const details = JSON.stringify(model.rawDetails)
 
@@ -127,9 +137,13 @@ describe("ToolErrorCard", () => {
   })
 
   it("renders recovery copy and keeps raw debugging details collapsed by default", () => {
-    render(<ToolErrorCard call={call({
-      result_json: { message: "GitHub unavailable", retryable: true }
-    })} />)
+    render(
+      <ToolErrorCard
+        call={call({
+          result_json: { message: "GitHub unavailable", retryable: true }
+        })}
+      />
+    )
     const recovery = screen.getByText("Safe to retry after the transient dependency recovers.")
 
     expect(screen.getByText("Read job failed")).toBeInTheDocument()

@@ -11,7 +11,7 @@ import { Compose, PendingActionCarousel } from "./Compose"
 import { getDraftAttachments, setDraftAttachments } from "./attachmentDraftStore"
 
 vi.mock("../../components/ImageAnnotationModal", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../components/ImageAnnotationModal")>(),
+  ...(await importOriginal<typeof import("../../components/ImageAnnotationModal")>()),
   ImageAnnotationModal: ({
     onDone,
     onExportError,
@@ -60,7 +60,7 @@ vi.mock("../../components/ImageAnnotationModal", async (importOriginal) => ({
 }))
 
 vi.mock("../../lib/handledErrorReporting", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/handledErrorReporting")>(),
+  ...(await importOriginal<typeof import("../../lib/handledErrorReporting")>()),
   reportHandledError: vi.fn(() => true)
 }))
 

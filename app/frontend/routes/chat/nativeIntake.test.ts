@@ -11,7 +11,7 @@ import {
 import { __dropDraftAttachmentMemoryForTests, __resetDraftAttachmentsForTests, getDraftAttachments } from "./attachmentDraftStore"
 
 vi.mock("../../api/chats", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/chats")>(),
+  ...(await importOriginal<typeof import("../../api/chats")>()),
   uploadChatAttachment: vi.fn()
 }))
 
