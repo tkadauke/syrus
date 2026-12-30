@@ -1,11 +1,10 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { describe, it, expect, vi, afterEach } from "vitest"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { jsonResponse } from "../testSupport"
 import { DirectJobNewRoute } from "./DirectJobNew"
 import type { DirectJobFormPayload } from "../api/directJobs"
-import * as useConfirmModule from "../hooks/useConfirm"
 
 const template1 = {
   id: "add-github-actions-ci",
@@ -199,13 +198,6 @@ describe("DirectJobNew epic linking", () => {
 })
 
 describe("DirectJobNew template selection", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("clicking a template sets both title and prompt", async () => {
@@ -238,7 +230,7 @@ describe("DirectJobNew template selection", () => {
     fireEvent.click(screen.getByRole("button", { name: /Update dependencies/i }))
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveValue(template2Prompt))
-    expect(mockConfirm).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("prompts for confirmation when manually edited title exists before applying a template", async () => {
@@ -248,11 +240,7 @@ describe("DirectJobNew template selection", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "My custom title" } })
     fireEvent.click(screen.getByRole("button", { name: /Add GitHub Actions CI/i }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "Are you sure you want to apply this template? All of your changes will be lost." })
-      )
-    })
+    expect(await screen.findByRole("dialog", { name: "Are you sure you want to apply this template? All of your changes will be lost." })).toBeInTheDocument()
   })
 
   it("prompts for confirmation when manually edited prompt exists before applying a template", async () => {
@@ -262,22 +250,18 @@ describe("DirectJobNew template selection", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), { target: { value: "My custom prompt" } })
     fireEvent.click(screen.getByRole("button", { name: /Add GitHub Actions CI/i }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
   })
 
   it("does not apply template when user cancels confirmation", async () => {
-    mockConfirm.mockResolvedValue(false)
     renderRoute()
 
     await screen.findByRole("button", { name: /Add GitHub Actions CI/i })
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "My custom title" } })
     fireEvent.click(screen.getByRole("button", { name: /Add GitHub Actions CI/i }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect((screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("My custom title")
   })
 
@@ -291,10 +275,8 @@ describe("DirectJobNew template selection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Update dependencies/i }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-      expect(titleInput.value).toBe(template2.name)
-    })
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(titleInput).toHaveValue(template2.name))
   })
 
   it("does not prompt when form is empty and template is applied for the first time", async () => {
@@ -302,7 +284,7 @@ describe("DirectJobNew template selection", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Add GitHub Actions CI/i }))
 
-    expect(mockConfirm).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue(template1.name))
   })
 

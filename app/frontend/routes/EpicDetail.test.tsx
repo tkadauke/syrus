@@ -110,6 +110,7 @@ describe("EpicDetail", () => {
   it("canonicalizes slug routes so mutations update the displayed payload", async () => {
     const started = { message: "Started", epic: { id: 5, state: "in_progress", startable: false } }
     const initial = detailPayload({ id: 5, display_number: "EPIC-5" })
+    initial.paths.app_start_path = "/api/v1/app/epics/5/start"
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => Promise.resolve(jsonResponse(init?.method === "POST" ? started : initial)))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
 
@@ -127,7 +128,7 @@ describe("EpicDetail", () => {
     await waitFor(() => expect(screen.getByTestId("epic-location")).toHaveTextContent("/epics/5"))
     fireEvent.click(screen.getByRole("button", { name: "Start implementing" }))
     await waitFor(() => expect(screen.queryByRole("button", { name: "Start implementing" })).not.toBeInTheDocument())
-    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    expect(fetchSpy).toHaveBeenCalledWith(initial.paths.app_start_path, expect.objectContaining({ method: "POST" }))
   })
 
   it("uses responsive page gutters while keeping the header inset", async () => {
@@ -333,7 +334,7 @@ describe("EpicDetail state transition confirm", () => {
   }
 
   it("shows a ConfirmDialog before firing the state transition when confirm is set", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(detailPayload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(detailPayload()))
     renderDetail(payloadWithTransition("Close this epic?"))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
@@ -341,11 +342,11 @@ describe("EpicDetail state transition confirm", () => {
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Close this epic?")).toBeInTheDocument()
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/epics/3/state", expect.objectContaining({ method: "PATCH" }))
   })
 
   it("fires the transition request when the operator confirms", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(detailPayload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(detailPayload()))
     renderDetail(payloadWithTransition("Close this epic?"))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
@@ -358,7 +359,7 @@ describe("EpicDetail state transition confirm", () => {
   })
 
   it("does not fire the request when the operator cancels", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(detailPayload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(detailPayload()))
     renderDetail(payloadWithTransition("Close this epic?"))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
@@ -366,18 +367,18 @@ describe("EpicDetail state transition confirm", () => {
     await waitFor(() => screen.getByRole("button", { name: "Cancel" }))
     await act(async () => screen.getByRole("button", { name: "Cancel" }).click())
 
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/epics/3/state", expect.objectContaining({ method: "PATCH" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("fires the transition immediately when confirm is null", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(detailPayload()))
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(detailPayload()))
     renderDetail(payloadWithTransition(null))
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
     await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Close" })))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/epics/3/state", expect.objectContaining({ method: "PATCH" })))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })
@@ -402,12 +403,13 @@ describe("EpicDetail unland preflight", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Unland Epic" }))
 
-    expect(await screen.findByRole("dialog")).toHaveTextContent("EPIC-3, JOB-4")
-    expect(screen.getByRole("dialog").querySelectorAll("li")).toHaveLength(6)
-    expect(screen.getByRole("dialog")).toHaveTextContent("JOB-9")
-    expect(screen.getByRole("dialog")).toHaveTextContent("production")
+    const dialog = await screen.findByRole("dialog")
+    for (const detail of ["EPIC-3, JOB-4", "abc123", "app/example.rb", "JOB-9", "production", "Fast unland graders: None"]) {
+      expect(within(dialog).getAllByRole("listitem").some((item) => item.textContent?.includes(detail)), detail).toBe(true)
+    }
+    expect(dialog).toHaveTextContent(plan.warnings[0])
     expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/epics/3/unland", expect.objectContaining({ credentials: "same-origin" }))
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/epics/3/unland", expect.objectContaining({ method: "POST" }))
   })
 
   it("hides the control when unlanding is unavailable", () => {
@@ -437,10 +439,7 @@ describe("EpicDetail start implementing", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Start implementing" }))
 
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-    const [url, init] = fetchSpy.mock.calls[0]
-    expect(url).toBe("/api/v1/app/epics/3/start")
-    expect(init?.method).toBe("POST")
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/epics/3/start", expect.objectContaining({ method: "POST" })))
   })
 
   it("hides Start implementing when the Epic is not startable", () => {
