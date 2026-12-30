@@ -165,37 +165,26 @@ suppressed when there is no evidence or the plugin is already enabled.
 
 ## Installing an external plugin
 
-An external plugin is trusted code that runs inside the Syrus process with its
-database, filesystem, network, and credential access. Install only reviewed
-plugin directories from trusted sources. Dropped-in plugins cannot add
-third-party Ruby gems; they may depend on Rails and use Syrus's plugin APIs.
+External plugins run with Syrus’s database, filesystem, network and credential access.
+Install only trusted, reviewed code. Plugins can use Rails and Syrus APIs but cannot add Ruby gems.
+Declared capabilities do not restrict code. Normal tool permissions still apply.
 
-In **Admin → Plugins → External**, upload a package or choose **Install** under **Uploaded releases**.
-**Delete** permanently removes an unused copy. **Unsigned local** means the upload lacks a publisher signature.
-Syrus validates packages and signatures and rejects revoked releases. **Uninstall** starts a removal review.
-Review added and removed capabilities, then confirm or **Discard**. Only confirmation changes desired state.
-Declared access does not restrict plugin code. Normal tool permissions still apply.
+In **Admin → Plugins → External**, upload a package or **Install** a saved release. **Delete** permanently removes an unused copy.
+Syrus validates packages and signatures and rejects revoked releases. **Unsigned local** means no publisher signature.
+**Uninstall** stages removal. Review capability changes, then confirm or **Discard**. Only confirmation changes desired state.
 
-If publication fails or the signature is missing or invalid, choose **Retry publishing** before restarting.
-**Apply changes** loads published changes by restarting all processes, including workers with active runs.
-If the request fails, fix the reported problem and retry. Check **Convergence** for restart progress.
-For degraded plugins, check load errors, dependencies and quarantine settings.
+Syrus retries failed manifest writes automatically. For failed publication or a missing or invalid signature, choose **Retry publishing**.
+If the revision stays at zero or the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`.
+It prints the revision, leaving it unchanged for a current signed manifest. **Apply changes** then restarts all processes, including busy workers.
+Check **Convergence** for progress. Fix failed restart requests and retry. For degraded plugins check load errors, dependencies and quarantine.
 
-Syrus retries failed manifest writes in the background. If the revision stays at zero or
-the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`
-in the affected instance. It prints the revision and leaves it unchanged when the signed
-manifest is current. Then select **Admin → Plugins → Apply changes**.
+Stage with `syrus plugin install PATH` or `syrus plugin remove NAME`. Scripts confirm with `--yes`.
+`syrus plugin list` shows versions, trust, sources and health. Lockfiles preserve names, versions, digests, sources and registry provenance.
+Imports require confirmation. The database remains authoritative.
 
-The CLI stages changes with `syrus plugin install PATH` or `syrus plugin remove NAME`. Scripts confirm with `--yes`.
-`syrus plugin list` shows versions, trust, sources and health. Lockfiles record names, versions, digests,
-sources and registry provenance. The database remains authoritative.
-Importing a lockfile requires confirmation before changes take effect.
-
-`syrus plugin install NAME[@VERSION]` first reuses stored releases for rollback, then checks the registry.
-Entries at `$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json` specify `name`, `version`,
-`artifact_url` and `signature_url`. Omit the version for the highest indexed semantic version.
-Downloads require HTTPS and a detached signature
-and follow the same validation, trust, storage and confirmation steps as uploads.
+`syrus plugin install NAME[@VERSION]` tries stored releases for rollback, then the registry (highest indexed semantic version by default).
+`$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json` specifies `name`, `version`, HTTPS `artifact_url` and `signature_url`.
+Downloads require a detached signature and follow the same validation, trust, storage and confirmation steps as uploads.
 
 The built-in canonical registry is enabled by default and administrators can
 disable it or add additional HTTPS or git+https registries. The legacy

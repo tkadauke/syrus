@@ -319,14 +319,15 @@ describe("App Job workflows and timeline", () => {
     )
 
     expect(await screen.findByText("WF-5")).toBeInTheDocument()
-    expect(screen.getAllByText("running")).toHaveLength(2)
+    const jobStatus = screen.getByText("Running").closest("[data-work-tone]")
+    expect(jobStatus).toHaveAttribute("data-work-tone", "info")
+    expect(jobStatus?.querySelector('[data-work-motion="spin"]')).toBeInTheDocument()
+    expect(screen.getAllByText("running")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: /Implement/i }))
     const runningLabels = screen.getAllByText("running")
 
-    expect(runningLabels).toHaveLength(3)
-    const pillRunningLabels = runningLabels.filter((l) => l.closest("[data-status-pill='true']"))
-    expect(pillRunningLabels).toHaveLength(2)
-    for (const label of pillRunningLabels) expectRunningPill(label)
+    expect(runningLabels).toHaveLength(2)
+    for (const label of runningLabels) expectRunningPill(label)
   })
 
   it("shows active retried runs before earlier failed runs on the workflows tab", async () => {
