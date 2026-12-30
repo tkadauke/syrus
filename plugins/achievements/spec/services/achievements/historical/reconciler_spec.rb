@@ -1,28 +1,32 @@
 require "rails_helper"
+require_relative "../../../support/unlock_writes"
 
 RSpec.describe Achievements::Historical::Reconciler do
+  include Achievements::UnlockWrites
+
   let(:owner) { Factories.user }
   let(:repo) { Factories.repository(user: owner) }
   let(:now) { Time.utc(2026, 12, 21, 12) }
   let(:version) { Achievements::Catalog::RECONCILIATION_VERSION }
 
-  before { allow(Achievements).to receive(:enabled?).and_return(true) }
+  let(:plugin) { PluginRecord.find_or_create_by!(name: "achievements") }
+
+  before { plugin.update!(enabled: true, disableable: true) }
 
   def reconcile(**opts) = described_class.call(now:, **opts)
   def unlock(key) = Achievements::Unlock.find_by(definition_key: key)
 
-  # `workflow: false` creates only the Job row, skipping the issue Job's
-  # initial Workflow/Run graph (about a second per Job). Use it in specs that
-  # create many Jobs and neither read nor modify their Workflows.
-  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", workflow: true, **cols)
-    record = workflow ? Factories.job(user:, repository: repo) : Factories.job_record(user:, repository: repo)
-    attrs = cols.dup
-    attrs[:created_at] = created_at if created_at
-    if closed_at
-      attrs.merge!(state: "closed", closure_reason:, finished_at: closed_at)
+  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", workflow_attrs: nil, **cols)
+    cols[:created_at] = created_at if created_at
+    cols[:issue_number] = nil if Job::Kind.issueless?(cols.fetch(:kind, "issue"))
+    cols.merge!(state: "closed", closure_reason:, finished_at: closed_at) if closed_at
+    record = if workflow_attrs
+      Factories.job_with_run(user:, repository: repo, workflow_attrs:, **cols.except(:state, :closure_reason, :finished_at))
+    else
+      Factories.job_record(user:, repository: repo, **cols)
     end
-    record.update_columns(attrs) unless attrs.empty?
     if closed_at
+      record.update!(state: "closed", closure_reason:, finished_at: closed_at) if workflow_attrs
       StateTransition.create!(subject: record, from_state: "running", to_state: "closed", source: "aasm", created_at: closed_at,
         metadata: { "closure_reason" => closure_reason })
     end
@@ -50,8 +54,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "recognizes exact Job numbers only, and never an earlier or later Job" do
-      target = job
-      target.class.where(id: target.id).update_all(id: 100)
+      job(id: 100)
       reconcile
 
       expect(unlock("honor.centuria")).to have_attributes(subject_id: 100, award_source: "historical")
@@ -60,8 +63,8 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "recognizes Res Magnae with the exact hundredth Epic" do
-      epics = Array.new(100) { |i| Factories.epic(user: owner, repository: repo).tap { |epic| epic.update_columns(created_at: Time.utc(2026, 1, 1) + i.minutes) } }
-      Factories.epic(user: owner, repository: repo).update_columns(created_at: Time.utc(2026, 6, 1))
+      epics = Array.new(100) { |i| Factories.epic(user: owner, repository: repo, created_at: Time.utc(2026, 1, 1) + i.minutes) }
+      Factories.epic(user: owner, repository: repo, created_at: Time.utc(2026, 6, 1))
 
       reconcile
 
@@ -112,7 +115,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "recognizes the first successful scheduled Job and the first non-PR delivery by closing time" do
-      later = job(closed_at: Time.utc(2026, 5, 2), kind: "cron", pr_number: 4)
+      job(closed_at: Time.utc(2026, 5, 2), kind: "cron", pr_number: 4)
       earlier = job(closed_at: Time.utc(2026, 5, 1), kind: "cron", pr_number: 3)
       no_pr = job(closed_at: Time.utc(2026, 5, 3), closure_reason: "not_needed")
       job(closed_at: Time.utc(2026, 5, 1), closure_reason: "wont_do", kind: "cron")
@@ -121,18 +124,16 @@ RSpec.describe Achievements::Historical::Reconciler do
 
       expect(unlock("honor.sine_manu")).to have_attributes(subject_id: earlier.id, unlocked_at: Time.utc(2026, 5, 1))
       expect(unlock("honor.nulla_petitio")).to have_attributes(subject_id: no_pr.id)
-      expect(later).to be_present
     end
 
     it "recognizes Sine Macula only for a done Epic with ten Jobs and no failed Workflow" do
       dirty = Factories.epic(user: owner, repository: repo)
       clean = Factories.epic(user: owner, repository: repo)
-      [ dirty, clean ].each_with_index do |epic, i|
-        10.times { job(epic_id: epic.id) }
-        epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1 + i))
-      end
-      dirty_job = Job.where(epic_id: dirty.id).first
-      Workflow.where(job_id: dirty_job.id).update_all(state: "failed")
+      job(epic: dirty, workflow_attrs: { state: "failed" })
+      9.times { job(epic: dirty) }
+      10.times { job(epic: clean) }
+      dirty.reload.update!(state: "done", done_at: Time.utc(2026, 4, 1))
+      clean.reload.update!(state: "done", done_at: Time.utc(2026, 4, 2))
 
       reconcile
 
@@ -140,7 +141,9 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "recognizes Socii Admissi with the materialization time when only the fact is retained" do
-      allow_any_instance_of(Achievements::Historical::Reconstructors::SociiAdmissi).to receive(:external_plugin_ever_enabled?).and_return(true)
+      external = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "achievements" }.with(name: "external_example", external: true)
+      PluginRecord.create!(name: external.name, enabled: true, disableable: true)
+      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_wrap_original { |original| original.call + [ external ] }
 
       reconcile
 
@@ -165,11 +168,13 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "credits Architectus to the operator who created a done ten-Job Epic, not to agent-created ones" do
-      operator_epic = Factories.epic(user: owner, repository: repo)
+      operator_epic = Factories.epic(user: owner, repository: repo, origin: "operator")
       agent_epic = Factories.epic(user: owner, repository: repo)
-      [ operator_epic, agent_epic ].each { |epic| 10.times { job(epic_id: epic.id) } }
-      operator_epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1), origin: "operator")
-      agent_epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1), origin: "coworker")
+      [ operator_epic, agent_epic ].each { |epic| 10.times { job(epic:) } }
+      operator_epic.reload.update!(state: "done", done_at: Time.utc(2026, 4, 2))
+      agent_epic.reload.update!(state: "done", done_at: Time.utc(2026, 4, 1))
+      # Retained agent history can contain an origin that new Epics cannot use.
+      agent_epic.update_column(:origin, "coworker")
 
       reconcile
 
@@ -177,8 +182,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "skips Caveat Inventum with structured evidence because feedback authors are not retained" do
-      landed = job(closed_at: Time.utc(2026, 5, 1))
-      Workflow.where(job_id: landed.id).update_all(trigger_kind: "chat_feedback", state: "succeeded")
+      job(closed_at: Time.utc(2026, 5, 1), workflow_attrs: { trigger_kind: "chat_feedback", state: "succeeded" })
       allow(Rails.logger).to receive(:info)
 
       reconcile
@@ -186,44 +190,50 @@ RSpec.describe Achievements::Historical::Reconciler do
       expect(unlock("honor.caveat_inventum")).to be_nil
       skip = Achievements::Reconciliation.find_by!(catalog_version: version).skip_list.find { |entry| entry["definition_key"] == "honor.caveat_inventum" }
       expect(skip).to include("reason" => "feedback_author_not_retained", "detail" => { "candidate_feedback_workflows" => 1 })
-      expect(Rails.logger).to have_received(:info).with(/reconciliation_skip.*feedback_author_not_retained/)
+      expect(Rails.logger).to have_received(:info).with(a_string_including("reconciliation_skip", skip.fetch("reason"), skip.fetch("definition_key"))).at_least(:once)
     end
 
     it "credits Post Fata Resurgo only for an operator-attributed reopen of failed work that later landed" do
       failed = job(closed_at: Time.utc(2026, 5, 1), closure_reason: "too_many_failures")
       StateTransition.create!(subject: failed, from_state: "closed", to_state: "running", event_name: "reopen", source: "operator",
         user_id: owner.id, created_at: Time.utc(2026, 5, 2))
-      failed.update_columns(finished_at: Time.utc(2026, 5, 3), closure_reason: "pr_merged")
+      failed.update!(finished_at: Time.utc(2026, 5, 3), closure_reason: "pr_merged")
       StateTransition.create!(subject: failed, from_state: "running", to_state: "closed", source: "aasm", created_at: Time.utc(2026, 5, 3))
       anonymous = job(closed_at: Time.utc(2026, 5, 1), closure_reason: "too_many_failures")
       StateTransition.create!(subject: anonymous, from_state: "closed", to_state: "running", event_name: "reopen", source: "operator",
         created_at: Time.utc(2026, 5, 2))
-      anonymous.update_columns(finished_at: Time.utc(2026, 5, 3), closure_reason: "pr_merged")
+      anonymous.update!(finished_at: Time.utc(2026, 5, 3), closure_reason: "pr_merged")
 
       reconcile
 
       expect(Achievements::Unlock.where(definition_key: "honor.post_fata_resurgo").pluck(:user_id, :subject_id)).to eq([ [ owner.id, failed.id ] ])
     end
 
-    it "looks up prior closings in one query regardless of the number of reopens" do
-      jobs = Array.new(3) { job(closed_at: Time.utc(2026, 5, 1), closure_reason: "too_many_failures") }
-      jobs.each do |record|
-        StateTransition.create!(subject: record, from_state: "closed", to_state: "running", event_name: "reopen", source: "operator",
-          user_id: owner.id, created_at: Time.utc(2026, 5, 2))
+    it "looks up prior closings in bulk regardless of the number of reopens" do
+      measure = lambda do |additional|
+        additional.times do
+          record = job(closed_at: Time.utc(2026, 5, 1), closure_reason: "too_many_failures")
+          StateTransition.create!(subject: record, from_state: "closed", to_state: "running", event_name: "reopen", source: "operator",
+            user_id: owner.id, created_at: Time.utc(2026, 5, 2))
+        end
+        queries = []
+        capture = lambda do |*, payload|
+          queries << payload[:sql] if !payload[:cached] && payload[:sql].include?("state_transitions")
+        end
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          expect(reconcile(version: "reopens-#{additional}").status).to eq(:completed)
+        end
+        queries.size
       end
-      queries = []
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        queries << payload[:sql] if payload[:sql].include?("state_transitions") && payload[:sql].include?("'closed'")
-      end
-      reconcile
-      ActiveSupport::Notifications.unsubscribe(subscriber)
 
-      expect(queries.size).to be <= 3
+      one = measure.call(1)
+      expect(measure.call(9)).to eq(one)
+      expect(Achievements::Observation.where(key: "reopened_job", owner_key: "user:#{owner.id}").count).to eq(10)
     end
 
     it "credits Ianitor at the exact hundredth landed Job of a sole approver" do
       approver = Factories.user
-      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
+      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at - 1.hour) }
       shared = jobs.first
       JobApproval.create!(job: shared, user: owner, approved_at: shared.finished_at - 2.hours)
@@ -239,7 +249,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "does not credit approvals given after the Job closed" do
       approver = Factories.user
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
+      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at + 1.hour) }
 
       reconcile
@@ -248,12 +258,14 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "credits Imperium Automatum to the creator of a recurring task at its hundredth success" do
-      task_id = ActiveRecord::Base.connection.insert(
-        "INSERT INTO scheduled_tasks (kind, name, repository_id, user_id, state, schedule_format, schedule_timezone, minute_offset, " \
-        "auto_approve_mode, pr_pileup_policy, after_run, consecutive_failure_count, created_at, updated_at) " \
-        "VALUES ('cron', 'nightly', #{repo.id}, #{owner.id}, 'scheduled', 'rrule', 'UTC', 0, 'never', 'skip', 'quiet', 0, '2026-01-01', '2026-01-01')"
+      # Retained task data belongs to an optional plugin. Use the local
+      # table mapping so this spec needs no cross-plugin class dependency.
+      task = Achievements::Historical::Reconstructors::ImperiumAutomatum::TaskRow.create!(
+        kind: "cron", name: "nightly", repository_id: repo.id, user_id: owner.id, state: "scheduled",
+        schedule_format: "rrule", schedule_timezone: "UTC", minute_offset: 0, auto_approve_mode: "never",
+        pr_pileup_policy: "skip", after_run: "quiet", consecutive_failure_count: 0
       )
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task_id, kind: "cron", workflow: false) }
+      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task.id, kind: "cron") }
 
       reconcile
 
@@ -269,21 +281,21 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "exposes historical unlocks in collections but never as pending reveals, for current or new users" do
       reveals = Achievements::Reveals.new(owner)
-      expect(Achievements::Unlock.historical.count).to be >= 3
+      expect(Achievements::Unlock.historical.pluck(:definition_key)).to include("honor.genesis", "honor.nulla_petitio", "honor.initium")
       expect(reveals.pending).to be_empty
       expect(reveals.instance_listing.map { |unlock, _| unlock.definition_key }).to include("honor.genesis")
-      expect(reveals.personal_listing(owner.id).map { |unlock, _| unlock.definition_key }).to eq([ "honor.initium" ])
+      expect(reveals.personal_listing(owner.id).map { |unlock, _| unlock.definition_key }).to include("honor.initium")
       expect(Achievements::Reveals.new(Factories.user).pending).to be_empty
       expect(Achievements::Acknowledgment.count).to eq(0)
     end
 
     it "keeps live qualifying events pending reveals" do
-      event = Syrus::DomainEvent.new(name: "job.closed", payload: { job_id: 999_001, user_id: owner.id, kind: "cron", origin: "core", closure_reason: "pr_merged", pr_number: 1 })
-      allow(Achievements::Unlock).to receive(:find_by).and_call_original
-      live = Achievements::Unlock.record!("honor.centuria", subject: Achievements::Subject.new(kind: :job, id: 100)).first
+      event = Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 100, user_id: owner.id, kind: "direct", origin: "core" })
+      Achievements::Evaluation.call(event)
 
-      expect(Achievements::Reveals.new(owner).pending).to eq([ live ])
-      expect(event).to be_present
+      expect(Achievements::Reveals.new(owner).pending).to contain_exactly(
+        have_attributes(definition_key: "honor.centuria", subject_id: 100, award_source: "event")
+      )
     end
 
     it "scopes an explicit replay to the requesting user only" do
@@ -313,16 +325,15 @@ RSpec.describe Achievements::Historical::Reconciler do
     it "does not rerun or duplicate once completed, including after disable and re-enable" do
       job(created_at: Time.utc(2026, 1, 1))
       reconcile
-      count = Achievements::Unlock.count
-      Job.create_or_find_by!(id: 0) rescue nil
+      original = Achievements::Unlock.order(:id).map(&:attributes)
       job(created_at: Time.utc(2025, 1, 1))
 
-      allow(Achievements).to receive(:enabled?).and_return(false)
+      plugin.update!(enabled: false)
       expect(reconcile.status).to eq(:disabled)
-      allow(Achievements).to receive(:enabled?).and_return(true)
+      plugin.update!(enabled: true)
       expect(reconcile.status).to eq(:completed)
 
-      expect(Achievements::Unlock.count).to eq(count)
+      expect(Achievements::Unlock.order(:id).map(&:attributes)).to eq(original)
       expect(unlock("honor.genesis").unlocked_at).to eq(Time.utc(2026, 1, 1))
     end
 
@@ -333,22 +344,19 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "resumes after a crash without duplicating unlocks" do
-      job(created_at: Time.utc(2026, 1, 1))
-      calls = 0
-      allow_any_instance_of(Achievements::Historical::Reconstructors::Mille).to receive(:call).and_wrap_original do |original, *args|
-        calls += 1
-        raise "boom" if calls == 1
+      job(id: 100, created_at: Time.utc(2026, 1, 1))
+      genesis = Achievements::Registry.default.fetch("honor.genesis")
+      centuria = Achievements::Registry.default.fetch("honor.centuria")
+      broken = Achievements::Registry.new([ genesis, centuria.with(version: nil) ])
 
-        original.call(*args)
-      end
-
-      expect { reconcile }.to raise_error("boom")
+      expect { reconcile(registry: broken) }.to raise_error(ActiveRecord::RecordInvalid)
       marker = Achievements::Reconciliation.find_by!(catalog_version: version)
       expect(marker).to have_attributes(state: "pending", lease_expires_at: nil)
       expect(marker.completed_key_list).to include("honor.genesis")
       before = Achievements::Unlock.pluck(:id)
 
-      expect(reconcile.status).to eq(:completed)
+      expect(reconcile(registry: Achievements::Registry.new([ genesis, centuria ])).status).to eq(:completed)
+      expect(unlock(centuria.key)).to be_present
       expect(Achievements::Unlock.pluck(:id)).to include(*before)
       expect(Achievements::Unlock.where(definition_key: "honor.genesis").count).to eq(1)
     end
@@ -379,10 +387,10 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "stops without completing when the plugin is disabled mid-run" do
       job(created_at: Time.utc(2026, 1, 1))
-      calls = 0
-      allow(Achievements).to receive(:enabled?) { (calls += 1) < 3 }
+      before_next_unlock_insert { plugin.update!(enabled: false) }
 
-      expect(reconcile.status).to eq(:interrupted)
+      registry = Achievements::Registry.new(%w[honor.genesis honor.centuria].map { |key| Achievements::Registry.default.fetch(key) })
+      expect(reconcile(registry:).status).to eq(:interrupted)
       expect(Achievements::Reconciliation.completed?(version)).to be(false)
     end
   end

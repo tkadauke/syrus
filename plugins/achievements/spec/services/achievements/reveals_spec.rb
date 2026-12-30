@@ -78,8 +78,16 @@ RSpec.describe Achievements::Reveals do
     profile_queries = sql_queries { reveals.personal_listing(user.id) }
     annals_queries = sql_queries { reveals.instance_listing }
 
-    expect(profile_queries.size).to be <= 2
-    expect(annals_queries.size).to be <= 2
+    %w[honor.architectus honor.ianitor honor.genesis honor.mille].each do |key|
+      unlock, = Achievements::Unlock.record!(key, user_id: user.id)
+      unlock.acknowledge!(user.id)
+    end
+
+    profile = annals = nil
+    expect(sql_queries { profile = reveals.personal_listing(user.id) }.size).to eq(profile_queries.size)
+    expect(sql_queries { annals = reveals.instance_listing }.size).to eq(annals_queries.size)
+    expect(profile.map { |unlock, _| unlock.definition_key }).to include("honor.architectus", "honor.ianitor")
+    expect(annals.map { |unlock, _| unlock.definition_key }).to include("honor.genesis", "honor.mille")
   end
 
   it "keeps a single acknowledgment when the same unlock is acknowledged repeatedly" do

@@ -15,7 +15,7 @@ RSpec.describe Achievements do
     allow(Rails.logger).to receive(:error)
 
     expect { Achievements::Callbacks.on_boot }.not_to raise_error
-    expect(Rails.logger).to have_received(:error).with(/duplicate key/)
+    expect(Rails.logger).to have_received(:error).with(a_string_including(*bad.problems)).at_least(:once)
   end
 
   it "stays quiet for the valid catalog" do
@@ -33,9 +33,11 @@ RSpec.describe Achievements do
   end
 
   it "runs its jobs on the plugin queue, which workers consume" do
-    jobs = Dir[Rails.root.join("plugins/achievements/app/jobs/**/*.rb")].map { |path| File.basename(path, ".rb") }
-    expect(jobs).to contain_exactly("evaluation_retry_job", "reconciliation_job")
-    expect(Achievements::EvaluationRetryJob.new.queue_name).to eq("plugin_achievements")
-    expect(Achievements::ReconciliationJob.new.queue_name).to eq("plugin_achievements")
+    root = Rails.root.join("plugins/achievements/app/jobs")
+    jobs = root.glob("**/*_job.rb").map { |path| path.relative_path_from(root).to_s.delete_suffix(".rb").camelize.constantize }
+    expect(jobs).to include(Achievements::EvaluationRetryJob, Achievements::ReconciliationJob)
+    jobs.each do |job|
+      expect(job.new.queue_name).to eq("plugin_achievements"), "#{job} must use the consumed achievements queue"
+    end
   end
 end

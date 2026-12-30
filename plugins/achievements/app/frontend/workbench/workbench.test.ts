@@ -39,7 +39,7 @@ describe("fixtures", () => {
   })
 
   it("never leaks a hidden definition's copy through its locked fixture", () => {
-    const locked = buildFixtures(definition({ visibility: "hidden" }))[0].locked
+    const locked = buildFixtures(definition({ visibility: "hidden" })).find((fixture) => fixture.state === "locked")?.locked
     expect(locked).toEqual({ hidden: true, scope: "user" })
   })
 
