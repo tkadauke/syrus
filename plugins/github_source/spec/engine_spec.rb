@@ -14,12 +14,12 @@ RSpec.describe SyrusGithubSource::Engine do
 
   it "cannot be disabled while an input source still uses it" do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "github_source" }
-    input_source_scope = instance_double(ActiveRecord::Relation, count: 1)
-    allow(InputSource).to receive(:where).with(type: InputSources::Github.name).and_return(input_source_scope)
-    allow(Repository).to receive(:active).and_return([])
+    Factories.repository.github_input_source
 
     expect { Admin::PluginDisableGuard.ensure_disableable!(manifest) }
-      .to raise_error(Admin::PluginDisableGuard::Blocked, /input sources/)
+      .to raise_error(Admin::PluginDisableGuard::Blocked) { |error|
+        expect(error.blockers).to include(have_attributes(kind: "configured_input_sources", count: be_positive))
+      }
   end
 
   it "registers the GitHub source-control provider" do
@@ -28,10 +28,10 @@ RSpec.describe SyrusGithubSource::Engine do
 
   it "registers its GitHub API usage admin page" do
     expect(surface_implementations(:admin_pages)).to include(GithubSource::AdminPages)
-    expect(GithubSource::AdminPages.admin_pages.first).to include(
+    expect(GithubSource::AdminPages.admin_pages).to include(a_hash_including(
       path: "/admin/github_api_usage",
       component: "github_source/AdminGithubApiUsage"
-    )
+    ))
   end
 
   it "does not register the removed issue comment endpoint" do

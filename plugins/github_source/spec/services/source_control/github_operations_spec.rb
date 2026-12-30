@@ -10,11 +10,11 @@ RSpec.describe SourceControl::GithubOperations do
     expect(described_class.available_for?(repository)).to be(true)
   end
 
-  it "delegates client construction to GithubClient" do
-    client = instance_double(GithubClient)
+  it "builds a GitHub client using the supplied user credentials" do
+    actor = Factories.user(github_token: "ghp_actor")
+    client = described_class.client_for(repository: repository, user: actor)
 
-    expect(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-
-    expect(described_class.client_for(repository: repository, user: user)).to eq(client)
+    expect(client).to be_a(GithubClient)
+    expect(client).to have_attributes(auth_source: :pat, access_token: actor.github_token)
   end
 end
