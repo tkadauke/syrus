@@ -1,3 +1,4 @@
+import { jsonRequestBody } from "../../../spec/support/jsonRequestBody"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -43,7 +44,7 @@ describe("App chat whiteboard", () => {
         expect.objectContaining({
           method: "PATCH",
           credentials: "same-origin",
-          body: JSON.stringify({
+          body: jsonRequestBody({
             elements: [
               { id: "box-1", type: "rectangle" },
               { id: "shape-react", type: "image", fileId: "file-react", version: 1 }
@@ -311,14 +312,14 @@ describe("App chat whiteboard", () => {
         "/api/v1/app/chats/8/whiteboard_snapshots",
         expect.objectContaining({
           method: "POST",
-          body: expect.stringContaining('"snapshot_kind":"auto_before_load"')
+          body: jsonRequestBody({ snapshot_kind: "auto_before_load" })
         })
       )
       expect(fetchSpy).toHaveBeenCalledWith(
         "/api/v1/app/chats/8/whiteboard",
         expect.objectContaining({
           method: "PATCH",
-          body: expect.stringContaining('"expected_version":2')
+          body: jsonRequestBody({ expected_version: 2 })
         })
       )
     })
