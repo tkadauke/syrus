@@ -176,6 +176,11 @@ RSpec.describe "Break-glass state effect conformance" do
         target.update_columns(state: "blocked") if %w[dismiss resume_for_execution_takeover].include?(field)
         target.set_artifact!(Workflow::PENDING_JOB_CLOSURES_ARTIFACT, { owner.id.to_s => "not_needed" }) unless row.fetch("ready")
       end
+      if row.fetch("activeChildren")
+        parent = target.is_a?(WorkUnit) ? target : stale_unit(owner)
+        parent.update!(workflow: target, state: "queued") unless target == parent
+        stale_unit(other).update!(state: "queued", parent_work_unit: parent)
+      end
       target.work_unit_members.create!(job: other, role: "member") if owners.size > 1
       repair.delete_artifacts!("break_glass_state_mutations") unless row.fetch("confirmed")
       repair.work_unit.work_unit_locks.active.each(&:release!) unless row.fetch("authorized")
@@ -193,6 +198,7 @@ RSpec.describe "Break-glass state effect conformance" do
         .to change(BreakGlassEffect, :count).by(row.fetch("entries"))
       if row.fetch("entries").zero?
         expect(result).to have_key("error")
+        expect(result.dig("error", "code")).to eq("ineligible") if row.fetch("activeChildren")
         expect(target.reload.attributes).to eq(before)
       else
         expect(BreakGlassEffect.find(result.fetch("effect_id"))).to have_attributes(tool: name, subject: target)
