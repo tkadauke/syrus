@@ -79,7 +79,7 @@ models:
   - path: app/services/admin/mcp_tool_card_coverage.rb
     owner: McpToolCardCoverage
     constant: EXPLICIT_CARD_STATUSES
-    sha: 826b956ab69574a5
+    sha: ead8854e832a7cf7
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resumable_run
@@ -219,11 +219,11 @@ models:
   - path: app/services/app/job_detail_payload.rb
     owner: JobDetailPayload
     method: header_payload
-    sha: 580ffabb3883a137
+    sha: e588258d558524e5
   - path: app/controllers/api/v1/app/epics_controller.rb
     owner: EpicsController
     method: detail_payload
-    sha: d242744228379f62
+    sha: 591bcb4dd504ae12
   - path: app/frontend/components/TrainRepairs.tsx
     function: TrainRepairs
     sha: ec473d01663007f0
@@ -235,7 +235,7 @@ models:
     sha: 24020e6476d51447
   - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
     function: RecoveryCard
-    sha: ee9d1424acbe570b
+    sha: 021f046364a3d5e1
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: retry_payload
@@ -295,10 +295,10 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: initialize
-    sha: a2d2be0361cdd097
+    sha: 9ebe50707f381630
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: HeaderActions
-    sha: b600547c2b870752
+    sha: 8e70dbb5791694b9
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: RetryFeedbackDialog
     sha: 4e0483a50d0c9b38
@@ -316,7 +316,7 @@ models:
     sha: c69bfe192f6266fd
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: headerActions
-    sha: db1d70903759eaca
+    sha: 586590bf7657f684
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: primaryHeaderActionKeys
     sha: 7e554579f86ddeb2

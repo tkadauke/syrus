@@ -343,7 +343,7 @@ module WorkEngine
             previous_provider: previous_provider,
             classification: classification
           )
-          agent_provider = plan.preconditions.fetch("provider") if retry_kind == "switch_provider"
+          agent_provider = plan.preconditions.fetch("provider") if retry_kind.in?(%w[switch_provider switch_provider_step])
           provider_switched = agent_provider != previous_provider
           if retry_kind == "retry_workflow" && workflow.auto_retry_attempts.retry_workflow.pending.exists?
             return skipped("retry_workflow already pending")
@@ -354,11 +354,17 @@ module WorkEngine
             previous_provider: previous_provider,
             current_provider: agent_provider,
             classification: classification
-          ) if provider_switched && retry_kind != "switch_provider"
+          ) if provider_switched && !retry_kind.in?(%w[switch_provider switch_provider_step])
           retry_blocker = auto_retry_blocker_for(workflow, retry_kind, source_run)
           return skipped(retry_blocker) if retry_blocker
 
-          account = workflow.provider_account if workflow.agent_provider == agent_provider
+          if retry_kind == "switch_provider_step"
+            choice = Repairs::AgentRetry.new(source_run.step).automatic_switch(source_run)
+            return skipped("alternate route changed") unless choice&.provider == agent_provider
+            account = choice.account
+          elsif workflow.agent_provider == agent_provider
+            account = workflow.provider_account
+          end
           account ||= workflow.user.default_provider_account(agent_provider)
           circuit_options = { now: now, include_logs: false }
           circuit_options.merge!(user: workflow.user, provider_account: account) if account
@@ -513,6 +519,8 @@ module WorkEngine
           end
           if source_run
             source_run.reload(lock: true) if lock
+            return "deployment unchanged" if retry_kind == "deploy_fix" && !RelaunchCircuit.deploy_changed?(source_run)
+
             candidate = AutoRetryAttempt.new(job: workflow.job, workflow:, run: source_run, retry_kind:)
             stale = candidate.stale_pending_skip
             return stale.reason if stale
@@ -2606,7 +2614,9 @@ module WorkEngine
       end
 
       class SwitchProvider < Base
-        def perform = schedule_auto_retry!(retry_kind: "switch_provider")
+        def perform
+          schedule_auto_retry!(retry_kind: plan.preconditions["in_place"] ? "switch_provider_step" : "switch_provider")
+        end
       end
 
       class HoldRepositorySchedule < Base
@@ -2621,6 +2631,8 @@ module WorkEngine
 
       class RetryFailedStep < Base
         def perform
+          return schedule_auto_retry!(retry_kind: "deploy_fix") if plan.preconditions["operation"] == "deploy_fix"
+
           fresh = plan.preconditions["classification"] == "provider_transient" && plan.preconditions["operation"] == "retry_step"
           schedule_auto_retry!(retry_kind: fresh ? "fresh_session" : "failed_step")
         end
