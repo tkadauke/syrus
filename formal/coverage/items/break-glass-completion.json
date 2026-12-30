@@ -12,6 +12,6 @@
   "prod_skipped": 0,
   "simulator": [],
   "status": "partial",
-  "done_by": "BreakGlass.terminal_rung, no_ladder_guard, revalidated_or_reverted and reverse_replay_restores",
-  "notes": "Decision proof under a committed fence, assuming correct scope, confirmation, cursor, pending retry, applicable operations and six invariant observations. A reconfirmed held repair has no remaining rungs. The restoration theorem assumes a complete ordered journal and a left inverse for each write at its original state with no interfering mutation. Refusals produce an incomplete held result. SQL, provider behavior, callback effects, process or queue delivery, durable hold and later dispatch are outside the proof. Ruby samples ordinary approval, a typed ladder, stale ownership, unsuccessful execution and a refused inverse."
+  "done_by": "BreakGlass.terminal_rung, no_ladder_guard, superseded_guard, revalidated_or_reverted and reverse_replay_restores",
+  "notes": "Decision proof under a committed fence, assuming correct scope, confirmation, latest Workflow selection, cursor, pending retry, applicable operations and six invariant observations. A reconfirmed held repair has no remaining rungs. The restoration theorem assumes a complete ordered journal and a left inverse for each write at its original state with no interfering mutation. Refusals produce an incomplete held result. SQL, provider behavior, callback effects, process or queue delivery, durable hold and later dispatch are outside the proof. Ruby samples ordinary approval, current and superseded typed ladders, stale ownership, unsuccessful execution and a refused inverse. Service examples check approval metadata and blocked ownership projections independently."
 }

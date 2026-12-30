@@ -37,8 +37,9 @@ theorem revalidated_or_reverted (v : Validation) (success : Bool) (journal faile
   cases success <;> cases h : v.valid <;> simp [finish, h]
 
 /-- An entry's inverse is correct for the state immediately before the write.
-    This assumption holds for recorded column projections and successful
-    remote inverses. Refusals instead yield an incomplete held outcome. -/
+    The state abstracts the journaled columns (including approval evidence,
+    blockers, deduplication and locks) and remote values. Projection completeness
+    is an assumption checked separately by Ruby regression examples. Refusals instead yield an incomplete held outcome. -/
 structure Effect (α : Type) where
   write : α → α
   undo : α → α
@@ -58,26 +59,30 @@ theorem reverse_replay_restores {α : Type} (journal : List (Effect α)) (initia
     simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil]
     rw [ih _ valid.2, valid.1]
 
-/-- A typed failure uses the unspent prefix before break-glass. Without a
+/-- Only the latest Workflow can supply a typed failure. It uses the unspent prefix before break-glass. Without a
     ladder the ordinary applicable repairs must still be checked. Explicit
     reconfirmation after a held repair starts at the terminal decision. -/
-def alternatives (typed : Bool) (used : Nat) (ladder ordinary : List Bool) : List Bool :=
-  if typed then ladder.drop used else ordinary
+def alternatives (typed current : Bool) (used : Nat) (ladder ordinary : List Bool) : List Bool :=
+  if typed && current then ladder.drop used else ordinary
 
-def offer (pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
-  !pending && !((alternatives typed used ladder ordinary).any id)
+def offer (pending typed current : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
+  !pending && !((alternatives typed current used ladder ordinary).any id)
 
-def mayLaunch (confirmed pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
-  confirmed && offer pending typed used ladder ordinary
+def mayLaunch (confirmed pending typed current : Bool) (used : Nat) (ladder ordinary : List Bool) : Bool :=
+  confirmed && offer pending typed current used ladder ordinary
 
-theorem terminal_rung (pending typed : Bool) (used : Nat) (ladder ordinary : List Bool) :
-    mayLaunch false pending typed used ladder ordinary = false ∧
-    (mayLaunch true pending typed used ladder ordinary = true →
-      pending = false ∧ ∀ b ∈ alternatives typed used ladder ordinary, b = false) := by
+theorem terminal_rung (pending typed current : Bool) (used : Nat) (ladder ordinary : List Bool) :
+    mayLaunch false pending typed current used ladder ordinary = false ∧
+    (mayLaunch true pending typed current used ladder ordinary = true →
+      pending = false ∧ ∀ b ∈ alternatives typed current used ladder ordinary, b = false) := by
   simp [mayLaunch, offer]
 
-theorem no_ladder_guard (pending : Bool) (used : Nat) (ladder ordinary : List Bool)
-    (available : true ∈ ordinary) : offer pending false used ladder ordinary = false := by
+theorem no_ladder_guard (pending current : Bool) (used : Nat) (ladder ordinary : List Bool)
+    (available : true ∈ ordinary) : offer pending false current used ladder ordinary = false := by
+  simp [offer, alternatives, available]
+
+theorem superseded_guard (pending typed : Bool) (used : Nat) (ladder ordinary : List Bool)
+    (available : true ∈ ordinary) : offer pending typed false used ladder ordinary = false := by
   simp [offer, alternatives, available]
 
 end SyrusModel.BreakGlass

@@ -222,12 +222,13 @@ RSpec.describe "Break-glass terminal decision conformance" do
 
   FormalConformance.cases("break_glass_completion").each_with_index do |row, index|
     it "compares offer and reverse replay with the oracle for sample #{index}" do
-      candidate = Factories.job_record(state: row.fetch("typed") ? "failed" : "implemented",
+      candidate = Factories.job_record(state: row.fetch("typed") && row.fetch("current") ? "failed" : "implemented",
         auto_merge_enabled: row.fetch("approval"))
       candidate.repository.update!(auto_merge_enabled: false)
       if row.fetch("typed")
         workflow_for(candidate, "initial", "failed").update_columns(problem_code: "timeout")
         RepairLadderCursor.create!(job: candidate, agent_provider: "claude", problem_code: "timeout", rung_index: row.fetch("used"))
+        workflow_for(candidate, "retry", "succeeded") unless row.fetch("current")
       end
       expect(Repairs::Availability.new(candidate).break_glass.available?).to eq(row.fetch("offered"))
 
