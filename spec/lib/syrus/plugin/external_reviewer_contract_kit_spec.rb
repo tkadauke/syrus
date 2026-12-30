@@ -117,8 +117,10 @@ RSpec.describe Syrus::Plugin::ExternalReviewerContractKit do
     expect(health.circuits(plugin: "external_reviewer_contract_fake").sole.state).to eq(:open)
 
     Syrus::PluginInvocation.runtime_health = Syrus::PluginRuntimeHealth.new
+    allow(Timeout).to receive(:timeout).and_call_original
+    allow(Timeout).to receive(:timeout).with(30).and_raise(Timeout::Error)
     timed_out = described_class.invoke(
-      provider, :submit, review_context(rule: { scenario: :slow }), timeout: 0.001
+      provider, :submit, context, timeout: 30
     )
     expect(timed_out).to have_attributes(outcome: :declined)
     expect(Syrus::PluginInvocation.runtime_health.failures.sole.exception_class).to eq("Timeout::Error")

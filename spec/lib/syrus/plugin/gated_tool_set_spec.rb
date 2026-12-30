@@ -94,11 +94,12 @@ RSpec.describe Syrus::Plugin::GatedToolSet do
       end
       klass = build_chat_tool_set(tool_classes: [ raising_tool_class ])
 
-      expect(Rails.logger).to receive(:error).with(a_string_matching(/ArgumentError: boom/))
+      allow(Rails.logger).to receive(:error).and_call_original
       response = klass.new.handle("fake_tool", {}, {})
 
       expect(response.error?).to be(true)
       expect(response.content.first[:text]).to include("ArgumentError: boom")
+      expect(Rails.logger).to have_received(:error).with(include("ArgumentError", "boom")).at_least(:once)
     end
 
     it "gates availability on the plugin being enabled and the model existing" do
@@ -135,9 +136,9 @@ RSpec.describe Syrus::Plugin::GatedToolSet do
   describe "WorkflowToolSet shape (delegate_to:)" do
     let(:chat_tool_set) { build_chat_tool_set(tool_classes: [ fake_tool_class ]) }
     let(:workflow_tool_set) { build_workflow_tool_set(chat_tool_set) }
-    let(:repository) { instance_double(Repository) }
-    let(:implement_context) { instance_double(McpToolContext, role: AgentRole::WORKFLOW_IMPLEMENT, repository: repository) }
-    let(:other_context) { instance_double(McpToolContext, role: AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, repository: repository) }
+    let(:repository) { Factories.repository }
+    let(:implement_context) { McpToolContext.new(surface: :run, user: Factories.user, role: AgentRole::WORKFLOW_IMPLEMENT, repository: repository) }
+    let(:other_context) { McpToolContext.new(surface: :run, user: Factories.user, role: AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, repository: repository) }
 
     it "is available for a bare repository the same way the delegate is gated" do
       expect(workflow_tool_set.available_for?(repository)).to be(true)

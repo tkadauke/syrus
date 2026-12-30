@@ -21,8 +21,11 @@ RSpec.describe "Syrus::Installer ever_enabled scope", :reset_plugin_registry do
   end
 
   def with_plugin(enabled:, ever_enabled:)
-    allow(Syrus::PluginRegistry).to receive(:all_plugins)
-      .and_return([ instance_double(Syrus::Plugin::Manifest, name: "p", enabled?: enabled) ])
+    manifest = Syrus::Plugin::Manifest.new(
+      name: "p", version: "1", provides: {}, metadata: {}, enabled:,
+      default_enabled: false, disableable: true, experimental: false, requires_syrus: nil
+    )
+    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ manifest ])
     allow(Syrus::PluginRegistry).to receive(:ever_enabled_plugin_names)
       .and_return(ever_enabled ? Set["p"] : Set.new)
   end

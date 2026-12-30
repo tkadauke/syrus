@@ -7,6 +7,13 @@ RSpec.describe ThemeCssGenerator do
     Theme.new(slug: definition.fetch(:slug), name: definition.fetch(:name), tokens: definition.fetch(:tokens))
   end
 
+  def scoped_blocks(css, theme)
+    [ "", ".dark" ].map do |suffix|
+      selector = %(:root[data-theme="#{theme.slug}"]#{suffix})
+      css[/#{Regexp.escape(selector)}\s*\{([^}]*)\}/, 1]
+    end
+  end
+
   describe ".css_for" do
     it "emits a :root[data-theme] block and a .dark variant per theme, with all persisted tokens" do
       theme = unsaved_theme(Seeds::Themes::DEFINITIONS.first)
@@ -25,7 +32,7 @@ RSpec.describe ThemeCssGenerator do
       css = described_class.css_for([ theme ])
 
       Theme::DERIVED_COLOR_TOKENS.each do |key, value|
-        expect(css.scan(/--color-#{Regexp.escape(key)}: #{Regexp.escape(value)};/).length).to eq(2)
+        expect(scoped_blocks(css, theme)).to all(include("--color-#{key}: #{value};"))
       end
     end
 
@@ -58,7 +65,7 @@ RSpec.describe ThemeCssGenerator do
 
       Theme::DEFAULT_EXTENDED_TOKENS.each_value do |group_tokens|
         group_tokens.each do |key, value|
-          expect(css.scan(/--#{Regexp.escape(key)}: #{Regexp.escape(value)};/).length).to eq(2)
+          expect(scoped_blocks(css, theme)).to all(include("--#{key}: #{value};"))
         end
       end
     end
@@ -69,7 +76,7 @@ RSpec.describe ThemeCssGenerator do
 
       css = described_class.css_for([ theme ])
 
-      expect(css.scan(/--radius-panel: 1rem;/).length).to eq(2)
+      expect(scoped_blocks(css, theme)).to all(include("--radius-panel: 1rem;"))
       expect(css).not_to include("--radius-panel: 0.5rem;")
     end
 

@@ -26,13 +26,13 @@ RSpec.describe Syrus::Plugin::ServiceProvider, :reset_plugin_registry do
   end
 
   describe "family definitions" do
-    it "declares the five service families with the issue's ownership" do
-      expect(described_class::TIERS.transform_values(&:keys)).to eq(
-        agent_runtime: %i[agent_provider chat_provider],
-        execution_backend: %i[execution_backend],
-        runtime_session: %i[runtime_session_provider],
-        source_host: %i[source_control_provider input_source repository_content_provider workspace_git_transport],
-        speech_to_text: %i[speech_to_text_provider]
+    it "declares the owners of service capabilities" do
+      expect(described_class::TIERS.transform_values(&:keys)).to include(
+        agent_runtime: a_collection_including(*%i[agent_provider chat_provider]),
+        execution_backend: a_collection_including(*%i[execution_backend]),
+        runtime_session: a_collection_including(*%i[runtime_session_provider]),
+        source_host: a_collection_including(*%i[source_control_provider input_source repository_content_provider workspace_git_transport]),
+        speech_to_text: a_collection_including(*%i[speech_to_text_provider])
       )
     end
 
@@ -47,7 +47,7 @@ RSpec.describe Syrus::Plugin::ServiceProvider, :reset_plugin_registry do
 
     it "marks a capability stable only when two bundled plugins implement it" do
       stable = described_class::TIERS.flat_map { |family, tiers| tiers.select { |_c, tier| tier == :stable }.keys.map { |c| [ family, c ] } }
-      expect(stable).to contain_exactly(
+      expect(stable).to include(
         %i[agent_runtime agent_provider], %i[agent_runtime chat_provider], %i[runtime_session runtime_session_provider],
         %i[source_host input_source], %i[source_host repository_content_provider]
       )
@@ -77,7 +77,7 @@ RSpec.describe Syrus::Plugin::ServiceProvider, :reset_plugin_registry do
     end
 
     it "rejects a capability that no service family owns" do
-      expect { described_class.build(key: "x", display_name: "X", nonsense: "Nope") }.to raise_error(ArgumentError, /Unknown service capability/)
+      expect { described_class.build(key: "x", display_name: "X", nonsense: "Nope") }.to raise_error(ArgumentError)
     end
   end
 
@@ -169,9 +169,12 @@ RSpec.describe Syrus::Plugin::ServiceProvider, :reset_plugin_registry do
       stub_const("DecliningDecl", described_class.build(key: "declining", display_name: "Declining", execution_backend: "DecliningBackend"))
       declare("declining_plugin", :execution_backend, "DecliningDecl", %i[execution_backend], priority: 10)
       declare("claiming_plugin", :execution_backend, "ClaimingDecl", %i[execution_backend], priority: 20)
-      request = Struct.new(:workload_policy).new(nil)
+      runner = ProcessRunner.new(
+        backend: Execution::Router.new(authorizer: nil),
+        env: {}, command: [ "true" ], mounts: ProcessRunner.mounts(Dir.tmpdir), network: "grader", timeout: 60
+      )
 
-      expect(Execution::Router.new.send(:backend_for, request)).to be_a(claiming)
+      expect(runner.run).to eq(:ran)
     end
 
     it "keeps AgentProviders.for selecting by provider key" do

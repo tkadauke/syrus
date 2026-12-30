@@ -18,15 +18,17 @@ RSpec.describe Syrus::PrecompressedAssetServer do
     path = @root / "assets/app.js"
     path.binwrite("first asset")
     app = described_class.new(->(_env) { [ 404, {}, [] ] }, root: @root, prefix: "/assets")
-    allow(Digest::SHA256).to receive(:hexdigest).and_call_original
-    allow(File).to receive(:binread).and_call_original
-
     first = request(app)
-    second = request(app)
+    expect(first.last).to eq("first asset")
+    expect(first[1][Rack::CONTENT_LENGTH]).to eq(first.last.bytesize.to_s)
+    expect(first[1][Rack::ETAG]).to eq(%("#{Digest::SHA256.hexdigest(first.last)}"))
 
-    expect(second).to eq(first)
-    expect(Digest::SHA256).to have_received(:hexdigest).once
-    expect(File).to have_received(:binread).once
+    # A warm request must neither reread the file nor recompute its digest.
+    allow(File).to receive(:binread).and_call_original
+    allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+    expect(request(app)).to eq(first)
+    expect(File).not_to have_received(:binread).with(path.to_s, any_args)
+    expect(Digest::SHA256).not_to have_received(:hexdigest).with(first.last)
   end
 
   it "refreshes cached metadata and bytes when the asset mtime changes" do

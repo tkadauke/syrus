@@ -84,15 +84,19 @@ RSpec.describe Syrus::PluginHostSurface::Scanner do
       root = Pathname.new(directory)
       root.join("lib").mkpath
       root.join("lib/fixture.rb").write("Workflow.call\n")
-      inventory = instance_double(Admin::PluginHostSurfaceInventory)
-      allow(inventory).to receive(:references_for).and_return([])
-      allow(inventory).to receive(:string_references_for).and_return([])
-      surface = instance_double(Syrus::PluginHostSurface)
       store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(store)
+      hits = []
+      listener = ->(*, payload) { hits << payload[:key] if payload[:hit] && payload[:store] == store.class.name }
+      first = described_class.cached(root)
+      expect(first.findings.map(&:constant)).to include("Workflow")
+      ActiveSupport::Notifications.subscribed(listener, "cache_read.active_support") do
+        expect(described_class.cached(root)).to eq(first)
+      end
+      expect(hits).to include(a_string_including(first.content_hash))
 
-      2.times { described_class.cached(root, surface:, inventory:) }
-      expect(inventory).to have_received(:references_for).once
+      root.join("lib/fixture.rb").write("Job.call\n")
+      expect(described_class.cached(root).findings.map(&:constant)).to include("Job")
     end
   end
 end
