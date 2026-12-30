@@ -114,7 +114,11 @@ export const dismissPermissionRequest = (id: number) => {
 }
 export const batchDecidePermissionRequests = (requestIds: number[], decision: "approved" | "denied", duration?: string, snapshot?: string) =>
   postJson<{ requests: MutationPermissionRequest[] }>("/api/v1/app/permission_requests/batch_decide", { request_ids: requestIds, decision, duration, snapshot })
-export const smartDecidePermissionRequest = (id: number, itemId: number, option: Pick<SmartPermissionOption, "duration" | "digest" | "prefix"> & Partial<Pick<SmartPermissionOption, "breadth">>) =>
+export const smartDecidePermissionRequest = (
+  id: number,
+  itemId: number,
+  option: Pick<SmartPermissionOption, "duration" | "digest" | "prefix"> & Partial<Pick<SmartPermissionOption, "breadth">>
+) =>
   postJson<{ request: MutationPermissionRequest; additional_resolved?: number }>(`/api/v1/app/permission_requests/${id}/items/${itemId}/smart_decision`, {
     duration: option.duration,
     ...(option.breadth ? { breadth: option.breadth } : {}),

@@ -16,7 +16,11 @@ export function ApprovalsActivityPanel({ navigateTo, prefix }: { navigateTo: (to
 
   return (
     <div className="space-y-3 p-4">
-      {resolved != null ? <p role="status" className="text-sm text-text-secondary">{t("settings:approval_inbox.resolved", { count: resolved })}</p> : null}
+      {resolved != null ? (
+        <p role="status" className="text-sm text-text-secondary">
+          {t("settings:approval_inbox.resolved", { count: resolved })}
+        </p>
+      ) : null}
       {query.isPending ? (
         <ActivityState kind="loading" />
       ) : query.isError && !query.data ? (
