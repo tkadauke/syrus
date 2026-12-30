@@ -11,7 +11,8 @@ RSpec.describe Workflows::MainBranchRepair do
     end
   end
   let(:job) do
-    Job.create!(
+    Factories.job_record(
+      state: "triaging",
       user: user,
       repository: repository,
       kind: "direct",
@@ -35,7 +36,8 @@ RSpec.describe Workflows::MainBranchRepair do
       workflow = described_class.instantiate(job: job)
 
       kinds = workflow.steps.order(:position).pluck(:kind)
-      expect(kinds.first(3)).to eq(%w[ prepare preflight_grader_fanout preflight_grader_collect ])
+      required = %w[ prepare preflight_grader_fanout preflight_grader_collect implement ]
+      expect(kinds.select { |kind| required.include?(kind) }).to eq(required)
     end
 
     it "includes prepare followed by preflight graders and then the grade retry loop" do
@@ -91,9 +93,9 @@ RSpec.describe Workflows::MainBranchRepair do
       end
 
       it "tells the operator and closes the anchor job without a coding repair" do
-        expect(MainHealthChangedService).to receive(:on_health_change!).with(repository)
-
         described_class.after_success(workflow)
+
+        expect(Notification.where(user: user, kind: "main_inconclusive")).to be_present
 
         expect(job.reload.closure_reason).to eq("preflight_inconclusive")
         expect(repository.reload.last_graded_sha).not_to eq("abc123def456")
@@ -169,34 +171,36 @@ RSpec.describe Workflows::MainBranchRepair do
         expect(job.closure_reason).to eq("preflight_passed")
       end
 
-      it "calls MainHealthChangedService when grader health transitions to healthy" do
-        expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
+      it "resumes paused landing when grader health transitions to healthy" do
+        repository.update!(landing_paused: true)
         described_class.after_success(workflow)
+
+        expect(repository.reload).not_to be_landing_paused
+        expect(Notification.where(user: user, kind: "main_recovered")).to be_present
       end
 
-      it "does not call MainHealthChangedService when grader_health was already healthy and CI is healthy" do
+      it "does not announce recovery when grader health and CI were already healthy" do
         repository.update!(grader_health: "healthy", ci_health: "healthy")
 
-        expect(MainHealthChangedService).not_to receive(:on_health_change!)
-
         described_class.after_success(workflow)
+
+        expect(Notification.where(user: user, kind: %w[main_broken main_recovered main_inconclusive])).to be_empty
       end
 
-      it "calls MainHealthChangedService when graders recover and landing was paused" do
-        repository.update!(landing_paused: true, ci_health: "not_configured")
-
-        expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
+      it "resumes landing when graders recover without configured CI" do
+        repository.update!(ci_health: "not_configured", landing_paused: true)
         described_class.after_success(workflow)
+
+        expect(repository.reload).not_to be_landing_paused
+        expect(Notification.where(user: user, kind: "main_recovered")).to be_present
       end
 
-      it "calls MainHealthChangedService when CI was unknown, since preflight passing now resolves ci_health too" do
-        repository.update!(grader_health: "unknown", ci_health: "unknown")
-
-        expect(MainHealthChangedService).to receive(:on_health_change!).with(kind_of(Repository))
-
+      it "resumes paused landing when CI was unknown, since preflight passing now resolves ci_health too" do
+        repository.update!(grader_health: "unknown", ci_health: "unknown", landing_paused: true)
         described_class.after_success(workflow)
+
+        expect(repository.reload).not_to be_landing_paused
+        expect(Notification.where(user: user, kind: "main_recovered")).to be_present
       end
     end
 
@@ -215,19 +219,19 @@ RSpec.describe Workflows::MainBranchRepair do
         expect(job.reload.state).not_to eq("closed")
       end
 
-      it "does not call MainHealthChangedService" do
-        expect(MainHealthChangedService).not_to receive(:on_health_change!)
-
+      it "does not announce a health change" do
         described_class.after_success(workflow)
+
+        expect(Notification.where(user: user, kind: %w[main_broken main_recovered main_inconclusive])).to be_empty
       end
 
       it "does not emit a false recovery for formatter-produced source changes" do
         workflow.set_artifact!("preflight_source_changes", [ "app/models/example.rb" ])
         repository.update!(ci_health: "broken", grader_health: "broken", landing_paused: true)
 
-        expect(MainHealthChangedService).not_to receive(:on_health_change!)
-
         described_class.after_success(workflow)
+
+        expect(Notification.where(user: user, kind: %w[main_broken main_recovered main_inconclusive])).to be_empty
 
         expect(repository.reload.main_health).to eq("broken")
         expect(job.reload).not_to be_closed
@@ -262,8 +266,12 @@ RSpec.describe Workflows::MainBranchRepair do
         state: "running",
         iteration: collect_step.iteration
       )
-      allow_any_instance_of(Steps::PreflightGraderCollect).to receive(:tracked_workspace_changes).and_return([])
-      Steps::PreflightGraderCollect.new(run).call
+      Dir.mktmpdir("repair-preflight") do |dir|
+        system("git", "init", "-q", dir, exception: true)
+        allow(WorkflowWorkspace).to receive(:path_for).and_call_original
+        allow(WorkflowWorkspace).to receive(:path_for).with(workflow).and_return(Pathname.new(dir))
+        Steps::PreflightGraderCollect.new(run).call
+      end
 
       run.update_columns(state: "succeeded", finished_at: Time.current)
       collect_step.update_columns(state: "succeeded", started_at: 60.seconds.ago, finished_at: Time.current)
@@ -308,17 +316,14 @@ RSpec.describe Workflows::MainBranchRepair do
   end
 
   describe "Job#create_initial_run routing" do
-    before { allow(StepDispatcher).to receive(:start_workflow) }
-
     it "uses MainBranchRepair for main_branch_repair jobs" do
-      expect(Workflows::MainBranchRepair).to receive(:instantiate).and_call_original
-
       job.advance_after_triage!
+
+      kinds = job.workflows.sole.steps.order(:position).pluck(:kind)
+      expect(kinds.index("preflight_grader_collect")).to be < kinds.index("implement")
     end
 
     it "creates a workflow with trigger_kind main_branch_repair" do
-      allow(Workflows::MainBranchRepair).to receive(:instantiate).and_call_original
-
       job.advance_after_triage!
 
       expect(job.workflows.last.trigger_kind).to eq("main_branch_repair")

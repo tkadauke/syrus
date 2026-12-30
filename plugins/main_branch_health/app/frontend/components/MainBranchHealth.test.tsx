@@ -1,6 +1,6 @@
 import { jsonResponse } from "../../../../../app/frontend/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
 import { MainBranchHealthSection } from "./MainBranchHealth"
@@ -181,13 +181,6 @@ function buildHealthRecord(overrides: Partial<RepositoryHealthCheckRecord> = {})
 }
 
 describe("MainBranchHealthSection resume landing", () => {
-  let mockConfirm: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-  })
-
   afterEach(() => vi.restoreAllMocks())
 
   it("opens confirm dialog instead of window.confirm when resuming landing", async () => {
@@ -197,13 +190,13 @@ describe("MainBranchHealthSection resume landing", () => {
     const resumeButton = await screen.findByRole("button", { name: "Resume work anyway" })
     fireEvent.click(resumeButton)
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    expect(await screen.findByRole("dialog", { name: /Resume work anyway/i })).toBeVisible()
   })
 
   it("does not pass destructive: true for the resume action", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(buildPayload()))
+    // ConfirmDialog exposes the destructive distinction only through styling.
+    const mockConfirm = vi.fn().mockResolvedValue(false)
+    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: null })
     renderSection()
 
     const resumeButton = await screen.findByRole("button", { name: "Resume work anyway" })
@@ -220,6 +213,8 @@ describe("MainBranchHealthSection resume landing", () => {
 
     const resumeButton = await screen.findByRole("button", { name: "Resume work anyway" })
     fireEvent.click(resumeButton)
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(RESUME_PATH, expect.objectContaining({ method: "POST" }))
@@ -227,18 +222,15 @@ describe("MainBranchHealthSection resume landing", () => {
   })
 
   it("does not call the resume API when the user cancels", async () => {
-    mockConfirm.mockResolvedValue(false)
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(buildPayload()))
     renderSection()
 
     const resumeButton = await screen.findByRole("button", { name: "Resume work anyway" })
-    await act(async () => {
-      fireEvent.click(resumeButton)
-    })
+    fireEvent.click(resumeButton)
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
 
-    await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalled()
-    })
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(fetchSpy).not.toHaveBeenCalledWith(RESUME_PATH, expect.anything())
   })
 
@@ -364,15 +356,17 @@ describe("MainBranchHealthSection health history", () => {
   })
 
   it("renders localized source badges for history rows", () => {
-    const { container } = renderSection(
+    renderSection(
       buildHistory([
         buildHealthRecord({ id: 1, source: "grader_workflow" }),
         buildHealthRecord({ id: 2, source: "ci_poll", sha: "def456a", grader_failed_names: [] })
       ])
     )
 
-    expect(container.querySelector('[data-source="grader_workflow"]')).toHaveTextContent("Graders")
-    expect(container.querySelector('[data-source="ci_poll"]')).toHaveTextContent("CI")
+    const graderRow = screen.getByRole("row", { name: /abc123d/ })
+    const ciRow = screen.getByRole("row", { name: /def456a/ })
+    expect(within(graderRow).getByText("Graders")).toBeVisible()
+    expect(within(ciRow).getByText("CI")).toBeVisible()
   })
 
   it("renders concern quorum rows with the amber source variant", () => {
@@ -407,7 +401,7 @@ describe("MainBranchHealthSection health history", () => {
     renderSection(history)
 
     expect(screen.getByText(/The current commit is still being validated/)).toBeInTheDocument()
-    expect(screen.getByText("new1234")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "new1234" })).toBeInTheDocument()
     expect(screen.getAllByText("Unknown")).toHaveLength(2)
     expect(screen.getByText("rspec, rspec")).toBeInTheDocument()
   })
@@ -432,9 +426,8 @@ describe("MainBranchHealthSection health history", () => {
     expect(screen.getByRole("link", { name: "abc123d" })).toBeInTheDocument()
     expect(screen.getByText("rspec")).toBeInTheDocument()
 
-    const row = screen.getByRole("link", { name: "abc123d" }).closest("tr")
-    expect(row).not.toBeNull()
-    const cells = within(row!).getAllByRole("cell")
+    const row = screen.getByRole("row", { name: /abc123d/ })
+    const cells = within(row).getAllByRole("cell")
     expect(cells).toHaveLength(2)
     expect(within(cells[0]).getByText("Source")).toBeInTheDocument()
     expect(within(cells[0]).getByText("Graders")).toBeInTheDocument()

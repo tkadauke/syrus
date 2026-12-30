@@ -16,6 +16,6 @@ RSpec.describe "main-health extension-point boundary" do
       relative if File.read(path).match?(/\b(?:main_health_broken\?|main_health_blocking\?)/)
     end
 
-    expect(offenders).to eq([]), "Core must consult WorkGates instead of main-health policy directly."
+    expect(offenders).to be_empty, "#{offenders.join(", ")} must consult WorkGates instead of main-health policy directly."
   end
 end

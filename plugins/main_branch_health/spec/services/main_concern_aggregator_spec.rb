@@ -8,18 +8,9 @@ RSpec.describe MainConcernAggregator do
   let(:sha) { "abc123" }
 
   def create_report(repo: repository, **overrides)
-    # Use job_record + bare Workflow/Run rows to avoid StepDispatcher's
-    # main_health_broken? guard, which skips Run creation when main is broken.
-    # Run.step is optional, so the user_matches_execution_graph validation
-    # only checks user_id == job.user_id.
-    user = repo.user
-    job = Factories.job_record(repository: repo, user: user, state: "running")
-    workflow = Workflow.create!(
-      job: job, user: user, trigger_kind: "initial", agent_provider: "claude"
-    )
-    run = Run.create!(
-      job: job, user: user, trigger_kind: "initial", agent_provider: "claude"
-    )
+    job = Factories.job_with_run(repository: repo, state: "running")
+    workflow = job.latest_workflow
+    run = workflow.first_step.runs.sole
     MainBranchHealth::ConcernReport.create!({
       repository: repo,
       job: job,
@@ -61,10 +52,11 @@ RSpec.describe MainConcernAggregator do
         }.to change { repository.reload.grader_health }.to("broken")
       end
 
-      it "triggers MainHealthChangedService.on_health_change!" do
+      it "notifies the repository owner that main is broken" do
         2.times { create_report }
-        expect(MainHealthChangedService).to receive(:on_health_change!).with(repository)
-        described_class.check!(repository)
+        expect {
+          described_class.check!(repository)
+        }.to change { Notification.where(user: user, kind: "main_broken").count }.by(1)
       end
 
       it "pauses landing via MainHealthChangedService" do
@@ -100,10 +92,10 @@ RSpec.describe MainConcernAggregator do
         )
         2.times { create_report }
 
-        expect(MainHealthChangedService).not_to receive(:on_health_change!)
+        repository.update!(landing_paused: true)
         expect {
           described_class.check!(repository)
-        }.not_to change { repository.reload.grader_health }
+        }.not_to change { [ repository.reload.grader_health, repository.landing_paused ] }
       end
 
       it "only counts reports observed against the current checked SHA" do
@@ -124,8 +116,9 @@ RSpec.describe MainConcernAggregator do
 
       it "skips the aggregation entirely" do
         2.times { create_report }
-        expect(MainHealthChangedService).not_to receive(:on_health_change!)
-        described_class.check!(repository)
+        expect {
+          described_class.check!(repository)
+        }.not_to change { [ repository.reload.grader_health, repository.landing_paused, Notification.count ] }
       end
     end
 

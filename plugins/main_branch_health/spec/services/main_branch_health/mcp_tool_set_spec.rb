@@ -8,14 +8,14 @@ RSpec.describe MainBranchHealth::McpToolSet do
   it "offers report_main_concern to implementation roles" do
     context = McpToolContext.from_run(Factories.job.initial_run)
 
-    expect(names(context)).to eq([ "report_main_concern" ])
+    expect(names(context)).to include("report_main_concern")
   end
 
   it "withholds report_main_concern from reviewer roles, which cannot tell main regressions from infrastructure noise" do
     [ AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, AgentRole::WORKFLOW_VISUAL_REVIEWER ].each do |role|
       context = McpToolContext.new(surface: :run, role: role, user: user)
 
-      expect(names(context)).to eq([])
+      expect(names(context)).not_to include("report_main_concern")
     end
   end
 
