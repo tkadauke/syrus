@@ -127,7 +127,9 @@ describe("PermissionRequestCard smart actions", () => {
   it("keeps grant-only requests free of invocation and custom execution controls", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter><PermissionRequestCard request={{ ...request, grant_only: true }} /></MemoryRouter>
+        <MemoryRouter>
+          <PermissionRequestCard request={{ ...request, grant_only: true }} />
+        </MemoryRouter>
       </QueryClientProvider>
     )
     expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull()
