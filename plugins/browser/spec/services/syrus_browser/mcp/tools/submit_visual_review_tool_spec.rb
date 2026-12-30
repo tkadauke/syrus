@@ -4,12 +4,7 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
   # submit_visual_review is role-gated to WORKFLOW_VISUAL_REVIEWER, which is
   # assigned when the step.kind is "visual_review". Using initial_run would
   # produce WORKFLOW_IMPLEMENT and trigger the capability guard.
-  let(:run) do
-    job = Factories.job
-    workflow = job.latest_workflow
-    step = Step.create!(workflow: workflow, kind: "visual_review", position: 99)
-    step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
-  end
+  let(:run) { Factories.job_with_run(step_attrs: { kind: "visual_review" }).runs.sole }
 
   def call(critique: "The banner overlaps the nav on mobile.", verdict: "needs_work", skip_reason: nil)
     described_class.call(critique: critique, verdict: verdict, skip_reason: skip_reason, server_context: { run: run })
@@ -361,8 +356,8 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call(verdict: "approved") }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_visual_review received: approved")
+    call(verdict: "approved")
+    expect(run.job_logs.pluck(:chunk)).to include(a_string_including("[mcp] submit_visual_review received: approved"))
   end
 
   it "exposes the expected tool name and required schema" do

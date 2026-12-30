@@ -26,10 +26,9 @@ RSpec.describe "Browser sessions routed through the Plugin Runtime service" do
   after { SyrusBrowser::SessionRegistry.reset! }
 
   describe "the visual_review workflow Run path (SyrusBrowser::McpToolSet)" do
-    let(:run) { instance_double(Run, id: 4242) }
+    let(:run) { Factories.job_with_run(step_attrs: { kind: "visual_review" }).runs.sole }
     let(:ctx) { { run_id: run.id } }
 
-    before { allow(Mcp::Tools).to receive(:run_from_context).with(ctx).and_return(run) }
 
     it "connects to the Browser Plugin Runtime service when one is registered and healthy" do
       allow(SyrusBrowser::Configuration).to receive(:endpoint).and_return("http://browser:8080")
@@ -95,8 +94,7 @@ RSpec.describe "Browser sessions routed through the Plugin Runtime service" do
 
     it "keys the RuntimeSession's service connection independently from a workflow Run's" do
       allow(SyrusBrowser::Configuration).to receive(:endpoint).and_return("http://browser:8080")
-      run = instance_double(Run, id: 999)
-      allow(Mcp::Tools).to receive(:run_from_context).with({ run_id: run.id }).and_return(run)
+      run = Factories.job_with_run(step_attrs: { kind: "visual_review" }).runs.sole
 
       provider.inspect(runtime_session.id)
       SyrusBrowser::McpToolSet.new.handle("browser_snapshot", {}, { run_id: run.id })

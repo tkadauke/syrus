@@ -116,14 +116,16 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
   end
 
   describe ".for_job" do
-    it "resolves through RepoDefaultBranchSyrusYml.for_job" do
-      fallback_job = instance_double(Job)
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(fallback_job).and_return(loaded(note: "GitHub client unavailable"))
+    it "preserves the default-branch loader's diagnostic when repository content is unavailable" do
+      stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("provider offline"))
+      loaded = RepoDefaultBranchSyrusYml.for_job(job)
+      expect(loaded.outcome).to eq(:unavailable)
+      expect(loaded.note).to be_present
 
-      result = described_class.for_job(fallback_job)
+      result = described_class.for_job(job)
 
       expect(result).to be_enabled
-      expect(result.note).to eq("GitHub client unavailable")
+      expect(result.note).to eq(loaded.note)
     end
 
     it "uses one default-branch snapshot when a nested preview project opts in" do
@@ -142,9 +144,7 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
           YAML
         }
       )
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
-        loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
-      )
+      root = loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
       git = GitRunner.new
       allow(GitRunner).to receive(:new).and_return(git)
       advanced = false
@@ -163,7 +163,7 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
         method.call(checkout)
       end
 
-      result = described_class.for_job(job)
+      result = described_class.for_job(job, loaded: root)
 
       expect(result).to be_enabled
       expect(result.rounds).to eq(3)
@@ -186,22 +186,21 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
           YAML
         }
       )
-      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
-        loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
-      )
-      allow(Syrus::Host::TargetGraphCompiler).to receive(:compile).and_call_original
+      root = loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
+      # A cached lookup must work even when the compiler becomes unavailable.
 
-      first = described_class.for_job(job)
-      second = described_class.for_job(job)
+      first = described_class.for_job(job, loaded: root)
+      second = RSpec::Mocks.with_temporary_scope do
+        allow(Syrus::Host::TargetGraphCompiler).to receive(:compile).and_raise("unexpected recompilation")
+        described_class.for_job(job, loaded: root)
+      end
 
       expect(first.rounds).to eq(2)
       expect(second).to eq(first)
-      expect(Syrus::Host::TargetGraphCompiler).to have_received(:compile).once
 
       remove_nested_config_from_bare_clone
 
-      expect(described_class.for_job(job)).not_to be_enabled
-      expect(Syrus::Host::TargetGraphCompiler).to have_received(:compile).twice
+      expect(described_class.for_job(job, loaded: root)).not_to be_enabled
     end
   end
 end

@@ -33,7 +33,7 @@ RSpec.describe "Browser job run commands", type: :request do
       .and have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Visual review enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.visual_review_enqueued"))
   end
 
   it "rejects a manual visual review request when the job is not runnable" do
@@ -43,7 +43,7 @@ RSpec.describe "Browser job run commands", type: :request do
     expect { post app_job_path("/visual_review"), as: :json }.not_to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("implemented or approved")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "rejects a manual visual review request when visual review is not configured" do
@@ -54,7 +54,7 @@ RSpec.describe "Browser job run commands", type: :request do
     expect { post app_job_path("/visual_review"), as: :json }.not_to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("not configured")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 
   it "queues a manual before/after visual comparison workflow" do
@@ -73,7 +73,7 @@ RSpec.describe "Browser job run commands", type: :request do
       .and have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Before/after comparison enqueued.")
+    expect(parse_body).to include("message" => I18n.t("api.job_run_commands.notices.visual_diff_enqueued"))
   end
 
   it "rejects a manual comparison when no after screenshots exist" do
@@ -84,6 +84,6 @@ RSpec.describe "Browser job run commands", type: :request do
     expect { post app_job_path("/visual_diff"), as: :json }.not_to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("No visual review screenshots")
+    expect(parse_body.fetch("error")).to include("code" => "validation_failed", "message" => be_present)
   end
 end

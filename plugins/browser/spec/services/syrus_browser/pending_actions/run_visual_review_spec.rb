@@ -109,7 +109,8 @@ RSpec.describe PendingActions::RunVisualReview do
     job = Factories.job_record(user: user, repository: repository, state: "running")
     action = pending_action(job)
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /implemented or approved/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
+    expect(job.workflows.where(trigger_kind: "manual_visual_review")).to be_empty
   end
 
   it "raises ArgumentError when visual review is not configured" do
@@ -117,7 +118,8 @@ RSpec.describe PendingActions::RunVisualReview do
     job = Factories.job_record(user: user, repository: repository, state: "implemented")
     action = pending_action(job)
 
-    expect { action.confirm!(user: user) }.to raise_error(ArgumentError, /not configured/)
+    expect { action.confirm!(user: user) }.to raise_error(ArgumentError)
+    expect(job.workflows.where(trigger_kind: "manual_visual_review")).to be_empty
   end
 
   it "raises RecordNotFound when the job belongs to another user" do

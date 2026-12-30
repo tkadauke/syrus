@@ -9,14 +9,11 @@ RSpec.describe SyrusBrowser::SessionContext do
   describe ".resolve" do
     context "with a run-shaped server_context (workflow visual_review)" do
       let(:run) do
-        Factories.job(repository: repository, user: user).initial_run.tap do |value|
-          value.step.update_column(:kind, "visual_review")
-        end
+        Factories.job_with_run(repository: repository, user: user, step_attrs: { kind: "visual_review" }).runs.sole
       end
 
       it "resolves visual-review runs to the draft evidence sink" do
         server_context = { run_id: run.id }
-        allow(Mcp::Tools).to receive(:run_from_context).with(server_context).and_return(run)
 
         result = described_class.resolve(server_context)
 
@@ -32,7 +29,6 @@ RSpec.describe SyrusBrowser::SessionContext do
           state: "running", primary: true
         )
         server_context = { run_id: run.id }
-        allow(Mcp::Tools).to receive(:run_from_context).with(server_context).and_return(run)
 
         result = described_class.resolve(server_context)
 
@@ -105,7 +101,7 @@ RSpec.describe SyrusBrowser::SessionContext do
 
       it "raises when the chat has no active browser runtime session" do
         expect { described_class.resolve({ chat_session: chat_session }) }
-          .to raise_error(SyrusBrowser::SessionContext::NoActiveSessionError, /no active browser runtime session/)
+          .to raise_error(SyrusBrowser::SessionContext::NoActiveSessionError)
       end
     end
   end

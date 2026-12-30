@@ -36,7 +36,11 @@ RSpec.describe SyrusBrowser::Tools::RunVisualDiffTool do
     response = call_tool(job_id: other_job.id)
 
     expect(response.dig(:result, :isError)).to be(true)
-    expect(response.dig(:result, :content, 0, :text)).to include("job not found")
+    missing = call_tool(job_id: -1)
+    expect(missing.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to eq(
+      missing.dig(:result, :content, 0, :text).sub("-1", other_job.id.to_s)
+    )
     expect(chat_session.pending_actions).to be_empty
   end
 
