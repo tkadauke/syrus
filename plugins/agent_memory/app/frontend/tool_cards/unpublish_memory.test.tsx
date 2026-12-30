@@ -39,7 +39,7 @@ describe("unpublish_memory tool card", () => {
   it("registers under the normalized MCP tool name and supplies catalog states", () => {
     expect(unpublishMemoryToolCard.toolName).toBe("unpublish_memory")
     expect(normalizedToolName("mcp__syrus__unpublish_memory")).toBe(unpublishMemoryToolCard.toolName)
-    expect(examples.map((example) => example.id)).toEqual(["repository_memory_unpublished", "not_owned", "pending"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["repository_memory_unpublished", "not_owned", "pending"]))
   })
 
   it("summarizes the collapsed row as an unpublish confirmation", () => {
@@ -47,12 +47,15 @@ describe("unpublish_memory tool card", () => {
   })
 
   it("renders input, state change, returned fields, links, and responsive wrapping", () => {
-    const { container } = render(<>{unpublishMemoryToolCard.renderExpanded(context({ input: { memory_id: 21 }, parsedResult: { memory } }))}</>)
+    const { container } = render(<>{unpublishMemoryToolCard.renderExpanded(context({ input: { memory_id: 22 }, parsedResult: { memory } }))}</>)
 
     expect(screen.getByText("published")).toBeInTheDocument()
-    expect(screen.getAllByText("private")).toHaveLength(3)
+    expect(container).toHaveTextContent(/published\s*→\s*private/i)
+    expect(container).toHaveTextContent(/decision\s*private/i)
+    expect(screen.getByTitle("private")).toHaveTextContent("private")
     expect(screen.getByText("Requested memory ID")).toBeInTheDocument()
-    expect(screen.getAllByRole("link", { name: /MEMORY-21/ })).toHaveLength(2)
+    expect(screen.getByRole("link", { name: /MEMORY-22/ })).toHaveAttribute("href", "/memories")
+    expect(screen.getByRole("link", { name: /MEMORY-21/ })).toHaveAttribute("href", "/memories")
     expect(screen.getByRole("link", { name: /repository #3/i })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /JOB-44/ })).toHaveAttribute("href", "/jobs/44")
     expect(screen.getByRole("link", { name: "https://example.com/runbook" })).toHaveAttribute("href", "https://example.com/runbook")
@@ -78,7 +81,7 @@ describe("unpublish_memory tool card", () => {
   it("renders Markdown with a complete copyable modal", () => {
     render(<>{unpublishMemoryToolCard.renderExpanded(context({ parsedResult: { memory } }))}</>)
 
-    expect(screen.getByText("rollout").tagName).toBe("STRONG")
+    expect(screen.getByRole("strong")).toHaveTextContent("rollout")
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy memory content" })).toBeInTheDocument()

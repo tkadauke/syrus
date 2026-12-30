@@ -61,44 +61,47 @@ describe("search_memories tool card", () => {
   })
 
   it("renders every search input and returned field in responsive layouts", () => {
-    const { container } = render(
+    render(
       <>
         {searchMemoriesToolCard.renderExpanded(
-          context({ input: { query: "Linear", scope: "repository", kind: "reference", limit: 20 }, parsedResult: { memories: [match] } })
+          context({ input: { query: "linear", scope: "repository", kind: "decision", limit: 20 }, parsedResult: { memories: [match] } })
         )}
       </>
     )
 
     expect(screen.getByText("Query")).toBeInTheDocument()
-    expect(screen.getAllByText("Linear")).toHaveLength(3)
+    expect(screen.getByText("linear")).toBeInTheDocument()
     expect(screen.getByText("Requested scope")).toBeInTheDocument()
     expect(screen.getByText("Limit")).toBeInTheDocument()
     expect(screen.getByText("20")).toBeInTheDocument()
-    expect(screen.getAllByText("reference")).toHaveLength(3)
-    expect(screen.getAllByRole("link", { name: /MEMORY-3/ })[0]).toHaveAttribute("href", "/memories")
-    expect(screen.getAllByRole("link", { name: /repository #5/i })[0]).toHaveAttribute("href", "/repositories/5")
-    expect(screen.getAllByText("private")).toHaveLength(2)
-    expect(screen.getAllByText("agent")).toHaveLength(2)
-    expect(screen.getAllByText("0.8")).toHaveLength(2)
-    for (const timestamp of ["2027-01-01T00:00:00Z", "2026-08-19T09:00:00Z", "2026-08-18T09:00:00Z", "2026-08-20T09:00:00Z"]) {
-      expect(screen.getAllByText(timestamp)).toHaveLength(2)
+    expect(screen.getByText("decision")).toBeInTheDocument()
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByText("Linear")).toBeInTheDocument()
+      expect(view.getByText("reference")).toBeInTheDocument()
+      expect(view.getByRole("link", { name: /MEMORY-3/ })).toHaveAttribute("href", "/memories")
+      expect(view.getByRole("link", { name: /repository #5/i })).toHaveAttribute("href", "/repositories/5")
+      for (const value of ["private", "agent", "0.8", match.expires_at, match.last_verified_at, match.created_at, match.updated_at]) {
+        expect(view.getByText(value)).toBeInTheDocument()
+      }
     }
-    expect(container.querySelector("table")).toBeInTheDocument()
-    expect(container.querySelector("article.min-w-0")).toHaveClass("p-3")
   })
 
   it("highlights the case-insensitive query while preserving markdown, links, and Show more", () => {
     const content = `Use **Linear** with JOB-42 and https://example.com/guide. ${"More searchable content. ".repeat(12)}`
-    const { container } = render(
+    render(
       <MemoryRouter>
         {searchMemoriesToolCard.renderExpanded(context({ input: { query: "linear" }, parsedResult: { memories: [{ ...match, content }] } }))}
       </MemoryRouter>
     )
 
-    expect(container.querySelector("mark[data-search-highlight]")).toHaveTextContent("Linear")
-    expect(screen.getAllByRole("link", { name: "JOB-42" })[0]).toHaveAttribute("href", "/jobs/42")
-    expect(screen.getAllByRole("link", { name: "https://example.com/guide" })[0]).toHaveAttribute("href", "https://example.com/guide")
-    fireEvent.click(screen.getAllByText("Show more")[0])
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      const view = within(layout)
+      expect(view.getByRole("mark")).toHaveTextContent("Linear")
+      expect(view.getByRole("link", { name: "JOB-42" })).toHaveAttribute("href", "/jobs/42")
+      expect(view.getByRole("link", { name: "https://example.com/guide" })).toHaveAttribute("href", "https://example.com/guide")
+    }
+    fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Show more" }))
     expect(within(screen.getByRole("dialog")).getByText(/More searchable content/)).toBeInTheDocument()
   })
 
@@ -130,9 +133,10 @@ describe("search_memories tool card", () => {
 
     const redacted = normalizedToolCardParsedResult(redactToolCardValue({ memories: [{ ...match, content: "password=hunter2-secret" }] }))
     render(<>{searchMemoriesToolCard.renderExpanded(context({ input: { query: "password" }, parsedResult: redacted }))}</>)
-    expect(screen.getAllByTestId("markdown-preview-content")).toHaveLength(2)
-    for (const preview of screen.getAllByTestId("markdown-preview-content")) expect(preview).toHaveTextContent("password=[redacted]")
-    expect(screen.queryByText(/hunter2-secret/)).not.toBeInTheDocument()
+    for (const layout of [screen.getByRole("article"), screen.getByRole("table")]) {
+      expect(layout).toHaveTextContent("password=[redacted]")
+    }
+    expect(document.body).not.toHaveTextContent("hunter2-secret")
   })
 
   it("falls back to null for a malformed payload", () => {

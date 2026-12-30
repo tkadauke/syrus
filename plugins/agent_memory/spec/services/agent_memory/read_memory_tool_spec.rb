@@ -60,10 +60,14 @@ RSpec.describe AgentMemory::Tools::ReadMemoryTool do
     end
 
     it "returns an error for an unknown id" do
-      response = described_class.call(id: 0, server_context: run_context)
+      memory = create_memory
+      expect(described_class.call(id: memory.id, server_context: run_context)).not_to be_error
+      memory.destroy!
+
+      response = described_class.call(id: memory.id, server_context: run_context)
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("not found")
+      expect(response.content.to_json).not_to include(memory.content)
     end
 
     it "rejects memories owned by another user" do
@@ -76,7 +80,7 @@ RSpec.describe AgentMemory::Tools::ReadMemoryTool do
 
     it "rejects a soft-deleted memory" do
       memory = create_memory
-      memory.update!(deleted_at: Time.current)
+      memory.soft_delete_by!(user)
 
       response = described_class.call(id: memory.id, server_context: run_context)
 
@@ -84,10 +88,12 @@ RSpec.describe AgentMemory::Tools::ReadMemoryTool do
     end
 
     it "returns an error for an invalid run context" do
-      response = described_class.call(id: 1, server_context: { run_id: 0 })
+      memory = create_memory
+      response = described_class.call(id: memory.id, server_context: { run_id: 0 })
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
+      expect(response.content.to_json).not_to include(memory.content)
+      expect(described_class.call(id: memory.id, server_context: run_context)).not_to be_error
     end
   end
 

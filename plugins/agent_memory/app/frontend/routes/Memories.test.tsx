@@ -3,9 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import MemoriesDefaultRoute, { MemoriesRoute } from "./Memories"
-import * as useConfirmModule from "@app/hooks/useConfirm"
 
 describe("MemoriesRoute", () => {
   it("exports the route as the default plugin sidebar component", () => {
@@ -37,7 +36,11 @@ describe("MemoriesRoute", () => {
   })
 
   it("uploads backups with authenticated form handling and renders the dry-run preview", async () => {
-    document.head.innerHTML = '<meta name="csrf-token" content="memory-csrf-token">'
+    const token = document.createElement("meta")
+    token.name = "csrf-token"
+    token.content = "memory-csrf-token"
+    document.head.prepend(token)
+    onTestFinished(() => token.remove())
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       if (String(input) === "/api/v1/app/memories/backup/preview") {
         return Promise.resolve(
@@ -94,7 +97,7 @@ describe("MemoriesRoute", () => {
 
     expect(await screen.findByText("Use Rails for the app.")).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Owner" })).toBeInTheDocument()
-    expect(screen.getAllByText("acme/widgets").length).toBeGreaterThan(0)
+    expect(screen.getByRole("row", { name: /acme\/widgets/ })).toHaveTextContent("Use Rails for the app.")
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument()
     expect(screen.getByText("Use Rails for the app.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "+ Add filter" })).toBeInTheDocument()
@@ -174,9 +177,9 @@ describe("MemoriesRoute", () => {
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
     expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument()
-    expect(screen.getByText("Rails").tagName).toBe("STRONG")
+    expect(screen.getByRole("strong")).toHaveTextContent("Rails")
     expect(screen.getByRole("link", { name: "Vite" })).toHaveAttribute("href", "/docs/vite")
-    expect(screen.getByText("Keep tests green").tagName).toBe("LI")
+    expect(screen.getByRole("listitem")).toHaveTextContent("Keep tests green")
     expect(screen.queryByText(/\*\*Rails\*\*/)).not.toBeInTheDocument()
   })
 
@@ -204,7 +207,7 @@ describe("MemoriesRoute", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Memory content" })
     expect(within(dialog).getByRole("heading", { name: "Long memory" })).toBeInTheDocument()
-    expect(within(dialog).getByText("Rails").tagName).toBe("STRONG")
+    expect(within(dialog).getByRole("strong")).toHaveTextContent("Rails")
     expect(screen.queryByRole("button", { name: "Collapse" })).not.toBeInTheDocument()
   })
 
@@ -229,7 +232,7 @@ describe("MemoriesRoute", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Memory content" })
     expect(within(dialog).getByRole("heading", { name: "Short memory" })).toBeInTheDocument()
-    expect(within(dialog).getByText("Rails").tagName).toBe("STRONG")
+    expect(within(dialog).getByRole("strong")).toHaveTextContent("Rails")
   })
 
   it("creates, edits, publishes, and deletes through the API", async () => {
@@ -243,8 +246,6 @@ describe("MemoriesRoute", () => {
         return Promise.resolve(jsonResponse(memoriesPayload({ memories: [], message: "Memory deleted." })))
       return Promise.resolve(jsonResponse(memoriesPayload()))
     })
-    const mockConfirm = vi.fn().mockResolvedValue(true)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
 
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
@@ -258,7 +259,8 @@ describe("MemoriesRoute", () => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/memories", expect.objectContaining({ method: "POST" }))
     })
 
-    const row = screen.getByText("Use Rails for the app.").closest("tr") as HTMLElement
+    await screen.findByText("Memory created.")
+    const row = await screen.findByRole("row", { name: /Use Rails for the app/ })
     fireEvent.click(within(row).getByRole("button", { name: "Edit" }))
     const editDialog = await screen.findByRole("dialog", { name: "Edit memory" })
     fireEvent.change(within(editDialog).getByLabelText("Content"), { target: { value: "Use Rails and Vite." } })
@@ -268,16 +270,21 @@ describe("MemoriesRoute", () => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/memories/10", expect.objectContaining({ method: "PATCH" }))
     })
 
+    await screen.findByText("Memory updated.")
     fireEvent.click(screen.getByRole("button", { name: "Publish" }))
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/memories/10/publish", expect.objectContaining({ method: "POST" }))
     })
 
+    await screen.findByText("Memory published.")
     fireEvent.click(within(row).getByRole("button", { name: "Delete" }))
-    expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    const confirmation = await screen.findByRole("dialog", { name: "Delete this memory?" })
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/memories/10", expect.objectContaining({ method: "DELETE" }))
+    fireEvent.click(within(confirmation).getByRole("button", { name: "Confirm" }))
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/memories/10", expect.objectContaining({ method: "DELETE" }))
     })
+    expect(await screen.findByText("Memory deleted.")).toBeInTheDocument()
   }, 15000)
 
   it("shows a changed badge for edited memories and opens the history modal", async () => {
@@ -319,7 +326,7 @@ describe("MemoriesRoute", () => {
 
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
-    const row = (await screen.findByText("Use Rails for the app.")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Use Rails for the app/ })
     fireEvent.click(within(row).getByRole("button", { name: "Changed" }))
 
     const dialog = await screen.findByRole("dialog", { name: "Memory history" })
@@ -342,7 +349,7 @@ describe("MemoriesRoute", () => {
 
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
-    const row = (await screen.findByText("Use Rails for the app.")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Use Rails for the app/ })
     expect(within(row).queryByRole("button", { name: "Changed" })).not.toBeInTheDocument()
   })
 

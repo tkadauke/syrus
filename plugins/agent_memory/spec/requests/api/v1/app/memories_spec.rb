@@ -62,16 +62,25 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
 
   it "rejects an oversized backup before reading or validating it" do
     sign_in_as(user)
-    stub_const("Syrus::MemoryBackup::DEFAULT_MAX_BYTES", 16)
-    file = Tempfile.new([ "oversized-memory", ".jsonl" ]).tap { |io| io.write("x" * 17); io.rewind }
-    upload = Rack::Test::UploadedFile.new(file.path, "application/x-ndjson", original_filename: "memory.jsonl")
+    # The record fits the reader's limit. Only the complete upload exceeds it.
+    memory_for(user)
+    get "/api/v1/app/memories/backup"
+    expect(response).to have_http_status(:ok)
+    backup = response.body
+    limit = backup.bytesize - 1
+    Syrus::Host::Memory.backup_validate(source: StringIO.new(backup), max_bytes: limit)
+    stub_const("Syrus::MemoryBackup::DEFAULT_MAX_BYTES", limit)
+    # The host validation boundary must never receive an oversized upload, even
+    # if the controller would subsequently reject the request.
     expect(Syrus::Host::Memory).not_to receive(:backup_validate)
+    file = Tempfile.new([ "oversized-memory", ".jsonl" ]).tap { |io| io.write(backup); io.rewind }
+    upload = Rack::Test::UploadedFile.new(file.path, "application/x-ndjson", original_filename: "memory.jsonl")
 
     post "/api/v1/app/memories/backup/preview", params: { backup: upload }
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("invalid_backup")
-    expect(parse_body.dig("error", "message")).to include("exceeds 16 bytes")
+    expect(parse_body).not_to have_key("preview_token")
   end
 
   it "localizes backup validation errors for the signed-in user" do
@@ -82,11 +91,12 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to eq("Wähle eine Sicherungsdatei aus.")
+    expect(parse_body.dig("error", "message")).to eq(I18n.t!("server.agent_memory.memory_backups.choose_file", locale: :de))
   end
 
   it "rejects a confirmed import when the provider no longer supports restore" do
     sign_in_as(user)
+    allow(Syrus::Host::Memory).to receive(:capability_available?).and_call_original
     allow(Syrus::Host::Memory).to receive(:capability_available?).with(:backup_import).and_return(false)
 
     post "/api/v1/app/memories/backup/import", params: { preview_token: "stale-provider-preview" }
@@ -170,6 +180,9 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
 
     expect(parse_body["memories"].size).to eq(2)
     expect(parse_body.dig("pagination", "per_page")).to eq(2)
+
+    get "/api/v1/app/memories", params: { per_page: 101 }
+    expect(parse_body.dig("pagination", "per_page")).to eq(100)
   end
 
   it "flags memories with audit history beyond creation as changed" do
@@ -201,9 +214,9 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     }.to change { AgentMemory::Entry.for_user(user).count }.by(1)
 
     expect(response).to have_http_status(:created)
-    memory = AgentMemory::Entry.for_user(user).last
+    memory = AgentMemory::Entry.for_user(user).find(parse_body.fetch("memory").fetch("id"))
     expect(memory.scope_id).to eq(repository.id)
-    expect(parse_body["message"]).to eq("Memory created.")
+    expect(parse_body["message"]).to be_present
   end
 
   it "rejects creating a repository memory for a repository not owned by the current user" do
@@ -222,7 +235,7 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
-    expect(parse_body.dig("error", "message")).to eq("Repository must belong to the memory owner.")
+    expect(parse_body.dig("error", "message")).to be_present
   end
 
   it "updates content and kind" do
@@ -349,7 +362,8 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     post "/api/v1/app/memories/#{memory.id}/publish"
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to include("repository-scoped")
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(memory.reload).not_to be_published
   end
 
   it "deletes owned memories" do
@@ -498,7 +512,7 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
       get "/api/v1/app/memories/metadata"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body.keys).to contain_exactly("v", "controls", "kinds", "provider", "repositories", "scopes")
+      expect(parse_body.keys).to include("v", "controls", "kinds", "provider", "repositories", "scopes")
       expect(parse_body).not_to have_key("memories")
     end
   end

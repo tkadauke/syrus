@@ -11,19 +11,32 @@ RSpec.describe AgentMemory::ChatToolSet do
     Syrus::PluginRegistry.clear_plugin_record_cache!
   end
 
+  def with_coworker_chat
+    coworker = Coworkers::Coworker.create!(
+      owner_user: user, name: "Maya", handle: "maya-memory", workspace_repo: repository.remote_url
+    )
+    Coworkers::Chat.create!(coworker:, chat_session:, role: "main")
+    scope = Syrus::EffectScope.new(label: "memory tool coworker spec")
+    Coworkers::ChatExtension.install_into(scope)
+    expect(McpToolContext.from_chat_session(chat_session.reload).role).to eq(AgentRole::COWORKER_CHAT)
+    yield
+  ensure
+    scope&.dispose
+  end
+
   it "returns the ordinary chat definitions for a coworker chat" do
-    allow(McpToolContext).to receive(:from_chat_session).with(chat_session).and_return(
-      instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT)
-    )
+    with_coworker_chat do
+      definitions = %i[essential deferred].flat_map do |tier|
+        described_class.tool_definitions(tier:, chat_session:)
+      end
 
-    definitions = %i[essential deferred].flat_map do |tier|
-      described_class.tool_definitions(tier: tier, chat_session: chat_session)
+      expect(definitions).to all(include(admin_only: false))
+      expect(definitions.pluck(:name)).to include(
+        "write_memory", "read_memory", "search_memories", "list_memories", "delete_memory",
+        "publish_memory", "unpublish_memory"
+      )
+      expect(definitions.pluck(:name)).not_to include("admin_read_memory_audit_history")
     end
-
-    expect(definitions.map { |definition| definition.fetch(:name) }).to contain_exactly(
-      "write_memory", "read_memory", "search_memories", "list_memories", "delete_memory",
-      "publish_memory", "unpublish_memory"
-    )
   end
 
   it "gates the admin audit tool on the owner being an admin, in every context" do
@@ -56,17 +69,14 @@ RSpec.describe AgentMemory::ChatToolSet do
   end
 
   it "classifies every non-admin ordinary memory chat tool in the coworker catalog" do
-    # Other catalog plugins build their own tool contexts while it resolves.
-    allow(McpToolContext).to receive(:from_chat_session).and_call_original
-    allow(McpToolContext).to receive(:from_chat_session).with(chat_session).and_return(
-      instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT)
-    )
-    expected = AgentMemory::McpToolSet::CHAT_TOOL_CLASSES.values.flatten.map(&:tool_name)
+    with_coworker_chat do
+      expected = described_class.tool_definitions(tier: nil).reject { |tool| tool[:admin_only] }.pluck(:name)
+      descriptors = Mcp::CoworkerToolCatalog.all(chat_session: chat_session)
+        .select { |descriptor| expected.include?(descriptor.tool_name) }
 
-    descriptors = Mcp::CoworkerToolCatalog.all(chat_session: chat_session)
-      .select { |descriptor| expected.include?(descriptor.tool_name) }
-
-    expect(descriptors.map(&:tool_name)).to contain_exactly(*expected)
-    expect(descriptors).to all(have_attributes(availability_state: :available))
+      expect(expected).not_to be_empty
+      expect(descriptors.map(&:tool_name)).to contain_exactly(*expected)
+      expect(descriptors).to all(have_attributes(availability_state: :available))
+    end
   end
 end

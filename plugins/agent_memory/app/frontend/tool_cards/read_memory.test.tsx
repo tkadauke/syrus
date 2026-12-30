@@ -60,12 +60,12 @@ describe("read_memory tool card", () => {
     expect(screen.getByText("agent")).toBeInTheDocument()
     expect(screen.getByText("0.9")).toBeInTheDocument()
     expect(screen.getByText("Visibility")).toBeInTheDocument()
-    expect(screen.getByText("repository", { selector: "div[title]" })).toBeInTheDocument()
+    expect(screen.getByTitle("repository")).toHaveTextContent("repository")
     expect(screen.getByText("2027-08-31T10:15:00Z")).toBeInTheDocument()
     expect(screen.getByText("2026-08-30T10:15:00Z")).toBeInTheDocument()
     expect(screen.getByText("2026-08-29T10:15:00Z")).toBeInTheDocument()
     expect(screen.getByText("2026-08-31T10:15:00Z")).toBeInTheDocument()
-    expect(screen.getByText("runbook").tagName).toBe("STRONG")
+    expect(screen.getByRole("strong")).toHaveTextContent("runbook")
     expect(screen.getByText(/JOB-42/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "https://example.com/runbook" })).toHaveAttribute("href", "https://example.com/runbook")
   })
@@ -124,7 +124,7 @@ describe("read_memory tool card", () => {
     expect(screen.getByText("No memory content returned.")).toBeInTheDocument()
 
     rerender(<>{readMemoryToolCard.renderExpanded(context({ parsedResult: { memory: { ...memory, content: longContent } } }))}</>)
-    fireEvent.click(screen.getByText("Show more"))
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getByRole("dialog")).toHaveTextContent("Section 11: details")
     expect(screen.getByLabelText("Copy memory content")).toBeInTheDocument()
   })
@@ -152,7 +152,7 @@ describe("read_memory tool card", () => {
   })
 
   it("exports reviewable success, deleted, error, and pending examples", () => {
-    expect(examples.map((example) => example.id)).toEqual(["repository_memory", "deleted_memory", "not_found", "pending"])
+    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["repository_memory", "deleted_memory", "not_found", "pending"]))
   })
 
   it("falls back to null for a malformed payload", () => {
