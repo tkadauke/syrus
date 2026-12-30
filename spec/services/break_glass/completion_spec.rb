@@ -45,6 +45,38 @@ RSpec.describe BreakGlass::Completion do
     expect(lock.active_lock_key).to eq(lock.lock_key)
   end
 
+  it "restores approval backing on invalid repair after unapproval" do
+    job.update_columns(state: "approved", approved_at: 1.hour.ago, approved_via: "operator",
+      approved_by_user_id: operator.id, approval_evidence: { "reason" => "accepted" })
+    before = job.reload.slice(:state, :approved_at, :approved_via, :approved_by_user_id, :approval_evidence, :approval_withdrawn_at)
+    result = invoke("job_transition", job_id: job.id, event: "unapprove")
+    expect(result.fetch("after")).to eq("state" => "implemented")
+    expect(job.reload).to be_approval_withdrawn
+    stale_unit(job)
+    finish
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(job.reload.slice(*before.keys)).to eq(before)
+    expect(job).to be_approval_recorded
+  end
+
+  it "restores blocked ownership after retiring a stale unit and failing the repair" do
+    unit = stale_unit(job)
+    unit.block!(reason: "manual_pause", user: operator, blocked_until: 1.hour.from_now, details: { "reason" => "inspect" })
+    lock = unit.work_unit_locks.active.sole
+    before = unit.reload.slice(:state, :active_dedup_key, :blocked_reason, :blocked_details, :blocked_at,
+      :blocked_until, :blocked_by_user_id, :finished_at, :preemption_reason)
+    expect(unit.active_dedup_key).to be_present
+    result = invoke("retire_work_unit", work_unit_id: unit.id)
+    expect(result.fetch("after").keys).to match_array(%w[state preemption_reason finished_at locks])
+    expect(unit.reload).to have_attributes(state: "cancelled", blocked_reason: nil, active_dedup_key: nil)
+    expect(lock.reload).not_to be_active
+    repair.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(unit.reload.slice(*before.keys)).to eq(before)
+    expect(lock.reload).to be_active
+    expect(unit.work_intent.reload).to be_requested
+  end
+
   it "restores a cancelled tree together with its intent, owner, locks and timestamps" do
     unit = stale_unit(job)
     unit.update!(state: "queued")
@@ -166,6 +198,22 @@ RSpec.describe Repairs::Availability, "break-glass admission" do
       ManualAgenticRun::Enqueuer.call(user: Factories.user(admin: true), job:, base: "fresh_checkout",
         instructions: "Inspect.", reason: "Repair.", push: false, github_access: true, expected_outcomes: { state: "open" })
     }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "ignores a superseded failure when offering and confirming a repair" do
+    job = Factories.job_record(state: "implemented", auto_merge_enabled: true)
+    prior = Workflow.create!(job:, trigger_kind: "initial", state: "failed", problem_code: "base_moved")
+    checks = described_class.new(job)
+    expect(checks.break_glass).to be_available
+    Workflow.create!(job:, trigger_kind: "retry", state: "succeeded")
+    expect(checks.approve).to be_available
+    expect(checks.break_glass.reason_code).to eq("earlier_repair_available")
+    expect(described_class.new(job, workflow: prior).break_glass).to be_disabled
+    expect {
+      ManualAgenticRun::Enqueuer.call(user: Factories.user(admin: true), job:, base: "fresh_checkout",
+        instructions: "Inspect.", reason: "Repair.", push: false, github_access: true, expected_outcomes: { state: "open" })
+    }.to raise_error(PendingActions::PreconditionMoot) { |error| expect(error.reason_code).to eq("earlier_repair_available") }
+    expect(job.workflows.where(trigger_kind: "break_glass_repair")).to be_empty
   end
 
   it "checks ordinary retries when the failed workflow has no typed problem" do
