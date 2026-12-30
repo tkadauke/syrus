@@ -6,7 +6,7 @@ RSpec.describe RuntimeImages::RuntimeAbi do
   let(:attestation) { described_class.attest(source_digest: source_digest, recipe_digest: recipe_digest, build_request_id: 7) }
   let(:labels) { described_class.labels }
   let(:image) do
-    instance_double(RuntimeImage, digest: "sha256:#{"c" * 64}", availability: "available", revoked_at: nil, source_digest: source_digest,
+    RuntimeImage.new(digest: "sha256:#{"c" * 64}", availability: "available", revoked_at: nil, source_digest: source_digest,
                                   provenance: { "recipe_digest" => recipe_digest, described_class::ATTESTATION_KEY => attestation })
   end
 
@@ -59,21 +59,21 @@ RSpec.describe RuntimeImages::RuntimeAbi do
     end
 
     it "refuses revoked or unavailable images" do
-      allow(image).to receive(:availability).and_return("revoked")
+      image.availability = "revoked"
       expect(check.codes).to include("image_not_launchable")
     end
 
     it "refuses unsigned provenance and tampered signatures" do
-      allow(image).to receive(:provenance).and_return({ "recipe_digest" => recipe_digest })
+      image.provenance = { "recipe_digest" => recipe_digest }
       expect(check.codes).to include("provenance_unsigned")
 
       forged = attestation.deep_dup.tap { |a| a["payload"]["contract_digest"] = "sha256:#{"0" * 64}" }
-      allow(image).to receive(:provenance).and_return({ "recipe_digest" => recipe_digest, described_class::ATTESTATION_KEY => forged })
+      image.provenance = { "recipe_digest" => recipe_digest, described_class::ATTESTATION_KEY => forged }
       expect(check.codes).to include("provenance_unsigned")
     end
 
     it "refuses a signature bound to a different source" do
-      allow(image).to receive(:source_digest).and_return("sha256:#{"d" * 64}")
+      image.source_digest = "sha256:#{"d" * 64}"
       expect(check.codes).to include("provenance_unsigned")
     end
 
@@ -82,15 +82,11 @@ RSpec.describe RuntimeImages::RuntimeAbi do
     end
 
     it "refuses a previously signed provider contract after the current contract changes" do
-      old_digest = "sha256:#{'0' * 64}"
-      old_attestation = attestation.deep_dup
-      old_attestation["payload"]["contract_digest"] = old_digest
-      old_attestation["signature"] = described_class.send(:sign, old_attestation.fetch("payload"))
-      allow(image).to receive(:provenance).and_return(
-        { "recipe_digest" => recipe_digest, described_class::ATTESTATION_KEY => old_attestation }
-      )
+      stale_labels = labels
+      image.provenance = { "recipe_digest" => recipe_digest, described_class::ATTESTATION_KEY => attestation }
+      updated = described_class.contract.merge("providers" => described_class.providers.merge("extra" => { "path" => "/bin/extra" }))
+      allow(described_class).to receive(:contract).and_return(updated)
 
-      stale_labels = labels.merge("io.syrus.runtime-abi.contract-digest" => old_digest)
       expect(check(labels: stale_labels).codes).to eq([ "contract_outdated" ])
       expect(described_class.current_contract?(image, provider: "claude")).to be(false)
       expect(described_class.outdated_contract?(image)).to be(true)
@@ -104,7 +100,9 @@ RSpec.describe RuntimeImages::RuntimeAbi do
     end
 
     it "raises a typed error from the bang form" do
-      expect { described_class.validate_for_launch!(image: image, labels: {}, provider: "claude") }.to raise_error(described_class::Incompatible, /abi_missing|ABI/)
+      expect { described_class.validate_for_launch!(image: image, labels: {}, provider: "claude") }.to raise_error(described_class::Incompatible) do |error|
+        expect(error.result.codes).to include("abi_missing")
+      end
     end
   end
 end

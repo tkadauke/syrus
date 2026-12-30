@@ -10,8 +10,8 @@ RSpec.describe RuntimeImages::Verifications::Reevaluator do
   let(:policy) { { "checks" => [ { "key" => "manifest", "required" => true } ], "version" => 1 } }
   let(:attempt) { image.runtime_image_verification_attempts.create!(number: 1, image_digest: image.digest, state: "accepted", decision: "candidate", policy_snapshot: policy, policy_digest: RuntimeImages::Verifications::CanonicalJson.digest(policy), started_at: 1.hour.ago, finished_at: 1.hour.ago) }
   let(:attestation) { attempt.create_attestation!(runtime_image: image, image_digest: image.digest, policy_digest: attempt.policy_digest, evidence_digest: image.digest, outcome: "accepted", issued_at: 1.hour.ago, expires_at: 1.day.from_now) }
-  let(:orchestrator) { instance_double(RuntimeImages::Verifications::Orchestrator) }
-  let(:runner) { instance_double(RuntimeImages::Builds::Runner) }
+  let(:orchestrator) { RuntimeImages::Verifications::Orchestrator.new }
+  let(:runner) { RuntimeImages::Builds::Runner.new }
   subject(:service) { described_class.new(orchestrator: orchestrator, build_runner: runner) }
   it "detects expiry, database changes, and required-check changes" do
     changed = policy.deep_dup.tap { |value| value["checks"] << { "key" => "image_policy", "required" => true } }
@@ -19,8 +19,7 @@ RSpec.describe RuntimeImages::Verifications::Reevaluator do
     expect(service.due?(attestation, policy: policy, database_version: "new-db")).to be(true)
   end
   it "keeps a failed pre-verification reevaluation retryable" do
-    result = instance_double(RuntimeImageBuildResult, request: instance_double(RuntimeImageBuildRequest, evidences: []))
-    allow(runner).to receive(:verification_policy).and_return(policy)
+    result = RuntimeImageBuildResult.new(request: RuntimeImageBuildRequest.new)
     2.times { expect { service.call(attestation, policy: policy, build_result: result) }.to raise_error(RuntimeImages::ProviderError) }
     expect(attestation.reload.invalidated_at).to be_nil
   end
@@ -43,15 +42,13 @@ RSpec.describe RuntimeImages::Verifications::Reevaluator do
   # this image by another image's build (F156).
   it "re-evaluates with the build evidence bound to the image's digest" do
     attestation
-    own = instance_double(RuntimeImageBuildEvidence, image_digest: image.digest, created_at: 2.hours.ago, id: 1)
-    other = instance_double(RuntimeImageBuildEvidence, image_digest: "sha256:#{"f" * 64}", created_at: 1.minute.ago, id: 2)
-    request = instance_double(RuntimeImageBuildRequest, evidences: [ own, other ])
-    result = instance_double(RuntimeImageBuildResult, request: request)
-    allow(runner).to receive(:verification_policy).and_return(policy)
-    allow(runner).to receive(:verify_candidate).and_return(:reverified)
+    own = RuntimeImageBuildEvidence.new(image_digest: image.digest, created_at: 2.hours.ago, id: 1)
+    other = RuntimeImageBuildEvidence.new(image_digest: "sha256:#{"f" * 64}", created_at: 1.minute.ago, id: 2)
+    request = RuntimeImageBuildRequest.new(evidences: [ own, other ])
+    result = RuntimeImageBuildResult.new(request: request)
+    allow(runner).to receive(:verify_candidate) { |build, candidate, evidence, **options| [ build, candidate, evidence, options.fetch(:policy) ] }
 
-    expect(service.call(attestation, policy: policy, build_result: result)).to eq(:reverified)
-    expect(runner).to have_received(:verify_candidate).with(request, image, own, policy: policy)
+    expect(service.call(attestation, policy: policy, build_result: result)).to eq([ request, image, own, policy ])
   end
 
   it "recovers an abandoned newer verification attempt" do

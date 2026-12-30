@@ -74,8 +74,9 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
       generated_at: Time.current.iso8601, active_consumers: [], recent_top_consumers: [], delayed_work: [],
       low_confidence_profiles: [], admission_overrides: [], secret: "token=hidden", actions: [ "retry" ]
     }
-    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new)
-      .and_return(instance_double(Admin::ResourceAdmissionDiagnosticsPayload, as_json: payload))
+    diagnostics = Admin::ResourceAdmissionDiagnosticsPayload.new
+    allow(diagnostics).to receive(:as_json).and_return(payload)
+    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new).and_return(diagnostics)
 
     tool = described_class::ReadAdmissionDiagnosticsTool
     regular = parsed(tool.call(server_context: { chat_session: admin_chat }))
@@ -116,14 +117,14 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
 
   it "delegates historical metrics to the existing dashboard payload" do
     allow(MetricsDashboard).to receive(:enabled?).and_return(true)
-    allow(MetricsDashboard::DashboardPayload).to receive(:build).with(window: "24h").and_return(window: "24h", panels: [])
+    allow(MetricsDashboard::DashboardPayload).to receive(:build) { |window:, **| { window:, panels: [] } }
 
     response = described_class::ReadMetricsDiagnosticsTool.call(
       server_context: { chat_session: admin_chat }, window: "24h"
     )
 
     expect(parsed(response)).to include("source" => "MetricsDashboard::DashboardPayload")
-    expect(MetricsDashboard::DashboardPayload).to have_received(:build).with(window: "24h")
+    expect(parsed(response).dig("data", "window")).to eq("24h")
   end
 
   it "passes time and host filters to the existing live occupancy query and caps workers" do
@@ -135,10 +136,10 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
       to: "2026-10-31T11:00:00Z", hostname: "worker-a", status: [ "busy" ]
     )
 
-    expect(WorkerTimeline::LiveWorkersQuery).to have_received(:call).with(
+    expect(WorkerTimeline::LiveWorkersQuery).to have_received(:call).with(hash_including(
       from: Time.zone.parse("2026-10-31T10:00:00Z"), to: Time.zone.parse("2026-10-31T11:00:00Z"),
       hostname: "worker-a", status: [ "busy" ]
-    )
+    ))
     expect(parsed(response).dig("data", "workers").size).to eq(50)
   end
 
@@ -230,12 +231,12 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
     allow_coworker_diagnostics!
     allow(WorkerTimeline).to receive(:enabled?).and_return(true)
     allow(Timeline::MacroQuery).to receive(:call).and_return(lanes: [], pending: [])
-    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new).and_return(
-      instance_double(Admin::ResourceAdmissionDiagnosticsPayload, as_json: {
-        active_consumers: [ { job_id: visible_job.id }, { job_id: hidden_job.id } ],
-        recent_top_consumers: [], delayed_work: [], low_confidence_profiles: [], admission_overrides: []
-      })
+    diagnostics = Admin::ResourceAdmissionDiagnosticsPayload.new
+    allow(diagnostics).to receive(:as_json).and_return(
+      active_consumers: [ { job_id: visible_job.id }, { job_id: hidden_job.id } ],
+      recent_top_consumers: [], delayed_work: [], low_confidence_profiles: [], admission_overrides: []
     )
+    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new).and_return(diagnostics)
 
     described_class::ReadWorkflowTimelineTool.call(server_context: { chat_session: coworker_chat })
     allowed_ids = nil
@@ -251,6 +252,7 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
   it "delegates a visible queued Run to the existing queue diagnosis" do
     job = Factories.job(repository: repository)
     run = Factories.run(job: job)
+    allow(RunQueueDiagnosis).to receive(:call).and_call_original
     allow(RunQueueDiagnosis).to receive(:call).with(run).and_return(kind: "ready_waiting_for_slot", details: {})
 
     response = described_class::DiagnoseRunQueueTool.call(server_context: { chat_session: admin_chat }, run_id: run.id)
@@ -264,7 +266,8 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
       workflow = job.workflows.first
       workflow.update_columns(state: state)
       allow(WorkerTimeline).to receive(:enabled?).and_return(true)
-      allow(Timeline::WorkflowWaterfallQuery).to receive(:call).with(workflow_id: workflow.id)
+      allow(Timeline::WorkflowWaterfallQuery).to receive(:call).and_call_original
+      allow(Timeline::WorkflowWaterfallQuery).to receive(:call).with(hash_including(workflow_id: workflow.id))
         .and_return(workflow_id: workflow.id, steps: [ { id: 1, state: state } ])
 
       response = described_class::ReadWorkflowWaterfallTool.call(server_context: { chat_session: admin_chat }, workflow_id: workflow.id)

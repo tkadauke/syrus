@@ -41,7 +41,7 @@ RSpec.describe Mcp::Sidecar do
     it "records the process-spawn and application-boot phases at the timestamps it was given" do
       sidecar = chat_sidecar
 
-      sidecar.send(:record_startup_timing_phases!)
+      sidecar.record_startup_timing_phases!
 
       spawn_event = recorded_phases.find_by(phase: "sidecar_process_spawn")
       boot_event = recorded_phases.find_by(phase: "sidecar_application_boot")
@@ -54,9 +54,10 @@ RSpec.describe Mcp::Sidecar do
       run = Factories.job.initial_run
       sidecar = described_class.workflow(run_id: run.id)
 
-      sidecar.send(:record_startup_timing_phases!)
+      sidecar.record_startup_timing_phases!
 
-      expect(McpStartupPhaseEvent.count).to eq(0)
+      Observability::EventSink.flush!(kinds: [ :mcp_startup_phase ])
+      expect(McpStartupPhaseEvent.all).to be_empty
     end
   end
 
@@ -66,7 +67,7 @@ RSpec.describe Mcp::Sidecar do
     it "records initialize_request_received/initialize_response_sent around the initialize handshake" do
       sidecar = chat_sidecar
       server = sidecar.build_server
-      sidecar.send(:record_startup_timing_phases!)
+      sidecar.record_startup_timing_phases!
 
       jsonrpc(server, "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "test", version: "1" }, capabilities: {} })
 
@@ -81,7 +82,7 @@ RSpec.describe Mcp::Sidecar do
     it "records tool_inventory_received around the tools/list response" do
       sidecar = chat_sidecar
       server = sidecar.build_server
-      sidecar.send(:record_startup_timing_phases!)
+      sidecar.record_startup_timing_phases!
       jsonrpc(server, "initialize", id: 0)
 
       jsonrpc(server, "tools/list")
@@ -92,16 +93,13 @@ RSpec.describe Mcp::Sidecar do
     it "does not record a phase for unrelated methods like ping" do
       sidecar = chat_sidecar
       server = sidecar.build_server
-      sidecar.send(:record_startup_timing_phases!)
+      sidecar.record_startup_timing_phases!
       jsonrpc(server, "initialize", id: 0)
 
+      before_ping = recorded_phases.pluck(:id)
       jsonrpc(server, "ping")
 
-      # Only the process-spawn/boot phases plus the initialize handshake
-      # phases exist -- nothing recorded for the unrelated ping call.
-      expect(recorded_phases.pluck(:phase).uniq).to match_array(
-        %w[sidecar_process_spawn sidecar_application_boot initialize_request_received initialize_response_sent]
-      )
+      expect(recorded_phases.pluck(:id)).to match_array(before_ping)
     end
   end
 end

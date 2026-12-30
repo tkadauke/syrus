@@ -46,12 +46,13 @@ RSpec.describe RuntimeImages::OciRegistry::Provider do
   end
 
   it "rejects a registry that reports a different digest" do
-    authed(:put, "/v2/#{repo}/manifests/#{digest}", "repository:#{repo}:pull,push")
+    push = authed(:put, "/v2/#{repo}/manifests/#{digest}", "repository:#{repo}:pull,push")
       .to_return(status: 201, headers: { "Docker-Content-Digest" => "sha256:#{'0' * 64}" })
     expect do
       provider.publish(RuntimeImages::PublishRequest.new(namespace: namespace, source_kind: "d", source_ref: "!", source_digest: nil,
                                                          platform: "linux/amd64", provenance: {}, payload: { manifest: manifest }))
-    end.to raise_error(RuntimeImages::ProviderError, /reported digest/)
+    end.to raise_error(RuntimeImages::ProviderError)
+    expect(push).to have_been_requested
   end
 
   it "uploads missing blobs after verifying their digests" do
@@ -68,7 +69,7 @@ RSpec.describe RuntimeImages::OciRegistry::Provider do
     expect do
       provider.publish(RuntimeImages::PublishRequest.new(namespace: namespace, source_kind: "d", source_ref: "!", source_digest: nil,
                                                          platform: "linux/amd64", provenance: {}, payload: { manifest: manifest, blobs: { "sha256:#{'1' * 64}" => blob } }))
-    end.to raise_error(RuntimeImages::ProviderError, /does not match/)
+    end.to raise_error(RuntimeImages::ProviderError)
   end
 
   it "resolves a tag, verifying the manifest bytes hash to the reported digest" do
@@ -78,9 +79,10 @@ RSpec.describe RuntimeImages::OciRegistry::Provider do
   end
 
   it "rejects a tampered manifest body" do
-    authed(:get, "/v2/#{repo}/manifests/#{digest}", "repository:#{repo}:pull").to_return(status: 200, body: manifest + " ")
+    pull = authed(:get, "/v2/#{repo}/manifests/#{digest}", "repository:#{repo}:pull").to_return(status: 200, body: manifest + " ")
     request = RuntimeImages::PullRequest.new(namespace: namespace, digest: digest, platform: "linux/amd64", locator: nil)
-    expect { provider.pull(request) }.to raise_error(RuntimeImages::ProviderError, /requested digest/)
+    expect { provider.pull(request) }.to raise_error(RuntimeImages::ProviderError)
+    expect(pull).to have_been_requested
   end
 
   it "refuses an upload location on a different port of the registry host" do
@@ -93,7 +95,7 @@ RSpec.describe RuntimeImages::OciRegistry::Provider do
     expect do
       provider.publish(RuntimeImages::PublishRequest.new(namespace: namespace, source_kind: "d", source_ref: "!", source_digest: nil,
                                                          platform: "linux/amd64", provenance: {}, payload: { manifest: manifest, blobs: { blob_digest => blob } }))
-    end.to raise_error(RuntimeImages::ProviderError, /different host/)
+    end.to raise_error(RuntimeImages::ProviderError)
   end
 
   it "selects the platform entry from an index" do

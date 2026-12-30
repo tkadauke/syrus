@@ -60,8 +60,9 @@ RSpec.describe Mcp::Tools::SubmitJobMetadataTool do
   end
 
   it "writes an audit log line" do
-    expect { call(changed: false, intent_revision_reason: "No metadata change.") }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_job_metadata received")
+    call(changed: false, intent_revision_reason: "No metadata change.")
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_job_metadata\b/).sole
+    expect(audit).to include("[mcp] submit_job_metadata received")
   end
 
   it "rejects calls from other summary/test-plan role steps through registry authorization" do

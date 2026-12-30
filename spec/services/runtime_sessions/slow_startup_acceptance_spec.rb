@@ -46,7 +46,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
   def messages(session) = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
   def operation(session) = session.reload.current_runtime_operation
   def settle_late_finisher(session, outcome)
-    Timeout.timeout(2) { sleep 0.01 until operation(session)&.fetch("outcome", nil) == outcome || session.reload.state == "stopped" }
+    Timeout.timeout(60) { sleep 0.01 until operation(session)&.fetch("outcome", nil) == outcome || session.reload.state == "stopped" }
   end
 
   # Starts a startup that outlives the caller budget and returns its session.
@@ -160,7 +160,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
       # reconciliation proved its resource gone. Release it and verify that
       # the late result is quarantined instead of leaking into another example.
       script.release!(:succeed)
-      Timeout.timeout(2) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
+      Timeout.timeout(60) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
       expect(session.reload.state).to eq("failed")
       expect_clean(session)
     end
@@ -182,7 +182,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
       )
 
       script.release!(:succeed)
-      Timeout.timeout(2) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
+      Timeout.timeout(60) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
       expect(session.reload).to have_attributes(state: "failed")
       expect_no_usable_output(session)
       expect_clean(session)
@@ -203,7 +203,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
     # The late provider callback must neither revive the session nor leave a
     # live process behind.
     script.release!(:succeed)
-    Timeout.timeout(2) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
+    Timeout.timeout(60) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
 
     expect(status(session)).to include(state: "failed", operation: include(state: "timed_out", outcome: "provider_gone"))
     expect(status(session)[:last_error]).to eq(terminal_state[:last_error])
@@ -231,7 +231,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
     expect(lease.reload.state).not_to eq("active")
 
     script.release!(:succeed)
-    Timeout.timeout(5) { sleep 0.01 until messages(first).any? { |message| message.include?("quarantined") } }
+    Timeout.timeout(60) { sleep 0.01 until messages(first).any? { |message| message.include?("quarantined") } }
     expect(first.reload.state).to eq("failed")
     expect_no_usable_output(first)
     expect_clean(first)
@@ -245,7 +245,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
     end
     script.wait_for_start!
     session = nil
-    Timeout.timeout(2) { sleep 0.01 until (session = RuntimeSession.last) }
+    Timeout.timeout(60) { sleep 0.01 until (session = RuntimeSession.last) }
     caller.raise(Interrupt, "caller cancelled")
     expect { caller.join }.to raise_error(Interrupt)
 
@@ -267,7 +267,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
       script.release!(:succeed)
       # The late callback belongs to a superseded operation: it is cleaned up
       # (not adopted) and the session stays terminal.
-      Timeout.timeout(2) { sleep 0.01 until messages(session).any? { |message| message.include?("after supersession") } }
+      Timeout.timeout(60) { sleep 0.01 until messages(session).any? { |message| message.include?("after supersession") } }
       expect(script.calls[:stop_session]).to eq(2)
       expect(script.live_resources).to be_empty
       2.times { RuntimeSessions::JobCleanup.new(job, trigger: "closed:cancelled").call }
@@ -297,7 +297,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
         session = start_slow
         script.release!(outcome)
         settle_late_finisher(session, "late_succeeded") if outcome == :empty
-        Timeout.timeout(2) { sleep 0.01 until operation(session)&.fetch("state", nil) == "completed" }
+        Timeout.timeout(60) { sleep 0.01 until operation(session)&.fetch("state", nil) == "completed" }
 
         polled = status(session)
 

@@ -17,15 +17,14 @@ RSpec.describe Mcp::Tools::RuntimeWaitTool do
   after { Syrus::PluginRegistry.reset! }
 
   it "delegates provider-neutral wait conditions through inspection" do
-    provider = instance_double(stub_runtime_provider_class)
+    provider = stub_runtime_provider_class.new
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
-    allow(provider).to receive(:session_live?).with(kind_of(Integer)).and_return(true)
     expect(provider).to receive(:inspect).with(
       kind_of(Integer),
-      {
+      hash_including(
         wait_for_text: "Ready", after_generation: 4, wait_for_change: true,
         quiet_ms: 250, timeout_ms: 2_000
-      }
+      )
     ).and_return(kind: "terminal_screen", generation: 5)
 
     response = described_class.call(

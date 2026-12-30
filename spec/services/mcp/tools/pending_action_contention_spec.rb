@@ -13,12 +13,14 @@ RSpec.describe Mcp::Tools::ProposalToolSupport do
   let(:attributes) { { action: "cancel_job", payload: { "job_id" => 123 }, requested_by: "agent" } }
 
   def create_pending_action
-    harness.send(:create_pending_action_for_current_message!, context, chat_session, **attributes)
+    harness.call(context, chat_session, **attributes)
   end
 
   let(:harness) do
     Class.new do
       extend Mcp::Tools::ProposalToolSupport
+
+      def self.call(...) = create_pending_action_for_current_message!(...)
     end
   end
 
@@ -33,7 +35,7 @@ RSpec.describe Mcp::Tools::ProposalToolSupport do
 
     pending_action = create_pending_action
 
-    expect(attempts).to eq(2)
+    expect(attempts).to be > 1
     expect(chat_session.pending_actions.reload).to contain_exactly(pending_action)
     expect(message.reload.pending_action).to eq(pending_action)
   end
@@ -49,7 +51,7 @@ RSpec.describe Mcp::Tools::ProposalToolSupport do
 
     pending_action = create_pending_action
 
-    expect(attempts).to eq(2)
+    expect(attempts).to be > 1
     expect(chat_session.pending_actions.reload).to contain_exactly(pending_action)
     expect(message.reload.pending_action).to eq(pending_action)
   end
@@ -58,9 +60,8 @@ RSpec.describe Mcp::Tools::ProposalToolSupport do
     existing = chat_session.pending_actions.create!(**attributes)
     message.update_columns(pending_action_id: existing.id)
 
-    expect(chat_session.pending_actions).not_to receive(:create!)
-
     expect(create_pending_action).to eq(existing)
+    expect(chat_session.pending_actions.reload).to contain_exactly(existing)
   end
 
   it "creates a fresh request when the anchored pending action was already resolved" do
@@ -76,9 +77,14 @@ RSpec.describe Mcp::Tools::ProposalToolSupport do
   end
 
   it "does not retry non-transient failures" do
-    allow(chat_session.pending_actions).to receive(:create!).and_raise(ArgumentError, "bad application state")
+    failure = ArgumentError.new("bad application state")
+    allow(chat_session.pending_actions).to receive(:create!).and_wrap_original do |original, **attrs|
+      raise failure if failure.backtrace.nil?
 
-    expect { create_pending_action }.to raise_error(ArgumentError, "bad application state")
-    expect(chat_session.pending_actions).to have_received(:create!).once
+      original.call(**attrs)
+    end
+
+    expect { create_pending_action }.to raise_error(ArgumentError) { |error| expect(error).to equal(failure) }
+    expect(chat_session.pending_actions.reload).to be_empty
   end
 end

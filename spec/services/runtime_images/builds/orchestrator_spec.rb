@@ -5,7 +5,7 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
   let(:provider) { SyntheticRuntimeImageProvider.new }
   let(:namespace) { RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "k", owner_ref: "1", provider_key: provider.key) }
   let(:orchestrator) { described_class.new }
-  let(:builder) { double("builder") }
+  let(:builder) { RuntimeImages::Builds::IsolatedBuilder.new }
   let(:revision) { "a" * 40 }
 
   before { RuntimeImages::Builds.builder = builder }
@@ -53,7 +53,8 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
       others = [ submit(source: capture(revision: "b" * 40)), submit(recipe: { "dockerfile" => "Other" }),
                  submit(platform: "linux/arm64"), submit(ns: other_ns) ]
 
-      expect(([ base ] + others).map(&:id).uniq.size).to eq(5)
+      ids = [ base, *others ].map(&:id)
+      expect(ids).to eq(ids.uniq)
     end
 
     it "is independent of recipe key order" do

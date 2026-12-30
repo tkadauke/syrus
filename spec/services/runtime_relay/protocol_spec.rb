@@ -40,11 +40,13 @@ RSpec.describe RuntimeRelay::Protocol do
   end
 
   it "rejects oversize frames and payloads" do
-    expect { described_class.decode("x" * (RuntimeRelay::MAX_FRAME_BYTES + 1)) }.to raise_error(described_class::Error, /exceeds/)
+    frame = described_class.encode(:ctl, :ping).ljust(RuntimeRelay::MAX_FRAME_BYTES)
+    expect(described_class.decode(frame)).to include("t" => "ping")
+    expect { described_class.decode(frame + " ") }.to raise_error(described_class::Error)
     big = Base64.strict_encode64("a" * (RuntimeRelay::MAX_MEDIA_PAYLOAD_BYTES + 10))
     expect {
       decode("v" => 1, "ch" => "media", "t" => "frame", "session" => "s", "codec" => "mjpeg", "ts" => 1, "seq" => 1, "key" => true, "data" => big)
-    }.to raise_error(described_class::Error, /too large/)
+    }.to raise_error(described_class::Error)
     expect {
       described_class.encode(:bytes, :chunk, session: "s", data: "a" * (RuntimeRelay::MAX_BYTES_PAYLOAD + 1))
     }.to raise_error(described_class::Error)

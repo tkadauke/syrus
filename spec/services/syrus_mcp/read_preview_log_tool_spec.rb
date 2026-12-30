@@ -4,16 +4,12 @@ RSpec.describe Mcp::Tools::ReadPreviewLogTool do
   let(:run)            { Factories.job.initial_run }
   let(:workspace_path) { WorkflowWorkspace.path_for(run.step.workflow).to_s }
 
-  let(:preview_config) do
-    PreviewCommandSource::Config.new(
-      start_command_for: ->(port:) { "bin/rails server -p #{port}" },
-      setup_commands:    [],
-      seed_command:      nil,
-      health_check_path: "/",
-      log_paths:         [ "log/development.log" ],
-      env:               {},
-      unset_env:         []
-    )
+  let(:logs) { [ "log/development.log" ] }
+
+  def configure_logs(dir)
+    File.write(File.join(dir, ".syrus.yml"), {
+      "preview" => { "start" => "bin/rails server -p $PORT", "logs" => logs }
+    }.to_yaml)
   end
 
   def call(**kwargs)
@@ -22,10 +18,13 @@ RSpec.describe Mcp::Tools::ReadPreviewLogTool do
 
   before do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(double(resolve: preview_config))
+    configure_logs(workspace_path)
   end
 
-  after { FileUtils.rm_rf(File.join(workspace_path, "log")) }
+  after do
+    FileUtils.rm_f(File.join(workspace_path, ".syrus.yml"))
+    FileUtils.rm_rf(File.join(workspace_path, "log"))
+  end
 
   it "exposes the expected tool name" do
     expect(described_class.tool_name).to eq("read_preview_log")
@@ -86,7 +85,7 @@ RSpec.describe Mcp::Tools::ReadPreviewLogTool do
         FileUtils.mkdir_p(File.join(dir, "log"))
         File.write(File.join(dir, "log", "development.log"), "preview line\n")
         run.job.preview_environments.create!(state: "running", workspace_path: dir, expires_at: 10.minutes.from_now)
-        allow(PreviewCommandSource).to receive(:new).with(dir).and_return(double(resolve: preview_config))
+        configure_logs(dir)
 
         response = call
 
@@ -125,17 +124,7 @@ RSpec.describe Mcp::Tools::ReadPreviewLogTool do
   end
 
   context "when no log path is configured and none is supplied" do
-    let(:preview_config) do
-      PreviewCommandSource::Config.new(
-        start_command_for: ->(port:) { "bin/rails server -p #{port}" },
-        setup_commands:    [],
-        seed_command:      nil,
-        health_check_path: "/",
-        log_paths:         [],
-        env:               {},
-        unset_env:         []
-      )
-    end
+    let(:logs) { [] }
 
     it "returns an error" do
       response = call
@@ -145,7 +134,7 @@ RSpec.describe Mcp::Tools::ReadPreviewLogTool do
   end
 
   context "when no preview config is registered" do
-    before { allow(PreviewCommandSource).to receive(:new).and_return(double(resolve: nil)) }
+    before { FileUtils.rm_f(File.join(workspace_path, ".syrus.yml")) }
 
     it "returns an error when no explicit path is supplied" do
       response = call

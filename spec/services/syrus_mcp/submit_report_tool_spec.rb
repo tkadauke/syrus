@@ -92,12 +92,14 @@ RSpec.describe Mcp::Tools::SubmitReportTool do
 
   it "publishes the escalation chat work event with the workflow dedupe key" do
     dedupe_key = "investigation_escalated:workflow:#{run.workflow_id}"
-    expect(ChatWorkEvents).to receive(:publish!).with(hash_including(
-      kind: "investigation_escalated",
-      dedupe_key: dedupe_key
-    ))
+    chat = ChatSession.create!(user: job.user, repository: job.repository)
+    ChatProposal.create!(chat_session: chat, repository: job.repository, slug: "investigate", title: "Investigate",
+      body: "Inspect the dashboard", kind: "job", state: "confirmed", job:, confirmed_at: Time.current, filed_at: Time.current)
 
     call(escalate: true, escalation_reason: "needs_human_decision")
+
+    expect(ChatScopedEvent.find_by!(chat_session: chat, dedupe_key: dedupe_key))
+      .to have_attributes(source_kind: "investigation_escalated", job_id: job.id)
   end
 
   it "rejects an unknown escalation reason code" do
@@ -188,8 +190,9 @@ RSpec.describe Mcp::Tools::SubmitReportTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_report received: \"Dashboard slowness\"")
+    call
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_report\b/).sole
+    expect(audit).to include("[mcp] submit_report received: \"Dashboard slowness\"")
   end
 
   it "exposes the expected tool name and required schema" do

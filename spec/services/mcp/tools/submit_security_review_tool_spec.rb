@@ -9,13 +9,19 @@ RSpec.describe Mcp::Tools::SubmitSecurityReviewTool do
   end
 
   it "persists findings and records a security finding event" do
-    expect(ReviewFindingEvents).to receive(:record).with(hash_including(review_kind: "security", verdict: "needs_work"))
+    allow(ActionCable.server).to receive(:broadcast).and_call_original
 
     response = described_class.call(
       critique: "Authorization is missing.", verdict: "needs_work", server_context: { run: run }
     )
 
     expect(response).not_to be_error
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(run.job_id),
+      hash_including("type" => "review_finding.recorded", "payload" => hash_including(
+        "review_kind" => "security", "verdict" => "needs_work", "run_id" => run.id
+      ))
+    )
     expect(run.workflow.reload.artifact("security_review_iterations")).to include(
       hash_including("critique" => "Authorization is missing.", "verdict" => "needs_work")
     )

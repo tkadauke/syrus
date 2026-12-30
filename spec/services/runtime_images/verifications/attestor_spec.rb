@@ -32,7 +32,9 @@ RSpec.describe RuntimeImages::Verifications::Attestor do
     forged.reload
 
     expect { described_class.new.issue!(forged, current: true) }
-      .to raise_error(ActiveRecord::RecordInvalid, /Image digest/)
+      .to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record.errors.attribute_names).to include(:image_digest)
+      end
     expect(image.runtime_image_verification_attestations).to be_empty
   end
 end

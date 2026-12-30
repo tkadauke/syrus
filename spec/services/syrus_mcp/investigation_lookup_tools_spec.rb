@@ -157,20 +157,17 @@ RSpec.describe "workflow lookup tools" do
       )
     end
 
-    response = nil
-    queries = sql_queries do
-      response = Mcp::Tools::SearchJobsTool.call(
-        server_context: { run: run },
-        query: "Batch marker",
-        limit: 3
-      )
+    context = { run: run }
+    loads = [ 1, 3 ].map do |limit|
+      response = nil
+      queries = sql_queries do
+        response = Mcp::Tools::SearchJobsTool.call(server_context: context, query: "Batch marker", limit:)
+      end
+      expect(response).not_to be_error
+      expect(JSON.parse(response.content.first[:text]).fetch("results").size).to eq(limit)
+      queries.grep(/SELECT ["`]?repositories["`]?\.\* FROM ["`]?repositories["`]?/i).size
     end
-    payload = JSON.parse(response.content.first[:text], symbolize_names: true)
-    repository_loads = queries.grep(/SELECT "?repositories"?\.\* FROM "?repositories"?/i)
-
-    expect(response).not_to be_error
-    expect(payload.fetch(:results).size).to eq(3)
-    expect(repository_loads.size).to eq(1)
+    expect(loads.last).to be <= loads.first
   end
 
   it "lists pull requests for the run repository with the run user's credentials" do

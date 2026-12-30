@@ -11,7 +11,7 @@ RSpec.describe RuntimeImages::Builds::Orchestrator, "recovery" do
   let(:source) { RuntimeImages::Builds::SourceCapture.capture(kind: "git", ref: "git://repo", revision: "e" * 40) }
   let(:config) { RuntimeImages::Builds::Config }
 
-  before { RuntimeImages::Builds.builder = double("builder") }
+  before { RuntimeImages::Builds.builder = RuntimeImages::Builds::IsolatedBuilder.new }
   after { RuntimeImages::Builds.builder = nil }
 
   def submit = orchestrator.submit(namespace: namespace, source: source, recipe: {}, platform: "linux/amd64", requester_kind: "t", requester_ref: "1")

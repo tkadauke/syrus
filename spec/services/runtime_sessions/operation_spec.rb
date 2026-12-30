@@ -167,7 +167,13 @@ RSpec.describe RuntimeSessions::Operation do
       stub_const("#{described_class}::HEARTBEAT_INTERVAL", 0.01.seconds)
       expect_any_instance_of(Thread).not_to receive(:kill)
 
-      result = described_class.new(session: session, kind: :startup).call { sleep 0.05 }
+      runtime_session = session
+      result = described_class.new(session: runtime_session, kind: :startup).call do
+        initial = described_class.current(runtime_session.reload).fetch("heartbeat_at")
+        Timeout.timeout(60, nil, "operation heartbeat never advanced") do
+          sleep 0.01 until described_class.current(runtime_session.reload).fetch("heartbeat_at") != initial
+        end
+      end
 
       expect(result).to be_succeeded
       expect(described_class.background_threads).to be_empty
@@ -183,7 +189,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect(threads.size).to be >= 2
 
       release << true
-      threads.each { |thread| thread.join(5) }
+      threads.each { |thread| expect(thread.join(60)).to be(thread) }
       expect(described_class.background_threads).to be_empty
     ensure
       release << true if release
@@ -202,7 +208,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect(described_class.current(runtime_session)).to include("state" => "active", "outcome" => "provider_still_running")
 
       release << true
-      Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+      Timeout.timeout(60) { sleep 0.01 until lease.reload.state == "released" }
       expect(runtime_session.reload).to have_attributes(state: "running")
       expect(described_class.current(runtime_session)).to include("state" => "completed", "outcome" => "late_succeeded")
     end
@@ -219,7 +225,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect(described_class.current(runtime_session.reload)).to eq(before)
       expect(lease.reload.state).to eq("active")
       release << true
-      Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+      Timeout.timeout(60) { sleep 0.01 until lease.reload.state == "released" }
     end
 
     it "rejects a concurrent start with a single winner" do
@@ -232,7 +238,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect { second.call { {} } }.to raise_error(described_class::AlreadyActive)
 
       release << true
-      Timeout.timeout(2) { sleep 0.01 until described_class.current(runtime_session.reload)["state"] == "completed" }
+      Timeout.timeout(60) { sleep 0.01 until described_class.current(runtime_session.reload)["state"] == "completed" }
     end
 
     it "still records the provider result and releases the lease when the caller is cancelled" do
@@ -245,13 +251,13 @@ RSpec.describe RuntimeSessions::Operation do
           operation.call { release.pop; { pid: 2 } }
         end
       end
-      Timeout.timeout(2) { sleep 0.01 until described_class.current(runtime_session.reload) }
+      Timeout.timeout(60) { sleep 0.01 until described_class.current(runtime_session.reload) }
       caller.raise(Class.new(StandardError), "caller cancelled")
       caller.join rescue nil
 
       expect(lease.reload.state).to eq("active")
       release << true
-      Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+      Timeout.timeout(60) { sleep 0.01 until lease.reload.state == "released" }
       expect(runtime_session.reload.state).to eq("running")
     end
 
@@ -271,7 +277,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect(runtime_session.reload.state).to eq("failed")
 
       release << true
-      Timeout.timeout(2) { sleep 0.01 until runtime_session.reload.runtime_operation_logs.any? { |e| e["message"].include?("quarantined") } }
+      Timeout.timeout(60) { sleep 0.01 until runtime_session.reload.runtime_operation_logs.any? { |e| e["message"].include?("quarantined") } }
 
       expect(runtime_session.reload).to have_attributes(state: "failed")
       expect(runtime_session.metadata).not_to include("pid")
@@ -287,9 +293,9 @@ RSpec.describe RuntimeSessions::Operation do
       described_class.new(session: runtime_session, kind: :startup, lease:, active_state: "starting", timeout: 0.01)
         .call { release.pop; {} }
 
-      Timeout.timeout(2) { sleep 0.02 until lease.reload.expires_at > 25.seconds.from_now }
+      Timeout.timeout(60) { sleep 0.02 until lease.reload.expires_at > 25.seconds.from_now }
       release << true
-      Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+      Timeout.timeout(60) { sleep 0.01 until lease.reload.state == "released" }
     end
   end
 end

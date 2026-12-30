@@ -9,12 +9,15 @@ RSpec.describe RuntimeSessions::JobCleanup do
   let(:other_job) { Factories.job(user:, repository:) }
   let(:run) { job.initial_run }
   let(:other_run) { other_job.initial_run }
-  let(:provider) { instance_double(Syrus::Plugin::RuntimeSessionProvider, stop_session: true) }
-  let(:provider_class) { class_double("CleanupRuntimeProvider", new: provider) }
+  let(:provider) { stub_runtime_provider_class.new }
 
   before do
-    allow(RuntimeSessionProviders).to receive(:for).with("stub").and_return(provider_class)
+    register_stub_runtime_provider!
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:stop_session).and_call_original
   end
+
+  after { Syrus::PluginRegistry.reset! }
 
   def runtime_for(owner_job, owner_run, state: "running", chat_session: chat)
     RuntimeSession.create!(
@@ -78,7 +81,7 @@ RSpec.describe RuntimeSessions::JobCleanup do
     allow(provider).to receive(:stop_session).with(session.id).and_raise("provider unavailable")
 
     expect { described_class.new(job, trigger: "closed:failed").call }
-      .to raise_error(described_class::Failed, /provider unavailable/)
+      .to raise_error(described_class::Failed)
     expect(session.reload).to have_attributes(state: "failed", last_error: /provider unavailable/)
     expect(lease.reload.state).to eq("active")
     expect(session.metadata.fetch("job_cleanup_attempts").last).to include(

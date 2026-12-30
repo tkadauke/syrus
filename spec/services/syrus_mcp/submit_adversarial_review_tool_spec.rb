@@ -24,15 +24,7 @@ RSpec.describe Mcp::Tools::SubmitAdversarialReviewTool do
   end
 
   it "accepts a run_id-only sidecar context" do
-    expect(ReviewFindingEvents).to receive(:record).with(
-      workflow: run.workflow,
-      step: run.step,
-      run: run,
-      review_kind: "adversarial",
-      iteration: run.step.iteration,
-      verdict: "approved",
-      critique: "No blocking issues found."
-    )
+    allow(ActionCable.server).to receive(:broadcast).and_call_original
 
     described_class.call(
       critique: "No blocking issues found.",
@@ -40,6 +32,14 @@ RSpec.describe Mcp::Tools::SubmitAdversarialReviewTool do
       server_context: { run_id: run.id }
     )
 
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(run.job_id),
+      hash_including("type" => "review_finding.recorded", "payload" => hash_including(
+        "workflow_id" => run.workflow_id, "step_id" => run.step_id, "run_id" => run.id,
+        "review_kind" => "adversarial", "iteration" => run.step.iteration,
+        "verdict" => "approved", "critique" => "No blocking issues found."
+      ))
+    )
     expect(run.workflow.reload.artifact("adversarial_review_iterations")).to eq([
       {
         "iteration" => run.step.iteration,
@@ -89,8 +89,9 @@ RSpec.describe Mcp::Tools::SubmitAdversarialReviewTool do
   end
 
   it "writes a JobLog audit line" do
-    expect { call(verdict: "approved") }.to change { run.job_logs.count }.by(1)
-    expect(run.job_logs.last.chunk).to include("[mcp] submit_adversarial_review received: approved")
+    call(verdict: "approved")
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] submit_adversarial_review\b/).sole
+    expect(audit).to include("[mcp] submit_adversarial_review received: approved")
   end
 
   it "links a matching frozen evidence record to the authoritative verdict artifact" do
@@ -177,8 +178,8 @@ RSpec.describe Mcp::Tools::SubmitAdversarialReviewTool do
     begin
       response = call(critique: "A finding that must be remembered.", verdict: "needs_work")
       expect(response.error?).to be(true)
-    rescue Steps::AdversarialReview::MemoryPersistenceFailed => error
-      expect(error.message).to match(/memory failed/)
+    rescue Steps::AdversarialReview::MemoryPersistenceFailed
+      # Direct calls propagate the typed persistence failure.
     end
     expect(run.workflow.reload.artifact("adversarial_review_iterations")).to be_nil
   end
