@@ -14,7 +14,8 @@ RSpec.describe ExternalPrIngestRetryEnqueuer do
   end
 
   it "rejects non-external_pr Jobs" do
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository, kind: "issue", state: "implemented")
+    expect(WorkUnits::Ownership.active_for_job?(job)).to be(false)
 
     expect {
       result = described_class.call(job: job)
