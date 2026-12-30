@@ -13,21 +13,27 @@ module Incidents
     def publish!(operation: nil, **args)
       raise Decisions::Forbidden unless (@agent ? AGENT : HUMAN).include?(operation)
 
-      Incident.uncached do
-        @incident.with_lock do
-          @policy.lock_access!(@user)
-          raise Decisions::Forbidden unless @scope.scope.exists?(id: @incident.id)
-
-          authorize_agent_write! if @agent
-          entry = send("#{operation}!", **args)
-          { entry_id: entry.id, version: entry.lock_version }
-        end
+      with_write_access do
+        entry = send("#{operation}!", **args)
+        { entry_id: entry.id, version: entry.lock_version }
       end
     rescue ArgumentError, TypeError
       raise Decisions::Invalid
     end
 
     private
+
+    def with_write_access
+      Incident.uncached do
+        @incident.with_lock do
+          @policy.lock_access!(@user)
+          raise Decisions::Forbidden unless @scope.scope.exists?(id: @incident.id)
+
+          authorize_agent_write! if @agent
+          yield
+        end
+      end
+    end
 
     def entries = TimelineEntry.where(incident: @incident)
 
@@ -118,6 +124,7 @@ module Incidents
       raise Decisions::Invalid unless REASONS.include?(reason)
 
       revise!("redact", entry_id:, version:, reason:) do |entry|
+        entry.upload&.redact!
         entry.timeline_changes.update_all(previous_body: nil)
         entry.assign_attributes(body: nil, suggested: false, highlighted: false)
       end

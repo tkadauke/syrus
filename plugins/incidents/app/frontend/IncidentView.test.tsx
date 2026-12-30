@@ -405,3 +405,70 @@ it("removes current and previous text from the page and query cache after confir
   })
   expect(JSON.stringify(client.getQueriesData({ queryKey: ["incidents"] }))).not.toMatch(/Sensitive text|Earlier text/)
 })
+
+it("retains the pasted screenshot and retry key after an interrupted comment upload", async () => {
+  const attempts: FormData[] = []
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") {
+      expect(String(url)).toContain("/INC-7/media")
+      attempts.push(init.body as FormData)
+      if (attempts.length === 1) return new Response("", { status: 503 })
+    }
+    return jsonResponse({ readers: 2, items: [] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Timeline reference="INC-7" />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const input = await screen.findByLabelText(/Markdown/)
+  fireEvent.change(input, { target: { value: "Network trace" } })
+  const screenshot = new File(["png"], "trace.png", { type: "image/png" })
+  fireEvent.paste(input, { clipboardData: { files: [screenshot] } })
+  expect(screen.getByText("trace.png")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not attach")
+  expect(input).toHaveValue("Network trace")
+  fireEvent.click(screen.getByRole("button", { name: "Comment" }))
+  await waitFor(() => expect(attempts).toHaveLength(2))
+  expect(attempts[1].get("body")).toBe("Network trace")
+  expect(attempts[1].get("payload")).toBe(screenshot)
+  expect(attempts[1].get("idempotency_key")).toBeTruthy()
+  expect(attempts[1].get("idempotency_key")).toBe(attempts[0].get("idempotency_key"))
+})
+
+it("shows one responsive media card per upload, links to its source and accepts a direct drop", async () => {
+  const item = {
+    id: 4,
+    entry_id: 9,
+    caption: "Observed spike",
+    content_type: "image/png",
+    filename: "x".repeat(150) + ".png",
+    byte_size: 123,
+    user_id: 1,
+    recorded_at: "2026-01-01T12:00:00Z"
+  }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse({ readers: 2, items: String(url).includes("/media") ? [item] : [] }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Timeline reference="INC-7" />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Media" }))
+  const image = await screen.findByRole("img")
+  expect(image).toHaveAttribute("src", "/api/v1/app/incidents/INC-7/media/4?preview=1")
+  expect(image.closest("ol")).toHaveClass("grid-cols-1", "sm:grid-cols-2")
+  expect(image.closest("li")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]")
+  expect(screen.getByText("Observed spike")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Download/ })).toHaveAttribute("href", "/api/v1/app/incidents/INC-7/media/4")
+  expect(screen.getByRole("link", { name: "View source entry" })).toHaveAttribute("href", "?entry=9#timeline")
+  const caption = screen.getByLabelText("Caption")
+  fireEvent.change(caption, { target: { value: "Recording" } })
+  fireEvent.drop(caption, { dataTransfer: { files: [new File(["clip"], "recording.mp4")] } })
+  fireEvent.click(screen.getByRole("button", { name: "Attach file" }))
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.body instanceof FormData && init.body.get("body") === "Recording")).toBe(true))
+})

@@ -4,6 +4,7 @@ module Incidents
     belongs_to :incident
     has_many :timeline_changes
     has_many :mentions
+    has_one :upload
 
     def self.validate_evidence!(incident, evidence)
       return unless evidence.start_with?("timeline:")
