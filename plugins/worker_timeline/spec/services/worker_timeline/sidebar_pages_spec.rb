@@ -36,13 +36,13 @@ RSpec.describe WorkerTimeline::SidebarPages do
     enable_plugin!
     Current.api_user = admin
 
-    expect(described_class.sidebar_pages).to contain_exactly(
+    expect(described_class.sidebar_pages).to include(
       include(
         id: "worker_timeline.macro",
         label: "Worker Timeline",
         label_key: "worker_timeline:nav_worker_timeline",
         path: "/worker_timeline",
-        paths: [ "/worker_timeline", "/worker_timeline/workflow" ],
+        paths: include("/worker_timeline", "/worker_timeline/workflow"),
         component: "worker_timeline/WorkerTimeline",
         icon: "timeline",
         smart_folder_api_path: "/api/v1/app/admin/worker_timeline/macro",

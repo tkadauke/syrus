@@ -11,9 +11,11 @@ RSpec.describe "Worker Timeline frontend locales", type: :unit do
   it "keeps locale keys and interpolation tokens aligned with English" do
     english = locale("en")
 
-    %w[de la].each do |name|
+    translations = locale_root.glob("*/worker_timeline.json").map { |path| path.parent.basename.to_s } - [ "en" ]
+    expect(translations).to include("de", "la")
+    translations.each do |name|
       translated = locale(name)
-      expect(translated.keys).to eq(english.keys)
+      expect(translated.keys).to match_array(english.keys), "Align #{name}/worker_timeline.json keys with English"
       english.each do |key, value|
         expect(translated.fetch(key).scan(/{{[^}]+}}/).sort).to eq(value.scan(/{{[^}]+}}/).sort),
           "#{name} interpolation tokens differ for #{key}"

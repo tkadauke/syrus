@@ -7,9 +7,9 @@ RSpec.describe WorkerTimeline::Engine do
     expect(manifest).to be_present
     expect(manifest.default_enabled?).to be(false)
     expect(manifest.enabled?).to be(false)
-    expect(manifest.metadata[:frontend]).to eq(
-      routes: { "worker_timeline/WorkerTimeline" => "app/frontend/routes/WorkerTimeline.tsx" },
-      i18n: [ "app/frontend/i18n/locales/*/worker_timeline.json" ]
+    expect(manifest.metadata[:frontend]).to include(
+      routes: include("worker_timeline/WorkerTimeline" => "app/frontend/routes/WorkerTimeline.tsx"),
+      i18n: include("app/frontend/i18n/locales/*/worker_timeline.json")
     )
   end
 

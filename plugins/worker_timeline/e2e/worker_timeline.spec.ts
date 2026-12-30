@@ -78,7 +78,11 @@ function workflowPayload() {
   return {
     workflow: {
       id: 9001,
+      slug: "WF-9001",
       job_id: 4432,
+      job_slug: "JOB-532",
+      job_path: "/jobs/4432",
+      workflow_path: "/jobs/4432?tab=workflows#workflow-9001",
       trigger_kind: "initial",
       status: "succeeded",
       started_at: "2026-09-01T10:00:00Z",
@@ -126,38 +130,40 @@ function workflowPayload() {
   }
 }
 
-async function mockTimelineData(page: Page) {
+async function mockTimelineData(page: Page, macro = macroPayload()) {
   await page.route((url) => url.pathname === MACRO_PATH, async (route) => {
-    await route.fulfill({ json: macroPayload() })
+    await route.fulfill({ json: macro })
   })
   await page.route((url) => url.pathname === WORKFLOW_PATH, async (route) => {
     await route.fulfill({ json: workflowPayload() })
   })
 }
 
-test("Worker Timeline plugin visualizes worker lanes and drills into a workflow waterfall", async ({ page }) => {
+async function enableTimeline(page: Page) {
   await signInAsDemo(page)
-  await mockTimelineData(page)
-
   await page.goto("/admin/plugins")
   // By heading, not by any text in the card: a plugin's card lists the
   // plugins that depend on it ("Required by: tailscale, git_mirror"), so a
   // loose text match now resolves to two cards.
   const pluginCard = page.getByRole("region", { name: "Registered plugins" })
-    .locator("article")
+    .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Worker Timeline", exact: true }) })
   await expect(pluginCard).toBeVisible()
   const enableButton = pluginCard.getByRole("button", { name: "Enable" })
   if (await enableButton.isVisible()) {
     await enableButton.click()
-    await page.waitForLoadState("load")
     // Enabling navigates to the plugin's own page (/admin/plugins/<name>); it
     // does not reload the list. So the card locator above cannot resolve any
     // more -- assert on the page we actually land on. `pluginCard` is not used
     // past this block.
-    await expect(page.getByRole("button", { name: "Disable" }).first()).toBeVisible({ timeout: 60_000 })
+    await expect(page).toHaveURL(/\/admin\/plugins\/worker_timeline(?:[?#]|$)/, { timeout: 60_000 })
+    await expect(page.getByRole("button", { name: "Disable", exact: true })).toBeVisible({ timeout: 60_000 })
   }
+}
 
+test("Worker Timeline plugin visualizes worker lanes and drills into a workflow waterfall", async ({ page }) => {
+  await enableTimeline(page)
+  await mockTimelineData(page)
   await page.goto("/worker_timeline")
   await expect(page.getByRole("heading", { name: "Worker Timeline" })).toBeVisible()
 
@@ -165,13 +171,13 @@ test("Worker Timeline plugin visualizes worker lanes and drills into a workflow 
   // seeded Workflow span drawn inside it.
   // Exact: a maintenance task's description ("Create Agent rows for
   // historical Runs") also contains the word.
-  await expect(page.getByText("runs", { exact: true }).first()).toBeVisible()
+  await expect(page.getByLabel("Worker lanes").getByText("runs", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: SPAN_LABEL })).toBeVisible()
 
   // Waiting-to-start list surfaces the pending Workflow separately from the lanes.
   await expect(page.getByRole("heading", { name: "Waiting to start" })).toBeVisible()
-  await expect(page.getByText("JOB-533")).toBeVisible()
-  await expect(page.getByText("pr_comment")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Copy JOB-533 to clipboard" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "pr_comment" })).toBeVisible()
   await expect(page.getByText("Blocked: waiting for main branch health")).toBeVisible()
 
   // Click the span to drill into the per-workflow Step/Run waterfall.
@@ -189,4 +195,31 @@ test("Worker Timeline plugin visualizes worker lanes and drills into a workflow 
   await page.getByRole("link", { name: "← Back to Worker Timeline" }).click()
   await expect(page.getByRole("heading", { name: "Worker Timeline" })).toBeVisible()
   await expect(page.getByRole("button", { name: SPAN_LABEL })).toBeVisible()
+})
+
+test("all worker lanes fit in the page without an inner scrollbar", async ({ page }) => {
+  await enableTimeline(page)
+  const macro = macroPayload()
+  const [lane] = macro.lanes
+  macro.lanes = Array.from({ length: 40 }, (_, index) => ({
+    ...lane,
+    key: `worker-${index}:runs`,
+    hostname: `worker-${index}`,
+    worker_storage_key: `storage-${index}`,
+    queue_role: `runs-${index}`,
+    spans: [{ ...lane.spans[0], workflow_id: 9001 + index, label: `JOB-${532 + index} · initial` }]
+  }))
+  await mockTimelineData(page, macro)
+  await page.goto("/worker_timeline")
+
+  const lanes = page.getByLabel("Worker lanes")
+  await expect(lanes.getByText(macro.lanes[macro.lanes.length - 1].queue_role, { exact: true })).toBeVisible()
+  const dimensions = await lanes.evaluate((element) => ({
+    // The chart height includes its border, which clientHeight excludes.
+    height: element.offsetHeight,
+    content: element.scrollHeight,
+    viewport: window.innerHeight
+  }))
+  expect(dimensions.height).toBeGreaterThan(dimensions.viewport)
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.height)
 })
