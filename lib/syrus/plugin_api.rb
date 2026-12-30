@@ -92,7 +92,7 @@ module Syrus
         workflow_kinds job_origin slug_type problem_provider
         repository_configuration step_environment worker_capability_probe
       ].freeze
-      LISTS = %i[depends_on optionally_depends_on conflicts_with hosts config_schema cli_commands roles].freeze
+      LISTS = %i[depends_on optionally_depends_on conflicts_with hosts config_schema cli_commands roles private_transcript_tools].freeze
 
       # Kept next to the DSL that accepts these keys so generated authoring
       # documentation cannot acquire a parallel manifest vocabulary.
