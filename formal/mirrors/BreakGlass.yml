@@ -47,7 +47,7 @@ models:
   - path: app/services/agent_providers/base.rb
     owner: Base
     method: run
-    sha: 3fc93484397e925b
+    sha: 0a9bd6912a028102
   - path: app/services/permissions/execution_gate.rb
     owner: ExecutionGate
     method: role_for
@@ -139,7 +139,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.cleanup
-    sha: bd6998b7a63077ea
+    sha: a15382f6cc40871a
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: environment
@@ -151,15 +151,15 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: initialize
-    sha: c2952dede44e3e0a
+    sha: 86b987567f8d95c7
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: stop
-    sha: dfc5ba87ba7e29ad
+    sha: 84b7995b432b823e
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: execute
-    sha: 035378ec9422b9ed
+    sha: d3fca38306e550d9
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: command_environment
@@ -188,3 +188,47 @@ models:
     owner: RunQueueResolver
     method: environment_failures_for
     sha: d3e7fe42a027577c
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: collect_audit!
+    sha: bf414d31a10c862a
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Listener
+    method: stop_listener
+    sha: d23fe57ba9ba6522
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Listener
+    method: serve
+    sha: 17f1d267dfd155f3
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: start
+    sha: bdbd4f8560e48a5b
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: handle
+    sha: 9a45bcb1b1797444
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: cancelled?
+    sha: bfb7d9aa1670daac
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: initialize
+    sha: 042b62bb367124c0
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: start
+    sha: 07b0e9d9c727c4ce
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: stop
+    sha: 360f500ad7e0c943
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: handle
+    sha: f8265d6932c7c1f8
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: forward
+    sha: 9523552f5f4e7375

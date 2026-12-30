@@ -46,7 +46,49 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     _out, err, status = Open3.capture3(env, File.join(wrapper_dir, "gh"), "api", "/repos/acme/widgets")
     expect(status).to be_success
     expect(err).not_to include("ghs_top_secret")
-    expect(access.collect_audit!.to_json).not_to include("ghs_top_secret")
+    expect(access.collect_audit!(described_class.cleanup(run)).to_json).not_to include("ghs_top_secret")
+  end
+
+  it "reaps an in-flight Git command before saving the expired repair's audit" do
+    step.update!(kind: "break_glass_repair")
+    adapter = AgentProviders.for("codex").new(run:, workspace: instance_double(WorkflowWorkspace, path: Rails.root),
+      parent_session_id: nil)
+    child = nil
+    ready = UNIXServer.new(File.join(real_command_dir, "ready"))
+    File.write(real_command, <<~RUBY)
+      #!#{RbConfig.ruby}
+      require "socket"
+      UNIXSocket.open(#{ready.path.inspect}) { |socket| socket.read }
+    RUBY
+    allow(adapter).to receive(:invoke) do
+      env = access.environment
+      client = UNIXSocket.new(File.join(env.fetch("PATH").split(":").first, "broker.sock"))
+      client.puts(JSON.generate(token: env.fetch("SYRUS_GITHUB_BROKER_TOKEN"), command: "git", args: [ "fetch" ], cwd: Dir.pwd))
+      expect(IO.select([ ready ], nil, nil, 60)).to be_present, "Git never reached the barrier"
+      child = ready.accept
+      travel 16.minutes
+      double(timed_out: false)
+    ensure
+      client&.close
+    end
+
+    expect { adapter.run(prompt: "repair", log_sink: ->(*) { }) }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("repair_budget_exhausted")
+    }
+    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to include(
+      include("operation" => [ "fetch" ], "result" => "failed"))
+    expect(child.read_nonblock(1, exception: false)).to be_nil
+  ensure
+    child&.close
+    ready&.close
+  end
+
+  it "refuses new broker commands after the tool budget runs out" do
+    run.agent_budget = ManualAgenticRun::Budget.new(started_at: Time.current, calls: 99)
+    env = access.environment
+    run.agent_budget.wrap(->(*) { }).call("call", kind: "tool_call")
+    wrapper = File.join(env.fetch("PATH").split(":").first, "gh")
+    expect(Open3.capture3(env, wrapper, "api", "/repos/acme/widgets").last.exitstatus).to eq(77)
   end
 
   def workload_env(subject_run, env, kind: "agent")
@@ -131,22 +173,14 @@ RSpec.describe ManualAgenticRun::GithubAccess do
 
   it "keeps earlier runs' audit entries when a later run collects its own" do
     second_run = Run.create!(job: job, step: step, trigger_kind: workflow.trigger_kind, agent_provider: "codex")
-    first_broker = instance_double(described_class::Broker, audit_entries: [ { "command" => "gh", "run_id" => run.id } ])
-    second_broker = instance_double(described_class::Broker, audit_entries: [])
-    described_class::REGISTRY_MUTEX.synchronize do
-      described_class::REGISTRY[run.id] = first_broker
-      described_class::REGISTRY[second_run.id] = second_broker
-    end
+    env = access.environment
+    wrapper = File.join(env.fetch("PATH").split(":").first, "git")
+    expect(Open3.capture3(env, wrapper, "status").last).to be_success
+    access.collect_audit!(described_class.cleanup(run))
+    described_class.new(second_run).collect_audit!(described_class.cleanup(second_run))
 
-    described_class.new(run).collect_audit!
-    described_class.new(second_run).collect_audit!
-
-    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to contain_exactly(include("command" => "gh", "run_id" => run.id))
-  ensure
-    described_class::REGISTRY_MUTEX.synchronize do
-      described_class::REGISTRY.delete(run.id)
-      described_class::REGISTRY.delete(second_run.id)
-    end
+    expect(workflow.reload.artifact("manual_agentic_run_github_audit")).to include(
+      include("operation" => [ "status" ], "result" => "succeeded"))
   end
 
   it "forwards the authenticated REST request shape used by gh api" do

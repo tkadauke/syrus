@@ -19,7 +19,9 @@ step. Process isolation and credential transport are outside the model.
 Elapsed time is whole seconds since the recorded start (or initialization
 when absent), since ceil(deadline - now) <= 0 exactly at expiry. Calls are
 persisted plus newly reported tool_call events. We assume a nondecreasing
-clock and count. The stop predicate describes one agent process poll. The
+clock and count. The stop predicate covers provider polls and broker command admission,
+polls and proxy forwarding. For the broker, requested means shutdown has
+started. Its budget is captured before serving the first command. The
 failure decision describes preflight and normal provider return, including
 a provider timeout. Exceptions bypass return checking. Event delivery, polling
 latency, termination, cleanup and external effects are outside these decisions.
@@ -64,6 +66,9 @@ theorem bounded (elapsed calls : Nat) (requested : Bool)
     elapsed < 900 ∧ calls < 100 := by
   simp [stop, remaining] at h
   exact h.1
+
+theorem shutdown_blocks_broker (elapsed calls : Nat) :
+    stop true elapsed calls = true := by simp [stop]
 
 theorem clean_return (elapsed calls : Nat) (timedOut : Bool)
     (h : failure timedOut elapsed calls = "none") :

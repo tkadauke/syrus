@@ -145,19 +145,16 @@ module AgentProviders
       budget&.check!(timed_out: result.timed_out)
       result
     ensure
-      @run.agent_budget = nil if budget
       if defined?(ManualAgenticRun::GithubAccess)
+        entries = ManualAgenticRun::GithubAccess.cleanup(@run)
         begin
           access = ManualAgenticRun::GithubAccess.for(@run)
-          begin
-            access.collect_audit! if access.enabled?
-          rescue StandardError => e
-            Rails.logger.error("[ManualAgenticRun::GithubAccess] audit collection failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
-          end
-        ensure
-          ManualAgenticRun::GithubAccess.cleanup(@run)
+          access.collect_audit!(entries) if access.enabled?
+        rescue StandardError => e
+          Rails.logger.error("[ManualAgenticRun::GithubAccess] audit collection failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
         end
       end
+      @run.agent_budget = nil if budget
     end
 
     def run_once(prompt:, log_sink:, timeout:, max_turns:)

@@ -37,9 +37,12 @@ module ManualAgenticRun
     end
 
     def self.cleanup(run)
-      REGISTRY_MUTEX.synchronize { REGISTRY.delete(run.id) }&.stop
+      broker = REGISTRY_MUTEX.synchronize { REGISTRY.delete(run.id) }
+      broker&.stop
+      broker&.audit_entries || []
     rescue StandardError => e
       Rails.logger.warn("[ManualAgenticRun::GithubAccess] cleanup failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
+      []
     end
 
     def initialize(run)
@@ -81,9 +84,7 @@ module ManualAgenticRun
       raise
     end
 
-    def collect_audit!
-      broker = self.class::REGISTRY_MUTEX.synchronize { self.class::REGISTRY[@run.id] }
-      entries = broker&.audit_entries || []
+    def collect_audit!(entries)
       # Repair iterations each collect their own broker's entries; earlier
       # iterations' audit evidence is kept rather than replaced.
       recorded = Array(@workflow.reload.artifact("manual_agentic_run_github_audit"))
@@ -111,7 +112,37 @@ module ManualAgenticRun
       File.write(File.join(dir, name), source, mode: "w", perm: 0o700)
     end
 
+    # Both servers handle one client at a time. Interrupt idle reads (including
+    # the TLS handshake) before waiting for the final command and audit writes.
+    module Listener
+      private
+
+      def stop_listener
+        @stopping = true
+        @server&.close
+        @client&.to_io&.close
+        @thread&.join
+      end
+
+      def serve
+        until @stopping
+          begin
+            @client = @server.accept
+            handle(@client) unless @stopping
+          rescue IOError, SystemCallError, OpenSSL::SSL::SSLError
+            # A provider may disconnect before its command has finished.
+            break if @stopping
+          ensure
+            @client&.close
+            @client = nil
+          end
+        end
+      end
+    end
+
     class Broker
+      include Listener
+
       attr_reader :access_token
 
       def initialize(socket_path:, proxy_dir:, token:, expires_at:, repository:, destructive:, commands:, run: nil, workspace_path: nil)
@@ -120,6 +151,7 @@ module ManualAgenticRun
         @proxy_dir = proxy_dir
         @destructive, @commands = destructive, commands
         @run = run
+        @budget = run&.agent_budget
         @workspace_path = workspace_path
         @audit_entries, @audit_mutex = [], Mutex.new
       end
@@ -127,7 +159,7 @@ module ManualAgenticRun
       def start
         @proxy = CredentialProxy.new(
           dir: @proxy_dir, token: @token, repository: @repository, destructive: @destructive,
-          on_request: method(:record_proxy_request)
+          on_request: method(:record_proxy_request), cancelled: method(:cancelled?)
         ).start
         @server = UNIXServer.new(@socket_path)
         File.chmod(0o600, @socket_path)
@@ -136,10 +168,7 @@ module ManualAgenticRun
       end
 
       def stop
-        @server&.close
-        @thread&.join(1)
-      rescue IOError, Errno::EBADF
-        nil
+        stop_listener
       ensure
         @proxy&.stop
         @token = nil
@@ -150,19 +179,16 @@ module ManualAgenticRun
 
       private
 
-      def serve
-        loop do
-          client = @server.accept
-          request = JSON.parse(client.gets.to_s)
-          client.write(JSON.generate(execute(request)))
-        rescue IOError, Errno::EBADF
-          break
+      def handle(client)
+        response = begin
+          execute(JSON.parse(client.gets.to_s))
         rescue StandardError => e
-          client&.write(JSON.generate(stdout: "", stderr: "Syrus GitHub broker rejected the request: #{e.message}\n", exit_status: rejection_status(e)))
-        ensure
-          client&.close
+          { stdout: "", stderr: "Syrus GitHub broker rejected the request: #{e.message}\n", exit_status: rejection_status(e) }
         end
+        client.write(JSON.generate(response))
       end
+
+      def cancelled? = @stopping == true || @budget&.exhausted? == true
 
       def rejection_status(error)
         error.message.include?("restricted") ? 77 : (error.message.include?("destructive") ? 78 : 79)
@@ -178,14 +204,18 @@ module ManualAgenticRun
         validate!(name, args)
         started = Time.now.utc.iso8601
         cwd = authorized_cwd(request.fetch("cwd"))
+        timeout = @budget ? @budget.seconds_left : 30.minutes
+        if cancelled? || timeout <= 0
+          return { stdout: "", stderr: "GitHub broker access ended\n", exit_status: 77 }
+        end
         capture = ProcessRunner.new(
           env: command_environment(name), command: [ @commands.fetch(name), *args ],
-          mounts: ProcessRunner.mounts(cwd), network: "agent", timeout: 30.minutes,
+          mounts: ProcessRunner.mounts(cwd), network: "agent", timeout:, stop_requested: method(:cancelled?),
           kind: "git", run: @run
         ).capture
         stdout, stderr, status = capture.stdout, capture.stderr, capture.result
         record(name, args, stdout, status, started)
-        { stdout:, stderr:, exit_status: status.exit_status }
+        { stdout:, stderr:, exit_status: status.exit_status || 1 }
       end
 
       def validate!(name, args)
@@ -255,11 +285,14 @@ module ManualAgenticRun
     # worker-owned outbound requests. Provider subprocesses receive a harmless
     # placeholder credential and a public CA certificate, never the grant.
     class CredentialProxy
+      include Listener
+
       PROXY_METHODS = %w[GET HEAD OPTIONS POST PATCH PUT DELETE].freeze
 
-      def initialize(dir:, token:, repository:, destructive:, on_request: nil)
+      def initialize(dir:, token:, repository:, destructive:, on_request: nil, cancelled: -> { false })
         @dir, @token, @repository, @destructive = dir, token, repository, destructive
         @on_request = on_request
+        @cancelled = cancelled
         @proxy_capability = SecureRandom.hex(32)
       end
 
@@ -272,15 +305,13 @@ module ManualAgenticRun
         context = OpenSSL::SSL::SSLContext.new
         context.cert, context.key = certificate, key
         @server = OpenSSL::SSL::SSLServer.new(tcp, context)
+        @server.start_immediately = false
         @thread = Thread.new { serve }
         self
       end
 
       def stop
-        @server&.close
-        @thread&.join(1)
-      rescue IOError, Errno::EBADF
-        nil
+        stop_listener
       ensure
         @token = nil
       end
@@ -303,20 +334,14 @@ module ManualAgenticRun
 
       def host = "127.0.0.1:#{@port}"
 
-      def serve
-        loop do
-          client = @server.accept
-          handle(client)
-        rescue IOError, Errno::EBADF
-          break
-        rescue StandardError
-          client&.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") rescue nil
-        ensure
-          client&.close
-        end
+      def handle(client)
+        client.accept
+        forward(client)
+      rescue StandardError
+        client.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
       end
 
-      def handle(client)
+      def forward(client)
         started_at = Time.now.utc.iso8601
         request_line = client.gets("\r\n")&.strip.to_s
         method, target, = request_line.split(" ", 3)
@@ -329,7 +354,9 @@ module ManualAgenticRun
         method = method.to_s.upcase
         raise "proxy request method is unsupported" unless PROXY_METHODS.include?(method)
         raise "destructive proxy request requires authority" if destructive_request?(method, path, body) && !@destructive
+        return if @stopping || @cancelled.call
         response = Faraday.public_send(method.downcase, "#{upstream}#{path}", body) do |request|
+          request.options.timeout = 30
           headers.each { |key, value| request.headers[key] = value unless %w[host authorization connection content-length].include?(key) }
           request.headers["Authorization"] = authorization
           request.headers["User-Agent"] = GithubClient::USER_AGENT
