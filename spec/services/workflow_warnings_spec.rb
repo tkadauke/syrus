@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe WorkflowWarnings do
-  let(:job) { Factories.job }
-  let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
-  let(:step) { Step.create!(workflow: workflow, kind: "grader", position: 0) }
+  let(:job) { Factories.job_with_run(step_attrs: { kind: "grader" }) }
+  let(:workflow) { job.latest_workflow }
+  let(:step) { workflow.first_step }
 
   describe ".record!" do
     it "creates a pending WorkflowWarning linked to the workflow's job" do

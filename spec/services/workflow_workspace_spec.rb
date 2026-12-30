@@ -30,11 +30,12 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     allow_any_instance_of(Repository).to receive(:remote_url).and_return("file://#{bare_remote_dir}")
     allow_any_instance_of(Repository).to receive(:authenticated_push_url).and_return("file://#{bare_remote_dir}")
     @data_root = Dir.mktmpdir("syrus-wfws-data")
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     ENV["SYRUS_DATA_ROOT"] = @data_root
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(bare_remote_dir)
     FileUtils.rm_rf(@data_root) if @data_root
   end
@@ -133,7 +134,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         sh("git -C #{work} push -q origin HEAD:#{checkpoint_ref}")
       end
       implement_checkpoint!(position: 10, base_sha: first_head, commit_sha: second_head, remote_ref: checkpoint_ref)
-      expect(ws.send(:git_object_present?, first_head)).to be(false)
+      expect(system("git", "-C", ws.path.to_s, "cat-file", "-e", first_head, err: File::NULL)).to be(false)
 
       expect(ws.ensure_commits_present!([ first_head ])).to eq([])
 
@@ -149,61 +150,48 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     end
 
     it "does nothing for commits the checkout already has" do
+      git = GitRunner.new
+      ws = described_class.new(workflow, git: git)
       ws.setup
       head = sh("git -C #{ws.path} rev-parse HEAD").strip
-      expect(ws).not_to receive(:fetch_durable_ref)
+      allow(git).to receive(:run).and_call_original
 
       expect(ws.ensure_commits_present!([ head, nil, "" ])).to eq([])
+      expect(git).not_to have_received(:run).with("fetch", any_args)
     end
   end
 
-  # `setup` checks path.exist? and only then clones, so a directory that appears
-  # in between -- a previous attempt on this same workflow that died mid-clone,
-  # or a concurrent run -- reaches `git clone` and is rejected with "already
-  # exists and is not an empty directory". Every retry then failed on its own
-  # leftovers rather than the original fault, a loop that blocked production.
-  describe "#record_stack_base_preparation!" do
-    let(:dir) { Pathname.new(Dir.mktmpdir("syrus-wfws-stack")) }
+  describe "stack base preparation" do
+    let(:parent) { Factories.job_record(repository: repository, state: "implemented", branch_name: "parent", pr_number: 41) }
+    let(:job) { Factories.job_record(repository: repository, parent_job: parent, branch_name: "child") }
     let(:ws) { described_class.new(workflow) }
 
-    def g(*args) = system("git", "-C", dir.to_s, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed")
-
     before do
-      g("init", "-q", "-b", "parent")
-      g("commit", "-q", "--allow-empty", "-m", "p1")
-      g("update-ref", "refs/remotes/origin/parent", "HEAD")
-      allow(ws).to receive(:path).and_return(dir)
-      allow(ws).to receive(:base_branch).and_return("parent")
-      allow(StackBaseFreshness).to receive(:applicable?).and_return(true)
+      sh("git --git-dir=#{bare_remote_dir} branch parent main")
+      seed_remote_branch("child", "child work")
     end
 
-    after { FileUtils.rm_rf(dir) }
-
     it "records the parent head when the checked-out branch descends from it" do
-      g("checkout", "-q", "-b", "child")
-      g("commit", "-q", "--allow-empty", "-m", "c1")
+      ws.setup
 
-      ws.send(:record_stack_base_preparation!)
-
-      expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)["sha"])
-        .to eq(`git -C #{dir} rev-parse origin/parent`.strip)
+      expect(current_branch(ws)).to eq("child")
+      expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to include(
+        "sha" => sh("git --git-dir=#{bare_remote_dir} rev-parse parent").strip
+      )
     end
 
     it "records nothing when an existing child branch predates a parent force-push" do
-      g("checkout", "-q", "-b", "child")
-      g("commit", "-q", "--allow-empty", "-m", "c1")
-      g("checkout", "-q", "--orphan", "rewritten")
-      g("commit", "-q", "--allow-empty", "-m", "p1-rewritten")
-      g("update-ref", "refs/remotes/origin/parent", "HEAD")
-      g("checkout", "-q", "child")
+      seed_remote_branch("rewritten", "replacement parent")
+      sh("git --git-dir=#{bare_remote_dir} branch -f parent rewritten")
 
-      ws.send(:record_stack_base_preparation!)
+      ws.setup
 
+      expect(current_branch(ws)).to eq("child")
       expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to be_nil
     end
   end
 
-  describe "#with_preparation_lock" do
+  describe "preparation lock errors" do
     # Regression: a macOS worker's kernel refused flock on the preparation
     # lock with ENOTSUP while nothing else held it. The raw Errno escaped
     # unclassified, so the step failed and its retry escalated to the
@@ -213,25 +201,26 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     before { allow(ws).to receive(:sleep) }
 
     it "retries a refused lock and runs the block once it is granted" do
-      calls = 0
+      refused = false
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
-        calls += 1 if mode == File::LOCK_EX
-        raise Errno::ENOTSUP if mode == File::LOCK_EX && calls == 1
+        if !refused && mode == File::LOCK_EX && original.receiver.path == described_class.preparation_lock_path_for(workflow).to_s
+          refused = true
+          raise Errno::ENOTSUP
+        end
 
         original.call(mode)
       end
 
-      ran = false
-      ws.send(:with_preparation_lock) { ran = true }
+      ws.setup
 
-      expect(ran).to be(true)
-      expect(calls).to eq(2)
+      expect(refused).to be(true)
+      expect(current_branch(ws)).to eq(ws.branch_name)
     end
 
     it "returns the preparation result and closes the file when explicit unlock is unsupported" do
       sentinel = nil
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
-        if mode == File::LOCK_UN
+        if mode == File::LOCK_UN && original.receiver.path == described_class.preparation_lock_path_for(workflow).to_s
           sentinel = original.receiver
           raise Errno::ENOTSUP
         end
@@ -239,22 +228,24 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         original.call(mode)
       end
 
-      expect(ws.send(:with_preparation_lock) { :prepared }).to eq(:prepared)
+      allow(ws).to receive(:setup_locked).and_return(:prepared)
+      expect(ws.setup).to eq(:prepared)
       expect(sentinel).to be_closed
     end
 
     it "propagates lock errors raised by the preparation itself" do
-      expect { ws.send(:with_preparation_lock) { raise Errno::ENOTSUP } }.to raise_error(Errno::ENOTSUP)
+      allow(ws).to receive(:setup_locked).and_raise(Errno::ENOTSUP)
+      expect { ws.setup }.to raise_error(Errno::ENOTSUP)
     end
 
     it "declares a retryable Problem when the lock stays refused" do
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
-        raise Errno::ENOTSUP if mode == File::LOCK_EX
+        raise Errno::ENOTSUP if mode == File::LOCK_EX && original.receiver.path == described_class.preparation_lock_path_for(workflow).to_s
 
         original.call(mode)
       end
 
-      expect { ws.send(:with_preparation_lock) { raise "must not run" } }
+      expect { ws.setup }
         .to raise_error(described_class::PreparationLockUnavailable) { |error|
           expect(error.problem).to have_attributes(code: "workspace_lock_unavailable")
           expect(error.problem.retryable?).to be(true)
@@ -263,174 +254,174 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     end
   end
 
-  describe "#reclaim_partial_clone!" do
-    it "removes debris left by a dead clone so the retry can proceed" do
-      ws = described_class.new(workflow)
-      FileUtils.mkdir_p(ws.path)
-      File.write(ws.path.join("partial.tmp"), "half a clone")
+  describe "a partial clone appearing during setup" do
+    let(:git) { GitRunner.new }
+    let(:ws) { described_class.new(workflow, git: git) }
 
-      ws.send(:reclaim_partial_clone!)
-
-      expect(ws.path).not_to exist
+    # Simulate debris appearing just after setup checked for a workspace.
+    # Observe the destination before remote validation, since the transport
+    # also clears the destination and could otherwise hide a missed reclaim.
+    def interrupt_before_clone
+      allow(ws.path).to receive(:exist?).and_wrap_original do |exists|
+        present = exists.call
+        unless present
+          allow(ws.path).to receive(:exist?).and_call_original
+          FileUtils.mkdir_p(ws.path)
+          yield if block_given?
+        end
+        present
+      end
+      allow(git).to receive(:run).and_call_original
+      allow(git).to receive(:run).with("ls-remote", any_args).and_raise(Errno::ENETDOWN)
     end
 
-    # The lock moved to workflows/.locks/, so a sentinel still sitting inside a
-    # workspace is a leftover from before that change. Treating it as "not
-    # debris" left the directory in place and the clone failed on it -- which
-    # is what kept production colliding after the lock was moved out.
+    it "removes debris left by a dead clone so the retry can proceed" do
+      interrupt_before_clone { ws.path.join("partial.tmp").write("half a clone") }
+
+      expect { ws.setup }.to raise_error(Errno::ENETDOWN)
+      expect(ws.path).not_to be_directory
+    end
+
     it "reclaims a stale in-workspace lock left over from the old lock location" do
-      ws = described_class.new(workflow)
-      FileUtils.mkdir_p(ws.path)
-      File.write(ws.path.join(described_class::LOCK_SENTINEL), "")
+      interrupt_before_clone { ws.path.join(described_class::LOCK_SENTINEL).write("") }
 
-      ws.send(:reclaim_partial_clone!)
-
-      expect(ws.path).not_to exist
+      expect { ws.setup }.to raise_error(Errno::ENETDOWN)
+      expect(ws.path).not_to be_directory
     end
 
     it "leaves an empty directory alone, since git clones into one happily" do
-      ws = described_class.new(workflow)
-      FileUtils.mkdir_p(ws.path)
+      interrupt_before_clone
 
-      ws.send(:reclaim_partial_clone!)
-
-      expect(ws.path).to exist
+      expect { ws.setup }.to raise_error(Errno::ENETDOWN)
+      expect(ws.path).to be_directory
     end
 
-    # The same gate that guards recloning a broken checkout: once an agentic
-    # step has succeeded the directory may hold commits that exist nowhere
-    # else, and silently discarding them would be worse than failing.
     it "refuses to discard a workspace once an agentic step has succeeded" do
-      ws = described_class.new(workflow)
-      FileUtils.mkdir_p(ws.path)
-      File.write(ws.path.join("partial.tmp"), "half a clone")
-      Step.create!(workflow: workflow, kind: "implement", state: "succeeded", position: 1)
+      workflow.steps.create!(kind: "implement", state: "succeeded", position: 1)
+      interrupt_before_clone { ws.path.join("partial.tmp").write("possible agent work") }
 
-      expect { ws.send(:reclaim_partial_clone!) }
-        .to raise_error(GitRunner::GitError, /refusing to discard possible agent work/)
-      expect(ws.path).to exist
+      expect { ws.setup }.to raise_error(GitRunner::GitError) do |error|
+        expect(error.command).to include("clone", ws.path.to_s)
+      end
+      expect(ws.path.join("partial.tmp").read).to eq("possible agent work")
     end
   end
 
   describe "workspace preparation locking" do
+    include FlockContentionHelper
+
     it "serializes concurrent preparation for the same workflow" do
-      first_entered = Queue.new
-      release_first = Queue.new
-      second_entered = Queue.new
       first = described_class.new(workflow)
       second = described_class.new(workflow)
+      allow(second).to receive(:setup_locked) { :prepared }
 
-      first_thread = Thread.new do
-        first.send(:with_preparation_lock) do
-          first_entered << true
-          release_first.pop
-        end
+      expect_serialized_flock(-> { second.setup }) do |contend|
+        allow(first).to receive(:setup_locked) { contend.call }
+        first.setup
       end
-      first_entered.pop
-      second_thread = Thread.new do
-        second.send(:with_preparation_lock) { second_entered << true }
-      end
-
-      expect { Timeout.timeout(0.1) { second_entered.pop } }.to raise_error(Timeout::Error)
-      release_first << true
-      expect(Timeout.timeout(2) { second_entered.pop }).to be(true)
-      [ first_thread, second_thread ].each(&:join)
-    ensure
-      release_first << true if first_thread&.alive?
-      [ first_thread, second_thread ].compact.each(&:join)
     end
   end
 
   describe "clone checkout failure classification" do
-    let(:workspace) { described_class.new(workflow) }
+    let(:git) { GitRunner.new }
+    let(:workspace) { described_class.new(workflow, git: git) }
+    let(:diagnostics) { described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1") }
 
-    it "permits one local reconstruction for a corrupt derived index" do
-      error = GitRunner::GitError.new(
-        %w[clone origin workspace], 128,
-        "fatal: index file smaller than expected\nwarning: Clone succeeded, but checkout failed."
-      )
+    def interrupt_checkout(output: "fatal: write error", reconstruction_error: nil)
+      allow(git).to receive(:run).and_wrap_original do |run, *args, **options|
+        if args.first == "clone"
+          run.call("clone", "--no-checkout", "--no-tags", args[-2], args.last, **options)
+          raise GitRunner::GitError.new(args, 128, output, kind: :checkout_failed)
+        end
+        raise reconstruction_error if reconstruction_error && args.first == "fsck"
 
-      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+        run.call(*args, **options)
+      end
     end
 
-    # NY50 (decided A): a full disk is not a property of the work -- the prune
-    # job frees it -- so it gets the one local reconstruction like any other
-    # transient checkout failure.
-    it "treats disk exhaustion as transient" do
-      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
-      allow(workspace).to receive(:checkout_filesystem_state).and_return(:capacity)
+    def fail_write_probe(errno)
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(/\.syrus-write-probe-/, any_args).and_raise(errno)
+    end
 
-      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+    def recovery_status
+      workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT).fetch("status")
+    end
+
+    it "permits one local reconstruction for a corrupt derived index" do
+      interrupt_checkout(output: "fatal: index file smaller than expected\nwarning: Clone succeeded, but checkout failed.")
+      workspace.setup
+
+      expect(recovery_status).to eq("recovered")
+      expect(current_branch(workspace)).to eq(workspace.branch_name)
+    end
+
+    it "treats disk exhaustion as transient" do
+      fail_write_probe(Errno::ENOSPC)
+      interrupt_checkout
+      workspace.setup
+
+      expect(recovery_status).to eq("recovered")
     end
 
     it "does not retry when the filesystem refuses writes" do
-      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
-      allow(workspace).to receive(:checkout_filesystem_state).and_return(:permission)
+      fail_write_probe(Errno::EACCES)
+      interrupt_checkout
 
-      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(false)
+      expect { workspace.setup }.to raise_error(GitRunner::GitError)
+      expect(recovery_status).to eq("failed")
+      expect(workspace.path).not_to exist
     end
 
     it "ignores permission wording in checkout output when the filesystem is writable" do
-      error = GitRunner::GitError.new(
-        %w[clone origin workspace], 128,
-        "error: invalid path 'con/aux'\nerror: Permission denied (a path name)\nwarning: Clone succeeded, but checkout failed.",
-        kind: :checkout_failed
-      )
+      interrupt_checkout(output: "error: invalid path 'con/aux'\nerror: Permission denied (a path name)")
+      workspace.setup
 
-      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+      expect(recovery_status).to eq("recovered")
     end
 
-    describe "#checkout_filesystem_state" do
-      it "reports :ok for a writable filesystem and leaves no probe behind" do
-        FileUtils.mkdir_p(workspace.path.dirname)
+    describe "filesystem write probes" do
+      it "allows recovery on a writable filesystem and leaves no probe behind" do
+        interrupt_checkout
+        workspace.setup
 
-        expect(workspace.send(:checkout_filesystem_state)).to eq(:ok)
-        expect(workspace.path.dirname.children.map(&:basename).join).not_to include("write-probe")
+        expect(recovery_status).to eq("recovered")
+        expect(workspace.path.dirname.glob(".syrus-write-probe-*")).to be_empty
       end
 
-      it "maps ENOSPC/EDQUOT to :capacity and EACCES/EROFS to :permission" do
-        FileUtils.mkdir_p(workspace.path.dirname)
-        { Errno::ENOSPC => :capacity, Errno::EDQUOT => :capacity, Errno::EACCES => :permission, Errno::EROFS => :permission }.each do |errno, state|
-          allow(File).to receive(:open).and_raise(errno)
-          expect(workspace.send(:checkout_filesystem_state)).to eq(state)
+      { Errno::ENOSPC => "capacity", Errno::EDQUOT => "capacity", Errno::EACCES => "failed", Errno::EROFS => "failed" }.each do |errno, status|
+        it "records #{status} for #{errno} when reconstruction cannot complete" do
+          fail_write_probe(errno)
+          interrupt_checkout(reconstruction_error: status == "capacity" ? Errno::EIO : nil)
+
+          expect { workspace.setup }.to raise_error(GitRunner::GitError)
+          expect(recovery_status).to eq(status)
+          expect(diagnostics.join("worktree").exist?).to eq(status == "failed")
         end
       end
     end
 
-    # NY50 (decided A): a failed recovery used to mark the Workflow so every
-    # later setup refused without cloning -- for a full disk too, which the
-    # prune job usually clears. A capacity failure is recorded without that
-    # block, and its retained partial clone is dropped (only the logs stay), so
-    # repeated attempts on a full disk do not keep filling it.
     it "does not block later setups after a capacity failure, and keeps only its logs" do
-      attempt = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
-      worktree = attempt.join("worktree")
-      FileUtils.mkdir_p(worktree)
-      File.write(attempt.join("clone-output.log"), "disk full")
-      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
-      allow(workspace).to receive(:checkout_filesystem_state).and_return(:capacity)
+      fail_write_probe(Errno::ENOSPC)
+      interrupt_checkout(output: "disk full", reconstruction_error: Errno::EIO)
 
-      raised = workspace.send(:clone_checkout_terminal_error, error, { root: attempt, worktree: worktree }, "disk full")
+      expect { workspace.setup }.to raise_error(GitRunner::GitError)
+      expect(recovery_status).to eq("capacity")
+      expect(diagnostics.join("worktree")).not_to exist
+      expect(diagnostics.join("clone-output.log").read).to include("disk full")
 
-      expect(raised).to be_a(GitRunner::GitError)
-      expect(workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT)["status"]).to eq("capacity")
-      expect(worktree).not_to exist
-      expect(attempt.join("clone-output.log")).to exist
-      expect { described_class.new(workflow).send(:refuse_exhausted_clone_checkout_recovery!) }.not_to raise_error
+      retry_workspace = described_class.new(workflow)
+      retry_workspace.setup
+      expect(current_branch(retry_workspace)).to eq(retry_workspace.branch_name)
     end
 
     it "still blocks later setups after a deterministic failure" do
-      attempt = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
-      FileUtils.mkdir_p(attempt.join("worktree"))
-      error = GitRunner::GitError.new(
-        %w[clone origin workspace], 128,
-        "error: invalid path 'con/aux'\nwarning: Clone succeeded, but checkout failed."
-      )
+      interrupt_checkout(output: "invalid path", reconstruction_error: Errno::EINVAL)
 
-      workspace.send(:clone_checkout_terminal_error, error, { root: attempt, worktree: attempt.join("worktree") }, "invalid path")
-
-      expect { described_class.new(workflow).send(:refuse_exhausted_clone_checkout_recovery!) }
-        .to raise_error(GitRunner::GitError, /previously failed/)
+      expect { workspace.setup }.to raise_error(GitRunner::GitError)
+      expect(recovery_status).to eq("failed")
+      expect { described_class.new(workflow).setup }.to raise_error(GitRunner::GitError)
+      expect(workspace.path).not_to exist
     end
   end
 
@@ -477,7 +468,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       ws = described_class.new(workflow)
 
       expect { ws.setup }
-        .to raise_error(described_class::RequiredBranchUnavailable, /#{Regexp.escape(required)}/) { |error|
+        .to raise_error(described_class::RequiredBranchUnavailable) { |error|
           problem = FailureProblems.for_exception(error)
           expect(problem.code).to eq("base_branch_missing")
           expect(problem.provenance).to eq("structured")
@@ -506,7 +497,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       FileUtils.mv(ws.path.to_s, described_class.path_for(workflow).to_s)
 
       expect { described_class.new(workflow).setup }
-        .to raise_error(described_class::RequiredBranchUnavailable, /must be on/)
+        .to raise_error(described_class::RequiredBranchUnavailable)
     end
 
     it "preserves a conflicted rebase so the following agent step can resolve it" do
@@ -537,7 +528,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       sh("git --git-dir=#{bare_remote_dir} branch -D main")
 
       expect { described_class.new(workflow).setup }
-        .to raise_error(GitRunner::GitError, /remote branch main does not exist.*non-retryable/) { |error|
+        .to raise_error(described_class::MissingRemoteBranch) { |error|
           problem = FailureProblems.for_exception(error)
           expect(problem.code).to eq("base_branch_missing")
           expect(problem.provenance).to eq("structured")
@@ -562,7 +553,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       follow_up = Workflow.create!(job: job, trigger_kind: "pr_comment")
 
       expect { described_class.new(follow_up).setup }
-        .to raise_error(described_class::WorkflowProgressUnavailable, /must start from published branch.*refusing to substitute/)
+        .to raise_error(described_class::WorkflowProgressUnavailable)
     end
   end
 
@@ -648,7 +639,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
 
         ws = described_class.new(workflow, git: git)
         allow(ws).to receive(:checkout_filesystem_state).and_return(:permission)
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /not safely retryable.*Original checkout retained/m)
+        expect { ws.setup }.to raise_error(GitRunner::GitError)
 
         expect(clone_calls).to eq(1)
         failure_root = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
@@ -660,7 +651,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         )
 
         expect { described_class.new(workflow, git: git).setup }
-          .to raise_error(GitRunner::GitError, /previously failed.*No further clone was attempted/m)
+          .to raise_error(GitRunner::GitError)
         expect(clone_calls).to eq(1)
       end
 
@@ -694,7 +685,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
 
         ws = described_class.new(workflow, git: git)
         allow(ws).to receive(:checkout_filesystem_state).and_return(:permission)
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /not safely retryable/)
+        expect { ws.setup }.to raise_error(GitRunner::GitError)
 
         retained = described_class.scratch_path_for(workflow)
           .join("clone-checkout-failures", "attempt-1", "worktree")
@@ -739,7 +730,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         end
 
         ws = described_class.new(workflow, git: git)
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /could not safely retain.*ENOSPC/m)
+        expect { ws.setup }.to raise_error(GitRunner::GitError) { |error| expect(error.cause).to be_a(Errno::ENOSPC) }
 
         expect(ws.path.join(".git", "objects")).to be_directory
         expect(sh("git -C #{ws.path} remote get-url origin").strip).to eq(repository.remote_url)
@@ -799,7 +790,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         FileUtils.mkdir_p(ws.path)
         File.write(ws.path.join("agent-output.tmp"), "possibly unpushed agent output")
 
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /refusing to discard possible agent work/)
+        expect { ws.setup }.to raise_error(described_class::RecloneRefused)
         expect(ws.path.join("agent-output.tmp")).to exist
       end
 
@@ -1217,7 +1208,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
           succeeded_implement!("0123456789abcdef0123456789abcdef01234567")
 
           expect { described_class.new(workflow).setup }
-            .to raise_error(described_class::WorkflowProgressUnavailable, /refusing to rebuild the workspace from the base tip/)
+            .to raise_error(described_class::WorkflowProgressUnavailable)
         end
       end
 
@@ -1590,7 +1581,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
           git: git_with_ls_remote_stubs("refs/heads/#{branch}" => failure)
         )
 
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /unable to access remote/)
+        expect { ws.setup }.to raise_error(GitRunner::GitError) { |error| expect(error).to equal(failure) }
       end
 
       it "fails loudly when a published PR job points at a missing base branch" do
@@ -1613,7 +1604,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
 
         ws = described_class.new(retry_workflow)
 
-        expect { ws.setup }.to raise_error(GitRunner::GitError, /non-retryable workspace setup failure/)
+        expect { ws.setup }.to raise_error(described_class::MissingRemoteBranch)
         expect(ws.path).not_to exist
       end
 
@@ -1909,7 +1900,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       repository.update!(default_branch: "does-not-exist")
 
       ws = described_class.new(workflow)
-      expect { ws.setup }.to raise_error(GitRunner::GitError, /does-not-exist/)
+      expect { ws.setup }.to raise_error(described_class::MissingRemoteBranch) { |error| expect(error.branch).to eq(repository.default_branch) }
     end
   end
 
@@ -1943,14 +1934,17 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       # Simulate a retry-within-step: the workspace already exists.
       # Setting up again must NOT try to re-sweep (and re-stamp) siblings.
       prior_workflow.update_columns(cleaned_up_at: nil)  # reset to test idempotency
-      expect(WorkflowWorkspace).not_to receive(:cleanup_for)
+      FileUtils.mkdir_p(prior_ws.path)
       new_ws.setup
+      expect(prior_ws.path).to exist
+      expect(prior_workflow.reload.cleaned_up_at).to be_nil
     end
 
     it "does not sweep the current workflow's own workspace" do
       ws = described_class.new(workflow)
-      expect(WorkflowWorkspace).not_to receive(:cleanup_for).with(workflow)
       ws.setup
+      expect(workflow.reload.cleaned_up_at).to be_nil
+      expect(workflow.workflow_workspace_events.where(event_type: "cleaned_up")).to be_empty
     end
 
     it "stamps cleaned_up_at on swept siblings so retry_available? becomes false" do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe WorkGates do
-  let(:snapshot) { Syrus::PluginRegistry.snapshot }
+  let!(:snapshot) { Syrus::PluginRegistry.snapshot }
 
   after { Syrus::PluginRegistry.restore(snapshot) }
 
@@ -32,14 +32,14 @@ RSpec.describe WorkGates do
   end
 
   it "fails open and reports a provider error to plugin health" do
-    runtime_health = instance_double(Syrus::PluginRuntimeHealth, allow?: true, record_success: nil, record_failure: nil)
+    runtime_health = Syrus::PluginRuntimeHealth.new
     allow(Syrus::PluginInvocation).to receive(:runtime_health).and_return(runtime_health)
     broken = provider { |_context| raise "gate unavailable" }
     Syrus::PluginRegistry.register_direct(:work_gate, broken)
 
     expect(described_class.evaluate).to be_pass
-    expect(runtime_health).to have_received(:record_failure).with(
-      hash_including(extension_point: :work_policy, operation: :work_gate, exception: an_instance_of(RuntimeError))
+    expect(runtime_health.failures).to include(
+      have_attributes(extension_point: "work_policy", operation: "work_gate", exception_class: "RuntimeError")
     )
   end
 end

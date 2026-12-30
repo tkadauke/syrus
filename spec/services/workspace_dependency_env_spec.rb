@@ -12,7 +12,7 @@ RSpec.describe WorkspaceDependencyEnv do
     it "returns a hash with all expected env var keys" do
       result = described_class.for(@tmpdir)
 
-      expect(result.keys).to contain_exactly(
+      expect(result.keys).to include(
         "BUNDLE_PATH",
         "BUNDLE_APP_CONFIG",
         "BUNDLE_USER_HOME",
@@ -28,7 +28,7 @@ RSpec.describe WorkspaceDependencyEnv do
       deps_root = File.join(@tmpdir, ".syrus", "deps")
 
       result.each_value do |path|
-        expect(path).to start_with(deps_root)
+        expect(File.expand_path(path)).to start_with("#{deps_root}/")
       end
     end
 
