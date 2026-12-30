@@ -666,6 +666,7 @@ def breakGlassEffects : Model :=
 
 structure CompletionInput where
   typed : Bool
+  current : Bool
   used : Nat
   approval : Bool
   success : Bool
@@ -683,13 +684,14 @@ structure CompletionOutput where
 def breakGlassCompletion : Model :=
   Model.ofFn "break_glass_completion" .sampled
     (fun (i : CompletionInput) =>
-      let offered := BreakGlass.offer false i.typed i.used [false, false, true] [i.approval]
+      let offered := BreakGlass.offer false i.typed i.current i.used [false, false, true] [i.approval]
       let checks : BreakGlass.Validation := ⟨true, true, i.clean, true, true, true⟩
       match BreakGlass.finish checks i.success [1, 2] (if i.refused then [2] else []) with
       | .reconcile => (⟨offered, false, [], false⟩ : CompletionOutput)
       | .held ids ok => ⟨offered, true, ids, ok⟩)
-    [⟨false, 0, true, true, true, false⟩, ⟨false, 0, false, true, false, false⟩,
-     ⟨true, 0, false, false, true, false⟩, ⟨true, 3, false, false, true, true⟩]
+    [⟨false, true, 0, true, true, true, false⟩, ⟨false, true, 0, false, true, false, false⟩,
+     ⟨true, true, 0, false, false, true, false⟩, ⟨true, true, 3, false, false, true, true⟩,
+     ⟨true, false, 3, true, true, true, false⟩]
 
 def breakGlass : Model :=
   Model.ofFn "break_glass" .sampled
@@ -2170,7 +2172,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 56, 4, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 10, 2304, 20, 16, 56, 5, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel
