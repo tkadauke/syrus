@@ -9,9 +9,12 @@ RSpec.describe RunHeartbeat do
   it "touches a running run with no heartbeat" do
     run = create_running_run(last_heartbeat_at: nil)
 
-    expect(described_class.touch(run, now: Time.zone.parse("2026-08-20T12:00:00Z"))).to be true
+    now = Time.zone.parse("2026-08-20T12:00:00Z")
 
-    expect(run.reload.last_heartbeat_at).to eq(Time.zone.parse("2026-08-20T12:00:00Z"))
+    expect(described_class.touch(run, now:)).to be true
+
+    expect(run.last_heartbeat_at).to eq(now)
+    run.with_lock { expect(run.last_heartbeat_at).to eq(now) }
   end
 
   it "skips recent heartbeats by default" do
