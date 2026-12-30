@@ -1188,7 +1188,7 @@ function MobileJobRow({
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs empty:hidden">
           {job.has_open_agent_question ? (
             <TonePill tone="amber" wrap>
-              {t("smart_folder.names.waiting_for_answer", { ns: "nav" })}
+              {t("nav:smart_folder.names.waiting_for_answer")}
             </TonePill>
           ) : null}
           {job.pr_is_external ? <ExternalPrBadge external /> : null}
