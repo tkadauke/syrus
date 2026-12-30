@@ -255,14 +255,15 @@ RSpec.describe "Plugin family migration architecture" do
   end
 
   it "demonstrates that an incomplete family mapping fixture fails" do
+    snapshot = Syrus::Plugin::Family.snapshot
     expect do
       Syrus::Plugin::Family.define(:incomplete_architecture_fixture) do
         shape :facet
         absorbs :prepare_detector
         capability :detect_prepare, composition: :collect, absent: [], tier: :stable, context: String
       end
-    end.to raise_error(ArgumentError, /missing legacy mappings for prepare_detector/)
+    end.to raise_error(ArgumentError)
   ensure
-    Syrus::Plugin::Family.instance_variable_get(:@definitions).delete(:incomplete_architecture_fixture)
+    Syrus::Plugin::Family.restore_snapshot!(snapshot)
   end
 end

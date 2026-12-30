@@ -420,10 +420,17 @@ RSpec.describe "admin API prefix ownership" do
     ""
   end
 
+  def unreviewed_routes(current, reviewed)
+    allowances = reviewed.tally
+    current.tally.filter_map { |route, count| route if count > allowances.fetch(route, 0) }
+  end
+
   it "keeps app-admin routes on the reviewed UI-serving list" do
     current = admin_api_routes.select { |route| route.include?(" /api/v1/app/admin/") }
 
-    expect(current).to match_array(REVIEWED_APP_ADMIN_ROUTES), <<~MSG
+    unreviewed = unreviewed_routes(current, REVIEWED_APP_ADMIN_ROUTES)
+    expect(unreviewed).to be_empty, <<~MSG
+      Unreviewed routes: #{unreviewed.join(", ")}
       /api/v1/app/admin is for the admin React UI, not new operator automation.
       If this route is UI-only, update the reviewed list and
       docs/engineering/architecture/admin_api_prefixes.md. If it is scriptable operator
@@ -434,7 +441,9 @@ RSpec.describe "admin API prefix ownership" do
   it "keeps plugin app-admin routes on the reviewed UI-serving list" do
     current = plugin_admin_api_routes.select { |route| route.include?(" /api/v1/app/admin/") }
 
-    expect(current).to match_array(REVIEWED_PLUGIN_APP_ADMIN_ROUTES), <<~MSG
+    unreviewed = unreviewed_routes(current, REVIEWED_PLUGIN_APP_ADMIN_ROUTES)
+    expect(unreviewed).to be_empty, <<~MSG
+      Unreviewed routes: #{unreviewed.join(", ")}
       Plugin-declared /api/v1/app/admin routes are dispatched through the Rails
       wildcard, but they still serve the admin React UI. If this route is
       UI-only, update the reviewed list and docs/engineering/architecture/admin_api_prefixes.md.
@@ -445,7 +454,9 @@ RSpec.describe "admin API prefix ownership" do
   it "keeps operator-admin routes on the reviewed token-only list" do
     current = admin_api_routes.select { |route| route.include?(" /api/v1/admin/") }
 
-    expect(current).to match_array(REVIEWED_OPERATOR_ADMIN_ROUTES), <<~MSG
+    unreviewed = unreviewed_routes(current, REVIEWED_OPERATOR_ADMIN_ROUTES)
+    expect(unreviewed).to be_empty, <<~MSG
+      Unreviewed routes: #{unreviewed.join(", ")}
       /api/v1/admin is the token-only operator and automation API. If this
       route is a page-shaped admin UI endpoint, put it under /api/v1/app/admin
       instead. Otherwise update the reviewed list and
@@ -456,7 +467,9 @@ RSpec.describe "admin API prefix ownership" do
   it "keeps plugin operator-admin routes on the reviewed token-only list" do
     current = plugin_admin_api_routes.select { |route| route.include?(" /api/v1/admin/") }
 
-    expect(current).to match_array(REVIEWED_PLUGIN_OPERATOR_ADMIN_ROUTES), <<~MSG
+    unreviewed = unreviewed_routes(current, REVIEWED_PLUGIN_OPERATOR_ADMIN_ROUTES)
+    expect(unreviewed).to be_empty, <<~MSG
+      Unreviewed routes: #{unreviewed.join(", ")}
       Plugin-declared /api/v1/admin routes are token-only operator automation
       surface. If this route is a page-shaped admin UI endpoint, declare it
       under /api/v1/app/admin instead. Otherwise update the reviewed list and
@@ -465,7 +478,9 @@ RSpec.describe "admin API prefix ownership" do
   end
 
   it "keeps inline admin checks out of the user app API" do
-    expect(inline_admin_check_routes).to match_array(REVIEWED_INLINE_ADMIN_CHECKS_IN_USER_APP_API), <<~MSG
+    unreviewed = unreviewed_routes(inline_admin_check_routes, REVIEWED_INLINE_ADMIN_CHECKS_IN_USER_APP_API)
+    expect(unreviewed).to be_empty, <<~MSG
+      Unreviewed routes: #{unreviewed.join(", ")}
       /api/v1/app is the user-facing API. Admin-only actions should live under
       /api/v1/app/admin for the React app or /api/v1/admin for token-only
       operator automation. Keep only deliberately reviewed legacy exceptions

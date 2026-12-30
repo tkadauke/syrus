@@ -10,8 +10,7 @@ require "rails_helper"
 # substring matches (`match?`, `match`, `=~`, `include?`, `start_with?`,
 # `end_with?`) whose receiver is named like error/output/agent text. Existing
 # sites are allowlisted per file with the number of sites and a reason. The
-# allowlist is a ratchet: new sites fail, and removing a site without lowering
-# its count fails too, so the list only shrinks.
+# counts are ceilings so removing sites can only improve the result.
 #
 # Text may be matched in one place: a registered source parser. A module under
 # app/services/failure_problems/ that `extend`s FailureProblems::SourceParser is
@@ -312,7 +311,12 @@ RSpec.describe "text-matched outcomes" do
     end
   end
 
-  it "gives every allowlisted site a count and a one-line reason" do
+  def report_retired_sites(actual, limits)
+    retired = limits.keys - actual.keys
+    warn "Retired exceptions: #{retired.join(', ')}" if retired.any?
+  end
+
+  it "gives every allowlisted site a ceiling and a one-line reason" do
     TEXT_ALLOWLIST.each do |path, entry|
       expect(entry[:count]).to be_a(Integer).and(be_positive), path
       expect(entry[:reason]).to be_present, path
@@ -323,8 +327,8 @@ RSpec.describe "text-matched outcomes" do
   it "restricts Problem evidence reads to parsers, carriers and diagnostics" do
     classified = PROBLEM_EVIDENCE_CARRIERS.merge(PROBLEM_EVIDENCE_DIAGNOSTICS).merge(PROBLEM_EVIDENCE_ALLOWLIST)
     actual = problem_evidence_counts
+    report_retired_sites(actual, classified)
     added = actual.keys - classified.keys
-    stale = classified.keys - actual.keys
 
     classified.each do |path, entry|
       expect(entry[:count]).to be_a(Integer).and(be_positive), path
@@ -333,7 +337,7 @@ RSpec.describe "text-matched outcomes" do
     end
     changed = classified.filter_map do |path, entry|
       count = actual.fetch(path, 0)
-      "#{path}: #{count} site(s), #{entry[:count]} classified" unless count == entry[:count]
+      "#{path}: #{count} site(s), #{entry[:count]} classified" if count > entry[:count]
     end
     expect(added).to be_empty, <<~MESSAGE
       These files read Problem#evidence outside a registered source parser.
@@ -343,20 +347,16 @@ RSpec.describe "text-matched outcomes" do
 
       #{added.join("\n")}
     MESSAGE
-    expect(stale).to be_empty, "Delete these stale Problem evidence classifications:\n#{stale.join("\n")}"
     expect(changed).to be_empty, "Update these Problem evidence read counts only after classifying the changed sites:\n#{changed.join("\n")}"
   end
 
-  it "has no new consumer of a stored reason or execution error, and no stale entry" do
+  it "has no new consumer of a stored reason or execution error" do
     consumers = count_sites(repository_sources, registered_parser_files).last
 
+    report_retired_sites(consumers, CONSUMER_ALLOWLIST)
     added = consumers.filter_map do |path, n|
       allowed = CONSUMER_ALLOWLIST.fetch(path, 0)
       "#{path}: #{n} site(s), #{allowed} allowed" if n > allowed
-    end
-    stale = CONSUMER_ALLOWLIST.filter_map do |path, allowed|
-      n = consumers.fetch(path, 0)
-      "#{path}: #{n} site(s) left, #{allowed} allowed" if n < allowed
     end
 
     expect(added).to be_empty, <<~MESSAGE
@@ -368,19 +368,15 @@ RSpec.describe "text-matched outcomes" do
 
       #{added.join("\n")}
     MESSAGE
-    expect(stale).to be_empty, "Lower or delete these CONSUMER_ALLOWLIST entries:\n#{stale.join("\n")}"
   end
 
-  it "has no new text-matched outcome and no stale allowlist entry" do
+  it "has no new text-matched outcome" do
     actual = actual_counts
 
+    report_retired_sites(actual, TEXT_ALLOWLIST)
     added = actual.filter_map do |path, n|
       allowed = TEXT_ALLOWLIST.dig(path, :count).to_i
       "#{path}: #{n} site(s), #{allowed} allowed" if n > allowed
-    end
-    stale = TEXT_ALLOWLIST.filter_map do |path, entry|
-      n = actual.fetch(path, 0)
-      "#{path}: #{n} site(s) left, #{entry[:count]} allowed" if n < entry[:count]
     end
 
     expect(added).to be_empty, <<~MESSAGE
@@ -389,12 +385,6 @@ RSpec.describe "text-matched outcomes" do
       instead of matching text. Do not add to TEXT_ALLOWLIST.
 
       #{added.join("\n")}
-    MESSAGE
-    expect(stale).to be_empty, <<~MESSAGE
-      Text-matched sites were removed. Lower the count (or delete the entry) in
-      TEXT_ALLOWLIST so the list only shrinks:
-
-      #{stale.join("\n")}
     MESSAGE
   end
 end

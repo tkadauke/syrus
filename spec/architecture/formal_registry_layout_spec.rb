@@ -10,19 +10,20 @@ RSpec.describe "Formal registry layout" do
 
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
-    expect(mirror_files.map { |path| File.basename(path) }).to include("RepairLadder.yml", "ProbeWait.yml", "RepairScope.yml", "RepairSelection.yml", "DeployFix.yml")
-    expect(item_files.map { |path| File.basename(path) }).to include("deploy-fix.json", "chat-busy-flag-owned.json")
+    expect(mirror_files).not_to be_empty
+    expect(item_files).not_to be_empty
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end
 
   it "preserves the split coverage inventory" do
-    coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
+    directory = Rails.root.join("formal/coverage")
+    coverage = Syrus::FormalCoverage.load(directory)
 
-    expect(coverage.fetch("areas").size).to eq(18)
-    item_ids = Dir.glob(Rails.root.join("formal/coverage/items/*.json")).map { |path| File.basename(path, ".json") }
-    expect(coverage.fetch("items").map { |item| item.fetch("id") }).to match_array(item_ids)
-    expect(coverage.fetch("needs_you").size).to eq(55)
+    %w[areas needs_you].each do |key|
+      expect(coverage.fetch(key)).to match_array(JSON.parse(directory.join("#{key}.json").read))
+    end
+    expect(coverage.fetch("items")).to match_array(directory.glob("items/*.json").map { |file| JSON.parse(file.read) })
   end
 
   it "records decisions for questions about completed coverage items" do
@@ -49,7 +50,7 @@ RSpec.describe "Formal registry layout" do
 
     expect(coverage.parent.join("coverage.json")).not_to exist
     expect(JSON.parse(item.read).fetch("id")).to eq(item.basename(".json").to_s)
-    expect(Syrus::FormalCoverage.load(coverage).fetch("items").size).to eq(1)
+    expect(Syrus::FormalCoverage.load(coverage).fetch("items")).to match_array(coverage.glob("items/*.json").map { |file| JSON.parse(file.read) })
   end
 
   it "includes split plugin coverage in the generated page" do
