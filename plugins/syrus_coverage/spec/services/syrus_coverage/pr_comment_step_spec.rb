@@ -68,7 +68,7 @@ RSpec.describe SyrusCoverage::PrCommentStep do
     context "when no existing coverage comment is found" do
       it "creates a new comment" do
         handler.call
-        expect(requests).to include(:post)
+        expect(requests.count(:post)).to eq(1)
       end
 
       it "queries PR comments before posting" do
@@ -124,7 +124,7 @@ RSpec.describe SyrusCoverage::PrCommentStep do
         stub_request(:patch, update_url).to_return(status: 403)
         handler.call
         expect(a_request(:patch, update_url)).to have_been_made
-        expect(requests).to include(:post)
+        expect(requests.count(:post)).to eq(1)
       end
     end
 
@@ -133,7 +133,8 @@ RSpec.describe SyrusCoverage::PrCommentStep do
 
       it "falls back to posting a new comment" do
         handler.call
-        expect(requests).to include(:list, :post)
+        expect(requests).to include(:list)
+        expect(requests.count(:post)).to eq(1)
       end
     end
   end
