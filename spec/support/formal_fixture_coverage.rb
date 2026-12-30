@@ -11,6 +11,17 @@ module FormalFixtureCoverage
     expect(inputs.tally.select { |_, occurrences| occurrences > 1 }).to be_empty
   end
 
+  # Share only the persisted starting state. Each replay gets a savepoint
+  # and callers load fresh records so mutations cannot reach the next case.
+  def replay_from_baseline
+    result = nil
+    ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
+      result = yield
+      raise ActiveRecord::Rollback
+    end
+    result
+  end
+
   def edge_sets(links)
     (0..links.size).flat_map { |size| links.combination(size).to_a }
   end
