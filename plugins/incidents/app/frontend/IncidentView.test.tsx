@@ -619,3 +619,28 @@ it.each([
   await waitFor(() => expect(writes()).toHaveLength(1))
   expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ message_id: 3, attachment_id: 4, revision: "current", confirmed: true })
 })
+
+it("separates suspected causes from investigations and sends only the selected link for removal", async () => {
+  const author = { actor_kind: "human", user_id: 3 }
+  const row = { author, created_at: "2026-01-01T00:00:00Z", target_type: "job", target: { title: "Change", path: "/jobs/3" } }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/work"))
+      return jsonResponse({
+        responding: true,
+        relations: { job: ["primary", "evidence"] },
+        incoming: [],
+        links: [
+          { ...row, id: 42, relationship: "primary", certainty: "suspected" },
+          { ...row, id: 43, relationship: "investigated" }
+        ]
+      })
+    return jsonResponse({ incident: { ...incident, repositories: [] }, decisions: [], items: [] })
+  })
+  visit("/incidents/INC-7?work=1")
+  expect(await screen.findByText(/Suspected/)).toBeInTheDocument()
+  expect(screen.getByText(/Investigation/)).toBeInTheDocument()
+  fireEvent.click(screen.getAllByRole("button", { name: "Unlink" })[0])
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/work/unlink") && JSON.parse(String(init?.body)).link_id === 42)).toBe(true)
+  )
+})

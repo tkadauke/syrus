@@ -29,6 +29,38 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     expect(response.parsed_body.fetch("open").sole.fetch("id")).to eq(Monitors::Failure.sole.id)
   end
 
+  it "connects multiple failures and projects only opted-in recovery without resolving the incident" do
+    PluginRecord.find_or_create_by!(name: "incidents").update!(enabled: true, disableable: true)
+    first = failure
+    sign_in_as(investigation_owner)
+    second = incident_for(investigated_monitor(alert_policy: "alert_only"))
+    intake = "/api/v1/app/incident_decisions"
+    draft = { from: "failure", ref: first.id.to_s, evidence: "Checks failed", rationale: "Investigate", idempotency_key: "failures",
+      proposal: { title: "Slow site", level: "L2", impact: "Timeout", repository_ids: [ investigation_repository.id ] } }
+    post "#{intake}/preview", params: draft, as: :json
+    expect(response.status).to eq(200), response.body
+    post "#{intake}/file", params: draft.merge(revision: response.parsed_body.fetch("revision")), as: :json
+    id = response.parsed_body.fetch("event").fetch("result_incident_id")
+    incident = "/api/v1/app/incidents/#{id}"
+    attrs = { target_type: "failure", target_ref: second.id.to_s }
+    post "#{incident}/work", params: attrs.merge(relationship: "detected", show_recovery: true), as: :json
+    expect(response.status).to eq(200), response.body
+    get "/api/v1/app/incident_backlinks", params: attrs
+    expect(response.body).to include("Slow site")
+    [ first, second ].each { |row| 2.times { row.record_pass! } }
+    get "#{incident}/work"
+    links = response.parsed_body.fetch("links").index_by { |row| row["target_ref"] }
+    expect(links.keys).to contain_exactly(first.id.to_s, second.id.to_s)
+    expect(links[first.id.to_s]["target"]).not_to have_key("recovered_at")
+    expect(links[second.id.to_s]["target"]["recovered_at"]).to eq(second.closed_at.iso8601)
+    get incident
+    expect(response.parsed_body.dig("incident", "response", "state")).to eq("active")
+    PluginRecord.find_by!(name: "monitors").update!(enabled: false)
+    get "#{incident}/work"
+    expect(response.parsed_body.fetch("links")).to be_empty
+    expect(response.body).not_to include(monitor.name)
+  end
+
   it "keeps both routes behind the plugin gate" do
     failure
     PluginRecord.find_by!(name: "monitors").update!(enabled: false)
