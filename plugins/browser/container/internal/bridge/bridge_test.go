@@ -12,7 +12,7 @@ import (
 
 type healthBody struct {
 	Status string `json:"status"`
-	Error string `json:"error"`
+	Error  string `json:"error"`
 }
 
 func healthResponse(t *testing.T, rec *httptest.ResponseRecorder) healthBody {
