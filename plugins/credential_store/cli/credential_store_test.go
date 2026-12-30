@@ -96,10 +96,11 @@ func TestCredentialStoreLeaseRequiresPolicyFlagsBeforeNetwork(t *testing.T) {
 }
 
 func TestCredentialStoreLeaseSurfacesAuthorizationFailure(t *testing.T) {
+	const reason = "lease-denial-73"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte(`{"error":{"code":"forbidden","message":"credential access denied: tool not allowed"}}`))
+		w.Write([]byte(`{"error":{"code":"forbidden","message":"` + reason + `"}}`))
 	}))
 	defer server.Close()
 	withCredentials(t, server.URL)
@@ -112,6 +113,9 @@ func TestCredentialStoreLeaseSurfacesAuthorizationFailure(t *testing.T) {
 	var denied *api.Error
 	if !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected authorization failure, got %v", err)
+	}
+	if !strings.Contains(err.Error(), reason) {
+		t.Fatalf("CLI omitted the server denial reason %q from %v", reason, err)
 	}
 }
 
@@ -571,10 +575,11 @@ func TestCredentialStoreSSHAgentPropagatesChildFailureAndStillAudits(t *testing.
 }
 
 func TestCredentialStoreSSHAgentSurfacesAuthorizationFailureWithoutStartingAgent(t *testing.T) {
+	const reason = "agent-denial-91"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte(`{"error":{"code":"forbidden","message":"credential access denied: tool not allowed"}}`))
+		w.Write([]byte(`{"error":{"code":"forbidden","message":"` + reason + `"}}`))
 	}))
 	defer server.Close()
 	withCredentials(t, server.URL)
@@ -593,6 +598,9 @@ func TestCredentialStoreSSHAgentSurfacesAuthorizationFailureWithoutStartingAgent
 	var denied *api.Error
 	if !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected authorization error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), reason) {
+		t.Fatalf("CLI omitted the server denial reason %q from %v", reason, err)
 	}
 	if len(runner.calls) != 0 {
 		t.Fatalf("expected no process starts, got %#v", runner.calls)
