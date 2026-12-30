@@ -43,7 +43,9 @@ RSpec.describe LandingAgenticRebase do
     end
 
     def resolve_rebase(extra_files: {})
-      expect { git("rebase", @base) }.to raise_error(/failed/)
+      _, status = Open3.capture2e("git", "rebase", @base, chdir: @dir)
+      expect(status).not_to be_success
+      expect(git("diff", "--name-only", "--diff-filter=U")).to eq("shared.txt")
       File.write(File.join(@dir, "shared.txt"), "one\nresolved\nthree\n")
       extra_files.each do |path, content|
         FileUtils.mkdir_p(File.dirname(File.join(@dir, path)))
@@ -97,7 +99,12 @@ RSpec.describe LandingAgenticRebase do
 
   describe ".partition" do
     let(:grader_struct) { Struct.new(:name, :required, :metadata) }
-    let(:graph) { instance_double(TargetGraph) }
+    let(:graph) do
+      TargetGraph.new.add_target(TargetGraph::Target.new(
+        label: TargetGraph::Label.parse("//:grade/rspec"), kind: "grader",
+        project_id: TargetGraph::ROOT_PROJECT_ID, source_scope: [ "app/**" ]
+      ))
+    end
     let(:fingerprints) { { "command_fingerprint" => "cmd", "environment_fingerprint" => "env" } }
     let(:rspec) { grader_struct.new("rspec", true, {}) }
     let(:manifest) do
@@ -120,13 +127,7 @@ RSpec.describe LandingAgenticRebase do
       )
     end
 
-    def selection(affected, reason = "reason")
-      TargetGraph::Selection.new(target: nil, affected: affected, reason: reason)
-    end
-
     it "carries a grader whose scope no touched file reaches" do
-      allow(graph).to receive(:affected).with("//:grade/rspec", changed_files: [ "docs/a.md" ]).and_return(selection(false))
-
       result = partition([ rspec ], [ "docs/a.md" ])
 
       expect(result.rerun).to be_empty
@@ -135,11 +136,10 @@ RSpec.describe LandingAgenticRebase do
     end
 
     it "re-runs a grader whose scope covers a touched file" do
-      allow(graph).to receive(:affected).and_return(selection(true, "repo-wide (no source scope declared)"))
-
       result = partition([ rspec ], [ "app/a.rb" ])
 
       expect(result.carried).to be_empty
+      expect(result.rerun.map(&:first)).to eq([ rspec ])
       expect(result.rerun.first.last).to include("agent-touched files reach //:grade/rspec")
     end
 

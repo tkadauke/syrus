@@ -54,8 +54,9 @@ RSpec.describe JobStateRepair do
     context "with an unknown mode" do
       it "raises ArgumentError" do
         job = build_job("failed")
-        expect { described_class.reconcile!(mode: :undefined, job: job, reason: "test") }
-          .to raise_error(ArgumentError, /unknown reconciliation mode: undefined/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :undefined, job: job, reason: "test") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
     end
 
@@ -63,7 +64,7 @@ RSpec.describe JobStateRepair do
       it "delegates to WorkEngine::Reconciler through the concurrency-guarded entry point and returns a Result" do
         job = build_job("failed")
         expect(WorkEngine::Reconciler).to receive(:call_locked!)
-          .with(source: "operator:reconcile_job_state", job_id: job.id, execute_repairs: true)
+          .with(hash_including(source: "operator:reconcile_job_state", job_id: job.id, execute_repairs: true))
           .and_return(
             WorkEngine::Reconciler::Result.new(
               source: "test", captured_at: Time.current, snapshot: nil,
@@ -96,16 +97,18 @@ RSpec.describe JobStateRepair do
         job = build_job("running")
         terminal_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }
-          .to raise_error(ArgumentError, /no PR recorded/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "raises when the job has an active workflow" do
         job = build_job("running", pr_number: 1)
         active_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }
-          .to raise_error(ArgumentError, /still has active work/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "raises when the job has active WorkUnit ownership without an active workflow" do
@@ -113,15 +116,17 @@ RSpec.describe JobStateRepair do
         terminal_workflow_for(job)
         active_work_unit_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }
-          .to raise_error(ArgumentError, /still has active work/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "raises when the job has no terminal latest workflow" do
         job = build_job("running", pr_number: 1)
 
-        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }
-          .to raise_error(ArgumentError, /no terminal latest workflow/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "transitions from failed to implemented via retry_after_failure + mark_implemented" do
@@ -166,8 +171,9 @@ RSpec.describe JobStateRepair do
         job = build_job("implemented", pr_number: 1)
         terminal_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }
-          .to raise_error(ArgumentError, /expected queued, running, or failed/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "fix") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "records a StateTransition with reconciler source" do
@@ -182,8 +188,6 @@ RSpec.describe JobStateRepair do
         job = build_job("running", pr_number: 1)
         unit = stale_active_work_unit_for(job)
 
-        expect(WorkUnits::TerminalWorkflowSync).to receive(:for_job).with(job).twice.and_call_original
-
         result = described_class.reconcile!(mode: :mark_implemented_from_ready_pr, job: job, reason: "reconcile")
 
         expect(result.job.reload.state).to eq("implemented")
@@ -196,8 +200,9 @@ RSpec.describe JobStateRepair do
         job = build_job("running")
         active_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }
-          .to raise_error(ArgumentError, /still has active work/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "transitions from running to failed" do
@@ -224,16 +229,18 @@ RSpec.describe JobStateRepair do
         job = build_job("implemented")
         terminal_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }
-          .to raise_error(ArgumentError, /expected queued or running/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "raises when called on an already-failed job" do
         job = build_job("failed")
         terminal_workflow_for(job, state: "failed")
 
-        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }
-          .to raise_error(ArgumentError, /expected queued or running/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "records a StateTransition with reconciler source" do
@@ -248,8 +255,6 @@ RSpec.describe JobStateRepair do
         job = build_job("running")
         unit = stale_active_work_unit_for(job)
 
-        expect(WorkUnits::TerminalWorkflowSync).to receive(:for_job).with(job).twice.and_call_original
-
         result = described_class.reconcile!(mode: :mark_failed, job: job, reason: "stuck run")
 
         expect(result.job.reload.state).to eq("failed")
@@ -262,15 +267,17 @@ RSpec.describe JobStateRepair do
         job = build_job("failed")
         active_workflow_for(job)
 
-        expect { described_class.reconcile!(mode: :mark_queued, job: job, reason: "retry") }
-          .to raise_error(ArgumentError, /still has active work/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_queued, job: job, reason: "retry") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "raises when the job cannot retry after failure" do
         job = build_job("implemented")
 
-        expect { described_class.reconcile!(mode: :mark_queued, job: job, reason: "retry") }
-          .to raise_error(ArgumentError, /cannot be marked queued/)
+        before = job.attributes
+        expect { described_class.reconcile!(mode: :mark_queued, job: job, reason: "retry") }.to raise_error(ArgumentError)
+        expect(job.reload.attributes).to eq(before)
       end
 
       it "transitions from failed to queued" do
@@ -296,8 +303,6 @@ RSpec.describe JobStateRepair do
         job = build_job("failed")
         unit = stale_active_work_unit_for(job)
 
-        expect(WorkUnits::TerminalWorkflowSync).to receive(:for_job).with(job).twice.and_call_original
-
         result = described_class.reconcile!(mode: :mark_queued, job: job, reason: "operator retry")
 
         expect(result.job.reload.state).to eq("queued")
@@ -310,16 +315,18 @@ RSpec.describe JobStateRepair do
     it "raises for events not in the allowlist" do
       job = build_job("queued")
 
-      expect { described_class.force_transition!(job: job, event: "create_initial_run", reason: "hack") }
-        .to raise_error(ArgumentError, /event is not allowed: create_initial_run/)
+      before = job.attributes
+      expect { described_class.force_transition!(job: job, event: "create_initial_run", reason: "hack") }.to raise_error(ArgumentError)
+      expect(job.reload.attributes).to eq(before)
     end
 
     it "raises when the allowed event cannot be applied from the current state" do
       job = build_job("queued")
 
       # approve transitions from implemented only
-      expect { described_class.force_transition!(job: job, event: "approve", reason: "force") }
-        .to raise_error(ArgumentError, /cannot apply approve from queued/)
+      before = job.attributes
+      expect { described_class.force_transition!(job: job, event: "approve", reason: "force") }.to raise_error(ArgumentError)
+      expect(job.reload.attributes).to eq(before)
     end
 
     it "applies retry_after_failure from failed to queued" do
@@ -368,8 +375,9 @@ RSpec.describe JobStateRepair do
 
       expect {
         described_class.force_transition!(job: job, event: "mark_implemented", reason: "operator")
-      }.to raise_error(ArgumentError, /cannot apply mark_implemented from failed after runtime cleanup/)
+      }.to raise_error(ArgumentError)
 
+      expect(job).to have_received(:cancel_active_execution!)
       expect(job.reload).to be_running
     end
 

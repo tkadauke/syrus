@@ -131,8 +131,8 @@ RSpec.describe InboundMessageRouter do
         described_class.new(platform: "slack", external_id: "42", external_handle: "@alice", message_text: "First").call
         described_class.new(platform: "slack", external_id: "42", external_handle: "@alice", message_text: "Second").call
 
-        expect(ChatSession.where(origin_platform: "slack", user: user).count).to eq(1)
-        expect(ChatMessage.where(role: "user").count).to eq(2)
+        session = ChatSession.where(origin_platform: "slack", user: user).sole
+        expect(session.messages.where(role: "user").map { |message| message.content["text"] }).to contain_exactly("First", "Second")
       end
 
       it "does not enqueue ChatTurnJob when trigger_policy is not speak_when_spoken_to" do
