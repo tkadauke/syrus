@@ -73,7 +73,10 @@ describe("AdminOperationalLogs", () => {
     expect(screen.getByRole("button", { name: "Level is error" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Role is worker" })).toBeInTheDocument()
 
-    await expectLogRequest(fetchSpy.mock.calls, "query=migration&since=2h&until=2026-08-05T10%3A00%3A00Z&level=error&role=worker&hostname=worker-a&revision_scope=all&per_page=100")
+    await expectLogRequest(
+      fetchSpy.mock.calls,
+      "query=migration&since=2h&until=2026-08-05T10%3A00%3A00Z&level=error&role=worker&hostname=worker-a&revision_scope=all&per_page=100"
+    )
   })
 
   it("requests the filter schema when loaded directly on a later page", async () => {
@@ -177,7 +180,9 @@ async function expectLogRequest(calls: Parameters<typeof fetch>[], search: strin
       return { path: url.pathname, params: Object.fromEntries(url.searchParams), credentials: options?.credentials }
     })
     expect(requests).toContainEqual({
-      path: "/api/v1/app/admin/operational_logs", params: expect.objectContaining(expected), credentials: "same-origin"
+      path: "/api/v1/app/admin/operational_logs",
+      params: expect.objectContaining(expected),
+      credentials: "same-origin"
     })
     return requests
   })
