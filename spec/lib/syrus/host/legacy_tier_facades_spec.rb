@@ -76,8 +76,15 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
       define_method(:record_facade_message) { observed << id }
     end
     Syrus::Host::ChatMessages.install_after_commit_on_create(observer, :record_facade_message)
-    first = chat.messages.create!(role: "assistant", content: { "text" => "First" })
+    first = ChatMessage.transaction do
+      message = chat.messages.create!(role: "assistant", content: { "text" => "First" })
+      expect(observed).to be_empty, "Observer fired before the creation transaction committed"
+      message
+    end
     expect(observed).to eq([ first.id ])
+
+    first.update!(content: { "text" => "Edited" })
+    expect(observed).to eq([ first.id ]), "Creation observer fired again on update"
 
     Syrus::Host::ChatMessages.remove_after_commit_on_create(:record_facade_message)
     removed = true
