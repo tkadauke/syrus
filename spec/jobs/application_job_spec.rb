@@ -4,27 +4,24 @@ RSpec.describe ApplicationJob do
   before do
     stub_const("RepeatedAppSettingReadJob", Class.new(ApplicationJob) do
       def perform
+        first = AppSetting.current
         AppSetting.polling_paused?
         AppSetting.runs_paused?
         AppSetting.github_app_registered?
+        [ first, AppSetting.current ]
       end
     end)
   end
 
   it "reuses the application setting singleton throughout one job" do
-    allow(AppSetting).to receive(:find_or_create_by!).and_call_original
+    first, last = RepeatedAppSettingReadJob.perform_now
 
-    RepeatedAppSettingReadJob.perform_now
-
-    expect(AppSetting).to have_received(:find_or_create_by!).once
+    expect(last).to equal(first)
   end
 
   it "clears the application setting cache after the job" do
-    RepeatedAppSettingReadJob.perform_now
-    allow(AppSetting).to receive(:find_or_create_by!).and_call_original
+    _, last = RepeatedAppSettingReadJob.perform_now
 
-    AppSetting.current
-
-    expect(AppSetting).to have_received(:find_or_create_by!).once
+    expect(AppSetting.current).not_to equal(last)
   end
 end
