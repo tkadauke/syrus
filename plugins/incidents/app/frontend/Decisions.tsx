@@ -9,7 +9,7 @@ import { useT } from "@app/hooks/useT"
 import { Filing } from "./Filing"
 
 const path = "/api/v1/app/incident_decisions"
-type Outcome = "attached" | "accepted" | "denied" | "withdrawn" | "superseded"
+type Outcome = "recorded" | "attached" | "accepted" | "denied" | "withdrawn" | "superseded"
 type Attribution = {
   user_id: number
   actor_kind?: string
@@ -188,6 +188,6 @@ export function ProposalCard({ id }: { id: number }) {
     gcTime: 0,
     refetchInterval: (query) => (query.state.data?.decision?.decision ? false : 15000)
   })
-  if (isError || (data?.decision.action === "expand_audience" && data.decision.can_decide && !data.decision.source)) return <ProposalUnavailable />
+  if (isError || (data?.decision && data.decision.action !== "file" && data.decision.can_decide && !data.decision.source)) return <ProposalUnavailable />
   return data?.decision ? <DecisionCard row={data.decision} /> : null
 }

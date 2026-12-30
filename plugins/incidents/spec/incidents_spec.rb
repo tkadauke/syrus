@@ -146,7 +146,7 @@ RSpec.describe "Incidents", type: :request do
   end
 
   it "hides disabled contributions, preserves data and prevents orphaning during retirement" do
-    expect(Incidents::PermissionProvider.permission_capability_descriptors.size).to eq(7)
+    expect(Incidents::PermissionProvider.permission_capability_descriptors.size).to eq(9)
     expect(Incidents::RepoPageTabs.repo_page_tabs(repository: b, user: user)).to be_empty
     expect(Incidents::SidebarPages.sidebar_pages.first[:paths]).to include("/incidents/:id")
     shared

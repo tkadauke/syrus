@@ -13,6 +13,12 @@ module Incidents
     PREVIEW = { preview_only: { type: "boolean", description: "Check for similar active incidents without creating a request." } }.freeze
     ID = { proposal_id: { type: "integer" } }.freeze
     PARTICIPANTS = "manage_incident_participants"
+    RESPONSE = {
+      "update_incident" => Participation::UPDATES + %w[status],
+      "request_incident_decision" => Participation::REQUESTS
+    }.freeze
+    RESPONSE_FIELDS = (DecisionPolicy::Update::FIELDS + %w[level impact intervention outcome verification risks started_at impact_ended_at])
+      .index_with { { type: "string" } }.freeze
     PARTICIPANT_FIELDS = {
       incident: { type: "string" }, operation: { type: "string", enum: Participation::OPERATIONS.keys + %w[status preview request_expansion] },
       revision: { type: "string" }, evidence: { type: "string" }, idempotency_key: { type: "string" },
@@ -31,7 +37,7 @@ module Incidents
 
     def self.coworker_grants
       [ grant(ProposalAgent::GRANT, "Propose incidents", "Submit incident drafts for human review.", OPERATIONS.keys),
-        grant(Participation::GRANT, "Participate in incidents", "Join as a coworker and manage incident response.", [ PARTICIPANTS ]) ]
+        grant(Participation::GRANT, "Participate in incidents", "Join as a coworker and manage incident response.", [ PARTICIPANTS, *RESPONSE.keys ]) ]
     end
 
     def self.grant(name, label, description, tools)
@@ -59,7 +65,16 @@ module Incidents
         input_schema: { type: "object", properties: PARTICIPANT_FIELDS, required: %w[incident operation], additionalProperties: false },
         capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{PARTICIPANTS}@v1")
       }
-      [ participant_tool ] + OPERATIONS.map do |name, (_, fields, description)|
+      response_tools = RESPONSE.map do |name, operations|
+        fields = INPUT.merge(incident: { type: "string" }, revision: { type: "string" },
+          operation: { type: "string", enum: operations },
+          proposal: { type: "object", properties: RESPONSE_FIELDS, additionalProperties: false })
+        { name: name, capability: Participation::GRANT, coworker_safe: true,
+          description: "First use update_incident status with just incident and operation. Writes need a responder, writable affected repository, current revision, rationale, source evidence, retry idempotency_key and proposal. Update patches summary, hypotheses, next_action, next_update (RFC3339), impact or L1-L3 level. Mitigate/reactivate require intervention and remaining impact. Activate a scheduled plan with {}. Request human approval only for resolve (verification, risks, impact_ended_at RFC3339), reopen (impact, optional started_at RFC3339) or complete (L4 outcome, verification).",
+          input_schema: { type: "object", properties: fields, required: %w[incident operation], additionalProperties: false },
+          capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
+      end
+      [ participant_tool, *response_tools ] + OPERATIONS.map do |name, (_, fields, description)|
         { name: name, description: description, capability: ProposalAgent::GRANT, coworker_safe: true,
           input_schema: { type: "object", properties: fields, required: (fields.keys - PREVIEW.keys).map(&:to_s), additionalProperties: false },
           capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
@@ -68,6 +83,16 @@ module Incidents
 
     def handle(name, params, server_context)
       context = Syrus::Host::ToolContext.from_server_context(server_context)
+      if (operations = RESPONSE[name.to_s])
+        agent = ProposalAgent.new(context, grant_name: Participation::GRANT)
+        args = params.to_h.deep_symbolize_keys
+        team = Participation.new(args.delete(:incident), agent: agent)
+        raise Decisions::Invalid unless operations.include?(args[:operation])
+        return Syrus::Host::McpTools.success(team.response_status) if args == { operation: "status" }
+        raise Decisions::Invalid unless args.keys.sort == %i[evidence idempotency_key operation proposal rationale revision]
+
+        return Syrus::Host::McpTools.success(team.response!(**args))
+      end
       if name.to_s == PARTICIPANTS
         agent = ProposalAgent.new(context, grant_name: Participation::GRANT)
         args = params.to_h.deep_symbolize_keys
