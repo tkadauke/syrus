@@ -55,7 +55,7 @@ models:
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: call
-    sha: 5f7cb1ff11a111f7
+    sha: 5300d4501b263621
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: ensure_runtime_job_active!
@@ -71,7 +71,7 @@ models:
   - path: app/services/visual_review_runtime_session.rb
     owner: VisualReviewRuntimeSession
     method: start!
-    sha: 61f67f5095f902f3
+    sha: d60175499ee1bdb5
   - path: app/services/visual_review_runtime_session.rb
     owner: VisualReviewRuntimeSession
     method: mark_running!

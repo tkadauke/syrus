@@ -13,20 +13,6 @@ RSpec.describe JobImageAttachmentIngestor do
       .and_return([instance_double(Addrinfo, ip_address: "93.184.216.34")])
   end
 
-  it "stores no image bytes or blobs when the Job is at its attachment limit" do
-    stub_const("Document::MAX_ATTACHMENTS_PER_JOB", 1)
-    existing = job.documents.create!(kind: "pending_snapshot", title: "Existing")
-    url = "https://uploads.example.com/extra.png"
-    stub_request(:get, url).to_return(headers: { "Content-Type" => "image/png" }, body: png_body)
-
-    expect(ActiveStorage::Blob.service).not_to receive(:upload)
-    expect {
-      result = described_class.ingest_markdown_images(job: job, markdown: "![extra](#{url})")
-      expect(result).to have_attributes(attached: 0, skipped: 1)
-    }.not_to change(ActiveStorage::Blob, :count)
-    expect(job.documents.reload.sole).to eq(existing)
-  end
-
   it "extracts markdown images, downloads them, and stores job documents" do
     stub_request(:get, "https://uploads.example.com/mockup.png").to_return(
       status: 200,

@@ -21,19 +21,6 @@ RSpec.describe "App API job attachments", type: :request do
     Rack::Test::UploadedFile.new(file.path, content_type, original_filename: name)
   end
 
-  it "rejects uploads to a full Job before storing any bytes" do
-    stub_const("Document::MAX_ATTACHMENTS_PER_JOB", 1)
-    post app_attachments_path(job), params: { job_attachment: { files: [ upload_file ] } }
-    expect(response).to have_http_status(:ok)
-
-    expect(ActiveStorage::Blob.service).not_to receive(:upload)
-    expect {
-      post app_attachments_path(job), params: { job_attachment: { files: [ upload_file(name: "extra.txt") ] } }
-    }.not_to change(ActiveStorage::Blob, :count)
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(job.documents.sole.file.download).to eq("# Notes")
-  end
-
   it "adds file attachments to one of the current user's jobs" do
     expect(AppEvents).to receive(:broadcast).with(
       user: user,

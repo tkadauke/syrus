@@ -6,6 +6,7 @@ require "syrus/host/disk_usage"
 require "syrus/host/agent_runtime"
 require "syrus/host/agent_prompts"
 require "syrus/host/skill_catalog"
+require "syrus/host/database_profiles"
 require "syrus/host/runtime_images"
 require "syrus/host/system_alert"
 require "syrus/host/system_alert_provider"
@@ -564,7 +565,7 @@ module Syrus
         ExternalReviewResult: [ "Normalizes external-review outcomes and provider response data; persistence, retry scheduling, and publication policy are not promised.", %w[new accepted completed declined retryable_failure terminal_failure outcome external_id idempotency_key retry_after artifacts feedback verdict publication metadata retryable? terminal?] ],
         ExternalReviewArtifact: [ "Describes a typed external-review artifact without transferring artifact-storage ownership to providers.", %w[new kind name content_type location metadata] ],
         InvocationResult: [ "Carries an agent or chat invocation result; invocation-engine internals are not promised.", %w[new turns exit_status timed_out is_error outcome final_text session_id transcript_jsonl transcript_path cost_usd input_tokens output_tokens quota_reset_at model success?] ],
-        ToolContext: [ "Exposes immutable authorization and request scope to tool handlers; construction and mutation are not promised.", %w[surface role user repository job workflow run chat_session run? chat? interactive from_server_context from_run] ],
+        ToolContext: [ "Exposes immutable authorization and request scope to tool handlers; construction and mutation are not promised.", %w[surface role user repository job workflow run chat_session run? chat? interactive granted_capabilities permission_authorized_for? from_server_context from_run] ],
         Current: [ "Exposes the request-local authenticated user; assignment and other current attributes are not promised.", %w[user api_user] ],
         Record: [ "Bases plugin-owned records in the primary database; private core helpers are not promised.", %w[belongs_to has_many transaction connection sanitize_sql_like] ],
         BackgroundJob: [ "Bases plugin-owned Active Job classes; core queue topology and callbacks are not promised.", %w[queue_as operational_log_context] ],
@@ -833,6 +834,7 @@ module Syrus
         PlatformConfigBase: [ "Bases the per-platform configuration class a chat-platform plugin defines; only subclassing is promised.", %w[new] ],
         AgentRuntime: [ "Reads shared agent runtime defaults and exposes narrow workload-policy and cross-worker termination operations; the invocation engine and the values themselves may change between releases.", %w[default_timeout_seconds silent_timeout_seconds default_max_turns max_event_bytes forwarded_env_keys oversized_event_handler chat_workload_policy terminate_chat_processes] ],
         AgentPrompts: [ "Renders shared agent prompts and fragments; wording may change between releases.", %w[memory_context chat_system implementation_contract git_safety_text submit_summary_instructions_text] ],
+        DatabaseProfiles: [ "Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). configured?(engine:) reports whether any profile exists for that engine without granting access. Admin contexts can save_postgresql! and delete_postgresql! with authorization for existing profiles. Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial.", %w[Unavailable configured? connections list find save_postgresql! delete_postgresql! managed_credential_type? excluding_referenced_credentials] ],
         SkillCatalog: [ "Resolves, validates and renders named skills (resolve, validate_arguments!, render) and exposes the name_pattern and the resolution_errors and argument_errors they raise; skill discovery and markdown parsing are not promised.", %w[name_pattern resolve validate_arguments! render resolution_errors argument_errors] ],
         Events: [ "Publishes a named domain event for subscribers (publish); delivery, ordering and retries are not promised.", %w[publish] ],
         Installer: [ "Syncs plugin-owned installed assets (sync!); what is installed and when is not promised.", %w[sync!] ],
@@ -859,7 +861,7 @@ module Syrus
         McpSidecarLog: [ "Resolves the MCP sidecar log path for a run (path_for); log format is not promised.", %w[path_for] ],
         McpToolPolicy: [ "Answers MCP tool policy questions such as syrus_repository?; the policy rules are not promised.", %w[syrus_repository?] ],
         MysqlConnection: [ "Queries and stores MySQL browser connections (find, find_by, where, order, count, new, transaction, ADMIN_SURFACE); credentials and unlisted columns are not promised.", %w[ADMIN_SURFACE find find_by new order transaction where count] ],
-        MysqlQueryAudit: [ "Records an audit entry for a MySQL browser query (create!); audit columns are not promised.", %w[create!] ],
+        MysqlQueryAudit: [ "Records browser queries and authorized profile listings. Audit columns are not promised.", %w[create! record_listing!] ],
         PendingActionItem: [ "Queries pending action items (pending); columns are not promised.", %w[pending] ],
         PerformanceLogEvent: [ "Reads performance-log event retention bounds (retention_floor, retention_window); event storage is not promised.", %w[retention_floor retention_window] ],
         PermissionLease: [ "Queries permission leases (all, none, where); lease storage is not promised.", %w[all none where] ],

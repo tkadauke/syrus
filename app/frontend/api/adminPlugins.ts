@@ -124,6 +124,7 @@ export type PluginConvergencePayload = {
 export type AdminPluginTogglePayload = { ok: true; plugin: { name: string; enabled: boolean } }
 
 export type PluginInstallerChange = {
+  release_id: number | null
   id: number
   name: string
   action: "install" | "update" | "remove"
@@ -135,9 +136,11 @@ export type PluginInstallerChange = {
 }
 
 export type PluginInstallerPayload = {
-  installations: Array<{ name: string; version: string; source: string; trust_label: string; digest: string; health: string }>
+  publication: "published" | "unpublished" | "unknown"
+  apply_required: boolean
+  installations: Array<{ release_id: number; name: string; version: string; source: string; trust_label: string; digest: string; health: string }>
   pending_changes: PluginInstallerChange[]
-  available_releases: Array<{ name: string; version: string; source: string; trust_label: string }>
+  available_releases: Array<{ id: number; digest: string; name: string; version: string; source: string; trust_label: string }>
 }
 
 export type PluginRegistryEntry = {
@@ -234,11 +237,32 @@ export function stageStoredPluginRelease(name: string, version: string, registry
 }
 
 export function confirmPluginChange(id: number) {
-  return postJson<{ change: PluginInstallerChange; restart_required: boolean; apply_path: string }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm`)
+  return postJson<{
+    change: PluginInstallerChange
+    restart_required: boolean
+    apply_path: string
+    error?: { code: "plugin_change_saved"; message: string }
+  }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm`)
+}
+
+export function discardPluginChange(id: number) {
+  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/changes/${id}`)
+}
+
+export function deletePluginRelease(id: number) {
+  return deleteJson<void>(`/api/v1/app/admin/plugin_installer/releases/${id}`)
+}
+
+export function stageUploadedPluginRelease(id: number) {
+  return postJson<PluginInstallerChange>("/api/v1/app/admin/plugin_installer/stage_release", { release_id: id })
+}
+
+export function publishPluginChanges() {
+  return postJson<void>("/api/v1/app/admin/plugin_installer/publish")
 }
 
 export function applyPluginChanges() {
-  return postJson<Record<string, unknown>>("/api/v1/admin/plugin_desired_state/apply")
+  return postJson<Record<string, unknown>>("/api/v1/app/admin/plugin_installer/apply")
 }
 
 export function fetchAdminPlugin(name: string) {

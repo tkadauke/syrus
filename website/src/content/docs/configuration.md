@@ -105,7 +105,7 @@ Schema:
 | `security_review.criteria` | Array of strings | Repository-specific security concerns the reviewer must examine |
 | `review_notes.criteria` | Array of strings | High-signal interests for the Review Notes pass |
 | `review_notes.low_signal` | Array of strings | Low-signal guidance for the Review Notes pass |
-| `visual_review.enabled` | Boolean | Enable or disable browser-based visual review for this repository |
+| `visual_review.enabled` | Boolean | Enable or disable visual review for this repository |
 | `visual_review.rounds` | Integer | Number of visual review rounds to allow before grading |
 | `visual_review.required` | Boolean | Fail the workflow when visual review cannot execute instead of recording a skipped warning |
 | `visual_review.when_files_changed` | Array of globs | Only run visual review when matching files changed |
@@ -303,9 +303,9 @@ and de-duplicates identical entries.
 
 ### `visual_review`
 
-`visual_review` controls the browser-based reviewer. When enabled, Syrus
-starts a repository preview, lets a read-only reviewer inspect the changed
-UI, captures screenshots, and records a structured verdict. `skipped` is a
+When you enable `visual_review`, Syrus starts a repository preview or the
+configured runtime targets. A read-only reviewer inspects the changed UI,
+captures screenshots, and records a structured verdict. `skipped` is a
 successful outcome for changes that are not visually testable.
 
 Use `when_files_changed` to keep visual review focused on UI paths:
@@ -326,6 +326,36 @@ warning, and continues. Set `required: true` to fail the workflow instead.
 Configured terminal runtime targets are stricter: failure to start the terminal
 on the prepared workspace worker or establish its relay always fails the review
 step, so missing terminal coverage cannot be reported as a successful skip.
+
+For an iOS app, enable the iOS plugin and connect a Mac relay with Xcode,
+an iOS simulator, `idb`, and `idb_companion`. The host running the review
+tools needs libvips and the `images` bundle group for PNG validation.
+Update the Mac relay to support creating a fresh simulator for each review.
+The relay deletes that simulator on teardown. If creation fails, the review
+stops before capture. Set the project or workspace path relative to the
+repository root and keep it inside the delivered source tree. Replace the scheme, launch arguments, and checkpoint
+with values for your app.
+
+```yaml
+visual_review:
+  enabled: true
+  targets:
+    - name: App
+      provider: ios_simulator
+      build:
+        project: App.xcodeproj
+        scheme: App
+      launch:
+        args: ["-ui"]
+      captures: ["Home"]
+```
+
+Syrus sends the source to the selected Mac, builds and installs the app,
+and launches it with the supplied arguments. A missing eligible relay or a
+build or launch error prevents the review from starting. The reviewer can
+inspect the simulator and save a PNG with `runtime_capture_artifact` and
+`checkpoint_label: "Home"`. The labeled screenshot appears in the Job’s
+Visual review evidence.
 
 CLI/TUI targets can opt into repository-defined environment values. Literal
 `static` values are for non-secret switches. A generated environment command
@@ -398,6 +428,32 @@ Syrus can attribute the same test failures to the known base instead of the
 current Job branch. Binary graders without test-case output still fail
 strictly unless they are explicitly marked optional; a failed full-command
 base retry alone is not inherited evidence.
+
+### `generated`
+
+`generated` lists commands that rebuild checked-in files derived from your
+code, such as API catalogs or generated docs. Syrus runs them before grading
+and commits any output that differs from what is committed, so stale
+generated files are fixed instead of failing a grader.
+
+```yaml
+generated:
+  - command: bin/build-api-catalog
+    sources:
+      - "app/**/*.rb"
+    generates:
+      - "docs/api-catalog.md"
+```
+
+A command runs only when the change touches one of its `sources`; one with no
+`sources` always runs. `generates` names the files it writes and is required.
+Mark an entry `codegen_ignore: true` when its output depends on the
+environment, so a grader checks it rather than Syrus committing it.
+
+These commands also run before a landing's grade, in auto-merge and merge
+trains. Combining branches is when generated files most often go stale: each
+branch kept them current on its own, but the combined result needs them
+rebuilt.
 
 ### `coverage`
 

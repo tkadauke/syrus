@@ -175,6 +175,21 @@ class WorkflowWorkspace
     data_root.join("workflows", PREPARATION_LOCK_DIR, "#{workflow.id}.lock")
   end
 
+  # These sentinels carry no data. A bad descriptor at close means there is
+  # nothing left to close. Keep acquisition and protected work outside the
+  # rescue so their errors still reach the caller.
+  def self.with_lock_file(lock_path)
+    FileUtils.mkdir_p(lock_path.dirname)
+    file = File.open(lock_path, File::CREAT | File::RDWR)
+    yield file
+  ensure
+    begin
+      file&.close
+    rescue Errno::EBADF => e
+      Rails.logger.warn("[WorkflowWorkspace] closing #{lock_path}: #{e.message}")
+    end
+  end
+
   def self.agent_home_for(workflow, provider)
     data_root.join("agent_homes", "jobs", workflow.job_id.to_s, provider.to_s)
   end
@@ -577,13 +592,17 @@ class WorkflowWorkspace
   # worker crash releases the flock without leaving an in-workspace sentinel.
   def with_preparation_lock
     lock_path = self.class.preparation_lock_path_for(@workflow)
-    FileUtils.mkdir_p(lock_path.dirname)
-    File.open(lock_path, File::CREAT | File::RDWR) do |lock|
+    self.class.with_lock_file(lock_path) do |lock|
       acquire_preparation_lock!(lock, lock_path)
       begin
         yield
       ensure
-        lock.flock(File::LOCK_UN)
+        begin
+          lock.flock(File::LOCK_UN)
+        rescue *REFUSED_LOCK_ERRORS => e
+          # Closing the sentinel releases the lock even if macOS refuses LOCK_UN.
+          Rails.logger.warn("[WorkflowWorkspace] unlocking #{lock_path}: #{e.message}")
+        end
       end
     end
   end
@@ -1174,6 +1193,7 @@ class WorkflowWorkspace
     return if remote_branch_exists?(branch)
     return if remote_repo_empty?
     return recover_missing_direct_base_branch!(branch) if recoverable_missing_direct_base_branch?(branch)
+    return recover_closed_stack_parent_base_branch!(branch) if closed_stack_parent_base_branch?(branch)
 
     raise_missing_remote_branch!(branch)
   end
@@ -1209,6 +1229,34 @@ class WorkflowWorkspace
       fallback_branch: fallback
     )
     notify("missing base branch #{branch.inspect} for unpublished #{@job.slug}; retrying from #{fallback.inspect}")
+  end
+
+  # A stacked Workflow pins its parent's branch as its base for its whole life
+  # (JobStackResolver#pinned_base_artifacts). When that parent lands or closes
+  # first, its branch is deleted, and every later Step that needs a fresh
+  # clone failed as a non-retryable missing branch -- after the child had
+  # already finished implementing and passed review. Its parent's work is on
+  # the parent's own base now, so rebase onto where the Job would stack
+  # today, and pin that for the rest of the Workflow as the original pin did.
+  def closed_stack_parent_base_branch?(branch)
+    return false if branch.blank? || branch != @workflow.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)
+
+    parent_ids = [ @workflow.artifact("stack_parent_job_id"), @job.parent_job_id ].compact.map(&:to_i).uniq
+    Job.where(id: parent_ids, repository_id: @repository.id, branch_name: branch).any? { |parent| !parent.open? }
+  end
+
+  def recover_closed_stack_parent_base_branch!(branch)
+    fallback = RebaseTarget.branch_for(job: @job)
+    return raise_missing_remote_branch!(branch) if fallback == branch
+
+    @base_branch = fallback
+    @workflow.set_artifact!(RebaseTarget::BASE_BRANCH_ARTIFACT, fallback)
+    record_missing_branch_recovery!(
+      kind: "closed_stack_parent_base_branch",
+      missing_branch: branch,
+      fallback_branch: fallback
+    )
+    notify("stack parent branch #{branch.inspect} for #{@job.slug} is gone because its Job closed; continuing on #{fallback.inspect}")
   end
 
   def recover_unpublished_direct_branch_if_missing!(remote_sha)

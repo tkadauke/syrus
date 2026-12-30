@@ -1,58 +1,21 @@
-require "mysql2"
-
 module MysqlDbBrowser
-  # Attempts a lightweight Mysql2::Client connect against a connection's
-  # parameters. Never persists anything - callers decide separately whether
-  # to save a MysqlConnection record.
   class ConnectionTester
-    CONNECT_TIMEOUT_SECONDS = 5
+    extend ClientFactory
 
-    class_attribute :client_factory, default: ->(options) { Mysql2::Client.new(**options) }
+    def self.test(connection, context: nil, override_password: nil)
+      raise ArgumentError, "Expected a MySQL connection" unless connection.engine == "mysql"
 
-    def self.test(connection, context: nil)
-      CredentialMaterial.with_password(
-        connection,
-        context: context,
-        purpose: "test MySQL connection",
-        tool_name: CredentialMaterial::ADMIN_TOOL_NAME
-      ) do |password, _metadata|
-        new.test(
-          host: connection.host,
-          port: connection.port,
-          username: connection.username,
-          password: password,
-          database: connection.default_database
-        )
-      end
+      context ||= Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: Syrus::Host::Current.user)
+      service = Syrus::Host::DatabaseProfiles.connections(context:, consumer: CredentialMaterial::ADMIN_TOOL_NAME)
+      service&.test(connection.id, override_password:) || { success: false, error: "Database connection unavailable" }
     end
 
-    def self.test_params(host:, port:, username:, password:, database: nil)
-      new.test(host: host, port: port, username: username, password: password, database: database)
-    end
-
-    def test(host:, port:, username:, password:, database: nil)
-      client = build_client(host: host, port: port, username: username, password: password, database: database)
-      client.query("SELECT 1")
-
+    def self.test_params(host:, port:, username:, password:, database: nil, tls_mode: nil)
+      draft = Syrus::Host::MysqlConnection.new(host:, port:, username:, default_database: database, tls_mode:)
+      ClientOptions.with_client(draft, password) { |client, engine| engine.probe(client) }
       { success: true }
-    rescue Mysql2::Error => e
+    rescue CredentialStore::DatabaseConnections::Unavailable => e
       { success: false, error: e.message }
-    ensure
-      client&.close
-    end
-
-    private
-
-    def build_client(host:, port:, username:, password:, database:)
-      self.class.client_factory.call(
-        host: host,
-        port: port,
-        username: username,
-        password: password,
-        database: database.presence,
-        connect_timeout: CONNECT_TIMEOUT_SECONDS,
-        read_timeout: CONNECT_TIMEOUT_SECONDS
-      )
     end
   end
 end

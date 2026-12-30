@@ -29,6 +29,8 @@ module Ios
       HARDWARE_BUTTONS = %w[HOME LOCK SIDE_BUTTON APPLE_PAY SIRI].freeze
 
       def list_devices = unsupported(__method__)
+      def create_device(template, name:) = unsupported(__method__)
+      def delete_device(udid) = unsupported(__method__)
       def boot(udid) = unsupported(__method__)
       def wait_booted(udid, timeout: 120) = unsupported(__method__)
       def shutdown(udid) = unsupported(__method__)

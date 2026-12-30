@@ -20,7 +20,6 @@ module MysqlDbBrowser
   # filesystem instead of modifying table data, which is outside this
   # console's intended safe envelope.
   class QueryExecutor
-    CONNECT_TIMEOUT_SECONDS = 5
     QUERY_TIMEOUT_MS = 5_000
     DEFAULT_LIMIT = 100
     MAX_LIMIT = 500
@@ -33,7 +32,7 @@ module MysqlDbBrowser
     class LockingStatementNotAllowed < WriteNotAllowed; end
     class BlankStatement < StandardError; end
 
-    class_attribute :client_factory, default: ->(options) { Mysql2::Client.new(**options) }
+    extend ClientFactory
 
     def initialize(connection, context: nil, tool_name: nil)
       @connection = connection
@@ -103,21 +102,18 @@ module MysqlDbBrowser
 
     attr_reader :connection, :context, :tool_name
 
-    def with_client
-      CredentialMaterial.with_password(connection, context: credential_context, purpose: "execute MySQL query", tool_name: tool_name) do |password, _metadata|
-        client = build_client(password)
-        yield client
-      ensure
-        client&.close
-      end
-    rescue Mysql2::Error => e
-      raise Unavailable, e.message
-    rescue CredentialMaterial::CredentialStoreUnavailable, CredentialStore::Broker::Error => e
+    def with_client(&block)
+      service = Syrus::Host::DatabaseProfiles.connections(context: credential_context,
+        consumer: tool_name || CredentialMaterial::ADMIN_TOOL_NAME)
+      raise Unavailable, "Database connection unavailable" unless service
+
+      service.with_mysql_client(connection.id, &block)
+    rescue CredentialStore::DatabaseConnections::Unavailable => e
       raise Unavailable, e.message
     end
 
     def run_and_audit(client, statement, read_only:, user:, limit:)
-      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement: statement, read_only: read_only)
+      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement: client.redact(statement), read_only: read_only)
       started_at = monotonic_now
       begin
         payload = read_only ? run_read_only(client, statement, clamp_limit(limit)) : run_write(client, statement)
@@ -126,7 +122,7 @@ module MysqlDbBrowser
         payload.merge(statement: statement, read_only: read_only, duration_ms: duration_ms, generated_at: Time.current.iso8601)
       rescue StandardError => e
         duration_ms = elapsed_ms(started_at)
-        QueryAudit.fail!(audit, error_message: e.message, duration_ms: duration_ms)
+        QueryAudit.fail!(audit, error_message: client.redact(e.message), duration_ms: duration_ms)
         raise unless e.is_a?(Mysql2::Error)
 
         { available: false, statement: statement, read_only: read_only, error: error_payload(e), duration_ms: duration_ms, generated_at: Time.current.iso8601 }
@@ -367,18 +363,6 @@ module MysqlDbBrowser
       str[start_index, 2] == "--" && str[start_index + 2]&.match?(/[[:space:]]/)
     end
 
-    def build_client(password)
-      self.class.client_factory.call(
-        host: connection.host,
-        port: connection.port,
-        username: connection.username,
-        password: password,
-        database: connection.default_database.presence,
-        connect_timeout: CONNECT_TIMEOUT_SECONDS,
-        read_timeout: CONNECT_TIMEOUT_SECONDS
-      )
-    end
-
     def credential_context
       context || Syrus::Host::ToolContext.new(surface: Syrus::Host::MysqlConnection::ADMIN_SURFACE, role: nil, user: Syrus::Host::Current.user)
     end
@@ -451,7 +435,7 @@ module MysqlDbBrowser
     end
 
     # Guards against a slow/unreachable external host hanging a request,
-    # same posture as SchemaInspector#mysql_timeout_hint. Only literal
+    # same approach as the schema queries. Only literal
     # SELECT statements get the hint - MySQL's optimizer hint syntax must
     # immediately follow the SELECT keyword, so a `WITH ... SELECT` CTE is
     # left unhinted rather than mangled.
@@ -492,11 +476,15 @@ module MysqlDbBrowser
     end
 
     def audit!(statement:, read_only:, user:, success:, row_count: nil, error_message: nil, duration_ms: nil)
-      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement: statement, read_only: read_only)
+      # Rejections precede credential resolution. Only the synthetic blank
+      # statement marker is safe to retain without materializing a password.
+      blank_marker = "/* #{QueryAudit::TOOL_CALL_PREFIX}: #{tool_name} (blank statement) */"
+      statement = "/* SQL rejected before execution */" unless success || statement == blank_marker
+      audit = QueryAudit.start!(connection: connection, user: user, actor: context&.agent_actor, statement:, read_only:)
       if success
-        QueryAudit.succeed!(audit, row_count: row_count, duration_ms: duration_ms)
+        QueryAudit.succeed!(audit, row_count:, duration_ms:)
       else
-        QueryAudit.fail!(audit, error_message: error_message, duration_ms: duration_ms)
+        QueryAudit.fail!(audit, error_message:, duration_ms:)
       end
     end
 

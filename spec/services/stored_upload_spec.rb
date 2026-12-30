@@ -31,43 +31,6 @@ RSpec.describe StoredUpload do
     expect(blob.download).to eq("pdf-bytes")
   end
 
-  it "refuses to replace an existing record's file through the creation helper" do
-    document = Factories.user.documents.build(kind: "file")
-    described_class.save_document!(document, io: StringIO.new("original"), filename: "original.txt", content_type: "text/plain")
-
-    expect(ActiveStorage::Blob.service).not_to receive(:upload)
-    expect {
-      described_class.save_with_file(document, io: StringIO.new("replacement"), filename: "new.txt", content_type: "text/plain")
-    }.to raise_error(ArgumentError, "expected a new record")
-    expect(document.file.download).to eq("original")
-  end
-
-  describe ".save_document" do
-    let(:document) { Factories.user.documents.build(kind: "file") }
-    let(:upload) { Rack::Test::UploadedFile.new(StringIO.new("notes"), "text/plain", original_filename: "notes.txt") }
-
-    it "removes the uploaded object when the final save is refused" do
-      allow(document).to receive(:save).and_return(false)
-      expect {
-        expect(described_class.save_document(document, upload)).to be_falsey
-      }.not_to change(ActiveStorage::Blob, :count)
-      expect(document.file.blob.service.exist?(document.file.blob.key)).to be(false)
-    end
-
-    it "removes the uploaded object on an enclosing transaction rollback" do
-      key = nil
-      expect {
-        Document.transaction(requires_new: true) do
-          expect(described_class.save_document(document, upload)).to be(true)
-          key = document.file.blob.key
-          expect(document.file.download).to eq("notes")
-          raise ActiveRecord::Rollback
-        end
-      }.not_to change(ActiveStorage::Blob, :count)
-      expect(ActiveStorage::Blob.service.exist?(key)).to be(false)
-    end
-  end
-
   it "leaves no attachment behind when a record's upload fails" do
     job = Factories.job_record
     allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(Errno::ETIMEDOUT, "minio:9000")

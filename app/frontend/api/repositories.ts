@@ -1,3 +1,4 @@
+import type { WorkStatusPayload } from "../lib/workStatus"
 import { ApiError, getJson, patchJson, postJson } from "./client"
 import type { SetupStatusPayload } from "./setup"
 import type { JobRetryState, PreviewEnvironmentRecord } from "./jobs"
@@ -665,6 +666,7 @@ export type RepositoryTab = {
 }
 
 export type RepositoryDetailJob = {
+  work_status?: WorkStatusPayload
   id: number
   repository_slug: string
   state: string

@@ -68,8 +68,8 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const timeline = payload.actions.recovery_timeline ?? []
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
   const nonActionable = decision.recommended_action === "wait"
-  const showRetry = !closure && !nonActionable && (action || (!operatorDirected && !rerun))
   const guidance = retryGuidanceConfig(payload, t)
+  const showRetry = !closure && !nonActionable && (action || (!operatorDirected && !rerun))
   const actionLabel = operatorDirected ? t("retry_with") : t(ACTION_KEYS[decision.recommended_action])
   const blocker = decision.mode === "failed_step" ? payload.actions.retry_failed_step_blocker : null
   const workflowLabel = decision.evidence.source_workflow_id ? `WF-${decision.evidence.source_workflow_id}` : null

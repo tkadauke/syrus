@@ -12,6 +12,14 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   end
   let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: engine, credential_id: credential.id) }
   let(:rule) { target.rules.create!(name: "Accounts") }
+  let(:filing) do
+    { job_mode: "automatic", job_policy_user_id: admin.id, job_settings: {
+      "repository_id" => Factories.repository(user: admin).id, "requested_outcome" => "prevent_future_instances",
+      "prompt_template" => "Check the writer", "confirmations" => 2, "minimum_age_seconds" => 300,
+      "grouping_key" => "rule", "max_violations" => 3, "max_evidence_bytes" => 512,
+      "cooldown_seconds" => 600, "max_active_jobs" => 1
+    } }
+  end
   let(:database) { target.database(context: context) }
   let(:source) { DataInvariants::Database::Source.new("reports", 1) }
   let(:client) { double("client") }
@@ -92,7 +100,7 @@ RSpec.describe DataInvariants::Incremental, type: :request do
 
   it "suspends scheduling when the append-only high key changes from integer to text" do
     publish
-    rule.update!(job_policy: "root_cause")
+    rule.update!(filing)
     first = run_check
     @db.execute_batch("DROP TABLE accounts; CREATE TABLE accounts (id TEXT); INSERT INTO accounts VALUES ('9');")
 
@@ -107,7 +115,7 @@ RSpec.describe DataInvariants::Incremental, type: :request do
 
   it "suspends observation and filing eligibility without losing a check, episode, cursor or version on rapid re-enable" do
     publish
-    rule.update!(job_policy: "root_cause")
+    rule.update!(filing)
     first = run_check
     history = first.attributes
     episodes = rule.violations.order(:id).map(&:attributes)
@@ -116,7 +124,7 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     post "/api/v1/admin/data_invariants/rules/#{rule.id}/disable",
       headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
     expect(response.parsed_body.fetch("rule")).to include("state" => "disabled", "observability" => "suspended",
-      "automatic_job_filing_eligible" => false, "job_policy" => "root_cause")
+      "automatic_job_filing_eligible" => false, "job_policy" => "automatic")
     expect(rule.reload.automatic_job_filing_eligible?).to be(false)
     expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
     expect(rule.violations.order(:id).map(&:attributes)).to eq(episodes)

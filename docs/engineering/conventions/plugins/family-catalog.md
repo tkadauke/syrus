@@ -86,6 +86,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `affected_tests` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::WorkspaceContext` | `Array or NilClass` |
 | `analyze_coverage` | `first_claim` | `nil` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Object` |
 | `autofix` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `String or NilClass` |
+| `database_connections` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::DatabaseContext` | `Database connection service or nil` |
 | `dependency_audit` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Syrus::Plugin::Ecosystem::DependencyAuditPlan or NilClass` |
 | `deploy_credential` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployCredentialContext` | `String or NilClass` |
 | `deploy_types` | `keyed` | `:configuration_error` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployContext` | `Ecosystem::DeployPlan` |
@@ -106,7 +107,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials` |
+| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials`, `database_connections` |
 | `go` | `Go::Ecosystem` | - | `detect_prepare`, `review_criteria`, `autofix`, `dependency_audit`, `analyze_coverage` | - |
 | `go` | `Go::TestEcosystem` | `go-test` | `grader_types` | - |
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |
@@ -372,7 +373,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Surface` | - | `sidebar_pages`, `admin_pages` | - |
 | `coworkers` | `Coworkers::Surface` | - | `sidebar_pages`, `filter_chips` | - |
 | `credential_store` | `CredentialStore::Surface` | - | `sidebar_pages`, `admin_pages` | - |
-| `data_invariants` | `DataInvariants::Surface` | - | `admin_pages` | - |
+| `data_invariants` | `DataInvariants::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
 | `design_docs` | `DesignDocs::Surface` | - | `sidebar_pages`, `repo_page_tabs`, `workspace_tabs`, `filter_subjects` | - |
 | `git_history` | `GitHistory::Surface` | - | `repo_page_tabs` | - |
 | `github_source` | `SyrusGithubSource::Surface` | - | `admin_pages`, `repo_page_tabs`, `ui_slots` | - |
@@ -431,7 +432,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
-| `data_invariants` | `DataInvariants::Toolkit` | - | `permissions` | - |
+| `data_invariants` | `DataInvariants::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `design_docs` | `DesignDocs::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `k8s_cluster` | `K8sCluster::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `main_branch_health` | `MainBranchHealth::Toolkit` | - | `workflow_tools`, `permissions` | - |

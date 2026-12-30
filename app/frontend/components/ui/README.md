@@ -84,3 +84,66 @@ Existing imports from `@app/components/Button` or nearby relative paths remain s
 The initial audit found the listed primitives used across core routes such as dashboard, job detail, repository settings, admin pages, chat panels, and design-system preview, plus plugins such as scheduled tasks, design docs, build cache, test insights, git history, and agent activity. That spread makes a stable barrel import useful immediately, while the current component implementations preserve the existing visual behavior.
 
 Component gallery work can live in the `syrus_dev` plugin later.
+
+## Job and Epic status
+
+Use `resolveJobStatus(record)` or `resolveEpicStatus(record)` from
+`@app/lib/workStatus`. Both return a stable `key`, a `common` namespace
+`labelKey`, a semantic `tone`, an `icon`, a `motion` and a separate
+`attention` flag. Use these only for Jobs and Epics. Workflow, Run and
+tool results retain their own semantics.
+
+```tsx
+import { resolveJobStatus } from "@app/lib/workStatus"
+import { WorkStatusAttention, WorkStatusPill, WorkStatusStripe } from "@app/components/WorkStatus"
+
+const status = resolveJobStatus(job)
+return (
+  <div className="relative bg-surface ps-4">
+    <WorkStatusStripe status={status} />
+    <WorkStatusPill status={status} striped />
+    <WorkStatusAttention status={status} />
+  </div>
+)
+```
+
+Pass `striped` to a pill or standalone icon beside a stripe so only the
+stripe pulses on landing. Without a stripe the arrow moves. Use `compact`
+for a badge and `count={n}` for a count. Provide an adjacent localized
+label for the decorative `WorkStatusIcon` and `WorkStatusDot`. Keep
+attention or stuck indicators separate from the lifecycle.
+
+### Wire data and precedence
+
+Job detail, compact Jobs, dependency targets, Epic detail and preview
+records and their children add `work_status`. For example, a closed Job
+can have `{ "state": "closed", "effective_state": "merged", "outcome": "merged" }`.
+The lifecycle `state` and existing summary fields remain available to
+other consumers. `outcome` is null for open Jobs, otherwise `merged`,
+`success`, `gave_up` or `neutral`. A done Epic has outcome `success`.
+Open Jobs can carry a normalized `blocker` and `active_work` (repairing,
+landing or running). Never send raw blocker details through this field.
+
+Use `App::WorkStatus.job(job, workflow: workflow)` with already loaded
+evidence, or `App::WorkStatus.classify(state, reason)` for grouped counts.
+For a collection, pass visible records to `App::WorkStatus.jobs_by_id(records)`.
+It reads one ownership snapshot for blockers and shared activity. Supply
+`workflows:` keyed by Job ID when the records lack latest workflow columns.
+Only aggregate records visible to the viewer. Registry success takes
+precedence over category. A successful non-merge is completed or needs
+no change. Approval alone says nothing about delivery.
+
+The resolvers also adapt partial cached records. Supply `state`,
+`summary_state`, `closure_reason` and available blocking or activity
+fields from `JobStatusInput`. Only the server can classify plugin outcomes
+reliably. Restricted records expose no detail. Closure wins over stale
+activity, then current failures and blocks win over repair, landing,
+running and base state. An active repair can supersede a prior failed
+lifecycle. Epic done and archived win over the landing flag.
+
+Use `<WorkStatusProgress counts={preview.work_status_counts ?? {}} total={preview.epic.jobs_count} />`
+with counts by effective stage across all visible children, including
+those outside the preview limit. The unaccounted remainder is pending.
+Pass `restricted` to hide the entire breakdown. Focus, hover or tap the
+bar for all labeled counts. See the Design System gallery for both
+landing treatments and live theme examples.

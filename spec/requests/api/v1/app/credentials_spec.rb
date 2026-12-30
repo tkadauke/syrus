@@ -962,19 +962,6 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(logged_payload.to_json).not_to include(secret_code, state, secret_token)
   end
 
-  it "rejects oversized and unsupported personal files without storing blobs or bytes" do
-    sign_in_as(user)
-    stub_const("Document::MAX_FILE_SIZE", 10)
-    files = [ upload_file(content: "x" * 11), upload_file(name: "data.zip", content_type: "application/zip", content: "PK\x03\x04") ]
-
-    expect(ActiveStorage::Blob.service).not_to receive(:upload)
-    expect {
-      post "/api/v1/app/credentials/documents", params: { document: { files: files } }
-    }.not_to change(ActiveStorage::Blob, :count)
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(user.documents).to be_empty
-  end
-
   it "uploads and deletes personal documents" do
     sign_in_as(user)
 

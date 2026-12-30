@@ -45,12 +45,18 @@ class ChatTurnLiveness
                   .any? { |process| process_for_turn?(process, message) }
   end
 
-  def pending_chat_turn_job?
+  # `except_job_id:` is the ActiveJob id of the ChatTurnJob asking. A retry
+  # runs the crashed turn's message again as a new job, and that job's own
+  # claimed execution would otherwise count as the turn still being live, so
+  # every retry refused itself. Any other job for the message still counts,
+  # including a duplicate delivery of it.
+  def pending_chat_turn_job?(except_job_id: nil)
     message = turn_message
     return false unless message
 
     active_chat_turn_job_arguments.any? do |arguments|
-      chat_turn_job_for_message?(arguments, @chat_session.id, message.id)
+      chat_turn_job_for_message?(arguments, @chat_session.id, message.id) &&
+        (except_job_id.nil? || self.class.job_payload_id(arguments) != except_job_id.to_s)
     end
   end
 
@@ -116,6 +122,13 @@ class ChatTurnLiveness
     Array(payload&.dig("arguments") || payload&.dig(:arguments))
   rescue JSON::ParserError
     []
+  end
+
+  def self.job_payload_id(arguments)
+    payload = arguments.respond_to?(:dig) ? arguments : JSON.parse(arguments.to_s)
+    (payload&.dig("job_id") || payload&.dig(:job_id)).to_s
+  rescue JSON::ParserError
+    ""
   end
 
   def self.normalize_error(error)

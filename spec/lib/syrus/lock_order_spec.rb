@@ -132,6 +132,29 @@ RSpec.describe Syrus::LockOrder::Checker do
     }.not_to raise_error
   end
 
+  it "accepts a batch of held and newly inserted rows" do
+    ActiveRecord::Base.transaction do
+      job.lock!
+      workflow.lock!
+      created = Factories.job_record(repository: job.repository, issue_number: 99)
+
+      expect { Job.where(id: [ job.id, created.id ]).lock.load }.not_to raise_error
+    end
+  end
+
+  it "rejects a batch that also locks a previously unheld row" do
+    other = Factories.job_record(repository: job.repository, issue_number: 98)
+
+    ActiveRecord::Base.transaction do
+      job.lock!
+      workflow.lock!
+      created = Factories.job_record(repository: job.repository, issue_number: 99)
+
+      expect { Job.where(id: [ job.id, created.id, other.id ]).lock.load }
+        .to raise_error(Syrus::LockOrder::Error, /took Job at .* while holding Workflow/)
+    end
+  end
+
   it "still checks a pre-existing row taken after a self-created one" do
     expect {
       ActiveRecord::Base.transaction do

@@ -136,7 +136,10 @@ module Steps
         # grade would have to have been graded against.
         base_sha: rebase_base_sha.presence || job.mergeability_base_sha.presence,
         grader_fingerprint: grader_fingerprint,
-        changed_files_fingerprint: changed_files_fingerprint
+        changed_files_fingerprint: changed_files_fingerprint,
+        # The rebase was clean and the repository trusts that: the grade
+        # carries onto the moved base.
+        allow_base_move: true
       )
       unless source.reusable?
         log("force_push: did not carry green grade across clean rebase - #{source.reason}", kind: "system")

@@ -10,6 +10,9 @@ module Syrus
         def valid?(value) = validator.call(value)
       end
 
+      DATABASE_CONNECTIONS = ReturnShape.new(description: "Database connection service or nil",
+        validator: ->(value) { value.nil? || %i[list find test with_session].all? { |method| value.respond_to?(method) } })
+
       PREPARE_PLANS = ReturnShape.new(description: "Array<PreparePlan>",
         validator: ->(value) { value.is_a?(Array) && value.all? { |entry| entry.is_a?(PreparePlan) } })
       CI_LOG_RESULT = ReturnShape.new(description: "Hash with parser, error_summary, and error_block, or nil",
@@ -155,6 +158,8 @@ module Syrus
         context: Context::DeployContext, returns: Ecosystem::DEPLOY_PLAN
       capability :deploy_credential, composition: :first_claim, absent: nil, decline: nil, tier: :provisional,
         context: Context::DeployCredentialContext, returns: [ String, NilClass ]
+      capability :database_connections, composition: :first_claim, absent: nil, decline: nil, tier: :provisional,
+        context: Context::DatabaseContext, returns: Ecosystem::DATABASE_CONNECTIONS
       capability :list_credentials, composition: :collect, absent: [], decline: nil, tier: :provisional,
         context: Context::CredentialListContext, returns: [ Array, NilClass ]
       capability :grader_diagnostics, composition: :collect, absent: [], tier: :stable,

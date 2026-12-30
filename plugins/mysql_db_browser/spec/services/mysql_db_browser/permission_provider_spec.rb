@@ -54,7 +54,7 @@ RSpec.describe MysqlDbBrowser::PermissionProvider do
 
   it "registers connection, database, table, query, schema, and administrative scopes" do
     expect(described_class.permission_resource_scopes.keys)
-      .to contain_exactly(:connection, :database, :table, :query, :schema, :administrative)
+      .to contain_exactly(:connection, :database, :table, :query, :schema, :administrative, :postgresql_profile)
   end
 
   it "compares global, connection, database, and table scopes hierarchically" do

@@ -1,4 +1,68 @@
-# MySQL DB Browser
+# DB Browser
+
+Saved database profiles survive browser disablement, removal and purge.
+Credential Store retains referenced credentials and their access history.
+Existing MySQL IDs, agent grants and write settings stay in effect when
+you re-enable the browser. Legacy MySQL tools remain MySQL-specific.
+
+## Add or upgrade connections
+
+Enable Credential Store and DB Browser (`mysql_db_browser`). In **Admin →
+DB Browser → Add**, choose MySQL (3306) or PostgreSQL (5432). Use a dedicated
+database account with minimal privileges. Enter the host and credentials
+separately or paste a URL for the selected engine. The URL field clears
+immediately. **Test** checks a draft without saving it. Leave the password
+blank on an unchanged saved connection to test the stored credential.
+For either engine, if a password is saved, enter a password again before
+changing the host or port. This also applies to legacy MySQL passwords.
+Choose the narrowest credential scope. Enable agent access only when needed.
+
+The upgrade keeps MySQL bookmarks, including `connection_id`, `database`,
+`table` and `tab`. Open an existing bookmark and test the saved connection.
+You can move an inline password to Credential Store by entering it again
+in **Edit**. Check the scope before saving. Create another profile to change
+engines.
+
+## PostgreSQL
+
+Use a `postgres://` or `postgresql://` URL or fill in the fields. Supply a
+database name. URL options are ignored. TLS always verifies the certificate
+and hostname. For a private CA, make its PEM bundle available via
+`PGSSLROOTCERT` to the web and worker processes. Enter the default schema and
+optional comma-separated search path. The default schema comes first. Leave
+both blank to use the server default. Test with a fresh password after
+editing connection details. Changing the host or port requires a password.
+
+Open a saved PostgreSQL profile in **Admin → DB Browser**. The credential
+must permit `postgresql.admin` on the admin surface. Choose a schema within
+the configured database, then a table to preview, filter, sort or inspect.
+The builder supports joins within that schema. For raw SQL, double-quote
+each identifier separately, for example `SELECT * FROM "Sales"."Order Items"`.
+
+For chat or workflow access, enable agent access and grant the credential
+`postgresql.read` on the relevant surface. Call `postgresql_read` with
+`action: "connections"`, then pass the returned `id` as `profile_id` with `schemas`,
+`tables` (add `schema`), `describe` (add `schema` and `table`) or `query`.
+A query takes `sql`, an optional `limit` and an optional `binds` array of
+JSON scalars for positional parameters such as `$1::integer`. A JSON `null`
+binds SQL NULL without shifting subsequent parameters. The admin SQL
+endpoint accepts the same fields under `mysql_query`. Use binds for sensitive
+values because the audit records statement text.
+
+Every PostgreSQL read runs in a database-enforced read-only transaction.
+Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,
+locking reads, EXPLAIN ANALYZE, switching databases and Live diagnostics
+are unavailable. Use a least-privileged role with trusted functions only.
+Reads default to 100 rows and stop at 500 rows, 250,000 cells or 1,000,000
+bytes of column names and values before display truncation. The browser
+rejects a first row that exceeds this byte limit.
+A preview page may be shorter than requested. For the next page, pass the
+returned `next_offset` as `offset` with the same filters and sort. If a single
+row exceeds the limit, select fewer columns in the builder.
+The browser cancels unfinished streams and closes their connections after
+truncation or a timeout of at most five seconds.
+
+## MySQL
 
 The `mysql_db_browser` plugin (`plugins/mysql_db_browser/`) lets an operator
 register connections to arbitrary external MySQL databases and browse/query
@@ -188,7 +252,8 @@ through five MCP tools exposed via `mcp_tool_set`/`chat_mcp_tool_set`
 - `mysql_db_browser_list_databases` / `mysql_db_browser_list_tables` /
   `mysql_db_browser_describe_table` - thin MCP wrappers around
   `SchemaInspector#databases`/`#tables`/`#table`, the same schema-browse path
-  the UI uses.
+  the UI uses. Each grant permits only its own catalog operations. Reading
+  application rows requires separate query permission.
 - `mysql_db_browser_execute_query` - runs a statement through
   `QueryExecutor#execute`, the same guardrailed path as the Query/Content
   tabs (see Read-only guardrails and audit log below) - read-only unless the
@@ -229,10 +294,10 @@ credential's scope policy accepts the caller. Repository scope also requires
 the repository to be present in the run/chat token's allowed repository IDs.
 An unusable connection is reported exactly like a missing connection, mirroring
 `Mcp::Tools::AuthorizationSupport`'s `find_job!`/`find_run!` pattern for
-first-party tools. `AgenticAccess.connection!`/`.connection_with_write_access!`
-delegate their gating logic to the shared `Syrus::Host::AgenticConnection`
-concern, which `K8sCluster::AgenticAccess` also extends - see the K8s Cluster
-docs' Agentic write-access gating section for the parallel shape.
+first-party tools. Discovery and execution check the current credential’s
+expiry, revocation status, allowed host, surface and permitted tools. A saved
+ID cannot bypass a restricted caller’s connection grant. Browser write
+permission and agent access do not grant scheduled reads.
 
 The plugin also publishes canonical permission metadata for operator-managed
 rules. It distinguishes connection, database, table, query, schema, and
@@ -321,7 +386,9 @@ escaper before running it). Guardrails, mirroring `AdminMysql::Inspector`:
 - **Audit log** - every query and schema-inspection statement, successful,
   rejected, or failed, is recorded
   to `MysqlQueryAudit` (`mysql_connection`, `user`, `statement`, `read_only`,
-  `success`, `row_count`, `error_message`, `duration_ms`). A pending row is
+  `success`, `row_count`, `error_message`, `duration_ms`). For SQL rejected
+  before execution, the log stores a placeholder and the rejection reason
+  so submitted literals stay out of the log. A pending row is
   persisted before MySQL executes and then updated with the outcome. Audit
   creation failures stop execution, and stored statements and error messages
   are safely bounded to their audit columns' 65,535-byte capacity.

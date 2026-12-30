@@ -15,6 +15,7 @@ module CredentialStore
     disableable true
 
     credential_types [
+      { name: "credential_store.postgresql_connection", label: "PostgreSQL connection", description: "Password for a saved PostgreSQL profile." },
       {
         name: "ssh_private_key",
         label: "SSH private key",
@@ -41,7 +42,7 @@ module CredentialStore
     ]
     step_environment credential_leases: "CredentialStore::StepCredentials"
     data_policy purge_contributors: "CredentialStore::PurgeContributor"
-    provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential list_credentials]
+    provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential list_credentials database_connections]
     provides admin_pages: "CredentialStore::AdminPages",
              sidebar_pages: "CredentialStore::SidebarPages"
     toolkit workflow_tools: "CredentialStore::WorkflowToolSet", chat_tools: "CredentialStore::ChatToolSet", permissions: "CredentialStore::PermissionProvider"

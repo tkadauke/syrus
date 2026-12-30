@@ -228,6 +228,25 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(calls).to eq(2)
     end
 
+    it "returns the preparation result and closes the file when explicit unlock is unsupported" do
+      sentinel = nil
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        if mode == File::LOCK_UN
+          sentinel = original.receiver
+          raise Errno::ENOTSUP
+        end
+
+        original.call(mode)
+      end
+
+      expect(ws.send(:with_preparation_lock) { :prepared }).to eq(:prepared)
+      expect(sentinel).to be_closed
+    end
+
+    it "propagates lock errors raised by the preparation itself" do
+      expect { ws.send(:with_preparation_lock) { raise Errno::ENOTSUP } }.to raise_error(Errno::ENOTSUP)
+    end
+
     it "declares a retryable Problem when the lock stays refused" do
       allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
         raise Errno::ENOTSUP if mode == File::LOCK_EX
@@ -1434,6 +1453,49 @@ RSpec.describe WorkflowWorkspace, :ci_only do
           "missing_branch" => "syrus/direct-missing-parent",
           "fallback_branch" => "main"
         )
+      end
+
+      # Regression: a stacked Workflow pins its parent's branch as its base.
+      # The parent landed first and its branch was deleted, so the child's
+      # grading Step failed setup as a non-retryable missing branch after the
+      # child had already finished implementing and passed review.
+      it "continues on the Job's current base when its pinned stack parent closed and its branch is gone" do
+        parent = Factories.job_record(
+          user: user, repository: repository, state: "closed", branch_name: "syrus/issue-90-landed-parent", pr_number: 52
+        )
+        child = Factories.job_record(user: user, repository: repository, state: "running", issue_number: 91)
+        workflow = Workflow.create!(
+          job: child,
+          trigger_kind: "initial",
+          artifacts: {
+            RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/issue-90-landed-parent",
+            "stack_parent_job_id" => parent.id
+          }
+        )
+
+        ws = described_class.new(workflow)
+        expect { ws.setup }.not_to raise_error
+
+        expect(described_class.base_ref_for(child, workflow: workflow.reload)).to eq("origin/main")
+        expect(workflow.artifact("missing_branch_recovery")).to include(
+          "kind" => "closed_stack_parent_base_branch",
+          "missing_branch" => "syrus/issue-90-landed-parent",
+          "fallback_branch" => "main"
+        )
+      end
+
+      it "still refuses a missing pinned base whose stack parent is open" do
+        parent = Factories.job_record(
+          user: user, repository: repository, state: "approved", branch_name: "syrus/issue-92-open-parent", pr_number: 53
+        )
+        child = Factories.job_record(user: user, repository: repository, state: "running", issue_number: 93, parent_job: parent)
+        workflow = Workflow.create!(
+          job: child,
+          trigger_kind: "initial",
+          artifacts: { RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/issue-92-open-parent", "stack_parent_job_id" => parent.id }
+        )
+
+        expect { described_class.new(workflow).setup }.to raise_error(WorkflowWorkspace::MissingRemoteBranch)
       end
 
       it "replaces a missing stale branch_name for an unpublished direct retry" do

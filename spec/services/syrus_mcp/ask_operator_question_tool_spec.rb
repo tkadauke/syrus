@@ -3,6 +3,16 @@ require "rails_helper"
 RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
   let(:run) { Factories.job.initial_run }
 
+  it "asks for enough context to answer each item in isolation" do
+    expect(described_class.description.squish).to include(
+      "including later items in a batch", "application or system and the feature",
+      "what someone is doing", "what happens today", "why the answer matters",
+      "everyday language", "one concrete decision", "visible question",
+      "recommend and why", "match the separate default",
+      "what people will experience", "meaningful tradeoffs"
+    )
+  end
+
   it "tells workers to offer only options the Run can execute immediately" do
     description = described_class.description
     expect(description).to include("executable by this Run immediately")

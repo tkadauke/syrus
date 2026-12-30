@@ -1,6 +1,13 @@
 import { deleteJson, getJson, patchJson, postJson } from "@app/api/client"
 
-export type MysqlConnectionRow = {
+type ProfileSettings = {
+  engine?: "mysql" | "postgresql"
+  default_schema?: string | null
+  search_path?: string[] | null
+  tls_mode?: "verify_full" | null
+}
+
+export type MysqlConnectionRow = ProfileSettings & {
   id: number
   label: string
   host: string
@@ -17,7 +24,7 @@ export type MysqlConnectionRow = {
   updated_at: string
 }
 
-export type MysqlConnectionInput = {
+export type MysqlConnectionInput = ProfileSettings & {
   label: string
   host: string
   port: number
@@ -45,8 +52,9 @@ export type MysqlConnectionTestResult = {
   error?: string
 }
 
-export function fetchMysqlConnections() {
-  return getJson<{ mysql_connections: MysqlConnectionRow[] }>("/api/v1/app/admin/mysql_connections")
+export async function fetchMysqlConnections() {
+  const data = await getJson<{ mysql_connections: MysqlConnectionRow[]; postgresql_connections?: MysqlConnectionRow[] }>("/api/v1/app/admin/mysql_connections")
+  return { mysql_connections: [...data.mysql_connections, ...(data.postgresql_connections ?? [])] }
 }
 
 export function fetchCredentialScopeOptions() {
@@ -61,14 +69,17 @@ export function updateMysqlConnection(id: number, values: Partial<MysqlConnectio
   return patchJson<{ mysql_connection: MysqlConnectionRow }>(`/api/v1/app/admin/mysql_connections/${id}`, { mysql_connection: values })
 }
 
-export function deleteMysqlConnection(id: number) {
-  return deleteJson<void>(`/api/v1/app/admin/mysql_connections/${id}`)
+export function deleteMysqlConnection({ id, engine }: MysqlConnectionRow) {
+  return deleteJson<void>(`/api/v1/app/admin/mysql_connections/${id}${engine === "postgresql" ? "?engine=postgresql" : ""}`)
 }
 
 export function testDraftMysqlConnection(values: MysqlConnectionInput) {
   return postJson<MysqlConnectionTestResult>("/api/v1/app/admin/mysql_connections/test", { mysql_connection: values })
 }
 
-export function testMysqlConnection(id: number, password?: string) {
-  return postJson<MysqlConnectionTestResult>(`/api/v1/app/admin/mysql_connections/${id}/test`, password ? { mysql_connection: { password } } : undefined)
+export function testMysqlConnection({ id, engine }: MysqlConnectionRow, password?: string) {
+  return postJson<MysqlConnectionTestResult>(
+    `/api/v1/app/admin/mysql_connections/${id}/test`,
+    engine || password ? { mysql_connection: { engine, password } } : undefined
+  )
 }

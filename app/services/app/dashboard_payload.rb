@@ -130,7 +130,11 @@ module App
         items: result.fetch(:items),
         lanes: lanes,
         kanban_limit: view == "kanban" ? kanban_limit : nil
-      }
+      }.tap do |payload|
+        # The separate controls response is cached per subject. Required
+        # columns follow the same folder as the rows, including saved defaults.
+        payload[:required_columns] = required_columns_json if section == "rows"
+      end
     end
 
     def section
@@ -417,8 +421,7 @@ module App
           :claimed_by_user,
           :tags,
           :pr_links,
-          :deployment_stage_statuses,
-          { dependencies: [ :depends_on_epic, { depends_on_job: :deployment_stage_statuses } ] },
+          { dependencies: [ :depends_on_epic, :depends_on_job, :unresolved_chat_proposal ] },
           { chat_proposals: [ :chat_session, :message_anchors ] },
           { epic: { chat_proposals: [ :chat_session, :message_anchors ] } }
         )
@@ -428,7 +431,11 @@ module App
         if rows_only_estimate
           total = estimated_total_from_page!(jobs)
         end
+        # Load stage evidence for the page and its prerequisites together.
+        targets = jobs.flat_map { |job| job.dependencies.filter_map(&:depends_on_job) }
+        ActiveRecord::Associations::Preloader.new(records: jobs + targets, associations: :deployment_stage_statuses).call
         @current_jobs = jobs
+        @dependency_gates = DashboardDependencyGates.new(jobs, details: true) if blocked_folder_visible?
         PerformanceLogging.phase("dashboard_jobs.preload_runtime_state", count: jobs.size, view: view) { preload_job_runtime_state(jobs) }
         preload_epic_job_counts(jobs)
         items = PerformanceLogging.phase("dashboard_jobs.serialize", count: jobs.size, view: view) { jobs.map { |job| job_json(job) } }
@@ -619,7 +626,7 @@ module App
       when "open_child_count"
         "(SELECT COUNT(*) FROM jobs WHERE jobs.epic_id = epics.id AND jobs.state != 'closed')"
       when "blocked_child_count"
-        epic_blocked_child_count_sql
+        epic_blocked_child_count_sql(scope)
       when "child_progress_percent"
         epic_child_progress_percent_sql
       else
@@ -646,161 +653,11 @@ module App
       SQL
     end
 
-    def epic_blocked_child_count_sql
-      <<~SQL.squish
-        (
-          SELECT COUNT(DISTINCT child_jobs.id)
-          FROM jobs child_jobs
-          WHERE child_jobs.epic_id = epics.id
-            AND (
-              #{epic_release_blocking_sql}
-              OR (
-                child_jobs.dependencies_overridden_at IS NULL
-                AND #{job_dependency_blocking_exists_sql("child_jobs")}
-              )
-            )
-        )
-      SQL
-    end
-
-    def epic_release_blocking_sql
-      <<~SQL.squish
-        NOT (
-          epics.state IN ('in_progress', 'done')
-          AND NOT #{epic_dependency_blocking_exists_sql("epics")}
-        )
-      SQL
-    end
-
-    def epic_dependency_blocking_exists_sql(epic_table)
-      <<~SQL.squish
-        EXISTS (
-          SELECT 1
-          FROM epic_dependencies release_dependencies
-          LEFT JOIN jobs release_dependency_jobs ON release_dependency_jobs.id = release_dependencies.depends_on_job_id
-          LEFT JOIN epics release_dependency_epics ON release_dependency_epics.id = release_dependencies.depends_on_epic_id
-          WHERE release_dependencies.epic_id = #{epic_table}.id
-            AND (
-              (
-                release_dependencies.depends_on_job_id IS NULL
-                AND release_dependencies.depends_on_epic_id IS NULL
-              )
-              OR (
-                release_dependencies.depends_on_job_id IS NOT NULL
-                AND NOT #{job_success_sql("release_dependency_jobs")}
-              )
-              OR (
-                release_dependencies.depends_on_epic_id IS NOT NULL
-                AND (
-                  release_dependency_epics.id IS NULL
-                  OR release_dependency_epics.state != 'done'
-                )
-              )
-            )
-        )
-      SQL
-    end
-
-    def job_dependency_blocking_exists_sql(job_table)
-      <<~SQL.squish
-        EXISTS (
-          SELECT 1
-          FROM job_dependencies child_dependencies
-          LEFT JOIN jobs dependency_jobs ON dependency_jobs.id = child_dependencies.depends_on_job_id
-          LEFT JOIN epics dependency_epics ON dependency_epics.id = child_dependencies.depends_on_epic_id
-          WHERE child_dependencies.job_id = #{job_table}.id
-            AND (
-              (
-                child_dependencies.depends_on_job_id IS NULL
-                AND child_dependencies.depends_on_epic_id IS NULL
-                AND NOT #{pending_job_dependency_succeeded_sql(job_table, "child_dependencies")}
-              )
-              OR (
-                child_dependencies.depends_on_job_id IS NOT NULL
-                AND NOT #{job_dependency_succeeded_sql(job_table, "child_dependencies", "dependency_jobs")}
-              )
-              OR (
-                child_dependencies.depends_on_epic_id IS NOT NULL
-                AND (
-                  dependency_epics.id IS NULL
-                  OR dependency_epics.state != 'done'
-                )
-              )
-            )
-        )
-      SQL
-    end
-
-    def job_dependency_succeeded_sql(job_table, dependency_table, dependency_job_table)
-      landed_closure_reasons = JobDependency::SatisfactionModes::Landed::LANDED_CLOSURE_REASONS
-        .map { |reason| ActiveRecord::Base.connection.quote(reason) }
-        .join(", ")
-
-      <<~SQL.squish
-        (
-          (
-            #{dependency_table}.satisfaction_mode = 'closed'
-            AND #{dependency_job_table}.state = 'closed'
-          )
-          OR (
-            #{dependency_table}.satisfaction_mode = 'landed'
-            AND #{dependency_job_table}.state = 'closed'
-            AND (
-              (#{dependency_job_table}.closure_reason = 'not_needed')
-              OR (
-                #{dependency_job_table}.landed_sha IS NOT NULL
-                AND #{dependency_job_table}.closure_reason IN (#{landed_closure_reasons})
-              )
-            )
-          )
-          OR (
-            #{dependency_table}.satisfaction_mode = 'deployment_stage'
-            AND EXISTS (
-              SELECT 1
-              FROM job_deployment_stage_statuses dependency_stage_statuses
-              WHERE dependency_stage_statuses.job_id = #{dependency_job_table}.id
-                AND dependency_stage_statuses.stage_name = #{dependency_table}.required_deployment_stage_name
-            )
-          )
-          OR (
-            #{dependency_table}.satisfaction_mode = 'success'
-            AND (
-              #{job_success_sql(dependency_job_table)}
-              OR (
-                #{job_table}.epic_id IS NOT NULL
-                AND #{dependency_job_table}.epic_id = #{job_table}.epic_id
-                AND #{dependency_job_table}.state IN ('approved', 'landing')
-              )
-            )
-          )
-        )
-      SQL
-    end
-
-    def pending_job_dependency_succeeded_sql(job_table, dependency_table)
-      github_issue_url_sql = if ActiveRecord::Base.connection.adapter_name.downcase.include?("mysql")
-                               "CONCAT('https://github.com/', #{dependency_table}.unresolved_owner, '/', #{dependency_table}.unresolved_repo, '/issues/', #{dependency_table}.unresolved_number)"
-      else
-                               "('https://github.com/' || #{dependency_table}.unresolved_owner || '/' || #{dependency_table}.unresolved_repo || '/issues/' || #{dependency_table}.unresolved_number)"
-      end
-
-      <<~SQL.squish
-        EXISTS (
-          SELECT 1
-          FROM repositories referenced_repositories
-          INNER JOIN epics referenced_epics ON referenced_epics.repository_id = referenced_repositories.id
-          WHERE referenced_repositories.user_id = #{job_table}.user_id
-            AND referenced_repositories.owner = #{dependency_table}.unresolved_owner
-            AND referenced_repositories.name = #{dependency_table}.unresolved_repo
-            AND referenced_epics.github_issue_url = #{github_issue_url_sql}
-            AND referenced_epics.state = 'done'
-        )
-      SQL
-    end
-
-    def job_success_sql(table_name)
-      sanitized_success_reasons = Job::SUCCESSFUL_CLOSURE_REASONS.map { |reason| ActiveRecord::Base.connection.quote(reason) }.join(", ")
-      "(#{table_name}.state = 'closed' AND #{table_name}.closure_reason IN (#{sanitized_success_reasons}))"
+    def epic_blocked_child_count_sql(scope)
+      children = Job.visible_to(user).where(epic_id: scope.reselect(:id).reorder(nil))
+      @blocked_child_ids = DashboardDependencyGates.blocked_ids(children)
+      count = Job.where(id: @blocked_child_ids).where("jobs.epic_id = epics.id").select("COUNT(*)")
+      "(#{count.to_sql})"
     end
 
     def sorted_jobs(scope, limit_extra: false)
@@ -839,7 +696,7 @@ module App
     end
 
     def rows_only_job_result?
-      section == "rows" && subject == "job" && view == "list" && !landing_queue_position_sort?
+      section == "rows" && subject == "job" && view == "list" && !landing_queue_position_sort? && !blocked_folder_visible?
     end
 
     def estimated_total_from_page!(records)
@@ -850,7 +707,28 @@ module App
       offset + records.length + (has_next_page ? 1 : 0)
     end
 
+    # Evaluate every gate, but only identify prerequisites the viewer can read.
+    # A shared repository can contain Jobs restricted to their origin's owner.
+    def preload_prerequisite_visibility(jobs)
+      ids = jobs.flat_map { |job| job.dependencies.filter_map(&:depends_on_job_id) }
+      if blocked_folder_visible? || landing_queue_visible?
+        reasons = jobs.filter_map(&:landing_queue_blocked_reason)
+        ids.concat(reasons.filter_map { |reason| cached_prerequisite_id(reason) })
+        numbers = reasons.filter_map { |reason| cached_epic_number(reason) }.uniq
+        @visible_cached_epic_numbers = Epic.where(repository_id: active_repo_ids, number: numbers).pluck(:number).to_set
+      end
+      if blocked_folder_visible?
+        ids.concat(@dependency_gates.epic_prerequisite_job_ids(jobs.filter_map(&:epic_id).uniq))
+      elsif landing_queue_visible?
+        jobs.each do |job|
+          Array(job.landing_queue_dependency_edges).each { |edge| ids.concat(edge.values_at("from_job_id", "to_job_id")) }
+        end
+      end
+      @visible_prerequisite_job_ids = accessible_jobs_scope.where(repository_id: active_repo_ids, id: ids.uniq).pluck(:id).to_set
+    end
+
     def preload_job_runtime_state(jobs)
+      preload_prerequisite_visibility(jobs)
       job_ids = jobs.map(&:id)
       @job_runtime_workflow_counts_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.workflow_counts", count: job_ids.size) do
         job_ids.empty? ? {} : Workflow.where(job_id: job_ids).group(:job_id).count
@@ -1272,12 +1150,8 @@ module App
     end
 
     def blocked_epic_child_counts(epic_ids)
-      Job.visible_to(user)
-        .joins(:epic)
-        .where(epic_id: epic_ids)
-        .where("#{epic_release_blocking_sql} OR (jobs.dependencies_overridden_at IS NULL AND #{job_dependency_blocking_exists_sql('jobs')})")
-        .group(:epic_id)
-        .count
+      children = Job.visible_to(user).where(epic_id: epic_ids)
+      children.where(id: @blocked_child_ids || DashboardDependencyGates.blocked_ids(children)).group(:epic_id).count
     end
   end
 end

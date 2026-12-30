@@ -82,11 +82,12 @@ class ChatMediaLibrary
       byte_size: bytes.bytesize,
       source_url: source_url
     )
-    StoredUpload.save_document!(document,
+    document.file.attach(StoredUpload.blob!(
       io: StringIO.new(bytes),
       filename: document.filename,
       content_type: content_type
-    )
+    ))
+    document.save!
 
     chat_session.chat_attachments.find_or_create_by!(attachable: document)
     document
@@ -128,11 +129,12 @@ class ChatMediaLibrary
         byte_size: attachment.bytes.bytesize,
         source_url: source_url
       )
-      StoredUpload.save_document!(document,
+      document.file.attach(StoredUpload.blob!(
         io: StringIO.new(attachment.bytes),
         filename: document.filename,
         content_type: document.content_type
-      )
+      ))
+      document.save!
     end
 
     chat_session.chat_attachments.find_or_create_by!(attachable: document)

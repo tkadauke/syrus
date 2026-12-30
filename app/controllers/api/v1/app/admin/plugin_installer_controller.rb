@@ -70,13 +70,67 @@ module Api
           end
 
           def stage_release
-            change = installer.stage_release!(params.require(:name), version: params[:version], registry: params[:registry])
+            change = if params[:release_id].present?
+              release = stored_releases.find(params[:release_id])
+              release.with_lock { installer.stage_stored!(release) }
+            else
+              installer.stage_release!(params.require(:name), version: params[:version], registry: params[:registry])
+            end
             render json: serialize_change(change), status: :created
           end
 
           def confirm
-            change = installer.confirm!(PluginChange.pending.find(params[:id]))
-            render json: { change: serialize_change(change), restart_required: true, apply_path: "/api/v1/admin/plugin_desired_state/apply" }
+            change = PluginChange.pending.find(params[:id])
+            payload = { restart_required: true, apply_path: "/api/v1/app/admin/plugin_installer/apply" }
+            installer.confirm!(change) do |error|
+              payload[:restart_required] = false
+              payload[:error] = { code: "plugin_change_saved", message: error.message }
+            end
+            render json: payload.merge(change: serialize_change(change))
+          rescue StandardError => error
+            raise unless change && PluginChange.exists?(id: change.id, status: "confirmed", confirmed_by: Current.user)
+
+            Rails.error.report(error, handled: true)
+            render_error("plugin_change_saved", error.message, status: :internal_server_error)
+          end
+
+          def discard
+            change = PluginChange.pending.find(params[:id])
+            change.with_lock do
+              raise ActiveRecord::RecordNotFound unless change.status == "pending"
+              change.update!(status: "superseded")
+            end
+            head :no_content
+          end
+
+          def destroy_release
+            release = stored_releases.find(params[:id])
+            release.with_lock do
+              if release.plugin_installations.exists? || PluginChange.pending.exists?(plugin_release: release) || publication_status != "published"
+                return render_error("plugin_release_in_use", I18n.t("server.errors.plugin_release.in_use"), status: :conflict)
+              end
+              PluginChange.where(plugin_release: release).update_all(plugin_release_id: nil)
+              release.destroy!
+            end
+            head :no_content
+          end
+
+          def publish
+            PluginDesiredState::Publisher.publish!
+            head :no_content
+          rescue StandardError => error
+            Rails.error.report(error, handled: true)
+            render_error("plugin_publish_failed", error.message, status: :internal_server_error)
+          end
+
+          def apply
+            unless publication_status == "published"
+              return render_error("plugin_unpublished", I18n.t("server.errors.plugin_release.unpublished"), status: :conflict)
+            end
+            render json: PluginDesiredState::ApplyChanges.new(actor: Current.user).call, status: :accepted
+          rescue StandardError => error
+            Rails.error.report(error, handled: true)
+            render_error("plugin_apply_failed", error.message, status: :internal_server_error)
           end
 
           def export_lockfile
@@ -100,29 +154,60 @@ module Api
               healthy: cache.join("index", "index.json").exist? }
           end
 
+          def stored_releases = PluginRelease.where(source: %w[upload registry])
+
+          def publication_status(state = PluginDesiredState.current)
+            PluginDesiredState::Publisher.new(service: ActiveStorage::Blob.service).publication_status(state.revision)
+          end
+
           def payload
             installations = PluginInstallation.includes(:plugin_release).order(:plugin_name).to_a
             records = PluginRecord.where(name: installations.map(&:plugin_name)).index_by(&:name)
             installed_by_name = installations.index_by(&:plugin_name)
-            manifests = capability_manifests(PluginRelease.ids)
+            manifests = capability_manifests(installations.map(&:plugin_release_id))
+            state = PluginDesiredState.current
+            publication = publication_status(state)
+            loaded = Syrus::PluginRegistry.all_plugins.index_by(&:name)
             {
-              installations: installations.map { |installation| serialize_installation(installation, records[installation.plugin_name]) },
+              publication:,
+              apply_required: publication == "published" && state.revision > state.apply_revision.to_i,
+              installations: installations.map do |installation|
+                name = installation.plugin_name
+                serialize_installation(installation, records[name], loaded[name], publication)
+              end,
               pending_changes: PluginChange.pending.includes(:plugin_release).order(:created_at).map do |change|
                 serialize_change(change, installed_by_name:, manifests:)
               end,
-              available_releases: PluginRelease.includes(:plugin_registry)
+              available_releases: stored_releases.includes(:plugin_registry)
                 .where.not(id: installations.map(&:plugin_release_id)).order(:name, :version)
                 .reject { |release| Syrus::PluginPackage::TrustStore.for_release(release).revoked?(release) }.map do |release|
-                { name: release.name, version: release.version, source: release.source, trust_label: release.trust_label }
+                { id: release.id, digest: release.content_digest, name: release.name, version: release.version, source: release.source, trust_label: release.trust_label }
               end
             }
           end
 
-          def serialize_installation(installation, record)
+          def serialize_installation(installation, record, manifest, publication)
             release = installation.plugin_release
-            health = record ? (record.last_error_at? ? "degraded" : "healthy") : "pending_restart"
+            health = if installation.fleet_quarantined? || record&.last_error_at?
+              "degraded"
+            elsif !installation.enabled_for_sync?
+              "disabled"
+            elsif manifest&.version != release.version
+              "pending_restart"
+            elsif !manifest.loaded || !plugin_health.healthy?(installation.plugin_name)
+              "degraded"
+            elsif !record
+              "pending_restart"
+            else
+              "healthy"
+            end
+            health = publication unless publication == "published" || release.source == "bundled"
             { name: installation.plugin_name, version: release.version, release_id: release.id, source: release.source,
               trust_label: release.trust_label, digest: release.content_digest, health: }
+          end
+
+          def plugin_health
+            @plugin_health ||= Syrus::PluginRegistry.health
           end
 
           def serialize_change(change, installed_by_name: nil, manifests: nil)
@@ -136,7 +221,7 @@ module Api
             end
             after = change.remove? ? {} : change.capability_manifest
             { id: change.id, name: change.plugin_name, action: change.action, status: change.status,
-              version: current&.version, source: current&.source, trust_label: current&.trust_label,
+              release_id: current&.id, version: current&.version, source: current&.source, trust_label: current&.trust_label,
               capability_manifest: after, capability_diff: manifest_diff(before, after) }
           end
 

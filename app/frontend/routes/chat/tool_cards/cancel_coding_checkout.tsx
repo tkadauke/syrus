@@ -1,3 +1,4 @@
+import { ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import { parseCancelCodingCheckoutOutcome, type CodingCheckoutSnapshot } from "../localModeJobOutcomeCard"
 import { MarkdownPreview } from "../toolCardMarkdown"
@@ -103,7 +104,7 @@ const cancelCodingCheckoutToolCard: ToolCardRenderer = {
               <div className="text-xs font-medium text-text-muted">{i18n.t("chat:mutation_released_job")}</div>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <EntityReference id={result.releasedJob.id} kind="job" label={result.releasedJob.slug} />
-                <StatePill state={result.releasedJob.state} />
+                <ToolStatusPill status={result.releasedJob.status} />
               </div>
             </div>
             {result.releasedJob.branchName ? <Row copyable label={i18n.t("chat:shared.branch")} value={result.releasedJob.branchName} wrap /> : null}

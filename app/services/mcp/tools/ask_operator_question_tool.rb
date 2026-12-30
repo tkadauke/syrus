@@ -11,6 +11,8 @@ module Mcp::Tools
       turn after calling this tool. Use report_cannot_proceed only for genuine capability gaps that an
       operator answer cannot resolve.
 
+      #{QuestionEagerness::Base::QUESTION_GUIDANCE}
+
       Every option you offer must be executable by this Run immediately after the answer: answering
       resumes this Run right away and nothing schedules a later retry. Do not offer options that claim you
       will wait for an external event, resume or re-run yourself or the Job later, or create a follow-up

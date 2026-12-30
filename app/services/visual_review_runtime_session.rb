@@ -55,6 +55,7 @@ class VisualReviewRuntimeSession
       metadata: { "visual_review_target" => target.to_h }
     )
 
+    options = RuntimeRelay.assign_relay_worker!(runtime_session, provider_class, run.job.repository, options)
     provider = provider_class.new
     result = provider.start_session(target.workspace_path, options.merge(runtime_session: runtime_session))
     unless mark_running!(result)

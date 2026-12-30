@@ -1,3 +1,4 @@
+import { resolveJobStatus, type JobStatusInput } from "./workStatus"
 import { withRoutePrefix } from "./routing"
 
 export type JobNavigationOwnerBadge = {
@@ -30,27 +31,34 @@ export type JobNavigationContext = {
 const STORAGE_PREFIX = "syrus.jobNavigationContext."
 const MAX_ITEMS = 50
 
-type DashboardNavigationSource = {
+type DashboardNavigationSource = JobStatusInput & {
   id: number
   title: string
-  state?: string | null
-  summary_state?: string | null
   repository?: { slug?: string | null; multiple_members?: boolean } | null
   owner_badge?: JobNavigationOwnerBadge | null
   updated_at?: string | null
   paths: { job_path: string }
 }
 
-type EpicNavigationSource = {
+type EpicNavigationSource = JobStatusInput & {
   id: number
   slug: string
   title: string
   path: string
-  state?: string | null
   repository_slug?: string | null
 }
 
-export function createDashboardJobNavigationContext({ currentJobId, items, label, sourcePath }: { currentJobId: number; items: DashboardNavigationSource[]; label: string; sourcePath?: string }): JobNavigationContext | null {
+export function createDashboardJobNavigationContext({
+  currentJobId,
+  items,
+  label,
+  sourcePath
+}: {
+  currentJobId: number
+  items: DashboardNavigationSource[]
+  label: string
+  sourcePath?: string
+}): JobNavigationContext | null {
   const windowed = boundedWindow(items.map(dashboardNavigationItem), currentJobId)
   if (windowed.length <= 1) return null
 
@@ -65,7 +73,19 @@ export function createDashboardJobNavigationContext({ currentJobId, items, label
   }
 }
 
-export function createEpicJobNavigationContext({ currentJobId, epicId, items, label, sourcePath }: { currentJobId: number; epicId?: number; items: EpicNavigationSource[]; label: string; sourcePath?: string }): JobNavigationContext | null {
+export function createEpicJobNavigationContext({
+  currentJobId,
+  epicId,
+  items,
+  label,
+  sourcePath
+}: {
+  currentJobId: number
+  epicId?: number
+  items: EpicNavigationSource[]
+  label: string
+  sourcePath?: string
+}): JobNavigationContext | null {
   const windowed = boundedWindow(items.map(epicNavigationItem), currentJobId)
   if (windowed.length <= 1) return null
 
@@ -107,9 +127,7 @@ export function readJobNavigationContext(token: string | null | undefined): JobN
 export function jobNavigationHref(path: string, prefix: string, token: string | null, currentSearch = "", currentPathname = "") {
   const href = withRoutePrefix(path, prefix)
   const [pathname, existingSearch = ""] = href.split("?")
-  const targetPathname = currentJobDetailSubroute(currentPathname, prefix) === "source" && !pathname.endsWith("/source")
-    ? `${pathname}/source`
-    : pathname
+  const targetPathname = currentJobDetailSubroute(currentPathname, prefix) === "source" && !pathname.endsWith("/source") ? `${pathname}/source` : pathname
   const search = jobNavigationSearch(token, existingSearch || currentSearch)
   return `${targetPathname}${search}`
 }
@@ -145,6 +163,10 @@ export function withUpdatedNavigationItemState(context: JobNavigationContext, jo
   return { ...context, items }
 }
 
+function navigationStage(job: JobStatusInput) {
+  return job.state || job.summary_state || job.work_status ? resolveJobStatus(job).key : null
+}
+
 function dashboardNavigationItem(job: DashboardNavigationSource): JobNavigationItem {
   return {
     id: job.id,
@@ -152,8 +174,8 @@ function dashboardNavigationItem(job: DashboardNavigationSource): JobNavigationI
     path: job.paths.job_path,
     title: job.title,
     repository: job.repository?.slug ?? null,
-    state: job.summary_state ?? job.state ?? null,
-    ownerBadge: job.repository?.multiple_members ? job.owner_badge ?? null : null,
+    state: navigationStage(job),
+    ownerBadge: job.repository?.multiple_members ? (job.owner_badge ?? null) : null,
     updatedAt: job.updated_at ?? null
   }
 }
@@ -165,7 +187,7 @@ function epicNavigationItem(job: EpicNavigationSource): JobNavigationItem {
     path: job.path,
     title: job.title || job.slug,
     repository: job.repository_slug ?? null,
-    state: job.state ?? null
+    state: navigationStage(job)
   }
 }
 
@@ -194,13 +216,10 @@ function parseJobNavigationContext(value: unknown, token: string): JobNavigation
   if (typeof context.label !== "string" || !Array.isArray(context.items)) return null
   if (typeof context.currentJobId !== "number" || typeof context.capturedAt !== "string") return null
 
-  const items = context.items.filter((item): item is JobNavigationItem => (
-    Boolean(item) &&
-    typeof item.id === "number" &&
-    typeof item.slug === "string" &&
-    typeof item.path === "string" &&
-    typeof item.title === "string"
-  ))
+  const items = context.items.filter(
+    (item): item is JobNavigationItem =>
+      Boolean(item) && typeof item.id === "number" && typeof item.slug === "string" && typeof item.path === "string" && typeof item.title === "string"
+  )
   if (items.length <= 1) return null
 
   return { ...context, token, items } as JobNavigationContext

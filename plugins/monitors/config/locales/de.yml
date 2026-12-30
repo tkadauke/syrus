@@ -1,14 +1,18 @@
 de:
   monitors:
+    confirm:
+      acknowledge: "Monitorfehler %{id} quittieren?"
+      investigate: "Monitorfehler %{id} untersuchen?"
+      acknowledging: "Monitorfehler wird quittiert…"
     alert:
       title:
-        one: "Ein Monitor hat einen offenen Vorfall."
-        other: "%{count} Monitore haben offene Vorfälle."
+        one: "Ein Monitor hat einen offenen Fehler."
+        other: "%{count} Monitorfehler sind offen."
       message:
         one: "Ein bestätigter Fehler von %{monitors} wurde nicht quittiert."
         other: "%{count} bestätigte Fehler (%{monitors}) wurden nicht quittiert."
-      action: "Öffne die Vorfälle, sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Vorfall, den du bearbeitest."
-      cta: "Vorfälle öffnen"
+      action: "Sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Fehler, den du bearbeitest."
+      cta: "Fehler anzeigen"
     alerts:
       incident_opened: "Monitor %{monitor} hat einen bestätigten Fehler bei Schritt %{step}: %{outcome}."
       teardown_failed: "Aufräumen fehlgeschlagen für Monitor %{monitor} (%{step}). Das Ergebnis des Laufs bleibt unverändert."
@@ -109,15 +113,16 @@ de:
       run_again_unavailable: "Ein Probelauf gehört zu keinem Monitor und kann deshalb nicht erneut ausgeführt werden."
       run_state_invalid: "Der Lauf ist %{state}, hierfür muss er %{expected} sein."
       run_not_cancellable: "Ein Lauf im Zustand %{state} kann nicht abgebrochen werden."
-      incident_unknown: "Der Vorfall existiert nicht."
-      incident_not_open: "Ein Vorfall im Zustand %{state} kann nicht geändert werden."
-      incident_already_acknowledged: "Der Vorfall ist bereits quittiert."
+      failure_id_conflict: "Die angegebenen Monitorfehler-IDs stimmen nicht überein."
+      incident_unknown: "Der Monitorfehler existiert nicht."
+      incident_not_open: "Ein Monitorfehler im Zustand %{state} kann nicht geändert werden."
+      incident_already_acknowledged: "Der Monitorfehler ist bereits quittiert."
       monitor_unknown: "Der Monitor %{id} existiert nicht."
       monitor_not_disabled: "Der Monitor ist nicht deaktiviert."
       settings_not_object: "Die Einstellungen müssen ein Objekt sein."
       administrator_required: "Monitore kann nur ein Administrator ändern."
-      investigation_already_started: "Der Vorfall hat bereits eine Untersuchung (%{investigation_id}); ein Vorfall wird nur einmal untersucht."
-      target_repository_unlinked: "Das Ziel %{target_id} ist mit keinem Repository verknüpft, daher kann keine Untersuchung und kein Fix-Job angelegt werden. Verknüpfe auf der Seite Ziele ein Repository."
+      investigation_already_started: "Der Monitorfehler hat bereits eine Untersuchung (%{investigation_id}); ein Monitorfehler wird nur einmal untersucht."
+      target_repository_unlinked: "Mit dem Ziel %{target_id} ist kein Repository verknüpft. Verknüpfe auf der Seite Ziele ein Repository, um eine Untersuchung zu starten, einen Vorschlag anzunehmen oder abzulehnen oder einen Fix-Job anzulegen."
       investigation_job_not_created: "Der Untersuchungs-Job konnte nicht angelegt werden."
       investigation_unknown: "Die Untersuchung existiert nicht."
       investigation_not_started: "Die Untersuchung ist %{state}; ein Urteil kann nur gemeldet werden, solange sie gestartet ist."
@@ -137,7 +142,7 @@ de:
       proposal_missing: "Die Untersuchung hat keinen Korrekturvorschlag gemacht."
       proposal_already_decided: "Über den Vorschlag wurde bereits entschieden (%{decision})."
       fix_job_not_filed: "Der Fix-Job konnte nicht angelegt werden."
-      acknowledgement_reason_required: "%{path}: Das Quittieren eines Vorfalls braucht eine Begründung."
+      acknowledgement_reason_required: "%{path}: Das Quittieren eines Monitorfehlers braucht eine Begründung."
       revision_source_missing: "Das Ziel hat keine Revisionsquelle."
       revision_unreadable: "Die Revision konnte nicht gelesen werden (%{reason})."
       revision_invalid: "Die Revision ist ungültig (%{reason})."

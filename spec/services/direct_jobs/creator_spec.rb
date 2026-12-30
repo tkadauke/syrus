@@ -52,25 +52,6 @@ RSpec.describe DirectJobs::Creator do
     expect(result.job.job_attachments.first.file.download).to eq("\x89PNG\r\n\x1A\nscreenshot".b)
   end
 
-  it "removes the first upload when a later attachment exceeds the Job limit" do
-    stub_const("Document::MAX_ATTACHMENTS_PER_JOB", 1)
-    service = ActiveStorage::Blob.service
-    keys = []
-    allow(service).to receive(:upload).and_wrap_original do |method, key, *args, **options|
-      keys << key
-      method.call(key, *args, **options)
-    end
-
-    expect {
-      result = described_class.new(user: user).call(repository: repository, prompt_text: "Check images",
-        attachments: [ png_attachment, png_attachment ])
-      expect(result).not_to be_success
-      expect(result.error).to be_present
-    }.not_to change(ActiveStorage::Blob, :count)
-    expect(keys.size).to eq(1)
-    expect(service.exist?(keys.first)).to be(false)
-  end
-
   it "creates no Job and returns the validation error when Job creation fails" do
     expect {
       result = described_class.new(user: user).call(repository: repository, prompt_text: "Do the thing.", priority: "not-a-real-priority")

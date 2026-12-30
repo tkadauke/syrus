@@ -47,14 +47,17 @@ module WorkEngine
       # A merge train that rebased onto a moved base lands a tree no earlier
       # grade saw. Landing it is only sound once a grade loop after that
       # rebase passed; a carried or skipped grade is a validation of a
-      # different tree.
+      # different tree. The one exception is a repository whose operator
+      # trusts clean rebases (Repository#trust_clean_rebase_grade): there the
+      # clean rebase may carry the grade onto the moved base.
       UNGRADED_TRAIN_LANDING = "graded_train_landing"
       TRAIN_LAND_KINDS = %w[merge_train_land merge_train_land_after_rebase].freeze
       # The same guarantee for a solo landing (auto_merge, external_pr_merge):
       # a merge step whose final clean rebase moved the base merges only once
       # a grade loop after that rebase passed. The rebase and the merge can be
       # the same step; then it may merge only when the rebase kept the graded
-      # base (same commit or same tree), never on a carried grade otherwise.
+      # base (same commit or same tree), or when a repository that trusts
+      # clean rebases carried the grade onto the moved base.
       UNGRADED_SOLO_LANDING = "graded_solo_landing"
       SOLO_MERGE_KINDS = %w[auto_merge external_pr_merge].freeze
       LANDING_TRIGGER_KINDS = %w[merge_train auto_merge external_pr_merge].freeze
@@ -195,6 +198,7 @@ module WorkEngine
 
             window = earlier.drop(rebase_index + 1)
             next if window.any? { |candidate| candidate.kind == "grader_collect" && candidate.state == "succeeded" }
+            next if trusted_clean_rebase_carry?(workflow, window)
 
             collects = window.select { |candidate| candidate.kind == "grader_collect" }
               .map { |candidate| "##{candidate.id} #{candidate.state}#{candidate.details.to_h["skip_reason"].present? ? " (#{candidate.details.to_h["skip_reason"]})" : ""}" }
@@ -216,6 +220,7 @@ module WorkEngine
         rebase = steps[rebase_index].details.to_h[detail_key]
         if rebase_index == index
           return nil if graded_base_kept?(rebase)
+          return nil if rebase["carried"] == true && workflow.job.repository.trust_clean_rebase_grade?
 
           return "tick #{tick}: invariant #{UNGRADED_SOLO_LANDING} Workflow ##{workflow.id}: #{land.kind} Step ##{land.id} merged its own " \
             "clean rebase onto a moved base (#{rebase["validated_base_sha"].to_s.first(12)} -> #{rebase["base_sha"].to_s.first(12)}) " \
@@ -227,6 +232,19 @@ module WorkEngine
 
         "tick #{tick}: invariant #{UNGRADED_SOLO_LANDING} Workflow ##{workflow.id}: #{land.kind} Step ##{land.id} merged after " \
           "the base-moving rebase in #{steps[rebase_index].kind} Step ##{steps[rebase_index].id} without a passing grader_collect in between"
+      end
+
+      # The train's grade loop after the rebase was retired because the
+      # rebase carried the grade, which only a repository that trusts clean
+      # rebases allows.
+      def trusted_clean_rebase_carry?(workflow, window)
+        return false unless workflow.job.repository.trust_clean_rebase_grade?
+
+        collects = window.select { |candidate| candidate.kind == "grader_collect" }
+        return false if collects.empty?
+
+        collects.all? { |candidate| candidate.state == "skipped" && candidate.details.to_h["skip_reason"] == "landing_validation_cached" } &&
+          workflow.artifact(LandingValidationCache::ARTIFACT_KEY).to_h["validation_source"] == "clean_rebase"
       end
 
       # What the merged tree can share with the graded one: the same base

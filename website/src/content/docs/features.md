@@ -228,6 +228,21 @@ The Source tab browses every file at the selected revision. It loads the
 repository root first, then fetches each folder's direct children when the
 operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
+
+In **Dashboard → Jobs → Blocked**, a queued Job can start once its Epic
+releases it and each ordinary prerequisite has a usable implementation
+with a branch, pull request, and head SHA. The folder shows which prerequisite
+is still implementing or which detail is missing. For landing, approved
+siblings can land together, while an external dependency can still require
+a merge. Explicit closure, landing, and deployment requirements keep their
+own conditions. If several prerequisite branches are ready but Syrus
+cannot find a branch containing all their changes, the Job stays in
+**Blocked** until a combined base is available. If you cannot view a
+blocking Job or Epic, **Blocked** and **Landing Queue** show a generic wait
+and omit the target from the dependency list. This also keeps a restricted
+sibling’s CI status private. On desktop, the **Blocked reason** column
+appears when you open **Blocked** and disappears when you return to **Queued**.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one
@@ -959,6 +974,13 @@ and scrubs the values from the Job log and failure output.
 Epics group related Jobs inside one repository. They are useful when a
 goal is larger than one PR but still needs visible sequencing.
 
+The Epic progress bar and status pills group Jobs by their current activity
+or outcome. Focus, hover over, or tap the bar for a count of each group.
+The same labels appear in Job details, the Job jump list, and recent Jobs
+on repository pages. A merged pull request shows **Merged** even when merged
+outside Syrus. A cancelled Job shows **Closed**, and exhausted retries show
+**Gave up**.
+
 An Epic has a board state: `backlog`, `ready`, `in_progress`, `done`, or
 `archived`. Child Jobs can be blocked until the Epic starts, and Epics can
 depend on other Epics or Jobs. Jobs can also wait on an Epic to complete.
@@ -978,10 +1000,16 @@ the first eligible child automatically. The detail page continues to show the
 Epic as **In progress** and names the dependencies its children are waiting on;
 it does not relabel the Epic as Ready. Chat Epic proposal cards
 can still offer **Create Epic & Start Implementing** because those proposals
-include child Jobs up front. In linear Epics, children with same-Epic parents
-can keep implementing down the stack once the immediate parent has an
-implemented PR branch; approval and landing order still waits for the normal
-dependency gates.
+include child Jobs up front.
+
+With an ordinary Job dependency in the same repository, a queued child can
+start on the parent's branch once Syrus has the implemented PR's number,
+branch and head SHA. The child stays eligible through approval and landing,
+even when the Jobs are standalone or belong to different Epics. Outside the
+same Epic, the child still waits for successful parent closure before landing.
+Withdrawing approval blocks new starts until the parent is approved again or
+succeeds.
+
 Instances may also opt into the experimental, default-disabled **Early Epic
 dependency execution** feature. It lets a linear Epic start from the unique
 tail of one unfinished upstream Epic when both are in the same repository and
@@ -1266,6 +1294,13 @@ the relative time to see the absolute date and time in your configured time
 zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 ## Chats
+
+Chat tool cards show Job and Epic status as recorded in the result. A successful
+action can leave a Job in a failed state. Older results that say only **Closed**
+stay neutral. **Merged** requires a recorded merge outcome. The Epic list
+counts all visible closed Jobs, including cancellations and failures. The
+Epic detail card counts only visible Jobs with a successful outcome toward
+completion.
 
 On touch devices, press and hold a live-chat message to open its timestamp,
 copy, and any applicable pin or bookmark actions. Run transcripts use the same gesture for a
@@ -2493,7 +2528,7 @@ Each user owns their own profile, credentials, defaults, and preferences:
 - **Language** — operators can select their preferred display language from the profile settings page. Signed-out authentication pages also keep an always-visible language selector, initially inferred from the browser's ordered language preferences. An explicit public choice persists across authentication pages and is saved to the account after successful sign-in or registration. Supported locales are English (`en`), German (`de`), and Latin (`la`); unavailable or unsupported browser preferences fall back to English.
 - **External sign-in** — the Authelia plugin adds OpenID Connect sign-in beside password and passkey login when its issuer, client ID, and client secret are configured. It links only to an existing Syrus user by verified email on first use, then follows the provider's stable subject across later email changes. Users can see linked identities in account settings, and administrators can see them on user details.
 - **Permission Model** — when the bundled `syrus_dev` plugin is enabled, administrators can use `/admin/permission_model` to preview and apply a development-only factory reset for one chat, actor, user, repository, or the whole instance. The preview lists exact affected counts and retained data, is protected against stale application by a digest, and requires the typed phrase `RESET INSTANCE` for an instance-wide reset. Completed resets link their immutable audit record; repeating a reset converges to the same effective defaults.
-- **Design System** — when the bundled `syrus_dev` plugin is enabled, Admin → Design System (`/admin/design_system`) renders Syrus's real shared UI components alongside the current token values — both the color tokens and the non-color shape/shadow/spacing/density/typography token groups — including the DOC-27 semantic page, section, notice, text, surface, toolbar, chip, and layout helpers. The gallery is development/internal tooling, not a normal account setting. The hidden `/design_system` path remains as the render target the chat `preview_theme` tool opens in a popup; appending `?theme_id=<id>` previews that theme's full token set (color and non-color) against the same real component gallery, scoped to the page's own content only — it never changes the theme of the surrounding app chrome or any other open tab.
+- **Design System** — when the bundled `syrus_dev` plugin is enabled, Admin → Design System (`/admin/design_system`) renders Syrus's real shared UI components alongside the current token values — both the color tokens and the non-color shape/shadow/spacing/density/typography token groups — including the DOC-27 semantic page, section, notice, text, surface, toolbar, chip, and layout helpers. The Job and Epic examples show status icons, tinted pills, and progress counts. Focus, hover over, or tap the progress bar to read each count. The examples respect your device’s reduced motion preference. The gallery is development/internal tooling, not a normal account setting. The hidden `/design_system` path remains as the render target the chat `preview_theme` tool opens in a popup; appending `?theme_id=<id>` previews that theme's full token set (color and non-color) against the same real component gallery, scoped to the page's own content only — it never changes the theme of the surrounding app chrome or any other open tab.
 
 ## Connected Platforms
 
@@ -2924,13 +2959,15 @@ The Capabilities tab lists every catalog grant with its plain-language
 description, current policy and scope, and the tools it unlocks. Owners can
 change policy or scope there; changes that widen access require a separate
 confirmation.
-When MySQL DB Browser is enabled, its `mysql.read` grant lets an owner select
+When DB Browser is enabled, its `mysql.read` grant lets an owner select
 one agentic-access connection for a coworker, or all of them; approving the
 coworker's request without choosing a connection grants every connection whose
 password is in the Credential Store. The coworker receives only the granted
 connections' discovery, schema, and query tools; queries stay read-only even
 if operators enabled writes on the connection. MySQL audit records retain the
-coworker's identity as well as the owning user.
+coworker's identity as well as the owning user. PostgreSQL profiles use a
+separate `postgresql.read` grant. Use `postgresql_read` with the `connections`
+action to discover authorized profiles and their database and schema settings.
 
 When Kubernetes Cluster Viewer is enabled, its `k8s.read` grant similarly lets
 an owner select one agentic-access cluster. The coworker can browse namespaces,
@@ -3034,7 +3071,7 @@ container, and a daemon that's up but not yet connected.
 
 The bundled `k8s_cluster` plugin lets admins register external
 Kubernetes/k3s clusters and browse them read-only from **Admin → K8s
-Clusters**. Like Tailscale and MySQL DB Browser, it ships installed but
+Clusters**. Like Tailscale and DB Browser, it ships installed but
 disabled by default from **Admin → Plugins**.
 
 Register a cluster by pasting its kubeconfig — Syrus resolves the

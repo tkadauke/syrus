@@ -12,7 +12,8 @@ module Api
 
           uploaded_files.each do |file|
             document = Current.user.documents.build(kind: "file", user: Current.user)
-            if StoredUpload.save_document(document, file)
+            document.file.attach(StoredUpload.from_upload!(file))
+            if document.save
               created << document
             else
               errors.concat(document.errors.full_messages)

@@ -1542,7 +1542,7 @@ describe("tool result rendering", () => {
   })
 
   it("keeps a live in-progress tool call collapsed until the operator expands it", () => {
-    const command = "bin/rspec spec/models/job_spec.rb\n  && npm run lint"
+    const command = "API_TOKEN=hidden-value bin/rspec spec/models/job_spec.rb\n  && npm run lint"
     const item: ChatToolGroupItem = {
       type: "tool_group",
       tool: "Bash",
@@ -1572,8 +1572,9 @@ describe("tool result rendering", () => {
     expect(screen.getAllByText("Bash")).toHaveLength(1)
     expect(screen.getByText("Running")).toBeInTheDocument()
     const preview = screen.getByTestId("tool-group-preview")
-    expect(preview).toBeEmptyDOMElement()
-    expect(preview).not.toHaveAttribute("title")
+    const normalized = "API_TOKEN=[redacted] bin/rspec spec/models/job_spec.rb && npm run lint"
+    expect(preview.textContent).toBe(normalized)
+    expect(preview).toHaveAttribute("title", normalized)
     expect(screen.queryByText("Raw details")).not.toBeInTheDocument()
 
     expandToolGroup("Bash")
@@ -2349,7 +2350,7 @@ describe("tool result rendering", () => {
     expect(screen.getByText("topic")).toBeInTheDocument()
     expect(screen.getByText("JOB-4048")).toBeInTheDocument()
     expect(screen.getByText("Typed renderers")).toBeInTheDocument()
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/12")
     expect(screen.getByText("syrus/direct-148")).toBeInTheDocument()
     expect(screen.queryByText(/"kind": "topic"/)).not.toBeInTheDocument()

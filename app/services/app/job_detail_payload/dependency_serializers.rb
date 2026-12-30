@@ -7,8 +7,24 @@ module App
       # dependent edges, the per-dependency target job JSON, and the operator
       # dependency-picker option list. Mixed back in via ActiveSupport::Concern.
 
+      def job_detail_dependents
+        @job_detail_dependents ||= @job.dependent_links.includes(job: :repository).to_a
+      end
+
+      # Scope both directions together, leaving the full association intact for
+      # execution eligibility and unsatisfied dependency calculations.
+      def visible_linked_job_statuses
+        @visible_linked_job_statuses ||= begin
+          ids = job_detail_dependencies.filter_map(&:depends_on_job_id) | job_detail_dependents.map(&:job_id)
+          jobs = Job.visible_to(@user).where(id: ids).with_latest_workflow_snapshot
+          App::WorkStatus.jobs_by_id(jobs)
+        end
+      end
+
       def dependency_json(dependency)
         job_target = dependency.depends_on_job
+        return if job_target && !visible_linked_job_statuses.key?(job_target.id)
+
         epic_target = dependency.depends_on_epic
         {
           id: dependency.id,
@@ -26,6 +42,8 @@ module App
       end
 
       def dependent_json(dependency)
+        return unless visible_linked_job_statuses.key?(dependency.job_id)
+
         {
           id: dependency.id,
           source: dependency.source,
@@ -38,7 +56,8 @@ module App
           id: job.id,
           kind: job.kind,
           state: job.state,
-          summary_state: dependency_job_summary_state(job),
+          summary_state: App::Presentation.job_summary_state(job),
+          work_status: visible_linked_job_statuses.fetch(job.id),
           epic_id: job.epic_id,
           repository_slug: job.repository.slug,
           issue_number: job.issue_number,
@@ -49,14 +68,6 @@ module App
         }
         payload[:latest_deployment_stage] = App::DependencyGatePayload.for(dependency)[:latest_deployment_stage] if dependency
         payload
-      end
-
-      def dependency_job_summary_state(job)
-        return "preempted" if job.closure_reason == "preempted"
-        return "preempted" if job.closure_reason&.start_with?("external_pr_")
-        return job.state if job.closed? || job.landing?
-
-        job.state
       end
 
       def dependency_epic_json(epic)

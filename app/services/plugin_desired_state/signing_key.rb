@@ -28,6 +28,19 @@ class PluginDesiredState::SigningKey
     end
   end
 
+  # Reading publication status must never generate a new signing key.
+  def self.valid_signature?(message, encoded_signature)
+    encoded = AppSetting.current.plugin_manifest_signing_key
+    return false if encoded.blank?
+
+    key = from_encoded(encoded)
+    Ed25519::VerifyKey.new(Base64.strict_decode64(key.public_key)).verify(
+      Base64.strict_decode64(encoded_signature.strip), message
+    )
+  rescue ArgumentError, Ed25519::VerifyError
+    false
+  end
+
   def initialize(signing_key)
     @signing_key = signing_key
   end

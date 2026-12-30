@@ -68,7 +68,7 @@ module DataInvariants
       @evaluation = {
         "target_id" => rule.target_id, "credential_id" => rule.target.read_credential_id, "adapter" => adapter,
         "identity_columns" => identity_columns, "discriminator_column" => discriminator_column,
-        "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
+        "policy" => rule.attributes.slice("severity", "interval_seconds").merge("job_policy" => rule.job_mode),
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
       @binds = build_binds(@evaluation.fetch("parameters"))

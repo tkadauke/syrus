@@ -112,7 +112,8 @@ describe("admin_stuck_jobs tool card", () => {
     expect(screen.getByText("applied")).toBeInTheDocument()
     expect(screen.getByText("Run marked failed")).toBeInTheDocument()
     expect(screen.getByText("critical")).toBeInTheDocument()
-    expect(screen.getAllByText("running").length).toBeGreaterThanOrEqual(3)
+    expect(screen.getAllByText("running")).toHaveLength(2)
+    expect(screen.getByText("Running").parentElement).toHaveAttribute("data-work-tone", "info")
     expect(document.querySelector('td[data-label="Repair plan"]')).toBeInTheDocument()
     expect(screen.getByRole("table")).toHaveClass("@[64rem]:table")
     expect(screen.getByText("running run without live worker evidence").parentElement?.parentElement).toHaveClass(

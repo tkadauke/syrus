@@ -61,6 +61,32 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
     expect(results.map { |job| job[:id] }).to eq([ matching.id ])
   end
 
+  it "matches list status for blocked agents without returning diagnostic text" do
+    job = Factories.job_record(user: user, repository: repository, issue_title: "Blocked aqueduct", state: "running")
+    Workflow.create!(
+      job: job, user: job.user, trigger_kind: "initial", state: "blocked",
+      artifacts: { "cannot_proceed" => { "reason" => "private diagnostic" } }
+    )
+    job.set_needs_attention!(reason: "agent_cannot_proceed")
+
+    listed = Mcp::Tools::ListJobsTool.job_list_payload(job.reload)
+    row = response_payload(call_tool(query: "aqueduct")).fetch(:results).sole
+
+    expect(listed).to include(state: "blocked", needs_attention: true, cannot_proceed_reason: "private diagnostic")
+    expect(row).to include(listed.slice(:state, :needs_attention))
+    expect(row).not_to have_key(:cannot_proceed_reason)
+    expect(row.to_json).not_to match(/private diagnostic|running/)
+  end
+
+  it "returns classified closure outcomes without exposing closure details" do
+    job = Factories.job(repository: repository, issue_title: "Completed aqueduct")
+    job.close_with_reason!("pr_merged")
+
+    row = response_payload(call_tool(query: "aqueduct")).fetch(:results).sole
+    expect(row.fetch(:work_status)).to eq(state: "closed", effective_state: "merged", outcome: "merged")
+    expect(row).not_to have_key(:closure_reason)
+  end
+
   it "caps limit at 100" do
     105.times { |i| Factories.job_record(repository: repository, issue_title: "Need road #{i}", issue_number: 100 + i) }
 

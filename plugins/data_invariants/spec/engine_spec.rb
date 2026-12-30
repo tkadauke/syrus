@@ -35,7 +35,9 @@ RSpec.describe DataInvariants::Engine, type: :request do
 
   it "requires fresh permission for observation and management and redacts definitions" do
     descriptors = DataInvariants::PermissionProvider.permission_capability_descriptors
-    expect(descriptors.map(&:operation)).to contain_exactly("data_invariants/observe@v1", "data_invariants/manage@v1")
+    expect(descriptors.map(&:operation)).to contain_exactly("data_invariants/observe@v1", "data_invariants/manage@v1",
+      *DataInvariants::PermissionProvider::ACTION_OPERATIONS.keys.map { |name| "data_invariants/#{name}@v1" },
+      *DataInvariants::PermissionProvider::VIEW_OPERATIONS.keys.map { |name| "data_invariants/#{name}@v1" })
     descriptors.each do |descriptor|
       expect(descriptor.defaults.values.uniq).to eq([ :ask ])
       expect(descriptor.maximum_autonomy).to eq(:invocation)
@@ -52,8 +54,8 @@ RSpec.describe DataInvariants::Engine, type: :request do
 
   it "limits purge ownership to the plugin tables" do
     expect(Syrus::PluginPurge.new("data_invariants").report.tables).to contain_exactly(
-      "data_invariants_targets", "data_invariants_rules", "data_invariants_rule_versions", "data_invariants_checks",
-      "data_invariants_violations", "data_invariants_occurrences"
+      "data_invariants_action_grants", "data_invariants_targets", "data_invariants_rules", "data_invariants_rule_versions", "data_invariants_checks",
+      "data_invariants_violations", "data_invariants_occurrences", "data_invariants_view_grants", "data_invariants_job_links", "data_invariants_filings"
     )
   end
 end

@@ -155,6 +155,47 @@ A worker with both tools advertises `toolchain: idb` and
 `toolchain: idb_companion`, and records their versions in its capability
 diagnostics. Work that needs them can require those toolchains.
 
+## Simulator visual review
+
+Add an explicit target to the root `.syrus.yml`. Use a repository-relative
+project path, a shared app scheme, and launch arguments your app understands.
+This example assumes `-ui` opens a predictable Home screen.
+
+```yaml
+visual_review:
+  enabled: true
+  targets:
+    - name: App
+      provider: ios_simulator
+      build:
+        project: App.xcodeproj
+        scheme: App
+      launch:
+        args: ["-ui"]
+      captures: ["Home"]
+```
+
+Each review creates a blank simulator with the selected device’s hardware
+type and OS. The relay reserves names beginning with `Syrus-Review-` and
+deletes the review device on teardown. Update the Mac relay before using
+this feature. If it cannot create a private simulator, startup fails.
+Keep project and workspace paths inside the delivered tree. Absolute
+paths, parent traversal and symlinks leading outside the tree are rejected.
+Set the container in `project` or `workspace` and omit it from `build.args`.
+
+Syrus sends the working tree to a connected Mac relay, builds and installs
+the app, then launches the built bundle on that Mac. Make sure the Xcode
+project is present in the delivered source. A missing eligible relay or
+failed setup stops the review before the reviewer starts.
+
+The reviewer uses `runtime_inspect` for the accessibility tree and
+`runtime_snapshot` for an intermediate image. At Home, call
+`runtime_capture_artifact` with `checkpoint_label: "Home"` to save the PNG
+in the Job’s Visual review evidence. The host running the review tools needs
+libvips and the `images` bundle group to decode screenshots. The Mac relay
+doesn't need them. An unreadable PNG returns an error and saves no evidence.
+Check the result before reporting the checkpoint as captured.
+
 ## iOS Simulator runtime sessions
 
 The plugin registers the `ios_simulator` runtime session provider ("iOS
@@ -165,13 +206,13 @@ down) or a `Package.swift` declaring an `.iOSApplication` product (built by sche
 choose it explicitly.
 
 Placement: the session runs on a connected runtime relay daemon whose worker
-advertises `os: macos`, `runtime: ios_simulator` and `toolchain: idb`
+advertises `os: macos`, `runtime: ios_simulator` and `toolchain: [idb, idb_companion]`
 (see the Runtime relay documentation for starting the daemon on the Mac). With
 no such worker connected, `runtime_start` fails with a message naming the
 requirement.
 
 Source delivery: the Mac does not need to share a filesystem with Syrus. When
-the session starts, and again before every `runtime_build`, Syrus sends the
+the session starts, and again before every `runtime_build_or_reload`, Syrus sends the
 session's working tree to the worker over the relay and the build runs in that
 worker-local copy (the build tool result reports `source` with the delivered
 fingerprint and how many bytes had to be sent). The shipped tree is the current
@@ -191,9 +232,9 @@ worker-local source and `DerivedData`; leftovers from sessions that vanished
 (daemon restart, crash) are swept when another session starts on that worker
 and after a day of inactivity. Changes made on the Mac are never synced back.
 
-Simulator selection and teardown are shared-worker safe. Starts serialize
+Chat sessions exclude review devices from selection, even by UDID. Chat starts serialize
 device selection, boot, and a worker-local claim, so sessions may share a
-booted device without both claiming its boot. A stop never shuts a simulator
+booted device without both claiming its boot. A chat stop never shuts a shared simulator
 down because a separate Run may be using the same worker device; the host-idle
 reaper checks both active Runs and runtime sessions before shutdown. A
 pre-booted simulator's companion stops only after the final claim is released.
@@ -213,8 +254,9 @@ What each tool does:
   `error: build_failed` with the end of the build output.
 - `runtime_launch`: finds the bundle id from the built `.app`, then launches it
   with `args` and `env`, terminating a running copy first.
-- `runtime_snapshot`: takes a simulator screenshot, files it as a chat media
-  document and updates the panel's latest frame.
+- `runtime_snapshot` takes a simulator screenshot. In chat it files a media
+  document and updates the panel's latest frame. In visual review it returns
+  the image for inspection.
 - `runtime_logs`: cursor-based reads over build output and the device's `log
   stream`, through the relay's byte channel. Log-stream lines are pushed to the
   channel when the logs are read, so a very recent line may appear on the next

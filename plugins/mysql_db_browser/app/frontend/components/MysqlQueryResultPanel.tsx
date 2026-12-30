@@ -5,7 +5,19 @@ import type { MysqlQueryErrorPayload, MysqlQueryResult } from "../api/mysqlQuery
 // Shared success/error rendering for a QueryExecutor payload - used by the
 // raw Query tab and the Live-diagnostics tab, both of which just run a SQL
 // string and show what came back.
-export function MysqlQueryResultPanel({ result, sort, onSort, storageKey = "syrus.mysql_db_browser.query_results.columns" }: { result: MysqlQueryResult; sort?: MysqlGridSort | null; onSort?: (column: string) => void; storageKey?: string }) {
+export function MysqlQueryResultPanel({
+  result,
+  context,
+  sort,
+  onSort,
+  storageKey = "syrus.mysql_db_browser.query_results.columns"
+}: {
+  result: MysqlQueryResult
+  context?: string
+  sort?: MysqlGridSort | null
+  onSort?: (column: string) => void
+  storageKey?: string
+}) {
   const { t } = useT("mysql_db_browser")
 
   if (!result.available) {
@@ -15,6 +27,7 @@ export function MysqlQueryResultPanel({ result, sort, onSort, storageKey = "syru
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
       <p className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+        {context && <span>{context} · </span>}
         {result.read_only
           ? t("query_meta_read", { count: result.row_count, ms: result.duration_ms })
           : t("query_meta_write", { count: result.affected_rows ?? 0, ms: result.duration_ms })}

@@ -62,7 +62,7 @@ Operator-facing states:
 
 ## Grader validation
 
-Syrus then runs the required grader suite on the integration branch (same as `auto_merge`: `retry_until(graders, repair: landing_fix)`). Merge-train validation is pass/fail only and does not run `coverage_analyze`. If graders fail, the `landing_fix` agent repairs the integration branch, and graders re-run up to `grade_max_iterations` times.
+Syrus then runs the required grader suite on the integration branch (same as `auto_merge`: `retry_until(graders, repair: landing_fix)`). When `.syrus.yml` configures `generated:` commands, the `generate` step runs before every grading pass, so generated files that each member kept current on its own branch but that went stale once the members were combined are regenerated and committed instead of failing a round. Merge-train validation is pass/fail only and does not run `coverage_analyze`. If graders fail, the `landing_fix` agent repairs the integration branch, and graders re-run up to `grade_max_iterations` times.
 
 If that normal bounded repair loop exhausts, merge trains get one additional
 bounded agent rung, `merge_train_agent`. This agent receives the assembled

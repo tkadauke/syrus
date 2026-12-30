@@ -76,6 +76,7 @@ en:
 
   server:
     runtime_relay:
+      invalid_screenshot: "Simulator returned an invalid PNG screenshot"
       lease_required: "the %{owner} must hold an active input lease before sending input events"
       liveness:
         never_connected: "no runtime relay daemon has ever connected for worker %{worker}"
@@ -134,6 +135,8 @@ en:
         missing_verified_artifact: "must have a verified artifact"
         revoked_release: "has been revoked"
       plugin_release:
+        in_use: "This release is in use. Finish pending changes and publish them before deleting it."
+        unpublished: "Publish the saved plugin changes before restarting."
         bundled_archive_present: "must be absent for bundled releases"
         artifact_identity_immutable: "plugin release artifact identity is immutable after storage or selection"
       plugin_registry:

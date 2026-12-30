@@ -3009,7 +3009,15 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockRejectedValueOnce(new apiClient.ApiError("not found", { status: 404, code: "unknown_revision", payload: { error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } } }))
+    vi.mocked(fetchJobSourceDiff)
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(
+        new apiClient.ApiError("not found", {
+          status: 404,
+          code: "unknown_revision",
+          payload: { error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } }
+        })
+      )
     vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
 
     renderWorkspace()
@@ -3933,6 +3941,8 @@ describe("ReviewWorkspace", () => {
 
     await screen.findByText("Current version review note")
     const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    // Human comments load independently of the diff's review notes.
+    await within(sidebar).findByText("Current version human comment.")
     const sidebarText = sidebar.textContent || ""
 
     expect(sidebarText.indexOf("Initial implementation")).toBeLessThan(sidebarText.indexOf("Repair"))

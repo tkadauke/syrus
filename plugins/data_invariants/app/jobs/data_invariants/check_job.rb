@@ -41,12 +41,11 @@ module DataInvariants
     end
 
     def execute(check)
-      user = Syrus::Host::Users.where(id: check.user_id).first
-      return check.stop!("unavailable", "administrator_unavailable") unless user&.admin?
-
+      context = ActionPolicy.execution_context(check.target, user_id: check.user_id,
+        app: check.runtime_usage&.fetch("app", false), chat_id: check.runtime_usage&.fetch("chat_session_id", nil))
+      return check.stop!("unavailable", "administrator_unavailable") unless context
       return invalidate(check, "missing_credentials") unless check.target.credential_available?
 
-      context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
       database = check.target.database(context: context)
       pages = CheckPages.new(check, database)
       begin
@@ -54,6 +53,7 @@ module DataInvariants
       ensure
         pages.budget.save! if check.running_attempt?
       end
+      pending = nil
       Check.transaction do
         rule = Rule.lock.find(check.rule_id)
         check.lock!
@@ -71,11 +71,21 @@ module DataInvariants
           pages.budget.guard!(poll: false)
           rule.update!(pending_cursor: nil) if rule.pending_cursor && !check.reconciliation?
           check.update!(state: "completed", finished_at: Time.current)
+          if rule.job_settings&.key?("repository_id")
+            rule.update_column(:pending_filing_check_id, check.id)
+            pending = rule
+          end
         end
       end
+      JobFiling.process(pending) if pending
     rescue RuntimeBudget::Pressure
       Scheduler.defer!(check, "replica_pressure")
-    rescue RuntimeBudget::Exhausted, RuleSample::Truncated
+    rescue RuleSample::Truncated
+      check.with_lock do
+        check.update!(runtime_usage: check.runtime_usage.to_h.merge("truncated" => true)) if check.running_attempt?
+        check.stop!("failed", "limit_exceeded")
+      end
+    rescue RuntimeBudget::Exhausted
       check.stop!("failed", "limit_exceeded")
     rescue Database::InvalidSql
       invalidate(check, "invalid_query")

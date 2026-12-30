@@ -92,7 +92,7 @@ module App
       def volatile_smart_folder_count?(folder)
         return false unless subject == "job" && folder.builtin?
 
-        folder.builtin_key.in?(%w[in_progress waiting_for_answer paused queued landing_queue])
+        folder.builtin_key.in?(%w[in_progress waiting_for_answer paused queued landing_queue blocked])
       end
 
       def smart_folder_count_needed?(folder)
@@ -260,9 +260,14 @@ module App
       def column_options_json
         table = subject.pluralize
         {
-          required: required_columns_for(table).map { |column| column_json(table, column) },
+          required: required_columns_json,
           optional: User::DASHBOARD_OPTIONAL_COLUMNS.fetch(table).map { |column| column_json(table, column) }
         }
+      end
+
+      def required_columns_json
+        table = subject.pluralize
+        required_columns_for(table).map { |column| column_json(table, column) }
       end
 
       def required_columns_for(table)

@@ -1652,6 +1652,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["scope_type", "scope_id", "credential_type"], name: "idx_credential_store_credentials_scope_type"
   end
 
+  create_table "data_invariants_action_grants", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.integer "target_id", null: false
+    t.string "action", limit: 32, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["target_id"], name: "index_data_invariants_action_grants_on_target_id"
+    t.index ["user_id", "action", "target_id"], name: "idx_on_user_id_action_target_id_7ec67bb50e", unique: true
+  end
+
   create_table "data_invariants_checks", force: :cascade do |t|
     t.integer "rule_id", null: false
     t.integer "rule_version_id", null: false
@@ -1682,6 +1692,31 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["target_id", "first_started_at"], name: "index_data_invariants_checks_on_target_id_and_first_started_at"
     t.index ["target_id", "state"], name: "index_data_invariants_checks_on_target_id_and_state"
     t.index ["updated_at"], name: "index_data_invariants_checks_on_updated_at"
+  end
+
+  create_table "data_invariants_filings", force: :cascade do |t|
+    t.bigint "target_id", null: false
+    t.bigint "rule_id", null: false
+    t.string "group_key", limit: 64, null: false
+    t.string "requested_outcome", limit: 32, null: false
+    t.bigint "job_id", null: false
+    t.integer "active_slot", default: 1
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["job_id"], name: "index_data_invariants_filings_on_job_id", unique: true
+    t.index ["target_id", "rule_id", "group_key", "requested_outcome", "active_slot"], name: "unique_active_invariant_filing", unique: true
+    t.check_constraint "(completed_at IS NULL AND active_slot IS NOT NULL AND active_slot = 1) OR (completed_at IS NOT NULL AND active_slot IS NULL)", name: "data_invariants_filing_slot"
+  end
+
+  create_table "data_invariants_job_links", force: :cascade do |t|
+    t.integer "violation_id", null: false
+    t.bigint "job_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.text "instructions", limit: 1048576
+    t.index ["job_id"], name: "index_data_invariants_job_links_on_job_id"
+    t.index ["violation_id", "job_id"], name: "index_data_invariants_job_links_on_violation_id_and_job_id", unique: true
   end
 
   create_table "data_invariants_occurrences", force: :cascade do |t|
@@ -1722,6 +1757,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.json "invalid_reason"
     t.json "pending_cursor"
     t.bigint "active_version_id"
+    t.string "job_mode", default: "disabled", null: false
+    t.text "job_settings", limit: 1048576
+    t.bigint "job_policy_user_id"
+    t.bigint "pending_filing_check_id"
     t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
     t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
     t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"
@@ -1742,6 +1781,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
   end
 
+  create_table "data_invariants_view_grants", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.integer "rule_id", null: false
+    t.string "resource", limit: 32, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["rule_id"], name: "index_data_invariants_view_grants_on_rule_id"
+    t.index ["user_id", "resource", "rule_id"], name: "idx_on_user_id_resource_rule_id_4c77707099", unique: true
+  end
+
   create_table "data_invariants_violations", force: :cascade do |t|
     t.integer "target_id", null: false
     t.integer "rule_id", null: false
@@ -1760,6 +1809,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "open_slot", default: 1
+    t.bigint "resolution_check_id"
     t.index ["fingerprint", "open_slot"], name: "index_data_invariants_violations_on_fingerprint_and_open_slot", unique: true
     t.index ["rule_id"], name: "index_data_invariants_violations_on_rule_id"
     t.index ["target_id"], name: "index_data_invariants_violations_on_target_id"
@@ -3415,6 +3465,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "updated_at", null: false
     t.boolean "allow_writes", default: false, null: false
     t.bigint "credential_store_credential_id"
+    t.string "engine", default: "mysql", null: false
+    t.string "default_schema"
+    t.json "search_path"
+    t.string "tls_mode"
     t.index ["credential_store_credential_id"], name: "index_mysql_connections_on_credential_store_credential_id"
   end
 

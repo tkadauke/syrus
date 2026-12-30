@@ -99,12 +99,14 @@ class JobImageAttachmentIngestor
       content_type: download.content_type,
       byte_size: download.body.bytesize
     )
-    StoredUpload.save_document!(attachment,
+    attachment.file.attach(StoredUpload.blob!(
       io: StringIO.new(download.body),
       filename: download.filename,
       content_type: download.content_type,
       identify: false
-    )
+    ))
+    attachment.save!
+    true
   rescue StandardError => e
     Rails.logger.warn("[JobImageAttachmentIngestor] #{@job.slug}: skipped #{source_url}: #{e.class}: #{e.message}")
     false

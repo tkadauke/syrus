@@ -1,3 +1,4 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import type { ReactNode } from "react"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import i18n from "../../i18n"
@@ -49,7 +50,7 @@ type AttachedJob = {
   id: string
   slug: string | null
   title: string | null
-  state: string | null
+  status: ToolStatus | null
   repositoryId: string | null
   repository: string | null
 }
@@ -142,23 +143,7 @@ function parseChatRow(value: unknown): ChatRow | null {
     messageCount: numberValue(value.message_count),
     updatedAt: displayValue(value.updated_at),
     attachedJobsCount: numberValue(value.attached_jobs_count),
-    attachedJobs: Array.isArray(value.attached_jobs)
-      ? value.attached_jobs.flatMap((item) => {
-          if (!isPlainObject(item)) return []
-          const jobId = displayValue(item.id)
-          if (!jobId) return []
-          return [
-            {
-              id: jobId,
-              slug: displayValue(item.slug),
-              title: displayValue(item.title),
-              state: displayValue(item.state),
-              repositoryId: displayValue(item.repository_id),
-              repository: displayValue(item.repository)
-            }
-          ]
-        })
-      : []
+    attachedJobs: parseAttachedJobs(value.attached_jobs)
   }
 }
 
@@ -173,7 +158,7 @@ function parseAttachedJobs(value: unknown): AttachedJob[] {
         id,
         slug: displayValue(item.slug),
         title: displayValue(item.title),
-        state: displayValue(item.state),
+        status: recordedState(item) ? toolStatus("job", item) : null,
         repositoryId: displayValue(item.repository_id),
         repository: displayValue(item.repository)
       }
@@ -476,7 +461,7 @@ export function ListChatsCard({ context }: { context: ToolCardContext }) {
                   <span className="inline-flex min-h-7 max-w-full flex-wrap items-center gap-1 rounded border border-border px-2 py-1" key={job.id}>
                     <EntityReference id={job.id} kind="job" slug={job.slug} />
                     {job.title ? <span className="break-words text-text-secondary">{job.title}</span> : null}
-                    {job.state ? <StatePill state={job.state} /> : null}
+                    {job.status && <ToolStatusPill status={job.status} />}
                     {job.repository ? <EntityReference kind="repository" repositoryId={job.repositoryId} repositorySlug={job.repository} /> : null}
                   </span>
                 ))}
@@ -546,11 +531,7 @@ export function SearchChatsCard({ context }: { context: ToolCardContext }) {
                   )}
                   {hit.role ? <Badge>{hit.role}</Badge> : null}
                   <span>{i18n.t("chat:match_in_chat_count", { count: matchCounts.get(hit.chatSessionId) ?? 1 })}</span>
-                  {hit.attachedJobsCount != null ? (
-                    <span>
-                      {i18n.t("chat:attached_job_count", { count: hit.attachedJobsCount })}
-                    </span>
-                  ) : null}
+                  {hit.attachedJobsCount != null ? <span>{i18n.t("chat:attached_job_count", { count: hit.attachedJobsCount })}</span> : null}
                 </Metadata>
               </div>
               {hit.createdAt ? (
@@ -585,7 +566,7 @@ export function SearchChatsCard({ context }: { context: ToolCardContext }) {
                   <span className="inline-flex min-h-7 max-w-full flex-wrap items-center gap-1 rounded border border-border px-2 py-1" key={job.id}>
                     <EntityReference id={job.id} kind="job" slug={job.slug} />
                     {job.title ? <span className="break-words text-text-secondary">{job.title}</span> : null}
-                    {job.state ? <StatePill state={job.state} /> : null}
+                    {job.status && <ToolStatusPill status={job.status} />}
                     {job.repository ? <EntityReference kind="repository" repositoryId={job.repositoryId} repositorySlug={job.repository} /> : null}
                   </span>
                 ))}

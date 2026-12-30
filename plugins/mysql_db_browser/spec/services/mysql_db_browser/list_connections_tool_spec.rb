@@ -41,6 +41,7 @@ RSpec.describe MysqlDbBrowser::ListConnectionsTool do
       {
         "id" => enabled.id,
         "label" => "Production reporting",
+        "engine" => "mysql",
         "default_database" => "reporting",
         "agentic_access_enabled" => true,
         "allow_writes" => false,

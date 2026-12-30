@@ -151,6 +151,25 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       expect(job.reload).to be_approved
       expect(unit.work_unit_locks.active.where(lock_key: key)).to be_empty
     end
+
+    # Regression: the step's own cancel cascaded to the Workflow first, with
+    # no cause, so the deferral's attributed cancel found it already cancelled
+    # and every deferred landing was recorded as an unattributed cancellation.
+    it "records the deferral as the cause of the Workflow's cancellation" do
+      other_job = Factories.job(user: user, repository: repository, pr_number: 8, branch_name: "syrus/issue-43-1")
+      other_workflow = Workflows::AutoMerge.instantiate(job: other_job)
+      attach_work_unit(other_workflow, state: "running").work_unit_locks.create!(lock_key: key)
+      allow(client).to receive(:merge_pull_request)
+
+      described_class.new(run).call
+
+      expect(workflow.reload).to be_cancelled
+      expect(run.reload).to be_cancelled
+      expect(step.reload).to be_cancelled
+      expect(workflow.artifact("cancelled_reason")).to eq("landing_deferred")
+      expect(workflow.artifact("cancellation")).to include("reason" => "landing_deferred")
+      expect(workflow.artifact("cancellation")["kind"]).not_to eq(Workflows::CancellationAttribution::UNATTRIBUTED_KIND)
+    end
   end
 
   # The gate passed, then several seconds of settling/mirroring/parity work
@@ -695,6 +714,9 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
   describe "a base that moved after validation under trusted clean rebases" do
     let(:handler) { described_class.new(run) }
+    # A grade older than LandingValidationCache::MAX_AGE cannot carry across
+    # the rebase, which is what sends these examples down the re-grade path.
+    let(:validation_checked_at) { (LandingValidationCache::MAX_AGE + 1.day).ago.iso8601 }
 
     before do
       job.repository.update!(trust_clean_rebase_grade: true)
@@ -712,7 +734,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
           "grader_fingerprint" => "grader-fp",
           "changed_files_fingerprint" => "files-fp",
           "validation_source" => "graders",
-          "checked_at" => Time.current.iso8601
+          "checked_at" => validation_checked_at
         }
       )
       rebase_result = AutoRebase::Result.new(
@@ -735,10 +757,27 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       allow(handler).to receive(:sync_workspace_to_rebased_head!).and_return(true)
     end
 
-    # Regression: the final clean rebase re-stamped the grade of the old base
-    # onto the rebased head unconditionally, so a solo landing merged a
-    # combined tree no grader had seen.
-    it "re-grades the rebased head instead of merging it on the old base's grade" do
+    # Regression: with trust_clean_rebase_grade on, a clean rebase onto a
+    # moved base still threw a current grade away and re-graded, so every solo
+    # landing another landing beat to the merge graded again from scratch.
+    context "with a grade that carries" do
+      let(:validation_checked_at) { Time.current.iso8601 }
+
+      it "merges the rebased head on the carried grade without re-grading" do
+        handler.call
+
+        expect(client).to have_received(:merge_pull_request).with("acme/widgets", anything, hash_including(sha: "new-head"))
+        expect(handler).not_to have_received(:sync_workspace_to_rebased_head!)
+        expect(step.reload.details[Steps::AutoMergeControl::BASE_MOVE_REBASE_DETAIL]).to include(
+          "validated_base_sha" => "validated-base", "base_sha" => "current-base", "carried" => true
+        )
+        expect(workflow.reload.artifact(LandingValidationCache::ARTIFACT_KEY)).to include(
+          "head_sha" => "new-head", "base_sha" => "current-base", "validation_source" => "final_clean_rebase"
+        )
+      end
+    end
+
+    it "re-grades the rebased head when its grade cannot carry" do
       expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade, /re-grading rebased head new-head/)
 
       expect(client).not_to have_received(:merge_pull_request)
