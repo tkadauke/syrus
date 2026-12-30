@@ -850,8 +850,7 @@ class RunJob < ApplicationJob
   end
 
   def claim_authorization_continuation!
-    request = @run.authorization_requests.find_by(checkpoint_state: "resuming")
-    request&.complete_authorization_resume! || false
+    AuthorizationContinuations::RunOrigin.claim!(@run)
   end
 
   def succeed_run!(run)

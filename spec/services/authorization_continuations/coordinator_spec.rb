@@ -120,11 +120,14 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
 
     described_class.call(request:, outcome: :approved, tool_result: { "value" => 7 })
 
+    expect(request.reload.checkpoint_state).to eq("resuming")
+    expect(run.reload.parent_session_id).to eq("old-session")
+    expect(AuthorizationContinuations::RunOrigin.claim!(run)).to be(true)
     expect(run.reload.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME)
     expect(run.prompt).to include('"value": 7', '"cursor": "checkpoint-1"')
     expect(run.prompt).to include("Continue from the authorization checkpoint below in a fresh agent turn")
     expect(run.prompt).not_to include("operator's original task", "generic readiness question", "Syrus Chat guidance")
-    expect(request.reload.checkpoint_state).to eq("resuming")
+    expect(request.reload.checkpoint_state).to eq("resumed")
     expect(described_class.call(request: request.reload, outcome: :approved, tool_result: { "value" => 7 }).status)
       .to eq(:already_claimed)
     expect(enqueued_jobs.count { |queued| queued[:job] == RunJob }).to eq(1)
