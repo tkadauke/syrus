@@ -87,6 +87,7 @@
     "bundle_members": "Bundle-Mitglieder:",
     "waiting_backlog": "Wartender Backlog",
     "no_waiting": "Keine genehmigten Jobs warten.",
+    "elapsed": "{{minutes}} Min. vergangen",
     "best_case": "~{{minutes}} Min. im besten Fall",
     "progress": "Landing-Fortschritt für {{context}}",
     "repair_round": "Reparaturrunde {{round}}",

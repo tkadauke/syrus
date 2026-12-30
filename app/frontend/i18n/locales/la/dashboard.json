@@ -87,6 +87,7 @@
     "bundle_members": "Sodales fasciculi:",
     "waiting_backlog": "Ordo exspectans",
     "no_waiting": "Nulla opera approbata exspectant.",
+    "elapsed": "{{minutes}} min praeterita",
     "best_case": "~{{minutes}} min optimo casu",
     "progress": "Progressus impositionis: {{context}}",
     "repair_round": "circuitus reparationis {{round}}",

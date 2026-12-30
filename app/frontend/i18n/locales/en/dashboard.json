@@ -87,6 +87,7 @@
     "bundle_members": "Bundle members:",
     "waiting_backlog": "Waiting backlog",
     "no_waiting": "No approved jobs are waiting.",
+    "elapsed": "{{minutes}} min elapsed",
     "best_case": "~{{minutes}} min best case",
     "progress": "{{context}} landing progress",
     "repair_round": "repair round {{round}}",

@@ -63,7 +63,7 @@ module App
     def landing_units(statuses)
       ids = statuses.filter_map { |status| status[:work_unit_id] }
       WorkUnit.where(id: ids)
-        .includes(workflow: [ :job, { steps: [ :runs, :step_detail_values ] } ], work_unit_members: :job)
+        .includes(:work_unit_locks, workflow: [ { job: :epic }, { steps: [ :runs, :step_detail_values ] } ], work_unit_members: :job)
         .index_by(&:id)
     end
 
@@ -97,6 +97,8 @@ module App
       # whose page shows none of the landing work.
       primary = unit.work_unit_members.find { |member| member.role == "primary" }&.job
       anchor = visible_job_ids.include?(workflow.job_id) ? workflow.job : primary
+      epic = anchor&.epic
+      lock = unit.work_unit_locks.find { |item| item.active_lock_key == status.fetch(:lock_key) }
       phase = phase_json(workflow)
 
       {
@@ -104,6 +106,8 @@ module App
         empty: false,
         draining: status[:draining],
         landing_kind: unit.kind,
+        started_at: lock&.acquired_at&.iso8601,
+        epic: epic && { number: epic.number, slug: epic.slug, app_path: "/epics/#{epic.id}" },
         anchor_job: job_ref(anchor),
         member_jobs: members.reject { |job| job.id == anchor&.id }.map { |job| job_ref(job) },
         workflow: workflow_ref(workflow),

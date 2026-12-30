@@ -267,7 +267,10 @@ configured and busy lane counts, approved backlog, and every configured slot,
 including empty capacity. Each landing branch has its own lanes: `lanes` are
 the default branch's, and another delivery-track branch appears under
 `additional_branches` (with its own busy count) only while it has an active
-landing. Occupied lanes link to the visible anchor Job,
+landing. The dashboard and full lane view show elapsed time since the current
+landing took its lane (`started_at`), including time spent on repairs. Hover
+over the owning Job or Epic slug for a preview, select it to open the record,
+or use the copy button beside it. Occupied lanes link to the visible anchor Job, its Epic when present,
 bundle members, and landing Workflow and report their current phase, graders,
 repair or rebase state, progress, and `best_case_remaining_seconds`. Progress
 uses recent successful runtime history for each grader and falls back to part
