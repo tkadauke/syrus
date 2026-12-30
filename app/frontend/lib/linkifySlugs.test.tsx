@@ -1,18 +1,13 @@
-import { render, screen } from "@testing-library/react"
-import { isValidElement, type ReactElement, type ReactNode } from "react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { SlugReferenceCard } from "../components/SlugHoverCard"
 import { linkifySlugs } from "./linkifySlugs"
 import { setSlugReferenceRegistryForTests, type SlugReferenceRegistryEntry } from "./slugReferenceRegistry"
 
-vi.mock("../components/SlugHoverCard", () => ({
-  SlugReferenceCard: ({ entry, id, slug, children }: { entry: SlugReferenceRegistryEntry; id: number; slug?: string; children: ReactNode }) => (
-    <span data-testid="slug-reference-card" data-prefix={entry.prefix} data-type={entry.type} data-id={String(id)} data-slug={slug}>
-      {children}
-    </span>
-  )
-}))
+function useTouchPointer() {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }))
+}
 
 const registryEntry = (overrides: Partial<SlugReferenceRegistryEntry> & Pick<SlugReferenceRegistryEntry, "prefix" | "type">): SlugReferenceRegistryEntry => ({
   displayLabel: overrides.prefix,
@@ -26,21 +21,23 @@ const registryEntry = (overrides: Partial<SlugReferenceRegistryEntry> & Pick<Slu
   ...overrides
 })
 
-afterEach(() => setSlugReferenceRegistryForTests(null))
+afterEach(() => {
+  setSlugReferenceRegistryForTests(null)
+  vi.unstubAllGlobals()
+})
 
 describe("linkifySlugs", () => {
-  it("wraps registered slugs in SlugReferenceCard with registry metadata and numeric id", () => {
-    setSlugReferenceRegistryForTests([registryEntry({ prefix: "TASK", type: "task", hrefTemplate: "/tasks/:id" })])
+  it("opens the registered preview with the slug's numeric id", async () => {
+    setSlugReferenceRegistryForTests([
+      registryEntry({ prefix: "TASK", type: "task", pluginPreviewComponent: ({ id }) => <p>Task preview {id}</p> })
+    ])
 
-    const nodes = linkifySlugs("Submit feedback on TASK-42")
-    const card = nodes.find((node) => isValidElement(node) && node.type === SlugReferenceCard)
-
-    expect(nodes[0]).toBe("Submit feedback on ")
-    expect(card).toBeTruthy()
-    const reference = card as ReactElement<{ entry: SlugReferenceRegistryEntry; id: number }>
-    expect(reference.props.entry.prefix).toBe("TASK")
-    expect(reference.props.entry.type).toBe("task")
-    expect(reference.props.id).toBe(42)
+    const { container } = render(<MemoryRouter>{linkifySlugs("Submit feedback on TASK-42")}</MemoryRouter>)
+    expect(container).toHaveTextContent("Submit feedback on TASK-42")
+    const link = screen.getByRole("link", { name: "TASK-42" })
+    expect(link).toHaveAttribute("href", "/tasks/42")
+    fireEvent.focus(link)
+    expect(await screen.findByText("Task preview 42")).toBeInTheDocument()
   })
 
   it("renders registered slug links with hrefs from the registry template", () => {
@@ -77,14 +74,17 @@ describe("linkifySlugs", () => {
     expect(screen.getAllByText("JOB-42")).toHaveLength(1)
   })
 
-  it("wraps registered copy-only refs so touch users can open actions", () => {
+  it("wraps registered copy-only refs so touch users can open actions", async () => {
+    useTouchPointer()
     setSlugReferenceRegistryForTests([registryEntry({ prefix: "INSIGHT", type: "insight", linkable: false, previewAvailable: false, hrefTemplate: null })])
 
     render(<MemoryRouter>{linkifySlugs("Captured as INSIGHT-5")}</MemoryRouter>)
 
     expect(screen.getByRole("button", { name: "Copy INSIGHT-5 to clipboard" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "INSIGHT-5" })).not.toBeInTheDocument()
-    expect(screen.getByTestId("slug-reference-card")).toHaveAttribute("data-slug", "INSIGHT-5")
+    fireEvent.click(screen.getByRole("button", { name: "Copy INSIGHT-5 to clipboard" }))
+    const actions = await screen.findByRole("dialog", { name: "Actions for INSIGHT-5" })
+    expect(within(actions).getByRole("button", { name: "Copy INSIGHT-5" })).toBeInTheDocument()
   })
 
   it("renders non-copyable registered refs as plain text when they do not linkify generated text", () => {
@@ -108,6 +108,7 @@ describe("linkifySlugs", () => {
   })
 
   it("can render registered slugs as copy-only controls without preview cards", () => {
+    useTouchPointer()
     setSlugReferenceRegistryForTests([
       registryEntry({ prefix: "JOB", type: "job", hrefTemplate: "/jobs/JOB-:id" }),
       registryEntry({ prefix: "EPIC", type: "epic", hrefTemplate: "/epics/EPIC-:id" })
@@ -117,17 +118,26 @@ describe("linkifySlugs", () => {
 
     expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })).toBeInTheDocument()
-    expect(screen.queryAllByTestId("slug-reference-card")).toHaveLength(0)
+    for (const slug of ["JOB-42", "EPIC-7"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Copy ${slug} to clipboard` }))
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    }
   })
 
-  it("keeps preview wrappers for registered copyable refs unless hover cards are disabled", () => {
+  it("opens actions for registered copyable refs unless hover cards are disabled", async () => {
+    useTouchPointer()
     setSlugReferenceRegistryForTests([registryEntry({ prefix: "JOB", type: "job", hrefTemplate: "/jobs/JOB-:id" })])
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>{linkifySlugs("Waiting for JOB-42", { jobStyle: "copyable" })}</MemoryRouter>
+      </QueryClientProvider>
+    )
 
-    render(<MemoryRouter>{linkifySlugs("Waiting for JOB-42", { jobStyle: "copyable" })}</MemoryRouter>)
-
-    expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toBeInTheDocument()
-    expect(screen.getByTestId("slug-reference-card")).toHaveAttribute("data-prefix", "JOB")
     expect(screen.queryByRole("link", { name: "JOB-42" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" }))
+    const actions = await screen.findByRole("dialog", { name: "Actions for JOB-42" })
+    expect(within(actions).getByRole("link", { name: "Open JOB-42" })).toHaveAttribute("href", "/jobs/JOB-42")
   })
 
   it("leaves unregistered uppercase Syrus-style slugs as plain text by default", () => {

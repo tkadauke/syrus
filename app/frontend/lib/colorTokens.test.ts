@@ -65,17 +65,25 @@ describe("semantic color design tokens", () => {
   })
 
   it("keeps the same token set in both modes", () => {
-    expect(Object.keys(DARK_TOKENS).sort()).toEqual(Object.keys(LIGHT_TOKENS).sort())
+    const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules))
+    const tokens = (selector: string) => rules.flatMap((rule) =>
+      rule instanceof CSSStyleRule && rule.selectorText === selector
+        ? Array.from(rule.style).filter((name) => name.startsWith("--color-"))
+        : []
+    )
+    const light = tokens(":root")
+    const dark = tokens(".dark")
+    expect(light).toEqual(expect.arrayContaining(Object.keys(LIGHT_TOKENS)))
+    expect(new Set(dark)).toEqual(new Set(light))
   })
 
-  it("derives expanded semantic tokens from the theme-controlled base tokens", () => {
-    const css = readFileSync(APPLICATION_CSS_PATH, "utf-8")
-
-    expect(css).toContain("--color-warning-surface: color-mix(in srgb, var(--color-surface) 94%, var(--color-warning));")
-    expect(css).toContain("--color-info-text: var(--color-info);")
-    expect(css).toContain("--color-link: var(--color-brand-emphasis);")
-    expect(css).not.toContain("--color-warning-surface: #fff7ed;")
-    expect(css).not.toContain("--color-info-text: #1e40af;")
+  it.each(["light", "dark"])("derives expanded semantic tokens from the %s theme's base tokens", (mode) => {
+    document.documentElement.classList.toggle("dark", mode === "dark")
+    const styles = getComputedStyle(document.documentElement)
+    const value = (token: string) => styles.getPropertyValue(token).trim().replace(/\s+/g, " ").replace(/,\s*/g, ", ")
+    expect(value("--color-warning-surface")).toBe("color-mix(in srgb, var(--color-surface) 94%, var(--color-warning))")
+    expect(value("--color-info-text")).toBe("var(--color-info)")
+    expect(value("--color-link")).toBe("var(--color-brand-emphasis)")
   })
 })
 

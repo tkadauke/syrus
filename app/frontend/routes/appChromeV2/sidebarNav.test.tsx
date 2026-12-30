@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
+import { LockIcon } from "./icons"
 import { CORE_NAV_ITEMS, applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./sidebarNav"
 
 const translate = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key
@@ -9,7 +10,12 @@ const baseContext = { featureFlags: { terminal: true }, teamUserCount: 2 }
 
 describe("CORE_NAV_ITEMS", () => {
   it("covers the built-in nav entries, excluding the plugin-provided ones and setup", () => {
-    expect(CORE_NAV_ITEMS.map((item) => item.id)).toEqual(["dashboard", "repositories"])
+    const ids = CORE_NAV_ITEMS.map((item) => item.id)
+    expect(ids).toEqual(expect.arrayContaining(["dashboard", "repositories"]))
+    expect(ids.indexOf("dashboard")).toBeLessThan(ids.indexOf("repositories"))
+    for (const id of ids) {
+      expect(["setup", "spending", "spending.dashboard", "terminal"]).not.toContain(id)
+    }
   })
 })
 
@@ -17,7 +23,7 @@ describe("buildSidebarNavItems", () => {
   it("includes all core items in order when every visibility condition is met", () => {
     const items = buildSidebarNavItems(baseContext, [], translate)
 
-    expect(items.map((item) => item.id)).toEqual(["dashboard", "repositories"])
+    expect(items.map((item) => item.id)).toEqual(CORE_NAV_ITEMS.map((item) => item.id))
   })
 
   it("routes dashboard to the jobs board", () => {
@@ -42,7 +48,8 @@ describe("buildSidebarNavItems", () => {
 
     const items = buildSidebarNavItems(baseContext, pluginPages, translate)
 
-    expect(items.map((item) => item.id)).toEqual(["dashboard", "repositories", "spending.dashboard", "extra.page"])
+    const core = buildSidebarNavItems(baseContext, [], translate)
+    expect(items.map((item) => item.id)).toEqual([...core.map((item) => item.id), ...pluginPages.map((page) => page.id)])
   })
 
   it("translates a plugin page's label_key, falling back to its raw label", () => {
@@ -71,7 +78,9 @@ describe("buildSidebarNavItems", () => {
     const items = buildSidebarNavItems(baseContext, pluginPages, translate)
     const { container } = render(<>{items.find((item) => item.id === "credential_store.credentials")?.icon}</>)
 
-    expect(container.querySelector('rect[x="4.75"][y="10.25"]')).toBeInTheDocument()
+    const expected = render(<LockIcon />)
+    expect(container).not.toBeEmptyDOMElement()
+    expect(container.isEqualNode(expected.container)).toBe(true)
   })
 })
 

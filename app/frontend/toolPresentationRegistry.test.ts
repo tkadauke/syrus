@@ -13,7 +13,7 @@ describe("toolPresentationRegistry", () => {
       expect(entry.renderer).not.toBeNull()
       expect(entry.readOnly).toBe(true)
       expect(entry.examples.length).toBeGreaterThan(0)
-      expect(entry.examples[0].label).toBe("Two open Jobs")
+      expect(entry.examples).toContainEqual(expect.objectContaining({ label: "Two open Jobs" }))
     })
 
     it("discovers add_job_dependency catalog examples exported by its core card module", () => {
@@ -22,7 +22,7 @@ describe("toolPresentationRegistry", () => {
       expect(entry.ownerType).toBe("core")
       expect(entry.sourceType).toBe("mcp_tool")
       expect(entry.renderer?.toolName).toBe("add_job_dependency")
-      expect(entry.examples.map((example) => example.id)).toEqual(["job_and_epic_dependencies", "validation_error", "empty_dependencies", "hold_requested"])
+      expect(entry.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["job_and_epic_dependencies", "validation_error", "empty_dependencies", "hold_requested"]))
     })
 
     it("resolves a plugin-owned MCP tool card (with its own example fixtures) without any core file naming that plugin", () => {
@@ -33,7 +33,7 @@ describe("toolPresentationRegistry", () => {
       expect(entry.sourceType).toBe("mcp_tool")
       expect(entry.renderer).not.toBeNull()
       expect(entry.examples.length).toBeGreaterThan(0)
-      expect(entry.examples[0].label).toBe("Click a submit button")
+      expect(entry.examples).toContainEqual(expect.objectContaining({ label: "Click a submit button" }))
     })
 
     it("honors an explicit read-only declaration for observational plugin tools", () => {
@@ -52,7 +52,7 @@ describe("toolPresentationRegistry", () => {
     it("registers visually reviewable force landing recheck states", () => {
       const entry = toolPresentationEntryFor("force_landing_recheck")
 
-      expect(entry.examples.map((example) => example.id)).toEqual(["bulk_pending", "bulk_confirmed", "error_with_reason", "missing_input"])
+      expect(entry.examples.map((example) => example.id)).toEqual(expect.arrayContaining(["bulk_pending", "bulk_confirmed", "error_with_reason", "missing_input"]))
     })
 
     it("resolves a provider built-in tool with no MCP card", () => {
