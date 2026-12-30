@@ -64,16 +64,16 @@ RSpec.describe "build network negative fixtures" do
 
     it "refuses the application network (private space) for every source class except a declared internal mirror" do
       resolver = resolver_for("app.example" => [ "10.42.0.12" ])
-      expect { resolver.resolve("app.example") }.to raise_error(resolver_class::Blocked, /private/)
+      expect { resolver.resolve("app.example") }.to raise_error(resolver_class::Blocked) { |error| expect(error.reason).to eq("destination_address_forbidden") }
       expect(resolver.resolve("app.example", allow_private: true)).to eq([ "10.42.0.12" ])
-      %w[os_mirror language_registry source_host artifact_registry exact_domain repository_namespace].each do |klass|
+      (RuntimeImages::BuildNetwork::SourceClass.keys - [ "internal_mirror" ]).each do |klass|
         expect(RuntimeImages::BuildNetwork::SourceClass.for(klass).allow_private?).to be(false), "#{klass} must never reach private space"
       end
     end
 
     it "refuses a mixed answer so a record set cannot be used to probe the network" do
       resolver = resolver_for("mixed.example" => [ "93.184.216.34", "169.254.169.254" ])
-      expect { resolver.resolve("mixed.example") }.to raise_error(resolver_class::Blocked, /forbidden/)
+      expect { resolver.resolve("mixed.example") }.to raise_error(resolver_class::Blocked) { |error| expect(error.reason).to eq("destination_address_forbidden") }
     end
 
     it "pins the validated address from one lookup instead of resolving the name again at connect time" do
@@ -89,7 +89,7 @@ RSpec.describe "build network negative fixtures" do
 
     it "refuses a name that does not resolve" do
       resolver = resolver_class.new(lookup: ->(_host) { [] })
-      expect { resolver.resolve("nowhere.example") }.to raise_error(resolver_class::Blocked, /did not resolve/)
+      expect { resolver.resolve("nowhere.example") }.to raise_error(resolver_class::Blocked) { |error| expect(error.reason).to eq("dns_unresolved") }
     end
   end
 

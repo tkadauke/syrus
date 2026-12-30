@@ -34,41 +34,54 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     )
   end
 
+  let(:requests) { [] }
+  let(:preparation_status) { 0 }
+
+  def configure_preview(config, project_id: nil)
+    source = PreviewCommandSource.new(workspace_path, project_id:)
+    allow(source).to receive(:resolve).and_return(config)
+    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id:).and_return(source)
+  end
+
+  def execute_preview(request)
+    requests << request
+    return process_result(exit_status: preparation_status) unless request.on_spawned_process
+
+    port = request.env.fetch("PORT").to_i
+    pid = if request.mounts.workdir.end_with?("apps/web")
+      2222
+    elsif port == 4000
+      9999
+    else
+      12_345
+    end
+    request.on_output_chunk&.call("Vite failed to bind fixed port 5173")
+    process = SpawnedProcess.create!(
+      kind: "preview", command: request.display_command, workdir: request.mounts.workdir,
+      hostname: "test-worker", started_at: Time.current, pid: pid
+    )
+    request.on_spawned_process.call(process)
+    process_result
+  end
+
   before do
     Mcp::Tools::AgentPreviewRegistry.reset!
     allow(TcpPortAvailability).to receive(:available?).and_return(true)
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: nil).and_return(double(resolve: preview_config))
+    allow(PreviewCommandSource).to receive(:new).and_call_original
+    configure_preview(preview_config)
     allow(PreviewProcessLauncher).to receive(:new).and_call_original
     allow(PreviewProcessLauncher).to receive(:new).with(workspace_path, project_id: nil, run: run).and_return(launcher)
-    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **args|
-      next original.call(**args) unless args[:timeout] == 24.hours
-
-      port = args.fetch(:env).fetch("PORT").to_i
-      pid = if args.fetch(:mounts).workdir.end_with?("apps/web")
-        2222
-      elsif port == 4000
-        9999
-      else
-        12_345
-      end
-      args[:on_output_chunk]&.call("Vite failed to bind fixed port 5173")
-      process = SpawnedProcess.create!(
-        kind: "preview", command: args[:display_command], workdir: args.fetch(:mounts).workdir,
-        hostname: "test-worker", started_at: Time.current, pid: pid
-      )
-      handle = instance_double(ProcessRunner::BackgroundHandle,
-        pid: pid, spawned_process_id: process.id, spawned_process: process,
-        alive?: true, cancel!: nil, finalize: process_result(operator_killed: true))
-      allow(ProcessRunner::BackgroundHandle).to receive(:find).with(process.id).and_return(handle)
-      instance_double(ProcessRunner, start: handle)
+    allow(ProcessRunner.backend).to receive(:run).and_wrap_original do |original, request|
+      request.kind.to_s == "preview" ? execute_preview(request) : original.call(request)
     end
+    allow(ProcessRunner).to receive(:durable_process_alive?).and_return(true)
+    allow(ProcessRunner).to receive(:terminate_durable_process) { |process| process.update!(finished_at: Time.current, exit_status: 0) }
   end
 
   after { Mcp::Tools::AgentPreviewRegistry.reset! }
 
   context "when health check passes immediately" do
     before do
-      allow(Process).to receive(:spawn).and_return(12345)
       allow(launcher).to receive(:http_ok?).and_return(true)
     end
 
@@ -85,27 +98,28 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
 
     it "writes a JobLog audit line" do
-      expect { call }.to change { run.job_logs.count }.by(1)
-      expect(run.job_logs.last.chunk).to include("[mcp] start_preview", "pid=12345", "port=3001")
+      call
+      audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] start_preview\b/).sole
+      expect(audit).to include("[mcp] start_preview", "pid=12345", "port=3001")
     end
 
     it "accepts a custom port" do
-      allow(Process).to receive(:spawn).and_return(9999)
       response = call(port: 4000)
       payload  = JSON.parse(response.content.first[:text])
       expect(payload).to eq("url" => "http://localhost:4000", "pid" => 9999)
     end
 
     it "builds the start command with the requested port" do
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         command: [ "bash", "-c", "bin/rails server -p 3001" ],
         display_command: "bin/rails server -p 3001"
       ))
-      call
     end
 
-    it "passes PORT env var and pgroup: true to spawn" do
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+    it "passes PORT and bundle settings to the preview process" do
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         env: hash_including(
           "PORT" => "3001",
           "BUNDLE_PATH" => File.join(workspace_path, ".syrus/deps/bundle"),
@@ -113,7 +127,6 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
         ),
         mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path)
       ))
-      call
     end
 
     it "passes configured preview env to spawn" do
@@ -126,12 +139,12 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
         env: { "RAILS_ENV" => "development" },
         unset_env: [ "DATABASE_URL" ]
       )
-      allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: nil).and_return(double(resolve: preview_config))
+      configure_preview(preview_config)
 
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         env: hash_including("DATABASE_URL" => nil, "RAILS_ENV" => "development", "PORT" => "3001")
       ))
-      call
     end
   end
 
@@ -139,15 +152,16 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     before { Mcp::Tools::AgentPreviewRegistry.register(key: run.id, pid: 9999, port: 3001) }
 
     it "returns the existing URL and PID without spawning again" do
-      expect(Process).not_to receive(:spawn)
       response = call
+      expect(requests).to be_empty
       expect(response).not_to be_error
       payload = JSON.parse(response.content.first[:text])
       expect(payload).to eq("url" => "http://localhost:3001", "pid" => 9999)
     end
 
     it "does not write a JobLog audit line for a reused preview" do
-      expect { call }.not_to change { run.job_logs.count }
+      call
+      expect(run.job_logs.pluck(:chunk)).not_to include(a_string_including("[mcp] start_preview"))
     end
   end
 
@@ -168,9 +182,8 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
 
     it "returns the session's app instead of starting a second preview" do
       allow(TcpPortAvailability).to receive(:available?).with(3001).and_return(false)
-      expect(PreviewProcessLauncher).not_to receive(:new)
-
       response = call
+      expect(requests).to be_empty
 
       expect(response).not_to be_error
       payload = JSON.parse(response.content.first[:text])
@@ -178,7 +191,6 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
 
     it "starts a preview when nothing listens on the session's port any more" do
-      allow(Process).to receive(:spawn).and_return(12_345)
       allow(launcher).to receive(:http_ok?).and_return(true)
 
       response = call
@@ -206,7 +218,7 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
       web_launcher = PreviewProcessLauncher.new(workspace_path, project_id: "web", run: run)
       allow(web_launcher).to receive(:http_ok?).and_return(true)
       allow(PreviewProcessLauncher).to receive(:new).with(workspace_path, project_id: "web", run: run).and_return(web_launcher)
-      allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: preview_config))
+      configure_preview(preview_config, project_id: "web")
 
       response = call
 
@@ -220,19 +232,18 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
       run.step.workflow.set_artifact!("visual_review_preview_preparations", [
         { "run_id" => run.id, "project_id" => nil, "prepared_at" => Time.current.iso8601 }
       ])
-      allow(Process).to receive(:spawn).and_return(12345)
       allow(launcher).to receive(:http_ok?).and_return(true)
     end
 
     it "starts the server without repeating setup or seed" do
-      expect(launcher).not_to receive(:prepare!)
-
+      configure_preview(preview_config.with(setup_commands: [ "bin/setup" ], seed_command: "bin/seed"))
       expect(call).not_to be_error
+      expect(requests.map(&:display_command)).to eq([ "bin/rails server -p 3001" ])
     end
   end
 
   context "when no preview config is configured" do
-    before { allow(PreviewCommandSource).to receive(:new).and_return(double(resolve: nil)) }
+    let(:preview_config) { nil }
 
     it "returns an error" do
       response = call
@@ -263,13 +274,9 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
 
     it "cleans up the provisioned database and returns a launch error" do
-      cleanup_runner = double(run: process_result)
-      expect(ProcessRunner).to receive(:new).with(hash_including(
-        command: [ "bash", "-c", "bin/rails db:drop" ]
-      )).and_return(cleanup_runner)
-
       response = call
 
+      expect(requests.map(&:command)).to include([ "bash", "-c", "bin/rails db:drop" ])
       expect(response).to be_error
       expect(response.content.first[:text]).to include("missing executable")
       expect(Mcp::Tools::AgentPreviewRegistry.get(run.id)).to be_nil
@@ -302,10 +309,6 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
 
     before do
       allow(launcher).to receive(:sleep) { travel 2.seconds }
-      allow(Process).to receive(:spawn) do |*, **options|
-        options.fetch(:out).puts("Vite failed to bind fixed port 5173")
-        12345
-      end
       allow(launcher).to receive(:http_ok?).and_return(false)
     end
 
@@ -329,9 +332,9 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
       expect(Mcp::Tools::AgentPreviewRegistry.get(run.id)).to be_nil
     end
 
-    it "calls AgentPreviewRegistry.kill to stop the orphaned process" do
-      expect(Mcp::Tools::AgentPreviewRegistry).to receive(:kill).with(run.id).and_call_original
+    it "cancels the orphaned process" do
       call
+      expect(SpawnedProcess.find_by!(pid: 12_345, kind: "preview").kill_requested_at).to be_present
     end
 
     context "when the start command contains credentials" do
@@ -372,17 +375,16 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
 
     before do
-      allow(Process).to receive(:spawn).and_return(1111)
       allow(launcher).to receive(:http_ok?).and_return(true)
     end
 
     it "runs the configured seed command" do
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         env: hash_including("BUNDLE_PATH" => File.join(workspace_path, ".syrus/deps/bundle")),
         command: [ "bash", "-c", "bin/rails db:seed" ],
         mounts: ProcessRunner.mounts(workspace_path, read_write: workspace_path)
-      )).and_return(double(run: process_result))
-      call
+      ))
     end
 
     it "passes configured preview env to the seed command" do
@@ -395,17 +397,17 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
         env: { "RAILS_ENV" => "development" },
         unset_env: [ "DATABASE_URL" ]
       )
-      allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: nil).and_return(double(resolve: preview_config))
+      configure_preview(preview_config)
 
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         env: hash_including("DATABASE_URL" => nil, "RAILS_ENV" => "development"),
         command: [ "bash", "-c", "bin/rails db:seed" ]
-      )).and_return(double(run: process_result))
-      call
+      ))
     end
 
     it "returns an error when the seed step fails" do
-      allow(ProcessRunner).to receive(:new).and_return(double(run: process_result(exit_status: 1)))
+      allow(self).to receive(:preparation_status).and_return(1)
       response = call
       expect(response).to be_error
       expect(response.content.first[:text]).to include("preview seed failed", "bin/rails db:seed")
@@ -426,27 +428,26 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
 
     before do
-      allow(Process).to receive(:spawn).and_return(1111)
       allow(launcher).to receive(:http_ok?).and_return(true)
     end
 
     it "runs setup before spawning the preview process" do
-      expect(ProcessRunner).to receive(:new).with(hash_including(
+      expect(call).not_to be_error
+      expect(requests).to include(have_attributes(
         env: hash_including("RAILS_ENV" => "development", "BUNDLE_PATH" => File.join(workspace_path, ".syrus/deps/bundle")),
         command: [ "bash", "-c", "bundle install" ]
-      )).and_return(double(run: process_result))
-
-      call
+      ))
+      expect(requests.map(&:display_command)).to eq([ "bundle install", "bin/rails server -p 3001" ])
     end
 
     it "returns an error when setup fails" do
-      allow(ProcessRunner).to receive(:new).and_return(double(run: process_result(exit_status: 42)))
+      allow(self).to receive(:preparation_status).and_return(42)
 
       response = call
 
       expect(response).to be_error
       expect(response.content.first[:text]).to include("preview setup failed", "bundle install")
-      expect(Process).not_to have_received(:spawn)
+      expect(requests.none?(&:on_spawned_process)).to be(true)
     end
   end
 
@@ -460,11 +461,10 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
           "owner_config_path" => "apps/web/.syrus.yml"
         }
       ])
-      allow(Process).to receive(:spawn).and_return(2222)
       web_launcher = PreviewProcessLauncher.new(workspace_path, project_id: "web", run: run)
       allow(web_launcher).to receive(:http_ok?).and_return(true)
       allow(PreviewProcessLauncher).to receive(:new).with(workspace_path, project_id: "web", run: run).and_return(web_launcher)
-      allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: preview_config))
+      configure_preview(preview_config, project_id: "web")
     end
 
     it "selects the single affected project when project_id is omitted" do

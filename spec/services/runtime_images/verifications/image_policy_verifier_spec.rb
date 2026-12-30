@@ -19,7 +19,7 @@ RSpec.describe RuntimeImages::Verifications::ImagePolicyVerifier do
       policy_snapshot: {}, policy_digest: "sha256:" + ("b" * 64), started_at: Time.current)
   end
   let(:evidence) { RuntimeImages::Builds::Evidence.new }
-  let(:scanner) { instance_double(RuntimeImages::Verifications::ImagePolicyScanner) }
+  let(:scanner) { RuntimeImages::Verifications::ImagePolicyScanner.new }
   let(:verifier) { described_class.new(scanner: scanner) }
   let(:policy) { RuntimeImages::Verifications::Orchestrator::DEFAULT_POLICY }
 

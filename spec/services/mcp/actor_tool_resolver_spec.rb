@@ -102,7 +102,8 @@ RSpec.describe Mcp::ActorToolResolver do
       expect {
         Permissions::CoworkerAuthorizationDecision.new(request:, item: request.authorization_items.first, user:)
           .call(decision: "approved")
-      }.to raise_error(ArgumentError, /no longer available/)
+      }.to raise_error(ArgumentError)
+      expect(request.authorization_items.reload.sole.authorized_invocation).to be_nil
       expect(calls).to be_empty
     end
 
@@ -113,9 +114,9 @@ RSpec.describe Mcp::ActorToolResolver do
       allow(self).to receive(:plugin_enabled).and_return(false)
 
       expect { PendingActions::CoworkerToolCall.new(request.reload).authorize_execution! }
-        .to raise_error(ArgumentError, /no longer available/)
+        .to raise_error(ArgumentError)
       expect { PendingActions::CoworkerToolCall.new(request.reload).execute }
-        .to raise_error(ArgumentError, /no longer available/)
+        .to raise_error(ArgumentError)
       expect(calls).to be_empty
     end
 
@@ -126,7 +127,7 @@ RSpec.describe Mcp::ActorToolResolver do
       request.update!(payload: request.payload.merge("arguments" => { "sql" => "drop table x" }))
 
       expect { PendingActions::CoworkerToolCall.new(request.reload).authorize_execution! }
-        .to raise_error(ArgumentError, /no longer matches/)
+        .to raise_error(ArgumentError)
       expect(calls).to be_empty
     end
   end

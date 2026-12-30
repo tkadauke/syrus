@@ -120,7 +120,10 @@ RSpec.describe RuntimeImages::ConformanceProbe do
 
     it "raises with the failing checks" do
       expect { described_class.evaluate!("fail provider-agy: not on PATH\n", exit_status: 1) }
-        .to raise_error(described_class::NonConformant, /provider-agy: not on PATH/)
+        .to raise_error(described_class::NonConformant) do |error|
+          expect(error.result.codes).to include("check_failed")
+          expect(error.result.checks).to include("provider-agy" => :fail)
+        end
     end
 
     it "runs the confined probe command against a digest-pinned image" do
@@ -133,7 +136,10 @@ RSpec.describe RuntimeImages::ConformanceProbe do
 
     it "fails base verification when the probe reports a missing provider" do
       runner = ->(_argv) { [ full_output.sub("ok provider-muse\n", "fail provider-muse: not on PATH\n"), 1 ] }
-      expect { described_class.verify_image!(reference, runner: runner) }.to raise_error(described_class::NonConformant, /provider-muse/)
+      expect { described_class.verify_image!(reference, runner: runner) }.to raise_error(described_class::NonConformant) do |error|
+          expect(error.result.codes).to include("check_failed")
+          expect(error.result.checks).to include("provider-muse" => :fail)
+        end
     end
 
     it "refuses an image not pinned by digest" do

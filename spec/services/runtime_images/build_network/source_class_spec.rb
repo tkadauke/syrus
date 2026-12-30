@@ -2,7 +2,10 @@ require "rails_helper"
 
 RSpec.describe RuntimeImages::BuildNetwork::SourceClass do
   it "registers every source class by key" do
-    expect(described_class.keys).to match_array(%w[os_mirror language_registry source_host artifact_registry exact_domain repository_namespace internal_mirror])
+    expect(described_class.keys).to include(*%w[os_mirror language_registry source_host artifact_registry exact_domain repository_namespace internal_mirror])
+    described_class.keys.each do |key|
+      expect(described_class.for(key).class.key).to eq(key)
+    end
     expect { described_class.for("nope") }.to raise_error(KeyError)
   end
 

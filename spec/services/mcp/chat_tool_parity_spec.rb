@@ -43,18 +43,17 @@ RSpec.describe Mcp::ChatToolParity do
       expect([ exception.explanation, exception.owner, exception.test_ref ]).to all(be_present)
       expect(Rails.root.join(exception.test_ref)).to exist
     end
-    expect(described_class::CORE_REASON_CODES.keys).to match_array(
-      %w[workflow_run_bound_verdict evaluator_run_bound requires_coding_checkout requires_local_checkout]
+    expect(described_class::CORE_REASON_CODES.keys).to all(match(/\A[a-z][a-z0-9_]*\z/))
+    expect(described_class::CORE_REASON_CODES.keys).to include(
+      *%w[workflow_run_bound_verdict evaluator_run_bound requires_coding_checkout requires_local_checkout]
     )
   end
 
   it "refuses incomplete or malformed exception declarations" do
-    expect { described_class::ReviewedException.build(**exception_attributes(explanation: " ")) }
-      .to raise_error(ArgumentError, /missing explanation/)
-    expect { described_class::ReviewedException.build(**exception_attributes(owner: nil, test_ref: "")) }
-      .to raise_error(ArgumentError, /missing owner, test_ref/)
-    expect { described_class::ReviewedException.build(**exception_attributes(reason_code: "Because I Said")) }
-      .to raise_error(ArgumentError, /snake_case/)
+    expect { described_class::ReviewedException.build(**exception_attributes) }.not_to raise_error
+    [ { explanation: " " }, { owner: nil }, { test_ref: "" }, { reason_code: "Because I Said" } ].each do |invalid|
+      expect { described_class::ReviewedException.build(**exception_attributes(invalid)) }.to raise_error(ArgumentError), invalid.inspect
+    end
   end
 
   it "reports a stale core exception whose tool is no longer absent" do
@@ -184,8 +183,8 @@ RSpec.describe Mcp::ChatToolParity do
       definition = { name: "admin_thing", admin_only: true }
 
       expect(described_class.plugin_definition_in_context?(definition, :planner, participants: [])).to be(false)
-      expect(described_class.plugin_definition_in_context?(definition, :planner, user: double(admin?: false), participants: [])).to be(false)
       expect(described_class.plugin_definition_in_context?(definition, :planner, user: admin, participants: [])).to be(true)
+      expect(described_class.plugin_definition_in_context?(definition, :planner, user: Factories.user(admin: false), participants: [])).to be(false)
     end
 
     it "lists every accepted exception with its rationale in generated docs" do

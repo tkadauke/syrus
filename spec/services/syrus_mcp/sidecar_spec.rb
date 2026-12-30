@@ -21,18 +21,11 @@ RSpec.describe Mcp::Sidecar do
 
   describe "MCP handshake" do
     it "builds workflow tools without building chat registry entries" do
-      cached_entries = McpToolRegistry.instance_variable_get(:@entries)
-      cached_entries_by_surface = McpToolRegistry.instance_variable_get(:@entries_by_surface)
-      McpToolRegistry.remove_instance_variable(:@entries) if McpToolRegistry.instance_variable_defined?(:@entries)
-      McpToolRegistry.remove_instance_variable(:@entries_by_surface) if McpToolRegistry.instance_variable_defined?(:@entries_by_surface)
+      # Use a cold registry without disturbing any memoized entries from other examples.
+      stub_const("McpToolRegistry", Class.new(McpToolRegistry))
       expect(McpToolRegistry).not_to receive(:chat_entries)
 
-      server_for(run)
-    ensure
-      McpToolRegistry.remove_instance_variable(:@entries) if McpToolRegistry.instance_variable_defined?(:@entries)
-      McpToolRegistry.remove_instance_variable(:@entries_by_surface) if McpToolRegistry.instance_variable_defined?(:@entries_by_surface)
-      McpToolRegistry.instance_variable_set(:@entries, cached_entries) if defined?(cached_entries)
-      McpToolRegistry.instance_variable_set(:@entries_by_surface, cached_entries_by_surface) if defined?(cached_entries_by_surface)
+      expect(jsonrpc(server_for(run), "tools/list").dig(:result, :tools)).not_to be_empty
     end
 
     it "records the tool list when the workflow sidecar builds" do
@@ -42,11 +35,9 @@ RSpec.describe Mcp::Sidecar do
       expect(logs).to include(a_string_including(
         "[mcp_sidecar] build starting server=syrus-mcp-sidecar"
       ))
-      expect(logs.last).to include(
-        "[mcp_sidecar] build server=syrus-mcp-sidecar",
-        "duration_ms=",
-        "submit_summary"
-      )
+      expect(logs).to include(a_string_including(
+        "[mcp_sidecar] build server=syrus-mcp-sidecar", "duration_ms=", "submit_summary"
+      ))
     end
 
     it "does not misclassify process termination during build as a build failure" do
@@ -73,13 +64,11 @@ RSpec.describe Mcp::Sidecar do
       _ = jsonrpc(server_for(run), "initialize", id: 0)
       response = jsonrpc(server_for(run), "tools/list", id: 1)
       tool_names = response[:result][:tools].map { |t| t[:name] }
-      # Core's own contribution, with whatever the installed plugins add
-      # subtracted -- the advertised set is plugin-dependent by design, and
-      # pinning the bundled list here makes every plugin undeletable.
       context = McpToolContext.from_run(run.reload)
       plugin_names = Mcp::Sidecar.plugin_workflow_tools_for(context).map { |tool| McpToolRegistry.tool_name_for(tool) }
-
-      expect(tool_names - plugin_names).to contain_exactly(
+      core_names = tool_names - plugin_names
+      expect(core_names).to match_array(McpToolPolicy.for(context).map { |tool| McpToolRegistry.tool_name_for(tool) })
+      expect(core_names).to include(
         *%w[read_live_state read_run_worker_health report_cannot_proceed record_isolated_repro
             start_preview stop_preview read_preview_log
             submit_summary submit_test_plan submit_artifact run_target_prepare patch_workflow submit_visual_artifact
@@ -367,16 +356,19 @@ RSpec.describe Mcp::Sidecar do
     it "stores only a run id context for later tool calls" do
       sidecar = described_class.workflow(run_id: run.id)
 
-      expect(sidecar.instance_variable_get(:@server_name)).to eq("syrus-mcp-sidecar")
-      expect(sidecar.instance_variable_get(:@server_context).call).to eq(run_id: run.id)
+      expect(sidecar.build_server).to have_attributes(name: "syrus-mcp-sidecar", server_context: { run_id: run.id })
     end
 
     it "does not query the database during sidecar initialization" do
-      expect(Run).not_to receive(:includes)
+      queries = []
+      capture = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
 
-      sidecar = described_class.workflow(run_id: 0)
+      sidecar = ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        described_class.workflow(run_id: 0)
+      end
 
-      expect(sidecar.instance_variable_get(:@server_context).call).to eq(run_id: 0)
+      expect(queries).to be_empty
+      expect(sidecar.safe_server_context).to eq(run_id: 0)
     end
   end
 

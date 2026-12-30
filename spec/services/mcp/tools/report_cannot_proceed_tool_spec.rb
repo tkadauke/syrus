@@ -41,7 +41,8 @@ RSpec.describe Mcp::Tools::ReportCannotProceedTool do
     expect(warning.title).to include("mull-runner is not installed")
     expect(warning.suggested_prompt).to include("Resolve the workflow blocker")
     expect(job.reload.needs_attention_reason).to eq("agent_cannot_proceed")
-    expect(run.job_logs.last.chunk).to include("[mcp] report_cannot_proceed")
+    audit = run.job_logs.pluck(:chunk).grep(/\[mcp\] report_cannot_proceed\b/).sole
+    expect(audit).to include("[mcp] report_cannot_proceed")
   end
 
   it "rejects a blank reason" do

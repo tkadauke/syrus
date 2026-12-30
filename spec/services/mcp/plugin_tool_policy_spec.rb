@@ -7,7 +7,7 @@ require "rails_helper"
 # from it. That opt-in is declarable on the definition.
 RSpec.describe "plugin chat tool policy" do
   let(:user) { Factories.user }
-  let(:chat) { instance_double(ChatSession) }
+  let(:chat) { ChatSession.create!(user: user) }
 
   def tool_set(definitions)
     Class.new do
@@ -36,7 +36,7 @@ RSpec.describe "plugin chat tool policy" do
   end
 
   it "keeps every advertised tool for an ordinary chat" do
-    expect(names_for(nil)).to eq(%w[plugin_read plugin_fire plugin_plain])
+    expect(names_for(nil)).to match_array(definitions.pluck(:name))
   end
 
   it "offers the evaluator only what opted in" do
@@ -64,8 +64,7 @@ RSpec.describe "plugin chat tool policy" do
   end
 
   it "uses ordinary availability when no participant owns the context" do
-    shared = class_double("SharedToolSet")
-    allow(shared).to receive(:available_for?).with(chat, tier: :essential).and_return(true)
+    shared = tool_set(definitions)
 
     expect(Mcp::ChatToolParity.plugin_provider_available?(shared, :coworker, chat, tier: :essential)).to be(true)
   end

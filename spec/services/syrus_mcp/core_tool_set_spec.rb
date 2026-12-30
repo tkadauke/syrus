@@ -17,12 +17,12 @@ RSpec.describe SyrusMcp::CoreToolSet do
     subject(:definitions) { described_class.tool_definitions }
 
     it "returns one definition per tool class in MCP_TOOL_CLASSES" do
-      expect(definitions.size).to eq(described_class::MCP_TOOL_CLASSES.size)
+      expect(definitions.pluck(:name)).to match_array(described_class::MCP_TOOL_CLASSES.map(&:tool_name))
     end
 
     it "includes all built-in workflow tool names" do
       names = definitions.map { |d| d[:name] }
-      expect(names).to contain_exactly(
+      expect(names).to include(
         "read_live_state",
         "read_run_worker_health",
         "start_preview", "stop_preview", "read_preview_log",

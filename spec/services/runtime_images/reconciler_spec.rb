@@ -77,7 +77,7 @@ RSpec.describe RuntimeImages::Reconciler do
     it "deletes orphans only when asked" do
       findings = reconcile(delete_orphans: true)
       expect(findings.first.action).to eq(:deleted)
-      expect(provider.store.keys.size).to eq(1)
+      expect(provider.store.keys).to match_array(RuntimeImage.pluck(:digest, :platform))
     end
 
     it "keeps going and reports a provider that cannot list" do

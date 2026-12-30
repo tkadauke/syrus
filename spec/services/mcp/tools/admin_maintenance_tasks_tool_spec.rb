@@ -6,19 +6,10 @@ RSpec.describe Mcp::Tools::AdminMaintenanceTasksTool, :full_chat_access do
   let(:admin) { Factories.user(admin: true, email_address: "admin-maintenance@example.test") }
   let(:repository) { Factories.repository(user: admin) }
   let(:chat_session) { ChatSession.create!(user: admin, repository: repository) }
-  let(:definition) do
-    instance_double(
-      MaintenanceTasks::Definitions::AgentsBackfill,
-      estimate_total_units: 3,
-      batch_size: 1_000,
-      max_parallelism: 1
-    )
-  end
 
   before do
     clear_enqueued_jobs
     allow(ChatProviders).to receive(:provider_keys).and_return([ "claude" ])
-    allow(MaintenanceTasks::Registry).to receive(:fetch).with("agents_backfill").and_return(definition)
   end
 
   after { clear_enqueued_jobs }

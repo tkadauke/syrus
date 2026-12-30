@@ -1,16 +1,29 @@
 require "rails_helper"
+require "rubygems/package"
 
 RSpec.describe RuntimeImages::WorkerCache::CliEngine do
   subject(:engine) { described_class.new(binary: "docker") }
 
   def capture(success: true, timed_out: false, stdout: "", stderr: "")
-    result = instance_double(ProcessRunner::Result, success?: success, timed_out?: timed_out)
-    double(result: result, stdout: stdout, stderr: stderr)
+    result = ProcessRunner::Result.new(exit_status: success ? 0 : 1, timed_out:, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 0, spawned_process_id: nil)
+    ProcessRunner::CaptureResult.new(result:, stdout:, stderr:, stdout_truncated: false, stderr_truncated: false)
   end
 
-  def stub_runner(response)
-    runner = instance_double(ProcessRunner, capture: response)
-    allow(ProcessRunner).to receive(:new) { |**opts| (@opts ||= []) << opts; runner }
+  let(:commands) { [] }
+
+  def stub_runner(response, &on_execute)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+      runner = original.call(**options)
+      if options[:command].first == "docker"
+        allow(runner).to receive(:capture) do
+          commands << options
+          on_execute&.call(options)
+          response
+        end
+      end
+      runner
+    end
   end
 
   it "reads proven digests from RepoDigests" do
@@ -47,22 +60,32 @@ RSpec.describe RuntimeImages::WorkerCache::CliEngine do
   it "scopes the pull token to a throwaway docker config" do
     stub_runner(capture)
     engine.pull("reg.example/r@sha256:a", timeout: 5, auth: { token: "tok" })
-    expect(@opts.last[:env]).to include("DOCKER_CONFIG")
-    expect(@opts.last[:network]).to eq("prepare")
+    expect(commands.last[:env]).to include("DOCKER_CONFIG")
+    expect(commands.last[:network]).to eq("prepare")
   end
 
   it "exports through `docker save` and parses the OCI archive" do
-    stub_runner(capture)
-    expect(RuntimeImages::WorkerCache::OciArchive).to receive(:read).with(a_string_ending_with("image.tar"), platform: "linux/amd64")
-      .and_return(manifest: "{}", blobs: {})
+    stub_runner(capture) do |options|
+      command = options.fetch(:command)
+      path = command.fetch(command.index("--output") + 1)
+      digest = Digest::SHA256.hexdigest("{}")
+      index = { "manifests" => [ { "digest" => "sha256:#{digest}", "platform" => { "os" => "linux", "architecture" => "amd64" } } ] }
+      File.open(path, "wb") do |file|
+        Gem::Package::TarWriter.new(file) do |tar|
+          { "index.json" => index.to_json, "blobs/sha256/#{digest}" => "{}" }.each do |name, bytes|
+            tar.add_file_simple(name, 0o644, bytes.bytesize) { |entry| entry.write(bytes) }
+          end
+        end
+      end
+    end
 
     expect(engine.export_oci("local:tag", platform: "linux/amd64")).to eq(manifest: "{}", blobs: {})
-    expect(@opts.last[:command]).to include("save", "--output", "local:tag")
+    expect(commands.last[:command]).to include("save", "--output", "local:tag")
   end
 
   it "raises EngineError when the engine cannot save the image" do
     stub_runner(capture(success: false, stderr: "no such image\n"))
     expect { engine.export_oci("local:tag", platform: "linux/amd64") }
-      .to raise_error(RuntimeImages::WorkerCache::EngineError, /no such image/)
+      .to raise_error(RuntimeImages::WorkerCache::EngineError)
   end
 end

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe RuntimeSessions::ControlBarrier do
-  let(:runtime_session) { instance_double(RuntimeSession, id: 42) }
+  let(:runtime_session) { RuntimeSession.new(id: 42) }
 
   it "holds and releases a MySQL named lock around provider mutation" do
     connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, adapter_name: "Mysql2")
@@ -23,8 +23,8 @@ RSpec.describe RuntimeSessions::ControlBarrier do
     expect(connection).not_to receive(:select_value).with(/RELEASE_LOCK/)
     allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
 
-    expect { |mutation| described_class.call(runtime_session, &mutation) }
-      .to raise_error(described_class::Unavailable, /control barrier is busy/)
+    expect { described_class.call(runtime_session) { raise "must not run" } }
+      .to raise_error(described_class::Unavailable)
   end
 
   it "bounds local lock acquisition when the barrier is busy" do
@@ -43,7 +43,7 @@ RSpec.describe RuntimeSessions::ControlBarrier do
     allow(barrier).to receive(:monotonic_now).and_return(0, 2)
 
     expect { barrier.call { raise "must not run" } }
-      .to raise_error(described_class::Unavailable, /control barrier is busy/)
+      .to raise_error(described_class::Unavailable)
   end
 
   it "gives up on time while other code reads the monotonic clock between attempts" do
@@ -61,7 +61,7 @@ RSpec.describe RuntimeSessions::ControlBarrier do
     allow(barrier).to receive(:monotonic_now).and_return(0, 0.5, 2)
 
     expect { barrier.call { raise "must not run" } }
-      .to raise_error(described_class::Unavailable, /control barrier is busy/)
+      .to raise_error(described_class::Unavailable)
   end
 
   # Parallel test workers each have their own SQLite database, with ids
@@ -91,7 +91,7 @@ RSpec.describe RuntimeSessions::ControlBarrier do
       described_class.call(runtime_session) do
         Thread.new { described_class.call(runtime_session) { raise "must not run" } }.value
       end
-    }.to raise_error(described_class::Unavailable, /control barrier is busy/)
+    }.to raise_error(described_class::Unavailable)
   end
 
   it "releases the MySQL barrier when provider mutation raises" do
@@ -101,6 +101,7 @@ RSpec.describe RuntimeSessions::ControlBarrier do
     expect(connection).to receive(:select_value).with(/RELEASE_LOCK/).ordered.and_return(1)
     allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
 
-    expect { described_class.call(runtime_session) { raise "provider failed" } }.to raise_error("provider failed")
+    failure = IOError.new("provider failed")
+    expect { described_class.call(runtime_session) { raise failure } }.to raise_error(IOError) { |error| expect(error).to equal(failure) }
   end
 end

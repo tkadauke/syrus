@@ -4,7 +4,7 @@ require "support/coworker_base_release_helpers"
 RSpec.describe RuntimeImages::BaseReleases do
   include CoworkerBaseReleaseHelpers
 
-  before { allow(BaseRebuildDiscoveryJob).to receive(:perform_later) }
+  include ActiveJob::TestHelper
 
   def audit(type) = RuntimeImageAuditEvent.where(event_type: type)
 
@@ -31,14 +31,13 @@ RSpec.describe RuntimeImages::BaseReleases do
       release = candidate
       expect(base_releases.launch_state.code).to eq("no_active_base")
 
-      base_releases.promote!(release, actor: "user:1")
+      expect { base_releases.promote!(release, actor: "user:1") }.to have_enqueued_job(BaseRebuildDiscoveryJob)
 
       expect(release.reload).to be_active
       expect(release.promoted_by).to eq("user:1")
       expect(base_releases.current_image).to eq(release.runtime_image)
       expect(base_releases.launch_state).to be_ready
       expect(audit("base_release.promote").last.details).to include("platform" => "linux/amd64")
-      expect(BaseRebuildDiscoveryJob).to have_received(:perform_later)
     end
 
     it "retires the previous base, retaining it for the rollback window" do

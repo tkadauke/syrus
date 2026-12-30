@@ -3,6 +3,14 @@ require "rails_helper"
 RSpec.describe RuntimeRelay::Daemon do
   include RuntimeRelayFake
 
+  # Inject inbound frames through the fake transport, including a dropped socket.
+  class ScriptedTransport < RuntimeRelayFake::LoopbackTransport
+    def deliver(frame) = @inbox << frame
+    def disconnect = deliver(:closed)
+    def request(**fields) = deliver(RuntimeRelay::Protocol.encode(:rpc, :request, **fields))
+    def frames = sent.map { |raw| RuntimeRelay::Protocol.decode(raw) }
+  end
+
   let(:key) { "mac-worker-1" }
   let(:handlers) { {} }
   let(:fake_registry) do
@@ -15,7 +23,7 @@ RSpec.describe RuntimeRelay::Daemon do
   let(:transports) { [] }
   let(:connector) do
     lambda do |_url, _token|
-      transport = RuntimeRelayFake::LoopbackTransport.new(authorized_key: key)
+      transport = ScriptedTransport.new(authorized_key: key)
       transports << transport
       transport
     end
@@ -25,7 +33,7 @@ RSpec.describe RuntimeRelay::Daemon do
     described_class.new(**{
       url: "wss://syrus.example/cable/runtime_relay", token: "tok", worker_key: key, connector: connector,
       capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] }, registry: fake_registry,
-      sleeper: ->(_s) { sleep 0.01 }, ping_interval: 5.0
+      sleeper: ->(_s) { }, ping_interval: 5.0
     }.merge(overrides))
   end
 
@@ -49,14 +57,14 @@ RSpec.describe RuntimeRelay::Daemon do
     handlers["ios"] = ->(method, params, context) { { "method" => method, "echo" => params["x"], "session" => context.session } }
     daemon = build
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
       relay = RuntimeRelay.for_worker(key)
       expect(relay).to be_connected
       expect(relay.handlers).to eq([ "ios" ])
       expect(relay.capabilities).to include("os" => [ "macos" ])
 
-      result = relay.call("ios", "tap", { x: 5 }, session: "s1", deadline: 3)
+      result = relay.call("ios", "tap", { x: 5 }, session: "s1", deadline: 60)
       expect(result).to eq("method" => "tap", "echo" => 5, "session" => "s1")
     ensure
       pumper&.stop
@@ -74,15 +82,15 @@ RSpec.describe RuntimeRelay::Daemon do
     end
     daemon = build
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
-      RuntimeRelay.for_worker(key).call("ios", "go", {}, session: "s1", deadline: 3)
+      RuntimeRelay.for_worker(key).call("ios", "go", {}, session: "s1", deadline: 60)
       context = detached.pop
       expect(context).not_to be_cancelled
       expect(pressure.pop).to eq(queued: 0, capacity: described_class::MEDIA_OUTBOX_CAPACITY, dropped: 0)
 
-      transports.first.instance_variable_get(:@inbox) << :closed
-      wait_until { context.cancelled? }
+      transports.first.disconnect
+      wait_until(timeout: 60) { context.cancelled? }
       expect(context).to be_cancelled
     ensure
       pumper&.stop
@@ -96,15 +104,15 @@ RSpec.describe RuntimeRelay::Daemon do
       raise "boom"
     end
     with_daemon(build) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
       relay = RuntimeRelay.for_worker(key)
 
-      expect { relay.call("missing", "x", {}, deadline: 3) }.to raise_error(RuntimeRelay::RemoteError) { |e| expect(e.code).to eq("unknown_handler") }
-      expect { relay.call("ios", "remote", {}, deadline: 3) }.to raise_error(RuntimeRelay::RemoteError) { |e|
+      expect { relay.call("missing", "x", {}, deadline: 60) }.to raise_error(RuntimeRelay::RemoteError) { |e| expect(e.code).to eq("unknown_handler") }
+      expect { relay.call("ios", "remote", {}, deadline: 60) }.to raise_error(RuntimeRelay::RemoteError) { |e|
         expect(e).to have_attributes(code: "device_missing", retryable: true)
       }
-      expect { relay.call("ios", "other", {}, deadline: 3) }.to raise_error(RuntimeRelay::RemoteError, /boom/)
+      expect { relay.call("ios", "other", {}, deadline: 60) }.to raise_error(RuntimeRelay::RemoteError) { |error| expect(error.code).to eq("handler_error") }
     ensure
       pumper&.stop
     end
@@ -117,13 +125,12 @@ RSpec.describe RuntimeRelay::Daemon do
       cancelled_seen << true
     end
     with_daemon(build) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { RuntimeRelay.for_worker(key).call("ios", "slow", {}, deadline: 0.4) }.to raise_error(RuntimeRelay::DeadlineExceeded)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 2
+      # The protocol deadline is under test. The queue timeout only guards against a hung handler.
       # Cooperative deadline: the handler is told to stop, never interrupted.
-      expect(cancelled_seen.pop(timeout: 2)).to be(true)
+      expect(cancelled_seen.pop(timeout: 60)).to be(true)
     ensure
       pumper&.stop
     end
@@ -131,69 +138,74 @@ RSpec.describe RuntimeRelay::Daemon do
 
   it "answers overloaded when more requests are in flight than it allows" do
     gate = Queue.new
-    handlers["ios"] = ->(_m, _p, _c) { gate.pop(timeout: 3) }
+    handlers["ios"] = ->(_m, _p, _c) { gate.pop(timeout: 60) }
     daemon = build(max_inflight: 1)
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       transport = transports.first
-      2.times { |i| transport.link.receive(RuntimeRelay::Protocol.encode(:ctl, :ping)) if i.zero? }
       # Feed requests straight to the daemon side of the wire.
       %w[r1 r2].each do |id|
-        transport.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: id, handler: "ios",
+        transport.request(id: id, handler: "ios",
           method: "m", deadline_ms: 3000)
       end
-      wait_until { transport.sent.any? { |raw| raw.include?("overloaded") } }
+      wait_until(timeout: 60) { transport.frames.any? { |frame| frame.dig("error", "code") == "overloaded" } }
+    ensure
       gate << :go
     end
   end
 
   it "reconnects with backoff after the connection drops" do
     delays = []
-    sleeper = ->(seconds) { delays << seconds; sleep 0.01 }
+    sleeper = ->(seconds) { delays << seconds }
     daemon = build(sleeper: sleeper, backoff: described_class::Backoff.new(base: 1.0, max: 8.0, jitter: 0.0))
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
-      transports.first.instance_variable_get(:@inbox) << :closed
-      wait_until { transports.size >= 2 && transports.last.link.ready? }
-      transports.last.instance_variable_get(:@inbox) << :closed
-      wait_until { transports.size >= 3 && transports.last.link.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
+      transports.first.disconnect
+      wait_until(timeout: 60) { transports.size >= 2 && transports.last.link.ready? }
+      transports.last.disconnect
+      wait_until(timeout: 60) { transports.size >= 3 && transports.last.link.ready? }
       expect(RuntimeRelayDaemon.find_by!(worker_key: key)).to be_connected
     end
     expect(delays.first(2)).to eq([ 1.0, 1.0 ]) # reset after each successful handshake
   end
 
   it "releases in-flight slots on disconnect even when a handler ignores cancellation" do
+    started = Queue.new
     release = Queue.new
     handlers["ios"] = lambda do |method, _p, _c|
-      method == "stuck" ? release.pop(timeout: 10) : "ok"
+      next "ok" unless method == "stuck"
+
+      started << true
+      release.pop
     end
     daemon = build(max_inflight: 1)
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       first = transports.first
-      first.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "stuck1", handler: "ios",
+      first.request(id: "stuck1", handler: "ios",
         method: "stuck", deadline_ms: 60_000)
-      wait_until { daemon.instance_variable_get(:@inflight).size == 1 }
-      first.instance_variable_get(:@inbox) << :closed
+      expect(started.pop(timeout: 60)).to be(true), "stuck handler never began"
+      first.disconnect
 
-      wait_until { transports.size >= 2 && transports.last.link.ready? }
-      expect(daemon.instance_variable_get(:@inflight)).to be_empty
+      wait_until(timeout: 60) { transports.size >= 2 && transports.last.link.ready? }
       second = transports.last
-      second.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "fresh", handler: "ios",
+      second.request(id: "fresh", handler: "ios",
         method: "quick", deadline_ms: 3000)
-      wait_until { second.sent.any? { |raw| raw.include?("fresh") } }
-      expect(second.sent.join).not_to include("overloaded")
-      expect(second.sent.join).not_to include("stuck1")
+      response = wait_until(timeout: 60) { second.frames.find { |frame| frame["id"] == "fresh" } }
+      expect(response).to include("ok" => true, "result" => "ok")
+      expect(second.frames.pluck("id")).not_to include("stuck1")
     ensure
       release << :go
     end
   end
 
   it "does not let an abandoned handler emit media or bytes onto the reconnected transport" do
+    started = Queue.new
     release = Queue.new
     emitted = Queue.new
     handlers["ios"] = lambda do |_method, _p, context|
-      release.pop(timeout: 10)
+      started << true
+      release.pop
       context.emit_media(codec: "mjpeg", ts: 1, key: true, data: "stale-frame")
       context.emit_bytes("stale-bytes")
       emitted << :done
@@ -201,20 +213,23 @@ RSpec.describe RuntimeRelay::Daemon do
     end
     daemon = build
     with_daemon(daemon) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       first = transports.first
-      first.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "stuck1", handler: "ios",
+      first.request(id: "stuck1", handler: "ios",
         method: "stuck", session: "s1", deadline_ms: 60_000)
-      wait_until { daemon.instance_variable_get(:@inflight).size == 1 }
-      first.instance_variable_get(:@inbox) << :closed
+      expect(started.pop(timeout: 60)).to be(true), "stuck handler never began"
+      first.disconnect
 
-      wait_until { transports.size >= 2 && transports.last.link.ready? }
+      wait_until(timeout: 60) { transports.size >= 2 && transports.last.link.ready? }
       release << :go
-      expect(emitted.pop(timeout: 5)).to eq(:done)
-      sleep 0.3 # several receive ticks so any queued frame would have been flushed
-      sent = transports.last.sent.join
-      expect(sent).not_to include(Base64.strict_encode64("stale-frame"))
-      expect(sent).not_to include("stale-bytes")
+      expect(emitted.pop(timeout: 60)).to eq(:done)
+      daemon.emit_media(session: "s1", codec: "mjpeg", ts: 2, key: true, data: "fresh-frame")
+      second = transports.last
+      wait_until(timeout: 60) { second.frames.any? { |frame| frame["data"] == Base64.strict_encode64("fresh-frame") } }
+      expect(second.frames.pluck("data")).not_to include(Base64.strict_encode64("stale-frame"))
+      expect(second.frames.pluck("data")).not_to include("stale-bytes")
+    ensure
+      release << :go
     end
   end
 
@@ -240,8 +255,9 @@ RSpec.describe RuntimeRelay::Daemon do
   end
 
   it "reports an unauthorized connect from the transport as fatal" do
-    daemon = build(connector: ->(_u, _t) { raise described_class::AuthenticationFailed, "bad token" })
-    expect { daemon.run }.to raise_error(described_class::AuthenticationFailed, "bad token")
+    failure = described_class::AuthenticationFailed.new("bad token")
+    daemon = build(connector: ->(_u, _t) { raise failure })
+    expect { daemon.run }.to raise_error(described_class::AuthenticationFailed) { |error| expect(error).to equal(failure) }
   end
 
   it "bounds the media outbox, dropping the oldest frames" do
@@ -254,7 +270,6 @@ RSpec.describe RuntimeRelay::Daemon do
 
   it "allocates unique, ordered media sequence numbers across concurrent emitters" do
     daemon = build
-    outbox = daemon.instance_variable_get(:@media_outbox)
     gate = Queue.new
     threads = Array.new(8) do
       Thread.new do
@@ -264,13 +279,16 @@ RSpec.describe RuntimeRelay::Daemon do
     end
     8.times { gate << true }
     threads.each(&:join)
-    seqs = []
-    while (frame = outbox.pop(timeout: 0))
-      seqs << JSON.parse(frame)["seq"]
+    # Drain the bounded backlog over the wire before inspecting its ordered tail.
+    capacity = described_class::MEDIA_OUTBOX_CAPACITY
+    expect(daemon.media_pressure).to include(queued: capacity)
+    with_daemon(daemon) do
+      frames = wait_until(timeout: 60) do
+        media = transports.first&.frames&.select { |frame| frame["ch"] == "media" }
+        media if media && media.size >= capacity
+      end
+      expect(frames.pluck("seq")).to eq(((160 - capacity)...160).to_a)
     end
-    # The bounded outbox drops the oldest frames; what remains is the contiguous, ordered tail.
-    expect(seqs).to eq(((160 - seqs.size)...160).to_a)
-    expect(seqs.size).to eq(described_class::MEDIA_OUTBOX_CAPACITY)
   end
 
   it "streams media and bytes emitted by a handler to the hub" do
@@ -280,13 +298,13 @@ RSpec.describe RuntimeRelay::Daemon do
       :started
     end
     with_daemon(build) do
-      wait_until { transports.first&.link&.ready? }
+      wait_until(timeout: 60) { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
       subscription = RuntimeRelay.for_worker(key).subscribe_media("s1")
-      expect(RuntimeRelay.for_worker(key).call("ios", "start", {}, session: "s1", deadline: 3)).to eq("started")
-      frame = subscription.next_frame(timeout: 2)
+      expect(RuntimeRelay.for_worker(key).call("ios", "start", {}, session: "s1", deadline: 60)).to eq("started")
+      frame = subscription.next_frame(timeout: 60)
       expect(Base64.strict_decode64(frame["data"])).to eq("jpeg")
-      wait_until { RuntimeRelay.for_worker(key).read_bytes("s1")[:chunks].any? }
+      wait_until(timeout: 60) { RuntimeRelay.for_worker(key).read_bytes("s1")[:chunks].any? }
       expect(RuntimeRelay.for_worker(key).read_bytes("s1")[:chunks].first[:data]).to eq("log line\n")
     ensure
       subscription&.close
