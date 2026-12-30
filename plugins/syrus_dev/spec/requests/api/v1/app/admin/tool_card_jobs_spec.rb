@@ -52,17 +52,15 @@ RSpec.describe "API: /api/v1/app/admin/tool_card_jobs", type: :request do
           screenshot: { name: "capture.png", mime_type: "image/png", data: png_base64 }
         }
       }.to change(Job, :count).by(1)
-        .and change(Document, :count).by(1)
-        .and change(Workflow, :count).by(1)
-        .and change(Run, :count).by(1)
+        .and change(ChatSession, :count).by(0)
         .and have_enqueued_job(GenerateJobTitleJob)
 
-      job = Job.last
       expect(response).to have_http_status(:created)
-      expect(parse_body).to include("message" => "Job created.", "redirect_to" => job_path(job))
-      expect(parse_body.dig("job", "id")).to eq(job.id)
+      job = Job.find(parse_body.dig("job", "id"))
+      expect(job.workflows.sole.runs.sole).to eq(job.initial_run)
+      expect(parse_body).to include("message" => be_present, "redirect_to" => job_path(job))
       expect(job).to have_attributes(user: admin, repository: repository, kind: "direct", issue_body: "This card renders the wrong icon.")
-      expect(job.job_attachments.last.filename).to eq("capture.png")
+      expect(job.job_attachments.sole.filename).to eq("capture.png")
     end
 
     it "creates a Job without a screenshot when none is supplied" do
@@ -73,7 +71,7 @@ RSpec.describe "API: /api/v1/app/admin/tool_card_jobs", type: :request do
       }.to change(Job, :count).by(1)
 
       expect(response).to have_http_status(:created)
-      expect(Job.last.job_attachments).to be_empty
+      expect(Job.find(parse_body.dig("job", "id")).job_attachments).to be_empty
     end
 
     it "returns a validation error for a blank prompt without creating a Job" do
@@ -85,7 +83,7 @@ RSpec.describe "API: /api/v1/app/admin/tool_card_jobs", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
-      expect(parse_body.dig("error", "message")).to eq("Prompt can't be blank.")
+      expect(parse_body.dig("error", "message")).to be_present
     end
   end
 

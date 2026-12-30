@@ -1,14 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { AdminPermissionModel } from "./AdminPermissionModel"
-import * as resetApi from "../api/adminPermissionFactoryReset"
-
-vi.mock("../api/adminPermissionFactoryReset", async (importOriginal) => {
-  const actual = await importOriginal<typeof resetApi>()
-  return { ...actual, previewPermissionFactoryReset: vi.fn(), applyPermissionFactoryReset: vi.fn() }
-})
+import { jsonResponse } from "@app/testSupport"
+import { permissionResetScopes } from "../api/adminPermissionFactoryReset"
 
 const preview = {
   scope_type: "instance" as const,
@@ -41,16 +37,17 @@ function renderPage() {
 }
 
 describe("AdminPermissionModel", () => {
-  beforeEach(() => vi.resetAllMocks())
-
   it("requires preview and typed confirmation before applying an instance reset", async () => {
-    vi.mocked(resetApi.previewPermissionFactoryReset).mockResolvedValue(preview)
-    vi.mocked(resetApi.applyPermissionFactoryReset).mockResolvedValue({
+    const result = {
       outcome: "succeeded",
       changed: true,
       counts: preview.counts,
       audit: { id: 42, completed_at: "2026-11-04T12:00:00Z", default_version: preview.default_version }
-    })
+    }
+    const endpoint = "/api/v1/app/admin/permission_factory_resets"
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (path) =>
+      jsonResponse(path === `${endpoint}/preview` ? preview : result)
+    )
     renderPage()
 
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "instance" } })
@@ -67,8 +64,12 @@ describe("AdminPermissionModel", () => {
     expect(apply).toBeEnabled()
     fireEvent.click(apply)
 
-    await waitFor(() => expect(resetApi.applyPermissionFactoryReset).toHaveBeenCalledWith(preview, "RESET INSTANCE"))
     expect(await screen.findByRole("status")).toHaveTextContent("Factory reset completed. Audit record #42.")
+    const applyRequest = fetchSpy.mock.calls.find(([path]) => path === endpoint)
+    expect(applyRequest?.[1]?.method).toBe("POST")
+    expect(JSON.parse(String(applyRequest?.[1]?.body))).toMatchObject({
+      scope_type: "instance", scope_id: null, confirmation_digest: preview.confirmation_digest, typed_confirmation: "RESET INSTANCE"
+    })
   })
 
   it("labels every supported scope and disables preview until a required id is supplied", () => {
@@ -76,7 +77,14 @@ describe("AdminPermissionModel", () => {
 
     const scope = screen.getByLabelText("Scope")
     expect(scope).toHaveAccessibleName("Scope")
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Chat", "Actor (Global ID)", "User", "Repository", "Whole instance"])
+    const options = within(scope).getAllByRole("option")
+    for (const value of permissionResetScopes) {
+      const option = options.find((candidate) => candidate.getAttribute("value") === value)
+      expect(option).toHaveAccessibleName()
+    }
+    for (const label of ["Chat", "Actor (Global ID)", "User", "Repository", "Whole instance"]) {
+      expect(within(scope).getByRole("option", { name: label })).toBeInTheDocument()
+    }
     expect(screen.getByRole("button", { name: "Preview reset" })).toBeDisabled()
     fireEvent.change(screen.getByLabelText("Scope identifier"), { target: { value: "17" } })
     expect(screen.getByRole("button", { name: "Preview reset" })).toBeEnabled()

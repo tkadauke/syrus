@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { AdminToolCards } from "./AdminToolCards"
 
 describe("AdminToolCards", () => {
@@ -64,7 +64,7 @@ describe("AdminToolCards", () => {
     expect(within(region).queryByRole("button", { name: "Discuss this card" })).not.toBeInTheDocument()
   })
 
-  it("renders a provider built-in's examples and lets an operator switch between them", () => {
+  it("renders a provider built-in's examples and lets an operator switch between them", async () => {
     renderRoute("/admin/tool_cards?tool_name=Bash")
 
     const region = screen.getByRole("region", { name: "Bash" })
@@ -75,14 +75,8 @@ describe("AdminToolCards", () => {
     expect(preview.textContent).toMatch(/^\/bin\/bash -lc .*app spec && sed .*ReviewWorkspace\.tsx'$/)
     expandToolGroup(region)
 
-    const rawDetails = within(region)
-      .getByText(/Raw details/)
-      .closest("details")
-    expect(rawDetails).not.toBeNull()
-    if (!rawDetails) return
-    rawDetails.open = true
-    fireEvent(rawDetails, new Event("toggle"))
-    expect(rawDetails).toHaveTextContent(/\/bin\/bash -lc/)
+    fireEvent.click(within(region).getByText(/Raw details/))
+    expect(await within(region).findByText(/"command".*\/bin\/bash -lc/)).toBeInTheDocument()
 
     fireEvent.click(within(region).getByRole("tab", { name: "List the repo root (Codex)" }))
     expect(within(region).getByTestId("tool-group-preview")).toBeEmptyDOMElement()
@@ -180,7 +174,7 @@ describe("AdminToolCards", () => {
     expect(within(region).getAllByText("area:ui").length).toBeGreaterThan(0)
     expect(within(region).queryByText("Tag #10")).not.toBeInTheDocument()
     expect(within(region).getByRole("link", { name: "JOB-7" })).toHaveAttribute("href", "/jobs/7")
-    expect(region.querySelector("span[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
+    expect(within(region).getByText((_, element) => /^area:ui\s*#10$/.test(element?.textContent ?? ""))).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
   })
 
   it("preserves prior calls used for changed-field comparisons", () => {
@@ -219,7 +213,14 @@ describe("AdminToolCards", () => {
     expect(within(region).queryByText("No example fixtures registered for this tool yet.")).not.toBeInTheDocument()
     expandToolGroup(region)
 
-    expect(within(region).getAllByRole("link", { name: "JOB-49" })).toHaveLength(2)
+    const dependencies = within(region).getByText("Current dependencies")
+    const links = within(region).getAllByRole("link", { name: "JOB-49" })
+    // Link both the requested change and the resulting list of dependencies.
+    expect(links.some((link) => link.compareDocumentPosition(dependencies) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    expect(links.some((link) => link.compareDocumentPosition(dependencies) & Node.DOCUMENT_POSITION_PRECEDING)).toBe(true)
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/jobs/49")
+    }
     expect(within(region).getByRole("link", { name: "EPIC-12" })).toHaveAttribute("href", "/epics/12")
     expect(within(region).getByText("· success")).toBeInTheDocument()
     expect(within(region).getByText("· stage production")).toBeInTheDocument()
@@ -231,7 +232,8 @@ describe("AdminToolCards", () => {
     expect(within(region).getByText("Error: Job cannot depend on itself")).toBeInTheDocument()
 
     fireEvent.click(within(region).getByRole("tab", { name: "No current dependencies" }))
-    expect(within(region).getAllByText("No current dependencies")).toHaveLength(2)
+    const preview = within(region).getByLabelText(/Card preview constrained to/)
+    expect(within(preview).getByText("No current dependencies")).toBeInTheDocument()
   })
 
   it("renders live pending-action detail and state for catalog fixtures", () => {
@@ -296,32 +298,29 @@ describe("AdminToolCards", () => {
 
     const region = screen.getByRole("region", { name: "Bash" })
     expandToolGroup(region)
-    expect(within(region).getByTestId("tool-group-title")).toHaveTextContent("Bash")
+    expect(within(region).getByTitle("Bash")).toHaveTextContent("Bash")
     expect(within(region).queryByText("Bash(ls)")).not.toBeInTheDocument()
 
     fireEvent.click(within(switcher).getByRole("tab", { name: "Phone (390px)" }))
 
     expect(within(switcher).getByRole("tab", { name: "Phone (390px)", selected: true })).toBeInTheDocument()
-    expect(within(region).getByTestId("tool-group-title")).toHaveTextContent("Bash")
+    expect(within(region).getByTitle("Bash")).toHaveTextContent("Bash")
     expect(within(region).queryByText("Bash(ls)")).not.toBeInTheDocument()
   })
 
-  it("switches the default preview to phone when the browser is resized to a phone width", () => {
-    const originalWidth = window.innerWidth
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 })
-    const view = renderRoute("/admin/tool_cards?tool_name=Bash")
+  it("switches the default preview to phone when the browser is resized to a phone width", ({ onTestFinished }) => {
+    onTestFinished(() => vi.unstubAllGlobals())
+    vi.stubGlobal("innerWidth", 1280)
+    renderRoute("/admin/tool_cards?tool_name=Bash")
 
     const switcher = screen.getByRole("tablist", { name: "Preview viewport" })
     expect(within(switcher).getByRole("tab", { name: "Desktop (1280px)", selected: true })).toBeInTheDocument()
 
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+    vi.stubGlobal("innerWidth", 390)
     fireEvent(window, new Event("resize"))
 
     expect(within(switcher).getByRole("tab", { name: "Phone (390px)", selected: true })).toBeInTheDocument()
     expect(within(screen.getByRole("region", { name: "Bash" })).getByLabelText(/Card preview constrained to/).style.width).toBe("390px")
-
-    view.unmount()
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth })
   })
 
   it("applies each preset's width as an explicit inline width, not a max-width, on the preview frame", () => {
@@ -374,7 +373,6 @@ function renderRoute(initialEntry = "/admin/tool_cards") {
 }
 
 function expandToolGroup(region: HTMLElement) {
-  const summary = region.querySelector("details > summary")
-  if (!summary) throw new Error("expected a ToolGroup <summary> element inside the entry region")
-  fireEvent.click(summary)
+  const preview = within(region).getByLabelText(/Card preview constrained to/)
+  fireEvent.click(within(preview).getByTestId("collapsed-tool-group-header"))
 }

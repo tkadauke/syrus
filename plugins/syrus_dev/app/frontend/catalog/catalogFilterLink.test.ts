@@ -51,7 +51,9 @@ describe("buildCatalogFilterLink", () => {
 
   it("applies a plain, non-declared-field param update onto the existing search string", () => {
     const result = link("/admin/things", "?other=keep", { page: "2" })
-    expect(result).toBe("/admin/things?other=keep&page=2")
+    const url = new URL(result, window.location.origin)
+    expect(url.pathname).toBe("/admin/things")
+    expect(Object.fromEntries(url.searchParams)).toEqual({ other: "keep", page: "2" })
   })
 
   it("deletes a non-declared-field param when its update value is null or empty", () => {

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../../../../support/invariant_episodes"
 
 RSpec.describe "API: /api/v1/app/admin/invariant_violations", type: :request do
+  include InvariantEpisodes
+
   let!(:admin) { Factories.user(admin: true) }
   let!(:non_admin) { Factories.user(admin: false) }
 
@@ -32,12 +35,8 @@ RSpec.describe "API: /api/v1/app/admin/invariant_violations", type: :request do
   end
 
   it "returns open and recently resolved violations with their evidence" do
-    InvariantViolation.create!(invariant_key: "retry_storms", fingerprint: "retry_storms:Job:5", severity: "critical",
-      subject_type: "Job", subject_id: 5, message_params: { job: "JOB-5", step: "implement", count: 4, window_minutes: 30, classification: "deterministic" },
-      details: { "failures" => 4 }, affected_ids: { "job_ids" => [ 5 ] }, first_detected_at: 1.hour.ago, last_detected_at: 5.minutes.ago)
-    InvariantViolation.create!(invariant_key: "slot_holders", fingerprint: "slot_holders:Epic:11", severity: "warning",
-      subject_type: "Epic", subject_id: 11, message_params: { unit: "WorkUnit 3", slot: "landing", repository: "o/r", reason: "cancelled" }, details: {},
-      first_detected_at: 3.hours.ago, last_detected_at: 2.hours.ago, resolved_at: 2.hours.ago)
+    record_retry_storm(now: 5.minutes.ago)
+    record_resolved_slot
     sign_in_as(admin)
 
     get "/api/v1/app/admin/invariant_violations"

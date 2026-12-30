@@ -175,13 +175,24 @@ RSpec.describe SyrusDev::ReadPerformanceDiagnosticsTool do
   end
 
   it "reads the bounded event snapshot once when raw events are requested" do
-    append_event
-    allow(PerformanceLogging::Store).to receive(:recent).and_call_original
+    append_event(path: "/older", occurred_at: 1.minute.ago.iso8601(6))
+    append_event(path: "/latest")
+    PerformanceLogging::Store.flush!
 
-    response = described_class.call(server_context: { run_id: run.id }, limit: 100, include_events: true)
+    # A second snapshot would load the same events twice. Count only persisted event rows.
+    loaded = 0
+    observer = lambda do |event|
+      loaded += event.payload.fetch(:record_count) if event.payload[:class_name] == PerformanceLogEvent.name
+    end
+    response = ActiveSupport::Notifications.subscribed(observer, "instantiation.active_record") do
+      described_class.call(server_context: { run_id: run.id }, limit: 1, include_events: true)
+    end
 
     expect(response).not_to be_error
-    expect(PerformanceLogging::Store).to have_received(:recent).with(limit: 100).once
+    payload = payload_from(response)
+    expect(payload.fetch("events").pluck("path")).to eq([ "/latest" ])
+    expect(payload.dig("summaries", "slow_requests").pluck("path")).to eq([ "/latest" ])
+    expect(loaded).to be <= 1, "the one-event snapshot should be shared by the summary and raw events"
   end
 
   it "rejects a normal non-Syrus repository even when called directly" do
@@ -194,13 +205,12 @@ RSpec.describe SyrusDev::ReadPerformanceDiagnosticsTool do
   end
 
   it "rejects direct calls from non-implementation workflow roles" do
-    review_step = Step.create!(workflow: run.workflow, kind: "adversarial_review", position: 99)
-    review_run = Run.create!(job: run.job, user: run.user, step: review_step, trigger_kind: "initial")
+    review_run = Factories.job_with_run(repository:, user:, step_attrs: { kind: "adversarial_review" }).runs.sole
 
     response = described_class.call(server_context: { run_id: review_run.id })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("not_authorized")
+    expect(payload_from(response)).to include("error" => "not_authorized")
   end
 
   it "allows a repository-less coworker only with the diagnostics grant" do
@@ -210,12 +220,11 @@ RSpec.describe SyrusDev::ReadPerformanceDiagnosticsTool do
       workspace_repo: "https://github.com/example/workspace.git"
     )
     chat = ChatSession.create!(user: owner)
-    chat_coworker = coworker
-    chat.define_singleton_method(:coworker) { chat_coworker }
+    context = { chat_session: chat, agent_actor: coworker }
 
-    expect(described_class.call(server_context: { chat_session: chat })).to be_error
+    expect(described_class.call(server_context: context)).to be_error
 
     coworker.permission_rules.update!(capability: "syrus_dev.read_diagnostics", approval_policy: "confirm", actor: coworker.owner_user)
-    expect(described_class.call(server_context: { chat_session: chat })).not_to be_error
+    expect(described_class.call(server_context: context)).not_to be_error
   end
 end

@@ -1,7 +1,10 @@
 require "rails_helper"
+require_relative "../../support/invariant_episodes"
 require Rails.root.join("lib/syrus/formal_coverage")
 
 RSpec.describe SyrusDev::InvariantViolationsPayload do
+  include InvariantEpisodes
+
   let(:now) { Time.zone.parse("2026-12-27 15:00:00") }
   let(:kind) do
     items = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage")).fetch("items")
@@ -9,12 +12,13 @@ RSpec.describe SyrusDev::InvariantViolationsPayload do
   end
 
   def reconciler_event(at:, event_type: "issues_detected", repair_status: nil, details: {})
-    WorkEngineReconcilerActivityEvent.create!(event_type:, source: "spec", issue_kind: kind, job_id: 42, workflow_id: 7,
+    WorkEngineReconcilerActivityEvent.record!(event_type:, source: "spec", issue_kind: kind, job_id: 42, workflow_id: 7,
       repair_action: repair_status && "cancel_work_unit", repair_status:, message: "#{event_type} #{kind}", details:, occurred_at: at)
   end
 
   # Runs the real monitor (evaluate + record) at `now`, the way InvariantMonitorJob does.
   def monitor!
+    Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
     Invariants::Recorder.record!(Invariants.evaluate(now:, only: [ "proved_unreachable" ]))
   end
 
@@ -56,12 +60,8 @@ RSpec.describe SyrusDev::InvariantViolationsPayload do
   end
 
   it "gives state-checking invariants no sighting and lists resolved episodes" do
-    InvariantViolation.create!(invariant_key: "retry_storms", fingerprint: "retry_storms:Job:5", severity: "critical",
-      subject_type: "Job", subject_id: 5, message_params: { job: "JOB-5", step: "implement", count: 4, window_minutes: 30, classification: "deterministic" },
-      details: {}, first_detected_at: now - 1.hour, last_detected_at: now)
-    InvariantViolation.create!(invariant_key: "slot_holders", fingerprint: "slot_holders:Epic:11", severity: "warning",
-      subject_type: "Epic", subject_id: 11, message_params: { unit: "WorkUnit 3", slot: "landing", repository: "o/r", reason: "cancelled" }, details: {},
-      first_detected_at: now - 3.hours, last_detected_at: now - 2.hours, resolved_at: now - 2.hours)
+    record_retry_storm(now:)
+    record_resolved_slot(now:)
 
     payload = described_class.new(now:).as_json
 

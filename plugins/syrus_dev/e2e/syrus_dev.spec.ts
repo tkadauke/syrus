@@ -234,9 +234,8 @@ async function mockPerformanceEvents(page: Page) {
   )
 }
 
-test("Syrus Dev Performance UI drills into a seeded request/run and runs a real SQL explain", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   await signInAsDemo(page)
-  await mockPerformanceEvents(page)
 
   await page.goto("/admin/plugins")
   // By heading, not by any text in the card: a plugin's card lists the
@@ -244,20 +243,22 @@ test("Syrus Dev Performance UI drills into a seeded request/run and runs a real 
   // loose text match now resolves to two cards.
   const pluginCard = page
     .getByRole("region", { name: "Registered plugins" })
-    .locator("article")
+    .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Syrus Dev", exact: true }) })
   await expect(pluginCard).toBeVisible()
   const enableButton = pluginCard.getByRole("button", { name: "Enable" })
   if (await enableButton.isVisible()) {
     await enableButton.click()
-    await page.waitForLoadState("load")
     // Enabling navigates to the plugin's own page (/admin/plugins/<name>); it
     // does not reload the list. So the card locator above cannot resolve any
     // more -- assert on the page we actually land on. `pluginCard` is not used
     // past this block.
     await waitForPluginEnabled(page, "syrus_dev")
   }
+})
 
+test("Syrus Dev Performance UI drills into a seeded request/run and runs a real SQL explain", async ({ page }) => {
+  await mockPerformanceEvents(page)
   await page.goto("/admin/performance")
   await expect(page.getByRole("heading", { name: "Performance" })).toBeVisible()
   await expectNativePluginSurface(page, "Performance")
@@ -287,7 +288,7 @@ test("Syrus Dev Performance UI drills into a seeded request/run and runs a real 
   // there is no external dependency to fake here, unlike the MySQL/K8s
   // sibling plugins -- so it exercises the actual EXPLAIN QUERY PLAN path
   // against whichever database this preview is configured with.
-  await requestDialog.locator("tr", { hasText: "Job Load" }).getByRole("button", { name: "Explain" }).click()
+  await requestDialog.getByRole("row", { name: /Job Load/ }).getByRole("button", { name: "Explain" }).click()
   const explainDialog = page.getByRole("dialog", { name: "SQL explain result" })
   await expect(explainDialog).toBeVisible()
   await expect(explainDialog.getByRole("button", { name: "Run EXPLAIN ANALYZE" })).toBeDisabled()
@@ -318,8 +319,46 @@ test("Syrus Dev Performance UI drills into a seeded request/run and runs a real 
   await expect(page.getByText(REQUEST_SQL)).toBeVisible()
 })
 
+test("long phase metadata is clipped with an ellipsis and available in full on hover", async ({ page }) => {
+  const metadata = { job_id: 4430, detail: "long metadata ".repeat(20) }
+  await page.route((url) => url.pathname === PERFORMANCE_PATH, async (route) => {
+    const payload = seededPerformancePayload()
+    Object.assign(payload.summaries.slow_phases[0].recent_metadata, metadata)
+    await route.fulfill({ json: payload })
+  })
+  await page.goto("/admin/performance")
+  await page.getByRole("button", { name: "Phases", exact: true }).click()
+  const value = page.getByTitle(JSON.stringify(metadata))
+  await expect(value).toBeVisible()
+  await expect(value).toHaveCSS("text-overflow", "ellipsis")
+  await expect(value).toHaveCSS("overflow-x", "hidden")
+  await expect.poll(() => value.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+})
+
+test("long operational log messages allow wrapping inside the log table", async ({ page }) => {
+  const message = "unbroken".repeat(60)
+  // The demo instance has no indexed repository, so expose the page alongside its seeded log response.
+  const path = "/admin/operational_logs"
+  await page.route("**/api/v1/app/admin/plugin_pages", async (route) => {
+    const response = await route.fetch()
+    const { pages } = await response.json()
+    const logs = { id: "syrus_dev.operational_logs", label: "Operational Logs", path, paths: [path], component: "syrus_dev/AdminOperationalLogs" }
+    await route.fulfill({ response, json: { pages: [...pages, logs] } })
+  })
+  await page.route((url) => url.pathname === "/api/v1/app/admin/operational_logs", (route) => route.fulfill({
+    json: {
+      enabled: true, filter_schema: [], retention_seconds: 21600, current_revision: "current", revision_scope: "current", filters: {},
+      pagination: { page: 1, per_page: 50, has_next_page: false, has_previous_page: false },
+      logs: [{ id: 1, occurred_at: "2026-09-01T12:00:00Z", level: "error", role: "worker", hostname: "worker-a", source: "spec", message }]
+    }
+  }))
+  await page.goto(path)
+  const log = page.getByRole("table").getByText(message)
+  await expect(log).toBeVisible()
+  await expect(log).toHaveCSS("overflow-wrap", /break-word|anywhere/)
+})
+
 test("Permission Model previews a whole-instance reset and repeated application converges", async ({ page }) => {
-  await signInAsDemo(page)
   let applications = 0
   await page.route("**/api/v1/app/admin/permission_factory_resets/preview", async (route) => {
     await route.fulfill({
