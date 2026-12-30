@@ -297,6 +297,18 @@ module WorkEngine
       @skipped_repair_issue_kinds = Array(skipped_repair_issue_kinds).map(&:to_s)
     end
 
+    def legal_active_workflows?(job, active, latest: nil)
+      return true if active.empty? || job.closed? || %w[queued running landing coding approved].include?(job.state)
+      return true if job.failed? && (latest || job.latest_workflow)&.queued? && ReconcileJobStatesJob::Plan.for(job)
+      return true if job.failed? && active_repair_workflows?(active)
+      # An implemented-state-compatible follow-up leaves an implemented Job
+      # implemented on purpose (JobLifecyclePropagation.lifts_job_on_start?).
+      return true if job.implemented? && active.all? { |workflow| Workflow::TriggerKind.implemented_state_compatible?(workflow.trigger_kind) }
+      return true if active.all? { |workflow| expected_start_blocked_workflow?(job, workflow) }
+
+      false
+    end
+
     def call
       @jobs = scoped_jobs.includes(:repository, :dependencies, :epic).to_a
       @workflows = attach_steps!(scoped_workflows.includes(:job).to_a)
@@ -2144,14 +2156,7 @@ module WorkEngine
     def classify_job_workflow_drift
       jobs.filter_map do |job|
         active = active_runtime_workflows_for_job(job)
-        next if active.empty? || job.closed? || %w[queued running landing coding approved].include?(job.state)
-        latest = latest_workflow_for_job(job)
-        next if job.failed? && latest&.queued? && ReconcileJobStatesJob::Plan.for(job)
-        next if job.failed? && active_repair_workflows?(active)
-        # An implemented-state-compatible follow-up leaves an implemented Job
-        # implemented on purpose (JobLifecyclePropagation.lifts_job_on_start?).
-        next if job.implemented? && active.all? { |workflow| Workflow::TriggerKind.implemented_state_compatible?(workflow.trigger_kind) }
-        next if active.all? { |workflow| expected_start_blocked_workflow?(job, workflow) }
+        next if legal_active_workflows?(job, active, latest: latest_workflow_for_job(job))
 
         issue(
           kind: :job_workflow_state_drift,

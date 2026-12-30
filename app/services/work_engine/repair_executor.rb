@@ -237,6 +237,10 @@ module WorkEngine
         end
 
         def retry_cancelled_workflow(job, latest, retry_reason:)
+          if ManualAgenticRun.requires_fresh_confirmation?(latest)
+            return RetryWorkflowEnqueuer::Result.new(workflow: nil, error: I18n.t("repairs.availability.fresh_confirmation_required"), circuit: nil, reason_code: "fresh_confirmation_required")
+          end
+
           WorkUnits::TerminalWorkflowSync.for_job(job)
           WorkUnits::TerminalWorkflowSync.call(latest)
 
@@ -342,6 +346,7 @@ module WorkEngine
           workflow ||= source_run&.workflow || target_workflow
           job ||= source_run&.job || workflow&.job || target_job
           return skipped("retry target is missing") unless workflow && job
+          return skipped(I18n.t("repairs.availability.fresh_confirmation_required")) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
           previous_provider = source_run&.agent_provider.presence || workflow.agent_provider || job.agent_provider
           classification = plan.preconditions["classification"].presence ||
@@ -994,6 +999,7 @@ module WorkEngine
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
           return skipped("Workflow is #{workflow.state}, not blocked") unless workflow.blocked?
+          return skipped(I18n.t("repairs.availability.fresh_confirmation_required")) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
           result = RetryWorkflowEnqueuer.call(
             job: workflow.job,

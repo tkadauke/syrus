@@ -165,11 +165,12 @@ class Workflow < ApplicationRecord
     end
 
     event :reopen do
-      transitions from: :failed, to: :running, guard: :latest_for_job?,
+      transitions from: :failed, to: :running, guards: [ :latest_for_job?, :reusable_authority? ],
         after: -> { Workflows::LifecyclePropagation.reopened!(self) }
     end
   end
 
+  after_update :complete_break_glass, if: :saved_change_to_state_to_terminal?
   after_update_commit :schedule_auto_retry!, if: :saved_change_to_state_to_failed?
   after_update_commit :enforce_job_workflow_runaway_limits_on_fail!, if: :saved_change_to_state_to_failed?
   after_update_commit :wake_workflow_admission_after_completion!, if: :saved_change_to_state_to_terminal?
@@ -1025,8 +1026,16 @@ class Workflow < ApplicationRecord
     end
   end
 
+  def reusable_authority?
+    !ManualAgenticRun.requires_fresh_confirmation?(self)
+  end
+
+  def complete_break_glass
+    BreakGlass::Completion.call(self) if trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+  end
+
   def schedule_auto_retry!
-    return unless failed?
+    return unless failed? && reusable_authority?
 
     WorkEngine::Reconciler.request(source: "Workflow", job: job, workflow: self)
   rescue SolidQueue::Job::EnqueueError, ActiveRecord::StatementInvalid => e

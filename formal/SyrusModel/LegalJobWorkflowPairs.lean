@@ -130,5 +130,15 @@ theorem untyped_failure_is_legacy (w : FailedWorkflow)
   · exact absurd (h hb) (by simp [hu])
   · rfl
 
+/-- Individual drift exceptions do not permit ordinary approval-blocking
+    work to hide behind a compatible follow-up on an implemented Job. -/
+def legalActive (s : JobState) (active : List Kind) (expectedBlock repair : Bool) : Bool :=
+  expectedBlock || (s == failed && repair) || active.all (fun k => !(reportsDrift true s k))
+
+theorem implemented_active_legal (active : List Kind) :
+    legalActive implemented active false false =
+      active.all (fun k => decide (k = nonApprovalBlocking)) := by
+  simp [legalActive, reportsDrift]
+
 end LegalJobWorkflowPairs
 end SyrusModel

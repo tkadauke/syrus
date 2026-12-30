@@ -403,7 +403,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: 5bb24e85de52cd48
+    sha: a5735670b2146e1d
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: workspace_unusable?
@@ -527,7 +527,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: 306be2764807ba51
+    sha: c617eedd0fe9f2a4
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -607,11 +607,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resumable_run
-    sha: 1a9beae0e8f8aa36
+    sha: c66c6bbb221f997d
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: 0cb0af3adc0551c9
+    sha: a5bef9c5849e07d3
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question
@@ -651,7 +651,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 399effc1c7778ab1
+    sha: 0a76a32dfa6fb158
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute
