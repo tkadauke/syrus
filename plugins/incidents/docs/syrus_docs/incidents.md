@@ -136,13 +136,16 @@ one affected repository and one eligible human responder must remain.
 
 Chat and workflow tools use `manage_incident_participants` with an incident
 reference and an operation. Use `status` for responder keys and recent
-handovers. A user’s agent can `subscribe` or `unsubscribe` for that user.
+handovers. Workflow reviewers can inspect status only. Agents need write
+access to an affected repository in their current scope to change participation.
+Only implementation and authorized coworker runs may make these changes
+through workflow tools. A user’s agent can `subscribe` or `unsubscribe` for that user.
 Coworkers need the separate **Participate in incidents** repository grant
 and can only `join` or `leave` as themselves. For `handover`, provide the
 target key, reason and latest handover ID (zero for the first transfer).
 Use `preview` with a repository ID, then `request_expansion` with that ID,
 the returned revision, reason, evidence and a retry key. The new repository
-and at least one current link must be in scope. Expand the chat card to
+and at least one current link must be writable in scope. Expand the chat card to
 check the incident reference and title before approving. Follow the link
 to review the history you would share. Use `remove_repository` with the ID
-and a reason to detach a readable link. No tool can accept human responsibility or sign.
+and a reason to detach a writable link. No tool can accept human responsibility or sign.

@@ -33,14 +33,9 @@ module Incidents
     end
 
     def self.leads(ids)
-      direct = Syrus::Host::RepositoryMembershipRecord.where(repository_id: ids).pluck(:user_id, :repository_id)
-      teams = Syrus::Host::TeamRepositoryRecord.where(repository_id: ids).pluck(:team_id, :repository_id).group_by(&:first)
-      inherited = Syrus::Host::TeamMembershipRecord.where(team_id: teams.keys).pluck(:user_id, :team_id).flat_map do |user_id, team_id|
-        teams.fetch(team_id).map { |_, repo_id| [ user_id, repo_id ] }
-      end
-      grants = (direct | inherited).group_by(&:first)
+      grants = DecisionPolicy.reader_grants(ids)
       Syrus::Host::UserRecord.where(id: grants.keys).order(:name, :id).pluck(:id, :name).map do |id, name|
-        { id: id, name: name, repository_ids: grants.fetch(id).map(&:last) }
+        { id: id, name: name, repository_ids: grants.fetch(id) }
       end
     end
 

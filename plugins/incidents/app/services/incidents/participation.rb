@@ -1,6 +1,8 @@
 module Incidents
   class Participation
     GRANT = "incidents.participate"
+    WRITE_ROLES = [ Syrus::Host::AgentRole::CHAT_PLANNER, Syrus::Host::AgentRole::CHAT_CODING,
+      Syrus::Host::AgentRole::CHAT_LOCAL, Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT, *ProposalAgent::COWORKERS ].freeze
     OPERATIONS = {
       "join" => :join!, "leave" => :leave!, "subscribe" => :subscribe!, "unsubscribe" => :unsubscribe!,
       "handover" => :handover!, "remove_repository" => :remove_repository!
@@ -25,6 +27,7 @@ module Incidents
           @policy.lock_access!(@user)
           raise Decisions::Forbidden unless @scope.scope.exists?(id: @incident.id)
 
+          authorize_agent_write! if @agent
           details = send(handler, **args)
           ParticipationEvent.create!(incident: @incident, operation: operation, **@actor, **details) if details
         end
@@ -57,8 +60,11 @@ module Incidents
 
     # Decisions calls this with the incident locked, including on retries.
     def authorize!(policy)
-      raise Decisions::Forbidden unless policy.incident == @incident && @scope.scope.exists?(id: @incident.id) &&
-        @scope.repositories.exists?(id: policy.target_id) && responding?
+      raise Decisions::Forbidden unless policy.incident == @incident
+
+      policy.lock_access!(@user)
+      authorize_agent_write!
+      raise Decisions::Forbidden unless writable.exists?(id: policy.target_id) && responding?
     end
 
     def roster
@@ -84,6 +90,17 @@ module Incidents
     end
 
     private
+
+    def writable
+      @scope.repositories.where(id: Syrus::Host::RepositoryRecord.writable_by(@user).select(:id))
+    end
+
+    # A run's repository scope and its owner's responder role confer no write authority.
+    def authorize_agent_write!
+      raise Decisions::Forbidden unless WRITE_ROLES.include?(@agent.role)
+
+      raise Decisions::Forbidden unless writable.exists?(id: @incident.incident_repositories.select(:repository_id))
+    end
 
     def lead
       return "coworker-#{@incident.lead_coworker_id}" if @incident.lead_coworker_id
@@ -150,6 +167,7 @@ module Incidents
     def remove_repository!(repository_id:, reason:)
       raise Decisions::Forbidden unless responding? && repository_id.is_a?(Integer) &&
         @scope.repositories_for(@incident).exists?(id: repository_id)
+      raise Decisions::Forbidden if @agent && !writable.exists?(id: repository_id)
       raise Decisions::Conflict if @policy.repository_ids.one?
 
       link = @incident.incident_repositories.find_by!(repository_id: repository_id)
