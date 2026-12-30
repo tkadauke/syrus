@@ -59,9 +59,12 @@ RSpec.describe PluginCliCommands, :reset_plugin_registry do
     register("beta", %w[docs])
     health = Syrus::PluginRegistry.health
 
-    expect(health.status("alpha").state).to eq(:warning)
-    expect(health.status("alpha").reasons).to include("CLI command `docs list` collides with beta's `docs`; neither is offered")
-    expect(health.status("beta").reasons).to include("CLI command `docs` collides with alpha's `docs list`; neither is offered")
-    expect(health.healthy?("alpha")).to be(true)
+    expect(catalog_keys).to be_empty
+    { "alpha" => "beta", "beta" => "alpha" }.each do |plugin, peer|
+      status = health.status(plugin)
+      expect(status.state).to eq(:warning)
+      expect(status.reasons).to include(a_string_including(peer, "`docs list`", "`docs`"))
+      expect(health.healthy?(plugin)).to be(true)
+    end
   end
 end

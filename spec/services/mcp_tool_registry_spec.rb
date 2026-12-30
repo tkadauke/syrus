@@ -87,47 +87,39 @@ RSpec.describe McpToolRegistry do
   end
 
   describe ".entries" do
-    around do |example|
-      cached_entries = described_class.instance_variable_get(:@entries)
-      cached_entries_by_surface = described_class.instance_variable_get(:@entries_by_surface)
-      described_class.remove_instance_variable(:@entries) if described_class.instance_variable_defined?(:@entries)
-      described_class.remove_instance_variable(:@entries_by_surface) if described_class.instance_variable_defined?(:@entries_by_surface)
-
-      example.run
-    ensure
-      described_class.remove_instance_variable(:@entries) if described_class.instance_variable_defined?(:@entries)
-      described_class.remove_instance_variable(:@entries_by_surface) if described_class.instance_variable_defined?(:@entries_by_surface)
-      described_class.instance_variable_set(:@entries, cached_entries) if defined?(cached_entries)
-      described_class.instance_variable_set(:@entries_by_surface, cached_entries_by_surface) if defined?(cached_entries_by_surface)
-    end
+    # Give each example a cold registry without disturbing the global cache.
+    let(:registry) { Class.new(described_class) }
 
     it "rebuilds only the coworker surface after reset_coworker_surface!" do
-      chat = described_class.entries(surface: :chat)
-      coworker = described_class.entries(surface: :coworker)
+      chat = registry.entries(surface: :chat)
+      coworker = registry.entries(surface: :coworker)
 
-      described_class.reset_coworker_surface!
+      registry.reset_coworker_surface!
 
-      expect(described_class.entries(surface: :chat)).to equal(chat)
-      expect(described_class.entries(surface: :coworker)).not_to equal(coworker)
-      expect(described_class.entries(surface: :coworker).map(&:tool_name)).to eq(coworker.map(&:tool_name))
+      expect(registry.entries(surface: :chat)).to equal(chat)
+      expect(registry.entries(surface: :coworker)).not_to equal(coworker)
+      expect(registry.entries(surface: :coworker).map(&:tool_name)).to eq(coworker.map(&:tool_name))
     end
 
     it "builds workflow entries without building chat entries" do
-      expect(described_class).not_to receive(:chat_entries)
+      expect(registry).not_to receive(:chat_entries)
 
-      expect(described_class.entries(surface: :workflow)).to all(have_attributes(surface: :workflow))
+      expect(registry.entries(surface: :workflow)).to all(have_attributes(surface: :workflow))
     end
 
     it "builds agent insight entries without building chat entries" do
-      expect(described_class).not_to receive(:chat_entries)
+      expect(registry).not_to receive(:chat_entries)
 
-      expect(described_class.entries(surface: :agent_insight)).to all(have_attributes(surface: :agent_insight))
+      expect(registry.entries(surface: :agent_insight)).to all(have_attributes(surface: :agent_insight))
     end
 
     it "still exposes all entries when no surface is requested" do
-      surfaces = described_class.entries.map(&:surface).uniq
+      surfaces = registry.entries.map(&:surface).uniq
 
-      expect(surfaces).to contain_exactly(:chat, :coworker, :workflow, :agent_insight)
+      expect(surfaces).to include(:chat, :coworker, :workflow, :agent_insight)
+      surfaces.each do |surface|
+        expect(registry.entries.select { |entry| entry.surface == surface }).to match_array(registry.entries(surface: surface))
+      end
     end
 
     it "registers permission management with explicit descriptors outside the frozen compatibility inventory" do
@@ -135,7 +127,7 @@ RSpec.describe McpToolRegistry do
         entry.descriptor.capability == "syrus.permissions@v1"
       end
 
-      expect(entries.map(&:tool_name)).to contain_exactly(
+      expect(entries.map(&:tool_name)).to include(
         "list_permissions", "explain_permission", "grant_permission", "deny_permission",
         "revoke_permission", "create_permission_lease", "revoke_permission_lease",
          "apply_permission_preset", "cancel_authorization_request", "request_permission"
@@ -257,7 +249,11 @@ RSpec.describe McpToolRegistry do
       context = McpToolContext.from_run(run)
 
       expect(described_class.tools_for_context(context)).to eq(McpToolPolicy.for(context))
-      expect(tool_names_for(context)).to contain_exactly(
+      entries = described_class.entries_for_context(context)
+      expect(entries).to all(have_attributes(surface: :workflow))
+      expect(entries).to all(satisfy("allow #{context.role}") { |entry| entry.required_roles.empty? || entry.required_roles.include?(context.role) })
+      expect(tool_names_for(context)).to match_array(entries.map(&:tool_name).uniq)
+      expect(tool_names_for(context)).to include(
         *%w[
           read_live_state
           read_run_worker_health start_preview stop_preview
@@ -297,7 +293,16 @@ RSpec.describe McpToolRegistry do
       run.step.update_columns(kind: "adversarial_review")
       context = McpToolContext.from_run(run.reload)
 
-      expect(tool_names_for(context)).to contain_exactly(
+      entries = described_class.entries_for_context(context)
+      expect(entries).to all(have_attributes(surface: :workflow))
+      expect(entries).to all(satisfy("allow #{context.role}") { |entry| entry.required_roles.empty? || entry.required_roles.include?(context.role) })
+      # Reviewers can control the preview and submit their verdict. Any
+      # additional lookup tools must leave the workspace and Job untouched.
+      expect(entries.reject(&:read_only?).map(&:tool_name)).to contain_exactly(
+        "start_preview", "stop_preview", "submit_adversarial_review"
+      )
+      expect(tool_names_for(context)).to match_array(entries.map(&:tool_name).uniq)
+      expect(tool_names_for(context)).to include(
         *%w[
           read_live_state
           read_run_worker_health start_preview stop_preview

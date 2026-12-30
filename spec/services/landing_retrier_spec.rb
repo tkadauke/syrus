@@ -72,14 +72,18 @@ RSpec.describe LandingRetrier do
     it "re-approves implemented children and kicks the queue" do
       a = Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 1,
                               state: "implemented", pr_number: 501, branch_name: "syrus/issue-1")
-      allow(LandingQueueProcessor).to receive(:try_land!)
-
-      result = described_class.for_epic(epic, by_user: user)
+      result = nil
+      # Hold the Job's own after-commit enqueue until after this assertion,
+      # so it cannot mask a missing queue wakeup from the retrier.
+      Job.transaction(requires_new: true) do
+        expect {
+          result = described_class.for_epic(epic, by_user: user)
+        }.to have_enqueued_job(LandingQueueProcessorJob).at_least(:once)
+      end
 
       expect(a.reload.state).to eq("approved")
       expect(a.approved_via).to eq("operator")
       expect(result.map(&:id)).to eq([ a.id ])
-      expect(LandingQueueProcessor).to have_received(:try_land!)
     end
   end
 end

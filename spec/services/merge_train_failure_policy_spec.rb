@@ -36,11 +36,7 @@ RSpec.describe MergeTrainFailurePolicy do
     end
 
     it "never preserves the assembly for a member-attributable failure" do
-      [
-        MergeTrainFailurePolicy::Rungs::Restart,
-        MergeTrainFailurePolicy::Rungs::KeepAssembly,
-        MergeTrainFailurePolicy::Rungs::KeepFixes
-      ].each do |rung_class|
+      described_class::IMPLEMENTED_RUNG_CLASSES.each do |rung_class|
         expect(rung_class.new.preserve_train?(preservable_failure: false)).to be(false),
           "#{rung_class.name} must not preserve an assembly around a member's own failure"
       end
@@ -48,8 +44,15 @@ RSpec.describe MergeTrainFailurePolicy do
 
     # keep_fixes and keep_assembly must stay distinguishable by name as well as
     # behaviour -- the ladder is configured by name.
-    it "keeps the three rung names distinct" do
-      expect(MergeTrainFailurePolicy::IMPLEMENTED_RUNGS.keys).to contain_exactly("restart", "keep_assembly", "keep_fixes")
+    it "keeps registered rung names distinct" do
+      expect(described_class::IMPLEMENTED_RUNGS).to include(
+        "restart" => described_class::Rungs::Restart,
+        "keep_assembly" => described_class::Rungs::KeepAssembly,
+        "keep_fixes" => described_class::Rungs::KeepFixes
+      )
+      described_class::IMPLEMENTED_RUNG_CLASSES.each do |rung|
+        expect(described_class::IMPLEMENTED_RUNGS.fetch(rung.name)).to eq(rung), "duplicate failure policy name #{rung.name}"
+      end
     end
   end
 

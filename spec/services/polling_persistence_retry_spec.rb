@@ -31,19 +31,22 @@ RSpec.describe PollingPersistenceRetry do
   end
 
   it "logs exhaustion with context and re-raises the lock error" do
+    error = ActiveRecord::LockWaitTimeout.new("lock wait timed out")
     expect {
       described_class.call(job: job, boundary: "pr_checks") do
-        raise ActiveRecord::LockWaitTimeout, "lock wait timed out"
+        raise error
       end
-    }.to raise_error(ActiveRecord::LockWaitTimeout, "lock wait timed out")
+    }.to raise_error(ActiveRecord::LockWaitTimeout) { |raised| expect(raised).to equal(error) }
 
-    expect(@messages.size).to eq(3)
-    payload = JSON.parse(@messages.last)
+    events = @messages.map { |message| JSON.parse(message) }
+    expect(events.pluck("retry_number")).to eq((1..described_class::MAX_RETRIES + 1).to_a)
+    expect(events[0...-1].pluck("exhausted")).to all(be(false))
+    payload = events.last
     expect(payload).to include(
       "boundary" => "pr_checks",
       "job_slug" => job.slug,
-      "retry_number" => 3,
-      "max_retries" => 2,
+      "retry_number" => described_class::MAX_RETRIES + 1,
+      "max_retries" => described_class::MAX_RETRIES,
       "exhausted" => true,
       "error_class" => "ActiveRecord::LockWaitTimeout"
     )

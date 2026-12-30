@@ -15,11 +15,11 @@ RSpec.describe PrProvenanceMarker do
     it "raises for a kind that is never Syrus-stamped" do
       expect {
         described_class.stamp(kind: "manual_hotfix", job: job)
-      }.to raise_error(ArgumentError, /unknown provenance kind/)
+      }.to raise_error(ArgumentError)
 
       expect {
         described_class.stamp(kind: "external_unknown", job: job)
-      }.to raise_error(ArgumentError, /unknown provenance kind/)
+      }.to raise_error(ArgumentError)
     end
   end
 

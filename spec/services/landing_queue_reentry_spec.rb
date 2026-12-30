@@ -42,6 +42,7 @@ RSpec.describe LandingQueueReentry do
 
   it "does not clear a landing admission blocker before its next check time" do
     job = approved_job
+    original_reason = job.landing_failure_reason
     blocked_landing_workflow(job, next_check_at: 8.minutes.from_now)
 
     expect {
@@ -49,11 +50,15 @@ RSpec.describe LandingQueueReentry do
       expect(result.cleared_job_ids).to eq([])
     }.not_to have_enqueued_job(LandingQueueProcessorJob)
 
-    expect(job.reload.landing_failure_reason).to eq("landing start blocked: workflow admission budget")
+    expect(job.reload).to have_attributes(
+      landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
+      landing_failure_reason: original_reason
+    )
   end
 
   it "uses the newest landing admission blocker when older blockers are already due" do
     job = approved_job
+    original_reason = job.landing_failure_reason
     blocked_landing_workflow(job, next_check_at: 1.minute.ago)
     blocked_landing_workflow(job, next_check_at: 8.minutes.from_now)
 
@@ -62,7 +67,10 @@ RSpec.describe LandingQueueReentry do
       expect(result.cleared_job_ids).to eq([])
     }.not_to have_enqueued_job(LandingQueueProcessorJob)
 
-    expect(job.reload.landing_failure_reason).to eq("landing start blocked: workflow admission budget")
+    expect(job.reload).to have_attributes(
+      landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
+      landing_failure_reason: original_reason
+    )
   end
 
   it "clears a landing admission blocker once its next check time is due" do

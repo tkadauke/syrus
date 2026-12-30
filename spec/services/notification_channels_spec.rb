@@ -7,14 +7,12 @@ RSpec.describe NotificationChannels do
   let(:delivered) { [] }
 
   before do
-    @registered = PlatformDelivery::Registry.instance_variable_get(:@runtime_adapters)
+    stub_const("PlatformDelivery::Registry", PlatformDelivery::Registry.dup)
     sink = delivered
     PlatformDelivery::Registry.register("slack", Class.new do
       define_method(:deliver) { |message:, platform_identity:| sink << [ platform_identity.external_id, message.extract_text_from_content ] }
     end)
   end
-
-  after { PlatformDelivery::Registry.instance_variable_set(:@runtime_adapters, @registered) }
 
   def link_slack = PlatformIdentity.create!(user: user, platform: "slack", external_id: "U1", linked_at: Time.current)
 

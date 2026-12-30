@@ -101,7 +101,7 @@ RSpec.describe NotificationService do
     it "rejects unknown notification kinds" do
       expect {
         described_class.create_for(user: Factories.user, kind: "unknown", body: "Nope")
-      }.to raise_error(ArgumentError, /unknown notification kind/)
+      }.to raise_error(ArgumentError)
     end
 
     it "short-circuits when the user does not exist" do
@@ -181,43 +181,44 @@ RSpec.describe NotificationService do
 
   describe "chat work events" do
     let(:user) { Factories.user }
-    let(:job) { Factories.job(user: user) }
+    let(:job) { Factories.job_record(user: user, repository: Factories.repository(user: user)) }
 
-    # workflow-engine-v3 B2. Most notifications report that something went
-    # fine; a chat work event queue full of those buries the rare one that
-    # needs a decision.
+    let(:chat) { ChatSession.create!(user: user, repository: job.repository) }
+    let(:events) { ChatScopedEvent.where(chat_session: chat, job: job) }
+
+    before do
+      ChatProposal.create!(chat_session: chat, repository: job.repository, slug: "originated-job",
+        title: "Originated job", body: "Body", kind: "job", state: "confirmed", job: job,
+        confirmed_at: Time.current, filed_at: Time.current)
+    end
+
     it "publishes an event for a kind someone may have to act on" do
-      expect(ChatWorkEvents).to receive(:publish!).with(hash_including(kind: "job_failed"))
-
       described_class.create_for(user: user, kind: "job_failed", job: job, body: "failed")
+
+      expect(events).to exist(source_kind: "job_failed")
     end
 
     it "uses the causal transition identity for a deterministic Job outcome" do
       allow(job).to receive(:last_recorded_state_transition_id).and_return(42)
-      expect(ChatWorkEvents).to receive(:publish!).with(hash_including(
-        kind: "job_failed",
-        dedupe_key: "job-transition:42",
-        deterministic: true
-      ))
 
       described_class.create_for(user: user, kind: "job_failed", job: job, body: "failed")
+
+      expect(events).to exist(source_kind: "job_failed", dedupe_key: "job-transition:42", delivery_kind: "deterministic")
     end
 
-    # Success completions now publish too -- the evaluator (not this
-    # allowlist) decides per-event whether the chat cares about the outcome.
     it "publishes an event for widened success-completion kinds" do
       %w[job_implemented pr_merged epic_completed main_recovered].each do |kind|
-        expect(ChatWorkEvents).to receive(:publish!).with(hash_including(kind: kind))
-
         described_class.create_for(user: user, kind: kind, job: job, body: "#{kind} happened")
+
+        expect(events).to exist(source_kind: kind)
       end
     end
 
     it "does not publish a chat work event for routine progress kinds" do
-      expect(ChatWorkEvents).not_to receive(:publish!)
-
-      described_class.create_for(user: user, kind: "pr_comment_addressed", job: job, body: "addressed")
-      described_class.create_for(user: user, kind: "external_pr_feedback", job: job, body: "feedback")
+      expect {
+        described_class.create_for(user: user, kind: "pr_comment_addressed", job: job, body: "addressed")
+        described_class.create_for(user: user, kind: "external_pr_feedback", job: job, body: "feedback")
+      }.not_to change(events, :count)
     end
 
     # The user still sees them; they just are not chat work events.

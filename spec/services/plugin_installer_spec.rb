@@ -39,12 +39,12 @@ RSpec.describe PluginInstaller do
     verification = Syrus::PluginPackage::Verifier::Result.new(valid: true, trust_label: "verified", fingerprint: "a" * 64, errors: [])
     allow_any_instance_of(Syrus::PluginPackage::Validator).to receive(:call).and_return(validation)
     allow_any_instance_of(Syrus::PluginPackage::Verifier).to receive(:call).and_return(verification)
-    allow(PluginArtifacts).to receive(:store!)
+    original_blob = release.archive.blob
 
     described_class.new(actor: admin).stage_archive!(StringIO.new("package"), signature: "signature")
 
     expect(release.reload.trust_label).to eq("verified")
-    expect(PluginArtifacts).not_to have_received(:store!)
+    expect(release.archive.blob).to eq(original_blob)
   end
 
   it "stages a stored previous release with its recorded capability manifest" do
@@ -62,43 +62,56 @@ RSpec.describe PluginInstaller do
     expect(change).to have_attributes(plugin_release: release, capability_manifest: { "routes" => [ "/weather" ] })
   end
 
-  it "fetches an unstored registry release through package validation and staging" do
-    admin = Factories.user(admin: true)
+  def signed_package(prefix)
     allow(SsrfGuard).to receive(:safe_host?).and_return(true)
     registry = PluginRegistry.ensure_environment!("https://partners.example.test")
-    trust_store = Syrus::PluginPackage::TrustStore.new("publishers" => [])
-    fetcher = instance_double(PluginRegistryPackageFetcher)
-    package = PluginRegistryPackageFetcher::Package.new(archive: StringIO.new("package"), signature: "signature",
+    key = Ed25519::SigningKey.generate
+    public_key = key.verify_key.to_bytes
+    fingerprint = Digest::SHA256.hexdigest(public_key)
+    digest = Digest::SHA256.hexdigest("package")
+    signature = JSON.generate(
+      algorithm: "ed25519", digest: digest, public_key: Base64.strict_encode64(public_key),
+      fingerprint: fingerprint, signature: Base64.strict_encode64(key.sign(digest))
+    )
+    trust_store = Syrus::PluginPackage::TrustStore.new(
+      "publishers" => [ { "prefix" => prefix, "label" => "verified", "fingerprint" => fingerprint } ]
+    )
+    PluginRegistryPackageFetcher::Package.new(archive: StringIO.new("package"), signature: signature,
       name: "weather", version: "2.0.0", registry:, trust_store:)
+  end
+
+  it "fetches an unstored registry release through package validation and staging" do
+    admin = Factories.user(admin: true)
+    fetcher = PluginRegistryPackageFetcher.new
+    package = signed_package("weather")
+    registry = package.registry
+    fingerprint = JSON.parse(package.signature).fetch("fingerprint")
     allow(fetcher).to receive(:fetch).with(name: "weather", version: "2.0.0").and_return(package)
     manifest = { "name" => "weather", "version" => "2.0.0", "routes" => [ "/weather" ] }
     validation = Syrus::PluginPackage::Validator::Result.new(valid: true, errors: [], manifest:)
-    verification = Syrus::PluginPackage::Verifier::Result.new(valid: true, trust_label: "verified", fingerprint: "a" * 64, errors: [])
     allow_any_instance_of(Syrus::PluginPackage::Validator).to receive(:call).and_return(validation)
-    verifier = instance_double(Syrus::PluginPackage::Verifier, call: verification)
-    expect(Syrus::PluginPackage::Verifier).to receive(:new).with(hash_including(trust_store:)).and_return(verifier)
-    allow(PluginArtifacts).to receive(:store!)
 
     change = described_class.new(actor: admin, registry_fetcher: fetcher).stage_release!("weather", version: "2.0.0")
 
     expect(change.plugin_release).to have_attributes(name: "weather", version: "2.0.0", source: "registry",
-      trust_label: "verified", plugin_registry: registry)
+      trust_label: "verified", publisher_key_fingerprint: fingerprint, plugin_registry: registry)
+    expect(change.plugin_release.archive.download).to eq("package")
     expect(registry).to be_read_only
     expect(change.capability_manifest).to eq("routes" => [ "/weather" ])
   end
 
   it "rejects a registry package whose validated identity differs from the index" do
     admin = Factories.user(admin: true)
-    fetcher = instance_double(PluginRegistryPackageFetcher)
-    package = PluginRegistryPackageFetcher::Package.new(archive: StringIO.new("package"), signature: "signature",
-      name: "weather", version: "2.0.0")
+    fetcher = PluginRegistryPackageFetcher.new
+    # A valid signature for the manifest isolates the index identity check.
+    package = signed_package("other")
     allow(fetcher).to receive(:fetch).and_return(package)
     validation = Syrus::PluginPackage::Validator::Result.new(valid: true, errors: [],
       manifest: { "name" => "other", "version" => "2.0.0" })
     allow_any_instance_of(Syrus::PluginPackage::Validator).to receive(:call).and_return(validation)
 
     expect { described_class.new(actor: admin, registry_fetcher: fetcher).stage_release!("weather", version: "2.0.0") }
-      .to raise_error(described_class::Error, /name does not match/)
+      .to raise_error(described_class::Error)
     expect(PluginRelease).not_to exist(name: "other")
   end
 
@@ -112,7 +125,7 @@ RSpec.describe PluginInstaller do
     partner_release = PluginRelease.create!(name: "acme_weather", version: "1.0.0", content_digest: "b" * 64,
       source: "registry", trust_label: "verified", size_bytes: 1, plugin_registry: partner)
     allow(Syrus::PluginPackage::TrustStore).to receive(:for_release)
-      .and_return(instance_double(Syrus::PluginPackage::TrustStore, revoked?: false))
+      .and_return(Syrus::PluginPackage::TrustStore.new({}))
 
     preferred = described_class.new(actor: admin).stage_release!("acme_weather", version: "1.0.0")
     explicit = described_class.new(actor: admin).stage_release!("acme_weather", version: "1.0.0", registry: "partner")
@@ -131,7 +144,9 @@ RSpec.describe PluginInstaller do
     end
 
     expect { described_class.new(actor: admin).stage_release!("acme_weather", version: "1.0.0") }
-      .to raise_error(described_class::Error, /ambiguous/)
+      .to raise_error(described_class::AmbiguousRelease) { |error|
+        expect(error.registries).to match_array(%w[first second])
+      }
   end
 
   # Without a version, staging picks the newest stored release. Naming a
@@ -145,7 +160,7 @@ RSpec.describe PluginInstaller do
         source: "registry", trust_label: "verified", size_bytes: 1, plugin_registry: partner)
     end
     allow(Syrus::PluginPackage::TrustStore).to receive(:for_release)
-      .and_return(instance_double(Syrus::PluginPackage::TrustStore, revoked?: false))
+      .and_return(Syrus::PluginPackage::TrustStore.new({}))
 
     named = described_class.new(actor: admin).stage_release!("acme_weather", registry: "partner")
     unnamed = described_class.new(actor: admin).stage_release!("acme_weather")

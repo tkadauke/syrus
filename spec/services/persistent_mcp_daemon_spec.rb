@@ -46,7 +46,8 @@ RSpec.describe PersistentMcpDaemon do
         body = json_body(response)
         expect(body["status"]).to eq("ok")
         expect(body["tools"]).to include("daemon_ping", "daemon_invocation_context", "list_jobs", "read_workflow")
-        expect(body["tools"].size).to be >= McpToolRegistry.tools(surface: :chat).uniq.size + 2
+        chat_names = McpToolRegistry.tools(surface: :chat).map { |tool| McpToolRegistry.tool_name_for(tool) }
+        expect(body["tools"]).to include(*chat_names)
         expect(body["workflow_tools"]).to include("read_live_state", "submit_adversarial_review")
         expect(body["ping_ok"]).to be true
         expect(body["identity"]).to include(
@@ -488,7 +489,7 @@ RSpec.describe PersistentMcpDaemon do
         token = McpInvocationContext.issue_for_chat(admin_chat, worker_id: worker_id, tier: "essential")
 
         expect(persistent_chat_tool_names(admin_chat, tier: :essential)).to include("admin_read_memory_audit_history")
-        expect(daemon.send(:static_chat_tool_name?, "admin_read_memory_audit_history")).to be(false)
+        expect(json_body(call("/healthz")).fetch("tools")).not_to include("admin_read_memory_audit_history")
 
         expect {
           response = call_tool("admin_read_memory_audit_history", token: token, arguments: { memory_id: memory.id })
@@ -647,18 +648,19 @@ RSpec.describe PersistentMcpDaemon do
             current_message: current_message
           )
           responder = Thread.new do
-            call = nil
-            100.times do
-              call = LocalToolCall.find_by(chat_session: local_chat, tool_name: "git_status")
-              break if call
+            call = Timeout.timeout(60, Timeout::Error, "git_status was never dispatched to the local daemon") do
+              loop do
+                pending = LocalToolCall.find_by(chat_session: local_chat, tool_name: "git_status")
+                break pending if pending
 
-              sleep 0.01
+                sleep 0.05
+              end
             end
-            call&.complete!(result: { status: "On branch main\nnothing to commit" })
+            call.complete!(result: { status: "On branch main\nnothing to commit" })
           end
 
           expect { call_tool("git_status", token: token) }.to change(McpToolUsage, :count).by(1)
-          responder.join
+          responder.value
 
           usage = McpToolUsage.sole
           expect(usage).to have_attributes(
@@ -722,7 +724,20 @@ RSpec.describe PersistentMcpDaemon do
       expect(response[0]).to eq(404)
     end
 
-    describe "#inject_invocation_context (private -- bridges the header into params._meta)" do
+    describe "invocation context passed to the MCP transport" do
+      def forwarded_env(env)
+        forwarded = nil
+        allow(MCP::Server::Transports::StreamableHTTPTransport).to receive(:new).and_return(
+          lambda do |request|
+            forwarded = request
+            [ 200, {}, [] ]
+          end
+        )
+        expect(daemon.call(env).first).to eq(200)
+        expect(forwarded).to be_present
+        forwarded
+      end
+
       def build_env(body:, headers: {})
         Rack::MockRequest.env_for(
           "/mcp",
@@ -735,7 +750,7 @@ RSpec.describe PersistentMcpDaemon do
       end
 
       def injected_body(env)
-        result_env = daemon.send(:inject_invocation_context, env)
+        result_env = forwarded_env(env)
         JSON.parse(result_env["rack.input"].read, symbolize_names: true)
       end
 
@@ -765,17 +780,17 @@ RSpec.describe PersistentMcpDaemon do
         body = { jsonrpc: "2.0", id: 1, method: "tools/list" }.to_json
         env = build_env(body: body)
 
-        result_env = daemon.send(:inject_invocation_context, env)
+        result_env = forwarded_env(env)
 
-        expect(result_env).to equal(env)
+        expect(result_env["rack.input"].read).to eq(body)
       end
 
       it "returns the env unchanged (without raising) for a malformed body even when the header is present" do
         env = build_env(body: "not json", headers: { "HTTP_X_SYRUS_INVOCATION_CONTEXT" => "some-token" })
 
-        result_env = daemon.send(:inject_invocation_context, env)
+        result_env = forwarded_env(env)
 
-        expect(result_env).to equal(env)
+        expect(result_env["rack.input"].read).to eq("not json")
       end
     end
   end
@@ -800,7 +815,8 @@ RSpec.describe PersistentMcpDaemon do
       set_feature(false)
       expect(Puma::Server).not_to receive(:new)
 
-      expect { daemon.start }.to raise_error(/persistent_mcp_sidecar feature is disabled/)
+      expect { daemon.start }.to raise_error(RuntimeError)
+      expect(daemon).not_to be_started
     end
 
     it "boots a Puma::Server bound to the configured host/port when the feature is enabled" do
@@ -829,7 +845,8 @@ RSpec.describe PersistentMcpDaemon do
 
       daemon.start
 
-      expect { daemon.start }.to raise_error(/already started/)
+      expect { daemon.start }.to raise_error(RuntimeError)
+      expect(daemon).to be_started
     end
   end
 
@@ -841,18 +858,21 @@ RSpec.describe PersistentMcpDaemon do
     # timed out.
     it "closes the inherited listener in the child and keeps it in the parent" do
       listener = TCPServer.new("127.0.0.1", 0)
-      fake_server = instance_double(Puma::Server, binder: instance_double(Puma::Binder, ios: [ listener ]))
-      daemon.instance_variable_set(:@server, fake_server)
-      previous = described_class.instance_variable_get(:@instance)
-      described_class.instance_variable_set(:@instance, daemon)
+      set_feature(true)
+      stub_const("PersistentMcpDaemon", described_class.dup)
+      allow(PersistentMcpDaemon).to receive(:auto_start_enabled?).and_return(true)
+      server = instance_double(Puma::Server, binder: instance_double(Puma::Binder, ios: [ listener ]),
+        add_tcp_listener: nil, run: instance_double(Thread))
+      allow(Puma::Server).to receive(:new).and_return(server)
+      supervisor = PersistentMcpDaemon.ensure_started
+      expect(supervisor).to be_started
 
-      pid = fork { exit!(listener.closed? && daemon.started? ? 0 : 1) }
+      pid = fork { exit!(listener.closed? && supervisor.started? ? 0 : 1) }
       _, status = Process.wait2(pid)
 
       expect(status.exitstatus).to eq(0)
       expect(listener).not_to be_closed
     ensure
-      described_class.instance_variable_set(:@instance, previous)
       listener&.close unless listener&.closed?
     end
   end

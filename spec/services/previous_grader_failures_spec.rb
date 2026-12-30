@@ -6,6 +6,8 @@ RSpec.describe PreviousGraderFailures do
   let(:job) { Factories.job_record(user: user, repository: repository) }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "merge_train") }
 
+  before { allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_call_original }
+
   def grader_step(iteration:, name: "rspec", loop_id: "loop-1", state: "succeeded", details: {})
     Step.create!(workflow: workflow, kind: "grader", position: iteration * 10, iteration: iteration,
                  loop_id: loop_id, state: state, details: { "name" => name }.merge(details))
@@ -32,7 +34,7 @@ RSpec.describe PreviousGraderFailures do
   it "ignores a different grader's failures" do
     previous = grader_step(iteration: 1, name: "e2e", state: "failed")
     run = previous.runs.create!(job: job, trigger_kind: "manual")
-    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_return([ { "file_path" => "spec/e2e_spec.rb" } ])
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).with(run, any_args).and_return([ { "file_path" => "spec/e2e_spec.rb" } ])
 
     expect(described_class.spec_paths_for(grader_step(iteration: 2, name: "rspec"))).to eq([])
   end

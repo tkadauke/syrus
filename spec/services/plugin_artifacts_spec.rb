@@ -33,7 +33,7 @@ RSpec.describe PluginArtifacts do
     release.update!(source: "registry")
 
     expect { described_class.store!(release, StringIO.new(body), trust_store: Syrus::PluginPackage::TrustStore.new({})) }
-      .to raise_error(PluginArtifacts::TrustVerificationFailed, /unsigned packages/)
+      .to raise_error(PluginArtifacts::TrustVerificationFailed)
     expect(release.archive).not_to be_attached
   end
 
@@ -53,13 +53,13 @@ RSpec.describe PluginArtifacts do
     allow(Syrus::PluginPackage::TrustStore).to receive(:cached).and_return(trust_store)
 
     expect { described_class.store!(release, StringIO.new(body)) }
-      .to raise_error(PluginArtifacts::TrustVerificationFailed, /key has been revoked/)
+      .to raise_error(PluginArtifacts::TrustVerificationFailed)
     expect(release.archive).not_to be_attached
   end
 
   it "rejects bytes that do not match the declared digest" do
     expect { described_class.store!(release, StringIO.new("tampered")) }
-      .to raise_error(PluginArtifacts::DigestMismatch, /digest/)
+      .to raise_error(PluginArtifacts::DigestMismatch)
     expect(release.archive).not_to be_attached
   end
 

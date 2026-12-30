@@ -161,7 +161,7 @@ RSpec.describe PreviewCommandSource do
           expect(result).not_to be_nil
           expect(result.start_command_for.call(port: 3000)).to eq("node server.js")
         ensure
-          Syrus::Plugin::PreviewProvider.instance_variable_set(:@registry, original_registry)
+          Syrus::Plugin::PreviewProvider.registry.replace(original_registry)
         end
       end
 
@@ -187,7 +187,7 @@ RSpec.describe PreviewCommandSource do
           expect(result.health_check_path).to eq("/up")
           expect(skipped).not_to have_received(:detect?)
         ensure
-          Syrus::Plugin::PreviewProvider.instance_variable_set(:@registry, original_registry)
+          Syrus::Plugin::PreviewProvider.registry.replace(original_registry)
         end
       end
 
@@ -213,7 +213,7 @@ RSpec.describe PreviewCommandSource do
           expect(result.unset_env).to eq([ "DATABASE_URL" ])
           expect(result.setup_commands).to eq([ "bundle install" ])
         ensure
-          Syrus::Plugin::PreviewProvider.instance_variable_set(:@registry, original_registry)
+          Syrus::Plugin::PreviewProvider.registry.replace(original_registry)
         end
       end
 

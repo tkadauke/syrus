@@ -3,16 +3,9 @@ require "rails_helper"
 RSpec.describe PreviewLogReader do
   let(:job) { Factories.job_record }
 
-  def preview_config(log_paths:)
-    PreviewCommandSource::Config.new(
-      start_command_for: ->(port:) { "bin/rails server -p #{port}" },
-      setup_commands: [],
-      seed_command: nil,
-      health_check_path: "/",
-      log_paths: log_paths,
-      env: {},
-      unset_env: []
-    )
+  def configure_logs(paths)
+    config = { "preview" => { "start" => "bin/server", "logs" => paths } }
+    File.write(File.join(workspace_path, ".syrus.yml"), config.to_yaml)
   end
 
   def preview_environment(workspace_path, **attrs)
@@ -36,11 +29,7 @@ RSpec.describe PreviewLogReader do
   it "tails configured log paths and marks configured files that are missing" do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
     File.write(File.join(workspace_path, "log/development.log"), "line 1\nline 2\nline 3\n")
-    source = instance_double(
-      PreviewCommandSource,
-      resolve: preview_config(log_paths: [ "log/development.log", "log/missing.log" ])
-    )
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+    configure_logs([ "log/development.log", "log/missing.log" ])
 
     logs = described_class.call(preview_environment(workspace_path), lines: 2)
 
@@ -54,8 +43,7 @@ RSpec.describe PreviewLogReader do
   it "falls back to default Rails and Vite log paths when no preview config supplies logs" do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
     File.write(File.join(workspace_path, "log/vite.log"), "vite ready\n")
-    source = instance_double(PreviewCommandSource, resolve: preview_config(log_paths: []))
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+    configure_logs([])
 
     logs = described_class.call(preview_environment(workspace_path))
 
@@ -67,13 +55,9 @@ RSpec.describe PreviewLogReader do
   it "ignores configured log paths that escape the preview workspace" do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
     File.write(File.join(workspace_path, "log/safe.log"), "inside\n")
-    outside_path = File.join(Dir.tmpdir, "preview-log-reader-outside.log")
+    outside_path = "#{workspace_path}-outside.log"
     File.write(outside_path, "outside\n")
-    source = instance_double(
-      PreviewCommandSource,
-      resolve: preview_config(log_paths: [ "log/safe.log", "../outside.log", outside_path ])
-    )
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+    configure_logs([ "log/safe.log", "../outside.log", outside_path ])
 
     logs = described_class.call(preview_environment(workspace_path))
 
@@ -85,14 +69,10 @@ RSpec.describe PreviewLogReader do
 
   it "ignores a configured log symlink whose target escapes the preview workspace" do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
-    outside_path = File.join(Dir.tmpdir, "preview-log-reader-symlink-target.log")
+    outside_path = "#{workspace_path}-symlink-target.log"
     File.write(outside_path, "outside\n")
     FileUtils.ln_s(outside_path, File.join(workspace_path, "log/development.log"))
-    source = instance_double(
-      PreviewCommandSource,
-      resolve: preview_config(log_paths: [ "log/development.log" ])
-    )
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+    configure_logs([ "log/development.log" ])
 
     expect(described_class.call(preview_environment(workspace_path))).to eq([])
   ensure
@@ -102,11 +82,7 @@ RSpec.describe PreviewLogReader do
   it "clamps requested line counts to at least one line" do
     FileUtils.mkdir_p(File.join(workspace_path, "log"))
     File.write(File.join(workspace_path, "log/development.log"), "first\nlast\n")
-    source = instance_double(
-      PreviewCommandSource,
-      resolve: preview_config(log_paths: [ "log/development.log" ])
-    )
-    allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+    configure_logs([ "log/development.log" ])
 
     logs = described_class.call(preview_environment(workspace_path), lines: 0)
 
@@ -123,8 +99,7 @@ RSpec.describe PreviewLogReader do
   describe "since cursor" do
     before do
       FileUtils.mkdir_p(File.join(workspace_path, "log"))
-      source = instance_double(PreviewCommandSource, resolve: preview_config(log_paths: [ "log/development.log" ]))
-      allow(PreviewCommandSource).to receive(:new).with(workspace_path).and_return(source)
+      configure_logs([ "log/development.log" ])
     end
 
     def read(since: nil) = described_class.call((@env ||= preview_environment(workspace_path)), lines: 50, since: since).first
