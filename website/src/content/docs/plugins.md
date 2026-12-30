@@ -522,12 +522,15 @@ duplicate**. Review similar incidents or enter the reference to keep. Add
 your reason and evidence, then choose **Request confirmation**. In
 **Decisions**, check the destination and reader counts. A human responder
 on both reports must choose **Confirm merge**. Only the selected report
-remains in incident lists.
+remains in incident lists. Suggestions for different destinations can stay
+pending together until a responder confirms the merge.
 
 Old addresses open the selected incident when you have access to both.
 Readers who can only see the original stay there. **Merged source records**
 links back to the original discussion, evidence and decisions for readers
-with access. Each record keeps its authors, history and access rules.
+with access. When you open a link to an original comment, replying or
+choosing **All entries** keeps you on that incident. Each record keeps
+its authors, history and access rules.
 
 From a Job or Monitor Failure, choose **Link to incident** or **Propose
 incident**. In **Work**, responders can distinguish suspected and confirmed
