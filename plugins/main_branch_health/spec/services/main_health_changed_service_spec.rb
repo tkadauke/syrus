@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe MainHealthChangedService, :ci_only do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "ghp_test") }
   # New repositories no longer opt in to main-branch monitoring, repair, or
   # work-blocking, so this spec turns them on explicitly.
   let(:repository) do
@@ -14,12 +14,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
       main_branch_repair_blocks_work: true
     )
   end
-  let(:github_client) { instance_double(GithubClient) }
 
-  before do
-    allow(GithubClient).to receive(:for).and_return(github_client)
-    allow(github_client).to receive(:branch_head_sha) { repository.reload.last_health_checked_sha }
+  def stub_head(&head)
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/git/refs/heads/#{repository.default_branch}")
+      .to_return { { headers: { "Content-Type" => "application/json" }, body: { object: { sha: head.call } }.to_json } }
   end
+
+  before { stub_head { repository.reload.last_health_checked_sha } }
 
   describe ".on_health_change!" do
     it "logs a warning with the repository slug and health states" do
@@ -42,7 +43,6 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
     it "ignores health changes when main branch health checking is disabled" do
       repository.update!(main_branch_health_enabled: false, ci_health: "broken")
-      allow(Rails.logger).to receive(:info)
 
       expect {
         described_class.on_health_change!(repository)
@@ -101,9 +101,17 @@ RSpec.describe MainHealthChangedService, :ci_only do
           reason: :resource_safety,
           message: "Maintenance is in progress."
         )
-        allow(WorkGates).to receive(:evaluate).and_return(WorkGates::Result.new(vetoes: [ unrelated ]))
-
-        described_class.on_health_change!(repository)
+        repository.update!(main_branch_repair_blocks_work: false)
+        provider = Class.new
+        provider.define_singleton_method(:work_gate) { |context| [ unrelated ] if context.workflow == workflow }
+        snapshot = Syrus::PluginRegistry.snapshot
+        begin
+          Syrus::PluginRegistry.register_direct(:work_gate, provider)
+          expect(WorkGates.evaluate(workflow: workflow).vetoes).to include(unrelated)
+          described_class.on_health_change!(repository)
+        ensure
+          Syrus::PluginRegistry.restore(snapshot)
+        end
 
         expect(workflow.work_unit.reload).to be_queued
         expect(workflow.work_unit.blocked_details).to be_blank
@@ -199,17 +207,18 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not leave a triaging repair Job behind when workflow dispatch fails" do
-        allow(StepDispatcher).to receive(:start_workflow).and_raise(RuntimeError, "dispatch interrupted")
+        failure = RuntimeError.new("dispatch interrupted")
+        allow(StepDispatcher).to receive(:start_workflow).and_raise(failure)
 
         expect {
           described_class.on_health_change!(repository)
-        }.to raise_error(RuntimeError, "dispatch interrupted")
+        }.to raise_error(failure)
 
         expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_empty
       end
 
       it "does not spawn a fix Job when the broken health target is stale" do
-        allow(github_client).to receive(:branch_head_sha).and_return("newer-default-branch-sha")
+        stub_head { "newer-default-branch-sha" }
 
         expect {
           described_class.on_health_change!(repository)
@@ -369,7 +378,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "attaches captured grader failure details to the fix Job" do
-        grader_job = Job.create!(
+        grader_job = Factories.job_record(
           user: user,
           repository: repository,
           kind: "main_grader",
@@ -443,7 +452,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
         )
         expect(fix_job.job_attachments.map(&:filename)).not_to include("main-health-abc123def999-graders.md")
 
-        grader_job = Job.create!(
+        grader_job = Factories.job_record(
           user: user,
           repository: repository,
           kind: "main_grader",
@@ -504,7 +513,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
         fix_job = repository.jobs.where(kind: "direct").last
         expect(fix_job.job_attachments.map(&:filename)).not_to include("main-health-def456abc999-graders.md")
 
-        grader_job = Job.create!(
+        grader_job = Factories.job_record(
           user: user,
           repository: repository,
           kind: "main_grader",
@@ -553,7 +562,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn a second fix Job when a legacy title-matched fix Job is already open" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
@@ -568,7 +578,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn a second fix Job when an active repair Job already exists" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -585,7 +596,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "surfaces a stale triaging repair Job instead of silently suppressing repeated broken signals" do
-        repair_job = repository.jobs.create!(
+        repair_job = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -611,7 +623,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn a second fix Job when a repair Job is waiting for review" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -628,7 +641,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "reports blocked_reason 'waiting' for an implemented repair Job" do
-        repair_job = repository.jobs.create!(
+        repair_job = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -644,7 +658,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "reports blocked_reason 'landing' for an approved repair Job" do
-        repair_job = repository.jobs.create!(
+        repair_job = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -660,7 +675,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "reports blocked_reason 'landing' for a landing repair Job" do
-        repair_job = repository.jobs.create!(
+        repair_job = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -676,7 +692,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "spawns another fix Job while failed repair Jobs are below the cap" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -693,8 +710,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn another fix Job once failed repair Jobs hit the cap" do
-        MainHealthChangedService::MAX_OPEN_FAILED_FIX_JOBS.times do |index|
-          repository.jobs.create!(
+        failed_repairs = Array.new(described_class::MAX_OPEN_FAILED_FIX_JOBS) do |index|
+          Factories.job_record(
+            repository: repository, issue_number: nil,
             user: user,
             kind: "direct",
             system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -716,7 +734,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
           blocked_reason: "failed_open_cap",
           can_request: false
         )
-        expect(status[:failed_jobs].map(&:issue_title)).to contain_exactly("failed repair 0", "failed repair 1", "failed repair 2")
+        expect(status[:failed_jobs]).to match_array(failed_repairs)
       end
 
       # Regression: failed repair Jobs stay open until someone closes them, so
@@ -724,7 +742,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       # automatic repair for good and main stayed broken.
       it "tries again once the failed repairs that hit the cap are no longer recent" do
         MainHealthChangedService::MAX_OPEN_FAILED_FIX_JOBS.times do |index|
-          repository.jobs.create!(
+          Factories.job_record(
+            repository: repository, issue_number: nil,
             user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
             issue_title: "old failed repair #{index}", issue_body: "fixing main",
             agent_provider: "claude", priority: "high", state: "failed",
@@ -739,7 +758,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn another automatic fix Job for the same failed main SHA" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -763,7 +783,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "spawns another fix Job after main advances past a failed repair SHA" do
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -789,16 +810,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
       # to start. While main is still broken the repair carries over to the
       # new head, and no second repair is opened beside it.
       it "carries a preflight repair over to a still-broken new head instead of superseding it" do
-        stale = repository.jobs.create!(
+        stale = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: "stale repair", issue_body: "Main branch health is broken.", agent_provider: "claude",
           priority: "high", state: "queued"
         )
-        workflow = Workflow.create!(job: stale, trigger_kind: "main_branch_repair", state: "running", started_at: 10.minutes.ago)
-        fanout = Step.create!(workflow: workflow, kind: "preflight_grader_fanout", position: 0, state: "succeeded")
-        Step.create!(workflow: workflow, kind: "implement", position: 5, state: "queued")
-        WorkflowSourceSnapshots.record!(workflow: workflow, creator_step: fanout, source_sha: "0" * 40,
-                                        source_ref: "refs/heads/main", tree_sha: "t" * 40)
+        repair_workflow(stale, snapshot_sha: "0" * 40)
         head = repository.reload.last_health_checked_sha
         expect(repository).to be_main_health_broken
 
@@ -822,7 +840,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "does not spawn another fix Job while a failed repair has a pending auto-retry" do
-        failed = repository.jobs.create!(
+        failed = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -832,7 +851,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
           priority: "high",
           state: "failed"
         )
-        workflow = Workflow.create!(job: failed, trigger_kind: "main_branch_repair", state: "failed", finished_at: 1.minute.ago)
+        workflow = Workflows::MainBranchRepair.instantiate(job: failed)
+        workflow.update!(state: "failed", finished_at: 1.minute.ago)
         AutoRetryAttempt.create!(
           job: failed, workflow: workflow, retry_kind: "retry_workflow", failure_classification: "worker_died",
           agent_provider: "claude", attempt_number: 1, scheduled_at: 2.minutes.from_now
@@ -844,7 +864,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "spawns a new fix Job when the previous one is closed" do
-        closed_job = repository.jobs.create!(
+        closed_job = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
@@ -860,7 +881,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "spawns a replacement fix Job when a repair Job is closed while main is still broken" do
-        failed_repair = repository.jobs.create!(
+        failed_repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -885,7 +907,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       it "spawns a high-priority replacement fix Job when repair jobs do not block other work" do
         repository.update!(main_branch_repair_blocks_work: false)
-        failed_repair = repository.jobs.create!(
+        failed_repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -910,7 +933,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       it "does not immediately replace a closed repair Job under isolate-unrelated-failures policy" do
         repository.update!(risk_profile: "standard")
-        failed_repair = repository.jobs.create!(
+        failed_repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -928,16 +952,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       it "does not immediately replace a conclusive no-change repair for the same SHA under strict policy" do
         repository.update!(risk_profile: "production")
-        service = described_class.new(repository)
-        ci_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :ci)
-        grader_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :grader)
-        repair = repository.jobs.create!(
+        repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
-          issue_body: "Main branch repair\nCommit: abc123def456\n" \
-            "CI evidence fingerprint: #{ci_fingerprint}\nGrader evidence fingerprint: #{grader_fingerprint}",
+          issue_body: described_class.new(repository).fix_job_prompt,
           agent_provider: "claude",
           priority: "urgent",
           state: "closed",
@@ -953,16 +974,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       it "allows a new repair for genuinely new evidence on the same SHA under strict policy" do
         repository.update!(risk_profile: "production")
-        service = described_class.new(repository)
-        ci_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :ci)
-        grader_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :grader)
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
-          issue_body: "Main branch repair\nCommit: abc123def456\n" \
-            "CI evidence fingerprint: #{ci_fingerprint}\nGrader evidence fingerprint: #{grader_fingerprint}",
+          issue_body: described_class.new(repository).fix_job_prompt,
           agent_provider: "claude",
           priority: "urgent",
           state: "closed",
@@ -989,16 +1007,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
           ci_failed_checks: [ { name: "RSpec", conclusion: "failure" } ],
           grader_failed_names: [ "rspec-ci" ]
         )
-        service = described_class.new(repository)
-        ci_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :ci)
-        grader_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :grader)
-        repair = repository.jobs.create!(
+        repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
-          issue_body: "Main branch repair\nCommit: abc123def456\n" \
-            "CI evidence fingerprint: #{ci_fingerprint}\nGrader evidence fingerprint: #{grader_fingerprint}",
+          issue_body: described_class.new(repository).fix_job_prompt,
           agent_provider: "claude",
           priority: "urgent",
           state: "closed",
@@ -1036,16 +1051,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
           grader_failed_names: [ "rspec-ci" ],
           workflow: original_workflow
         )
-        service = described_class.new(repository)
-        ci_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :ci)
-        grader_fingerprint = service.send(:repair_evidence_fingerprint, "abc123def456", signal: :grader)
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
           issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
-          issue_body: "Main branch repair\nCommit: abc123def456\n" \
-            "CI evidence fingerprint: #{ci_fingerprint}\nGrader evidence fingerprint: #{grader_fingerprint}",
+          issue_body: described_class.new(repository).fix_job_prompt,
           agent_provider: "claude",
           priority: "urgent",
           state: "closed",
@@ -1090,7 +1102,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       it "allows a new repair after a conclusive no-change result when main advances" do
         repository.update!(risk_profile: "production")
-        repository.jobs.create!(
+        Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -1108,7 +1121,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "marks main healthy instead of spawning a replacement when a repair Job lands" do
-        repair = repository.jobs.create!(
+        repair = Factories.job_record(
+          repository: repository, issue_number: nil,
           user: user,
           kind: "direct",
           system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -1119,13 +1133,10 @@ RSpec.describe MainHealthChangedService, :ci_only do
           state: "landing"
         )
 
-        allow(MainHealthChangedService).to receive(:repair_landed!)
-        allow(MainHealthChangedService).to receive(:ensure_repair_job!)
-
-        repair.close_with_reason!("pr_merged")
-
-        expect(MainHealthChangedService).to have_received(:repair_landed!).with(repository, job: repair)
-        expect(MainHealthChangedService).not_to have_received(:ensure_repair_job!)
+        expect {
+          repair.close_with_reason!("pr_merged")
+        }.not_to change { repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR).count }
+        expect(repository.reload.main_health).to eq("healthy")
       end
 
       it "does not spawn a replacement when an unrelated Job is closed" do
@@ -1239,15 +1250,20 @@ RSpec.describe MainHealthChangedService, :ci_only do
         expect(Notification.last).to be_nil
       end
 
-      it "delegates to recovered! when landing is paused" do
+      it "recovers held work when landing is paused" do
+        workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: Factories.job_record(repository: repository))
+        workflow.work_unit.block!(reason: "main_branch_health")
         repository.update!(landing_paused: true)
-        expect(described_class).to receive(:recovered!).with(repository)
-        described_class.on_health_change!(repository)
+        expect {
+          described_class.on_health_change!(repository)
+        }.to change { repository.reload.landing_paused }.from(true).to(false)
+        expect(workflow.first_step.runs).to be_present
       end
 
-      it "does not delegate to recovered! when landing is not paused" do
-        expect(described_class).not_to receive(:recovered!)
-        described_class.on_health_change!(repository)
+      it "does not announce recovery when landing is not paused" do
+        expect {
+          described_class.on_health_change!(repository)
+        }.not_to change { [ repository.reload.landing_paused, Notification.where(user: user, kind: "main_recovered").count ] }
       end
     end
 
@@ -1264,23 +1280,27 @@ RSpec.describe MainHealthChangedService, :ci_only do
         }.not_to change { Job.count }
       end
 
-      it "does not delegate to recovered!" do
-        expect(described_class).not_to receive(:recovered!)
-        described_class.on_health_change!(repository)
+      it "does not announce recovery" do
+        expect {
+          described_class.on_health_change!(repository)
+        }.not_to change { [ repository.reload.landing_paused, Notification.where(user: user, kind: "main_recovered").count ] }
       end
 
       it "does not resume repository landing when graders are healthy but CI is unknown" do
         repository.update!(landing_paused: true, ci_health: "unknown", grader_health: "healthy")
 
-        expect(described_class).not_to receive(:recovered!)
-        described_class.on_health_change!(repository)
+        expect {
+          described_class.on_health_change!(repository)
+        }.not_to change { [ repository.reload.landing_paused, Notification.where(user: user, kind: "main_recovered").count ] }
       end
 
       it "resumes repository landing once graders are healthy and CI is explicitly not configured" do
         repository.update!(landing_paused: true, ci_health: "not_configured", grader_health: "healthy")
 
-        expect(described_class).to receive(:recovered!).with(repository)
-        described_class.on_health_change!(repository)
+        expect {
+          described_class.on_health_change!(repository)
+        }.to change { repository.reload.landing_paused }.from(true).to(false)
+        expect(Notification.where(user: user, kind: "main_recovered")).to be_present
       end
     end
 
@@ -1309,10 +1329,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
         blocked_workflow.work_unit.block!(reason: "main_branch_health", details: { "start_blocked_reason" => StepDispatcher::MAIN_HEALTH_BLOCK_REASON })
         repository.update!(landing_paused: true)
 
-        allow(WorkUnits::Launcher).to receive(:start!)
         described_class.on_health_change!(repository)
 
-        expect(WorkUnits::Launcher).to have_received(:start!).with(blocked_workflow)
+        expect(blocked_workflow.first_step.runs).to be_present
       end
 
       it "emits a main_inconclusive notification" do
@@ -1347,7 +1366,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
         grader_health: "broken",
         last_health_checked_sha: sha
       )
-      repository.jobs.create!(
+      Factories.job_record(
+        repository: repository, issue_number: nil,
         user: repository.user,
         kind: "direct",
         system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -1429,198 +1449,147 @@ RSpec.describe MainHealthChangedService, :ci_only do
       it "schedules a recheck so even a legitimate block can clear itself" do
         repository.update!(risk_profile: "production", main_branch_repair_blocks_work: true, ci_health: "broken")
         workflow = queued_workflow
-        allow(WorkflowPhaseAdmissionJob).to receive(:enqueue_once)
-
-        described_class.on_health_change!(repository)
-
-        expect(WorkflowPhaseAdmissionJob).to have_received(:enqueue_once)
-          .with(workflow.id, hash_including(wait: StepDispatcher::START_BLOCKED_BACKOFF))
+        freeze_time do
+          expect {
+            described_class.on_health_change!(repository)
+          }.to have_enqueued_job(WorkflowPhaseAdmissionJob).with(workflow.id).at(StepDispatcher::START_BLOCKED_BACKOFF.from_now)
+        end
       end
     end
 
     context "unblocking queued workflows" do
-      it "calls start_workflow for WorkUnit-blocked queued workflows with no runs" do
+      it "restarts WorkUnit-blocked queued workflows with no runs" do
         job = Factories.job_record(repository: repository, state: "queued")
         blocked_workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
         blocked_workflow.work_unit.block!(reason: "main_branch_health", details: { "start_blocked_reason" => StepDispatcher::MAIN_HEALTH_BLOCK_REASON })
 
-        allow(WorkUnits::Launcher).to receive(:start!)
         described_class.recovered!(repository)
-        expect(WorkUnits::Launcher).to have_received(:start!).with(blocked_workflow)
+        expect(blocked_workflow.first_step.runs).to be_present
       end
 
-      it "does not call start_workflow for queued workflows that already have runs" do
-        Factories.job(repository: repository)
-        # The job's workflow has a run on its first step — it was never blocked.
+      it "leaves blocked workflows with an existing run alone" do
+        workflow = Factories.job(repository: repository).latest_workflow
+        workflow.work_unit.block!(reason: "main_branch_health")
 
-        allow(WorkUnits::Launcher).to receive(:start!)
-        described_class.recovered!(repository)
-        expect(WorkUnits::Launcher).not_to have_received(:start!)
+        expect { described_class.recovered!(repository) }.not_to change { workflow.runs.count }
+        expect(workflow.work_unit.reload.blocked_reason).to eq("main_branch_health")
       end
 
-      it "does not call start_workflow for queued workflows on other repositories" do
-        other_repo = Factories.repository(user: user)
-        other_job = Factories.job_record(repository: other_repo, state: "queued")
-        other_blocked = Workflow.create!(
-          job: other_job,
-          user: user,
-          trigger_kind: "initial",
-          agent_provider: "claude"
-        )
-        other_blocked.steps.create!(kind: "prepare", position: 0, iteration: 1)
+      it "leaves blocked workflows on other repositories alone" do
+        other_job = Factories.job_record(repository: Factories.repository(user: user), state: "queued")
+        other_blocked = WorkUnits::Launcher.instantiate(kind: "initial", job: other_job)
+        other_blocked.work_unit.block!(reason: "main_branch_health")
 
-        allow(WorkUnits::Launcher).to receive(:start!)
         described_class.recovered!(repository)
-        expect(WorkUnits::Launcher).not_to have_received(:start!)
+
+        expect(other_blocked.first_step.runs).to be_empty
+        expect(other_blocked.work_unit.reload.blocked_reason).to eq("main_branch_health")
       end
     end
 
+    def failed_job(repo = repository)
+      job = Factories.job_with_run(
+        repository: repo, state: "failed", workflow_attrs: { state: "failed" },
+        step_attrs: { state: "failed" }, run_attrs: { state: "failed" }
+      )
+      stub_request(:get, "https://api.github.com/repos/#{repo.slug}/issues/#{job.issue_number}")
+        .to_return(body: { labels: [] }.to_json, headers: { "Content-Type" => "application/json" })
+      job.latest_workflow.set_artifact!("main_broken", true)
+      job
+    end
+
     context "retrying held jobs" do
-      let(:held_job) { Factories.job(repository: repository) }
+      let(:held_job) { failed_job }
       let(:held_workflow) { held_job.latest_workflow }
 
-      before do
-        held_workflow.update_columns(state: "failed")
-        held_workflow.set_artifact!("main_broken", true)
-      end
+      before { held_workflow }
 
       it "enqueues a retry for failed workflows with main_broken artifact" do
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: held_workflow, error: nil, circuit: nil)
-        )
-        described_class.recovered!(repository)
-        expect(RetryWorkflowEnqueuer).to have_received(:call).with(
-          job: held_job,
-          provider_validation: :none,
-          automatic: true
-        )
+        expect { described_class.recovered!(repository) }.to change { held_job.workflows.count }.by(1)
+        expect(held_job.reload.latest_workflow.trigger_kind).to eq("retry")
+      end
+
+      it "respects runaway protection during automatic recovery" do
+        held_job.update!(runaway_protection: "too_many_workflows", runaway_protection_at: Time.current)
+
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
+        expect(held_job.reload.runaway_protection).to eq("too_many_workflows")
       end
 
       it "skips failed workflows without main_broken artifact" do
         held_workflow.update!(artifacts: {})
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "skips failed workflows whose job is closed" do
         held_job.update_columns(state: "closed")
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "skips stale failed workflows after a newer workflow has succeeded" do
-        Workflow.create!(
-          job: held_job,
-          user: user,
-          trigger_kind: "retry",
-          agent_provider: "claude",
-          state: "succeeded"
-        )
+        Workflows::Retry.instantiate(job: held_job).update!(state: "succeeded")
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "skips stale failed workflows while a newer workflow is active" do
-        Workflow.create!(
-          job: held_job,
-          user: user,
-          trigger_kind: "retry",
-          agent_provider: "claude",
-          state: "running"
-        )
+        Workflows::Retry.instantiate(job: held_job).update!(state: "running")
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "skips stale failed workflows after any newer workflow exists" do
-        Workflow.create!(
-          job: held_job,
-          user: user,
-          trigger_kind: "retry",
-          agent_provider: "claude",
-          state: "failed"
-        )
+        Workflows::Retry.instantiate(job: held_job).update!(state: "failed")
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "skips failed workflows whose job has already been implemented" do
         held_job.update_columns(state: "implemented")
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { held_job.workflows.count }
       end
 
       it "attempts only the newest recoverable failed workflow per job" do
-        newer_failed = Workflow.create!(
-          job: held_job,
-          user: user,
-          trigger_kind: "retry",
-          agent_provider: "claude",
-          state: "failed"
-        )
+        newer_failed = Workflows::Retry.instantiate(job: held_job)
+        newer_failed.update!(state: "failed")
         newer_failed.set_artifact!("main_broken", true)
 
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: newer_failed, error: nil, circuit: nil)
-        )
-        described_class.recovered!(repository)
-
-        expect(RetryWorkflowEnqueuer).to have_received(:call).once.with(
-          job: held_job,
-          provider_validation: :none,
-          automatic: true
-        )
+        expect { described_class.recovered!(repository) }.to change { held_job.workflows.count }.by(1)
+        expect(held_job.reload.latest_workflow.trigger_kind).to eq("retry")
       end
 
       it "does not retry workflows for other repositories" do
         other_repo = Factories.repository(user: user)
-        other_job = Factories.job(repository: other_repo)
+        other_job = failed_job(other_repo)
         other_wf = other_job.latest_workflow
-        other_wf.update_columns(state: "failed")
-        other_wf.set_artifact!("main_broken", true)
 
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: held_workflow, error: nil, circuit: nil)
-        )
         described_class.recovered!(repository)
 
-        # held_job (in repository) should be retried; other_job (in other_repo) should not
-        expect(RetryWorkflowEnqueuer).to have_received(:call).with(job: held_job, provider_validation: :none, automatic: true)
-        expect(RetryWorkflowEnqueuer).not_to have_received(:call).with(job: other_job, provider_validation: :none, automatic: true)
+        expect(held_job.reload.latest_workflow.trigger_kind).to eq("retry")
+        expect(other_job.reload.latest_workflow).to eq(other_wf)
       end
 
       it "caps retries at MAX_RECOVERY_RETRIES" do
-        (MainHealthChangedService::MAX_RECOVERY_RETRIES + 1).times do
-          j = Factories.job_record(repository: repository)
-          wf = Workflow.create!(
-            job: j,
-            user: user,
-            trigger_kind: "initial",
-            agent_provider: "claude",
-            state: "failed"
-          )
-          wf.set_artifact!("main_broken", true)
-        end
-        # held_workflow + 11 more = 12 total; cap at 10
+        jobs = [ held_job ] + Array.new(described_class::MAX_RECOVERY_RETRIES) { failed_job }
 
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: held_workflow, error: nil, circuit: nil)
-        )
         described_class.recovered!(repository)
-        expect(RetryWorkflowEnqueuer).to have_received(:call).exactly(MainHealthChangedService::MAX_RECOVERY_RETRIES).times
+
+        retries = Workflow.where(job: jobs, trigger_kind: "retry")
+        expect(retries.count).to eq(described_class::MAX_RECOVERY_RETRIES)
+        expect(retries.pluck(:job_id)).to match_array(jobs.last(described_class::MAX_RECOVERY_RETRIES).map(&:id))
       end
 
       it "only scans the most recent bounded set of failed workflows" do
         now = Time.current
-        rows = Array.new(10_000) do |index|
+        # These rows are load data. Keep the eligible held job outside the
+        # window without making it ineligible through a newer workflow.
+        filler = Factories.job_record(repository: repository, state: "failed")
+        rows = Array.new(described_class::MAX_RECOVERY_SCAN) do |index|
           {
-            job_id: held_job.id,
+            job_id: filler.id,
             user_id: user.id,
             trigger_kind: "retry",
             agent_provider: "claude",
@@ -1631,55 +1600,50 @@ RSpec.describe MainHealthChangedService, :ci_only do
         end
         Workflow.insert_all!(rows)
 
-        workflow_selects = []
-        subscriber = lambda do |*, payload|
-          sql = payload[:sql]
-          workflow_selects << sql if sql.match?(/\ASELECT/i) && sql.include?("workflows")
-        end
+        newest = failed_job
+        statements = workflow_reads { described_class.recovered!(repository) }
 
-        expect(RetryWorkflowEnqueuer).not_to receive(:call)
-        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-          described_class.new(repository).send(:retry_held_jobs!)
-        end
-
-        expect(workflow_selects.size).to eq(2)
-        expect(workflow_selects.first).to include("LIMIT")
-        expect(workflow_selects.join("\n")).not_to match(/IN\s*\(\s*SELECT.+LIMIT/im)
+        expect(newest.reload.latest_workflow.trigger_kind).to eq("retry")
+        expect(held_job.reload.latest_workflow).to eq(held_workflow)
+        expect(statements).to include(a_string_matching(/FROM [`"]?workflows[`"]? .*LIMIT/i))
+        # MySQL rejects LIMIT inside an IN subquery. An outer LIMIT or a
+        # separate query made by the retry itself is fine.
+        expect(statements.grep(/\bIN\s*\(\s*SELECT[^)]*\bLIMIT\b/i)).to be_empty
       end
 
-      it "looks up newer workflows in one grouped query instead of once per candidate" do
-        20.times do
-          job = Factories.job_record(repository: repository)
-          workflow = Workflow.create!(
-            job: job,
-            user: user,
-            trigger_kind: "initial",
-            agent_provider: "claude",
-            state: "failed"
-          )
-          workflow.set_artifact!("main_broken", true)
-        end
+      it "looks up newer workflows without additional queries per candidate" do
+        # Every candidate has been superseded. No launches contribute SQL
+        # to the comparison, so it measures just the recovery scan.
+        Workflows::Retry.instantiate(job: held_job).update!(state: "succeeded")
+        baseline = workflow_reads { described_class.recovered!(repository) }
+        10.times { Workflows::Retry.instantiate(job: failed_job).update!(state: "succeeded") }
+        many = workflow_reads { described_class.recovered!(repository) }
 
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: nil, error: "retry unavailable", circuit: nil)
-        )
-        workflow_selects = 0
+        expect(many.size).to be <= baseline.size
+        expect(held_job.reload.latest_workflow).to be_succeeded
+      end
+
+      def workflow_reads
+        statements = []
         subscriber = lambda do |*, payload|
           sql = payload[:sql]
-          workflow_selects += 1 if sql.match?(/\ASELECT/i) && sql.include?("workflows")
+          statements << sql if sql.match?(/\ASELECT/i) && sql.include?("workflows") && !payload[:cached]
         end
-
-        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-          described_class.new(repository).send(:retry_held_jobs!)
-        end
-
-        expect(workflow_selects).to eq(4)
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { yield }
+        statements
       end
     end
 
     context "rebasing PRs left with failing CI" do
-      let(:started_launch_result) { instance_double(WorkUnits::Launcher::Result, started?: true) }
-      let(:blocked_launch_result) { instance_double(WorkUnits::Launcher::Result, started?: false) }
+      def rebases
+        Workflow.joins(:job).where(jobs: { repository: repository }, trigger_kind: "rebase")
+      end
+
+      def expect_rebase(job)
+        workflow = rebases.where(job: job).order(:id).last!
+        expect(workflow.artifact("repair_reason")).to be_present
+        expect(workflow.first_step.runs).to be_present
+      end
 
       it "dispatches a mechanical rebase for an open Job with pr_checks_state == failing" do
         failing_job = Factories.job_record(
@@ -1690,17 +1654,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_checks_state: "failing"
         )
 
-        rebase_workflow = instance_double(Workflow)
-        allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(rebase_workflow)
-        allow(WorkUnits::Launcher).to receive(:start!).and_return(started_launch_result)
-
         described_class.recovered!(repository)
 
-        expect(RebaseWorkflowSelector).to have_received(:instantiate).with(
-          job: failing_job,
-          artifacts: hash_including("repair_reason")
-        )
-        expect(WorkUnits::Launcher).to have_received(:start!).with(rebase_workflow)
+        expect_rebase(failing_job)
       end
 
       # Regression: this sweep bypasses RebaseAttemptGuard on purpose, because
@@ -1718,11 +1674,18 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_number: 11,
           pr_checks_state: "failing"
         )
-        allow(RebaseAttemptGuard).to receive(:permanently_blocked?).and_call_original
-        allow(RebaseAttemptGuard).to receive(:permanently_blocked?).with(blocked_job).and_return(true)
+        workflow = Workflows::Rebase.instantiate(job: blocked_job)
+        step = workflow.steps.find_by!(kind: "force_push")
+        step.update!(state: "failed")
+        run = step.runs.create!(job: blocked_job, trigger_kind: "rebase", state: "failed")
+        RunFailureClassification.create!(
+          run: run, classification: "application_error", retryable: false, confidence: 0.9,
+          reason: "Cannot publish the branch", classified_at: Time.current
+        )
+        workflow.update!(state: "failed", finished_at: Time.current)
+        expect(RebaseAttemptGuard.permanently_blocked?(blocked_job)).to be(true)
 
-        expect(RebaseWorkflowSelector).not_to receive(:instantiate)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { rebases.count }
       end
 
       # The bypass itself must survive: a Job merely cooling down, or capped on
@@ -1735,19 +1698,15 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_number: 12,
           pr_checks_state: "failing"
         )
-        allow(RebaseAttemptGuard).to receive(:permanently_blocked?).and_call_original
-        allow(RebaseAttemptGuard).to receive(:permanently_blocked?).with(retryable_job).and_return(false)
-
-        rebase_workflow = instance_double(Workflow)
-        allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(rebase_workflow)
-        allow(WorkUnits::Launcher).to receive(:start!).and_return(started_launch_result)
+        AppSetting.current.update!(rebase_failure_cooldown_minutes: 30)
+        workflow = Workflows::Rebase.instantiate(job: retryable_job)
+        workflow.steps.find_by!(kind: "agent_rebase").update!(state: "failed")
+        workflow.update!(state: "failed", finished_at: Time.current)
+        expect(RebaseAttemptGuard.cooling_down?(retryable_job)).to be(true)
 
         described_class.recovered!(repository)
 
-        expect(RebaseWorkflowSelector).to have_received(:instantiate).with(
-          job: retryable_job,
-          artifacts: hash_including("repair_reason")
-        )
+        expect_rebase(retryable_job)
       end
 
       # Regression: main health flapping on one commit re-ran this sweep every
@@ -1767,26 +1726,18 @@ RSpec.describe MainHealthChangedService, :ci_only do
         end
 
         before do
-          Workflow.create!(
-            job: noop_job,
-            user: user,
-            trigger_kind: "rebase",
-            agent_provider: "claude",
-            state: "succeeded"
-          ).set_artifact!("auto_rebase_result", {
+          previous = Workflows::Rebase.instantiate(job: noop_job)
+          previous.update!(state: "succeeded")
+          previous.set_artifact!("auto_rebase_result", {
             "succeeded" => true, "reason" => "rebased", "changed" => false,
             "pre_sha" => "b" * 40, "post_sha" => "b" * 40, "base_sha" => main_sha
           })
-          allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(instance_double(Workflow))
-          allow(WorkUnits::Launcher).to receive(:start!).and_return(started_launch_result)
         end
 
         it "is not rebased again onto the same main commit" do
           repository.update!(last_health_checked_sha: main_sha)
 
-          described_class.recovered!(repository)
-
-          expect(RebaseWorkflowSelector).not_to have_received(:instantiate)
+          expect { described_class.recovered!(repository) }.not_to change { rebases.count }
         end
 
         it "is rebased once main has moved past that commit" do
@@ -1794,10 +1745,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
           described_class.recovered!(repository)
 
-          expect(RebaseWorkflowSelector).to have_received(:instantiate).with(
-            job: noop_job,
-            artifacts: hash_including("repair_reason")
-          )
+          expect_rebase(noop_job)
         end
       end
 
@@ -1810,8 +1758,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_checks_state: "passing"
         )
 
-        expect(RebaseWorkflowSelector).not_to receive(:instantiate)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { rebases.count }
       end
 
       it "does not rebase closed Jobs" do
@@ -1823,36 +1770,36 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_checks_state: "failing"
         )
 
-        expect(RebaseWorkflowSelector).not_to receive(:instantiate)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { rebases.count }
       end
 
       it "skips a Job that already has an active rebase" do
-        Factories.job_record(
+        job = Factories.job_record(
           repository: repository,
           state: "implemented",
           branch_name: "syrus/issue-active-rebase",
           pr_number: 9,
           pr_checks_state: "failing"
         )
-        allow(RebaseWorkflowSelector).to receive(:active_for_stack?).and_return(true)
+        RebaseWorkflowSelector.instantiate(job: job)
+        expect(RebaseWorkflowSelector.active_for_stack?(job)).to be(true)
 
-        expect(RebaseWorkflowSelector).not_to receive(:instantiate)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { rebases.count }
       end
 
       it "skips a Job that already has an active merge train" do
-        Factories.job_record(
+        job = Factories.job_record(
           repository: repository,
           state: "implemented",
           branch_name: "syrus/issue-active-train",
           pr_number: 10,
           pr_checks_state: "failing"
         )
-        allow(RebaseWorkflowSelector).to receive(:active_merge_train_for_stack?).and_return(true)
+        epic = Factories.epic(repository: repository, user: user)
+        train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "main", state: "grading")
+        train.members.create!(job: job, position: 0)
 
-        expect(RebaseWorkflowSelector).not_to receive(:instantiate)
-        described_class.recovered!(repository)
+        expect { described_class.recovered!(repository) }.not_to change { rebases.count }
       end
 
       it "caps the fan-out at MAX_RECOVERY_RETRIES" do
@@ -1866,12 +1813,11 @@ RSpec.describe MainHealthChangedService, :ci_only do
           )
         end
 
-        allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(instance_double(Workflow))
-        allow(WorkUnits::Launcher).to receive(:start!).and_return(started_launch_result)
 
         described_class.recovered!(repository)
 
-        expect(RebaseWorkflowSelector).to have_received(:instantiate).exactly(MainHealthChangedService::MAX_RECOVERY_RETRIES).times
+        expect(rebases.count).to eq(described_class::MAX_RECOVERY_RETRIES)
+        expect(rebases.joins(steps: :runs).distinct.count(:job_id)).to eq(described_class::MAX_RECOVERY_RETRIES)
       end
 
       it "includes the rebased count in the recovery notification body" do
@@ -1882,8 +1828,6 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_number: 5,
           pr_checks_state: "failing"
         )
-        allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(instance_double(Workflow))
-        allow(WorkUnits::Launcher).to receive(:start!).and_return(started_launch_result)
 
         described_class.recovered!(repository)
 
@@ -1900,16 +1844,13 @@ RSpec.describe MainHealthChangedService, :ci_only do
             pr_checks_state: "failing"
           )
         end
-        allow(RebaseWorkflowSelector).to receive(:instantiate).and_return(instance_double(Workflow))
-        allow(WorkUnits::Launcher).to receive(:start!).and_return(
-          *Array.new(MainHealthChangedService::MAX_RECOVERY_RETRIES, blocked_launch_result),
-          started_launch_result
-        )
+        # Only the final candidate is allowed to run.
+        repository.jobs.where.not(pr_number: 200 + described_class::MAX_RECOVERY_RETRIES).update_all(manual_paused: true)
 
         described_class.recovered!(repository)
 
-        expect(WorkUnits::Launcher).to have_received(:start!)
-          .exactly(MainHealthChangedService::MAX_RECOVERY_RETRIES + 1).times
+        expect(rebases.distinct.pluck(:job_id)).to match_array(repository.jobs.ids)
+        expect_rebase(repository.jobs.find_by!(pr_number: 200 + described_class::MAX_RECOVERY_RETRIES))
         expect(Notification.last.body).to include("1 PR rebased")
       end
 
@@ -1928,27 +1869,19 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_number: 12,
           pr_checks_state: "failing"
         )
-        conflicting_workflow = instance_double(Workflow)
-        remaining_workflow = instance_double(Workflow)
         conflict = Syrus::Host::WorkLauncher::LockConflict.new(
           lock_key: "job:#{conflicting_job.id}",
           work_unit: WorkUnit.new(id: -1)
         )
 
-        allow(RebaseWorkflowSelector).to receive(:instantiate)
-          .with(job: conflicting_job, artifacts: hash_including("repair_reason"))
-          .and_return(conflicting_workflow)
-        allow(RebaseWorkflowSelector).to receive(:instantiate)
-          .with(job: remaining_job, artifacts: hash_including("repair_reason"))
-          .and_return(remaining_workflow)
-        allow(WorkUnits::Launcher).to receive(:start!).with(conflicting_workflow).and_raise(conflict)
-        allow(WorkUnits::Launcher).to receive(:start!).with(remaining_workflow).and_return(started_launch_result)
+        allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+        allow(WorkUnits::Launcher).to receive(:start!).with(have_attributes(job: conflicting_job), any_args).and_raise(conflict)
 
         expect {
           described_class.recovered!(repository)
         }.to change { Notification.where(kind: "main_recovered").count }.by(1)
 
-        expect(WorkUnits::Launcher).to have_received(:start!).with(remaining_workflow)
+        expect_rebase(remaining_job)
         expect(Notification.last.body).to include("1 PR rebased")
       end
 
@@ -1967,15 +1900,11 @@ RSpec.describe MainHealthChangedService, :ci_only do
           pr_number: 14,
           pr_checks_state: "failing"
         )
-        remaining_workflow = instance_double(Workflow)
 
+        allow(RebaseWorkflowSelector).to receive(:instantiate).and_call_original
         allow(RebaseWorkflowSelector).to receive(:instantiate)
-          .with(job: failing_job, artifacts: hash_including("repair_reason"))
+          .with(hash_including(job: failing_job))
           .and_raise(StandardError, "dispatch failed")
-        allow(RebaseWorkflowSelector).to receive(:instantiate)
-          .with(job: remaining_job, artifacts: hash_including("repair_reason"))
-          .and_return(remaining_workflow)
-        allow(WorkUnits::Launcher).to receive(:start!).with(remaining_workflow).and_return(started_launch_result)
         allow(Rails.logger).to receive(:error)
 
         expect {
@@ -1985,7 +1914,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
         expect(Rails.logger).to have_received(:error).with(
           include(repository.slug, failing_job.slug, "StandardError: dispatch failed")
         )
-        expect(WorkUnits::Launcher).to have_received(:start!).with(remaining_workflow)
+        expect_rebase(remaining_job)
         expect(Notification.last.body).to include("1 PR rebased")
       end
     end
@@ -2002,14 +1931,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
       end
 
       it "includes the retry count in the notification body when jobs were retried" do
-        job = Factories.job(repository: repository)
-        wf = job.latest_workflow
-        wf.update_columns(state: "failed")
-        wf.set_artifact!("main_broken", true)
+        failed_job
 
-        allow(RetryWorkflowEnqueuer).to receive(:call).and_return(
-          RetryWorkflowEnqueuer::Result.new(workflow: wf, error: nil, circuit: nil)
-        )
         described_class.recovered!(repository)
         expect(Notification.last.body).to include("1 job")
       end
@@ -2032,8 +1955,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
     it "records the merged repair commit as healthy and resumes held work" do
       settle_main_health!(repository, sha: "broken123", ci_health: "broken", grader_health: "broken")
       repository.update!(landing_paused: true)
-      allow(github_client).to receive(:branch_head_sha).and_return("fixed456")
-      repair = repository.jobs.create!(
+      stub_head { "fixed456" }
+      repair = Factories.job_record(
+        repository: repository, issue_number: nil,
         user: user,
         kind: "direct",
         system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -2042,13 +1966,8 @@ RSpec.describe MainHealthChangedService, :ci_only do
         agent_provider: "claude",
         priority: "high"
       )
-      workflow = Workflow.create!(
-        job: repair,
-        user: user,
-        trigger_kind: "auto_merge",
-        agent_provider: "claude",
-        state: "succeeded"
-      )
+      workflow = Workflows::AutoMerge.instantiate(job: repair)
+      workflow.update!(state: "succeeded")
       repair.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: Time.current)
 
       described_class.repair_landed!(repository, job: repair)
@@ -2074,8 +1993,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
     it "does not declare a later, ungraded main head healthy or lift the pause" do
       settle_main_health!(repository, sha: "broken123", ci_health: "broken", grader_health: "broken")
       repository.update!(landing_paused: true)
-      allow(github_client).to receive(:branch_head_sha).and_return("later789")
-      repair = repository.jobs.create!(
+      stub_head { "later789" }
+      repair = Factories.job_record(
+        repository: repository, issue_number: nil,
         user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
         issue_title: "landed repair", issue_body: "fixing main", agent_provider: "claude", priority: "high"
       )
@@ -2092,13 +2012,16 @@ RSpec.describe MainHealthChangedService, :ci_only do
     it "declares the landed commit, not the repair branch's head, when main's head cannot be read" do
       settle_main_health!(repository, sha: "broken123", ci_health: "broken", grader_health: "broken")
       repository.update!(landing_paused: true)
-      allow(github_client).to receive(:branch_head_sha).and_return(nil)
-      repair = repository.jobs.create!(
+      stub_head { nil }
+      repair = Factories.job_record(
+        repository: repository, issue_number: nil,
         user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
         issue_title: "landed repair", issue_body: "fixing main", agent_provider: "claude", priority: "high"
       )
-      workflow = Workflow.create!(job: repair, trigger_kind: "main_branch_repair", state: "succeeded", started_at: 10.minutes.ago)
-      implement = Step.create!(workflow: workflow, kind: "implement", position: 0, state: "succeeded")
+      workflow = Workflows::MainBranchRepair.instantiate(job: repair)
+      workflow.update!(state: "succeeded", started_at: 10.minutes.ago)
+      implement = workflow.steps.find_by!(kind: "implement")
+      implement.update!(state: "succeeded")
       implement.runs.create!(job: repair, trigger_kind: "main_branch_repair", agent_provider: "claude",
         state: "succeeded", head_sha: "branch111")
       repair.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: Time.current, landed_sha: "fixed456")
@@ -2112,8 +2035,9 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
     it "keeps repositories without CI configured as no-CI healthy" do
       settle_main_health!(repository, sha: "broken123", ci_health: "not_configured", grader_health: "broken")
-      allow(github_client).to receive(:branch_head_sha).and_return("fixed456")
-      repair = repository.jobs.create!(
+      stub_head { "fixed456" }
+      repair = Factories.job_record(
+        repository: repository, issue_number: nil,
         user: user,
         kind: "direct",
         system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -2135,27 +2059,25 @@ RSpec.describe MainHealthChangedService, :ci_only do
     end
   end
 
-  describe "#spawn_fix_job!" do
+  describe ".ensure_repair_job! uniqueness conflicts" do
+    before { settle_main_health!(repository) }
+
     it "reuses the concurrently created repair Job instead of raising when Job creation races on a duplicate slug" do
       # Simulates another process (e.g. a health poll racing an inline repair
       # check triggered from a concurrent Jobs#show request) already having
       # won the race and inserted the repair Job under the slug this call is
       # about to collide on.
-      concurrent_job = Factories.job_record(
-        user: user,
-        repository: repository,
-        kind: "direct",
-        issue_number: nil,
-        system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
-        issue_title: MainHealthChangedService::FIX_MAIN_TITLE,
-        state: "queued"
-      )
-
+      concurrent_job = nil
       raised = false
       allow_any_instance_of(Job).to receive(:save!).and_wrap_original do |original, *args, **kwargs|
         instance = original.receiver
         if !raised && instance.system_kind == Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR
           raised = true
+          concurrent_job = Factories.job_record(
+            user: user, repository: repository, kind: "direct", issue_number: nil,
+            system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
+            issue_title: MainHealthChangedService::FIX_MAIN_TITLE, state: "queued"
+          )
           raise ActiveRecord::RecordNotUnique, "Duplicate entry 'fix-broken-main-branch' for key 'jobs.index_jobs_on_slug'"
         else
           original.call(*args, **kwargs)
@@ -2164,7 +2086,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
 
       result = nil
       expect {
-        result = described_class.new(repository).send(:spawn_fix_job!)
+        result = described_class.ensure_repair_job!(repository)
       }.not_to raise_error
 
       expect(raised).to be true
@@ -2180,13 +2102,12 @@ RSpec.describe MainHealthChangedService, :ci_only do
       # create! call for exactly this reason. It must propagate (and roll
       # back the whole atomic create+attach+advance transaction, the same
       # as any other error there), not be swallowed as "job already exists".
-      allow_any_instance_of(Job).to receive(:advance_after_triage!).and_raise(
-        ActiveRecord::RecordNotUnique, "Duplicate entry for key 'index_work_unit_locks_on_lock_key'"
-      )
+      conflict = ActiveRecord::RecordNotUnique.new("duplicate work unit lock")
+      allow_any_instance_of(Job).to receive(:advance_after_triage!).and_raise(conflict)
 
       expect {
-        described_class.new(repository).send(:spawn_fix_job!)
-      }.to raise_error(ActiveRecord::RecordNotUnique, /index_work_unit_locks_on_lock_key/)
+        described_class.ensure_repair_job!(repository)
+      }.to raise_error(conflict)
 
       expect(repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)).to be_empty
     end
@@ -2223,27 +2144,37 @@ RSpec.describe MainHealthChangedService, :ci_only do
     repository.reload
   end
 
+  def repair_job(state: "queued")
+    Factories.job_record(
+      repository: repository, issue_number: nil,
+      user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
+      issue_title: "repair", issue_body: "Main branch health is broken.", agent_provider: "claude",
+      priority: "high", state: state
+    )
+  end
+
+  def repair_workflow(job, snapshot_sha: nil, implement_started: false)
+    workflow = Workflows::MainBranchRepair.instantiate(job: job)
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    fanout = workflow.steps.find_by!(kind: "preflight_grader_fanout")
+    fanout.update!(state: "succeeded")
+    if implement_started
+      implement = workflow.steps.find_by!(kind: "implement")
+      implement.update!(state: "running")
+      implement.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running")
+    end
+    if snapshot_sha
+      WorkflowSourceSnapshots.record!(workflow: workflow, creator_step: fanout, source_sha: snapshot_sha,
+                                      source_ref: "refs/heads/main", tree_sha: "t" * 40)
+    end
+    workflow
+  end
+
   # Regression: main advanced (a fix was pushed) while a repair was still in
   # preflight on the previous commit. The repair kept grading the old snapshot
   # for an hour, reported failures main no longer had, and would have handed
   # an agent work that was already done.
   describe ".supersede_unneeded_preflight_repairs!" do
-    def repair_job(state: "queued")
-      repository.jobs.create!(
-        user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
-        issue_title: "repair", issue_body: "Main branch health is broken.", agent_provider: "claude",
-        priority: "high", state: state
-      )
-    end
-
-    def repair_workflow(job, implement_started: false)
-      workflow = Workflow.create!(job: job, trigger_kind: "main_branch_repair", state: "running", started_at: 10.minutes.ago)
-      Step.create!(workflow: workflow, kind: "preflight_grader_fanout", position: 0, state: "succeeded")
-      implement = Step.create!(workflow: workflow, kind: "implement", position: 5, state: implement_started ? "running" : "queued")
-      implement.runs.create!(job: job, trigger_kind: "main_branch_repair", agent_provider: "claude", state: "running") if implement_started
-      workflow
-    end
-
     # Production: a failed repair was retried, main turned healthy minutes
     # later when another repair landed, and the retry kept grading.
     it "closes a repair still in preflight once main is healthy" do
@@ -2298,26 +2229,6 @@ RSpec.describe MainHealthChangedService, :ci_only do
   end
 
   describe ".supersede_stale_preflight_repairs!" do
-    def repair_job(state: "queued")
-      repository.jobs.create!(
-        user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
-        issue_title: "repair", issue_body: "Main branch health is broken.", agent_provider: "claude",
-        priority: "high", state: state
-      )
-    end
-
-    def repair_workflow(job, snapshot_sha:, implement_started: false)
-      workflow = Workflow.create!(job: job, trigger_kind: "main_branch_repair", state: "running", started_at: 10.minutes.ago)
-      fanout = Step.create!(workflow: workflow, kind: "preflight_grader_fanout", position: 0, state: "succeeded")
-      implement = Step.create!(workflow: workflow, kind: "implement", position: 5, state: implement_started ? "running" : "queued")
-      if implement_started
-        implement.runs.create!(job: job, trigger_kind: "main_branch_repair", agent_provider: "claude", state: "running")
-      end
-      WorkflowSourceSnapshots.record!(workflow: workflow, creator_step: fanout, source_sha: snapshot_sha,
-                                      source_ref: "refs/heads/main", tree_sha: "t" * 40)
-      workflow
-    end
-
     it "closes a repair still in preflight on a commit main has moved past" do
       job = repair_job
       repair_workflow(job, snapshot_sha: "a" * 40)
@@ -2395,7 +2306,7 @@ RSpec.describe "main branch repair creation concurrency", :ci_only do
       @repository&.destroy!
       complete_memory_offboarding!(@user) if @user
     end
-    run_concurrent_writers(writers, cleanup:) do
+    run_concurrent_writers(writers, timeout: 60, cleanup:) do
       repair_jobs = @repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)
       returned_jobs = writers.size.times.map { results.pop }
       expect(repair_jobs.count).to eq(1)

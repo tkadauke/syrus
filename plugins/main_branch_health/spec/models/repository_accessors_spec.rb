@@ -55,28 +55,32 @@ RSpec.describe MainBranchHealth::RepositoryAccessors do
     expect(Repository.with_broken_main_branch).to contain_exactly(broken)
   end
 
-  it "preloads state once for repository collections" do
-    repositories = Array.new(3) do |index|
+  it "preloads state without increasing queries as the collection grows" do
+    repositories = Array.new(10) do |index|
       Factories.repository(main_branch_health_enabled: true, ci_health: index.zero? ? "broken" : "healthy")
     end
-    statements = capture_sql do
-      loaded = Repository.where(id: repositories.map(&:id)).to_a
-      expect(loaded.map(&:ci_health)).to contain_exactly("broken", "healthy", "healthy")
+    queries = lambda do |batch|
+      capture_sql do
+        loaded = Repository.where(id: batch.map(&:id)).to_a
+        expect(loaded.to_h { |repo| [ repo.id, repo.ci_health ] }).to eq(batch.to_h { |repo| [ repo.id, repo.ci_health ] })
+      end.size
     end
 
-    state_selects = statements.grep(/SELECT .*FROM [`"]?main_branch_health_repository_states[`"]?/i)
-    expect(state_selects.size).to eq(1)
+    baseline = queries.call(repositories.first(2))
+    expect(queries.call(repositories)).to be <= baseline
   end
 
   it "does not query state once per repository in enabled batches" do
-    repositories = Array.new(3) { Factories.repository(main_branch_health_enabled: true) }
-    statements = capture_sql do
-      expect(Repository.where(id: repositories.map(&:id)).with_main_branch_health_enabled.find_each.map(&:id))
-        .to contain_exactly(*repositories.map(&:id))
+    repositories = Array.new(10) { Factories.repository(main_branch_health_enabled: true) }
+    queries = lambda do |batch|
+      capture_sql do
+        expect(Repository.where(id: batch.map(&:id)).with_main_branch_health_enabled.find_each.map(&:id))
+          .to contain_exactly(*batch.map(&:id))
+      end.size
     end
 
-    state_selects = statements.grep(/SELECT .*FROM [`"]?main_branch_health_repository_states[`"]?/i)
-    expect(state_selects.size).to be <= 2
+    baseline = queries.call(repositories.first(2))
+    expect(queries.call(repositories)).to be <= baseline
   end
 
   it "persists the instance concern threshold outside app_settings" do

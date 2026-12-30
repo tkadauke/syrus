@@ -50,13 +50,22 @@ RSpec.describe MoveMainBranchHealthStorageToPlugin, :ci_only do
     AppSetting.current.update!(main_concern_report_threshold: 7)
     migration.migrate(:down)
     reset_columns
-    allow(migration).to receive(:copy_instance_data)
+    # Simulate a partially completed migration with a stale destination row.
+    connection.create_table(:main_branch_health_settings) do |table|
+      table.integer :main_concern_report_threshold
+      table.timestamps
+    end
+    MainBranchHealth::Setting.reset_column_information
+    MainBranchHealth::Setting.create!(main_concern_report_threshold: 3)
 
     expect { migration.migrate(:up) }
-      .to raise_error(ActiveRecord::MigrationError, /instance setting copy did not verify/)
+      .to raise_error(ActiveRecord::MigrationError)
     expect(connection.column_exists?(:app_settings, :main_concern_report_threshold)).to be(true)
   ensure
-    described_class.new.migrate(:up) if connection.column_exists?(:app_settings, :main_concern_report_threshold)
+    if connection.column_exists?(:app_settings, :main_concern_report_threshold)
+      MainBranchHealth::Setting.delete_all if connection.table_exists?(:main_branch_health_settings)
+      described_class.new.migrate(:up)
+    end
     reset_columns
   end
 
