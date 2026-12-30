@@ -100,7 +100,9 @@ describe("App", () => {
         </QueryClientProvider>
       )
 
-      await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ channel: "AppUserChannel" }), expect.anything()))
+      await waitFor(() =>
+        expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ channel: "AppUserChannel" }), expect.anything())
+      )
       const createSubscriptionMock = actionCable.createSubscription as unknown as {
         mock: { calls: Array<[{ channel: string }, { connected: () => void; disconnected: () => void }]> }
       }

@@ -484,7 +484,9 @@ describe("AppChromeV2", () => {
       // Exercise consecutive refreshes with the same dismissal fingerprint.
       for (let refresh = 0; refresh < 2; refresh++) {
         const before = bootstrap.count()
-        await act(async () => { await vi.runOnlyPendingTimersAsync() })
+        await act(async () => {
+          await vi.runOnlyPendingTimersAsync()
+        })
         expect(bootstrap.count()).toBeGreaterThan(before)
         expect(screen.queryByText("Plugin fleet has not converged.")).not.toBeInTheDocument()
       }
@@ -1130,7 +1132,12 @@ describe("AppChromeV2", () => {
       if (path === "/api/v1/app/dashboard") return jsonResponse(dashboardChromePayload({ subject: "job" }))
       if (path === "/api/v1/app/chats/new") return jsonResponse(defaults)
       if (path === "/api/v1/app/users/invitable") {
-        return jsonResponse({ users: [{ id: 5, name: "Cicero", avatar_url: null }, { id: 6, name: "Cato", avatar_url: null }] })
+        return jsonResponse({
+          users: [
+            { id: 5, name: "Cicero", avatar_url: null },
+            { id: 6, name: "Cato", avatar_url: null }
+          ]
+        })
       }
       if (path === "/api/v1/app/chats" && init?.method === "POST") {
         creations.push(JSON.parse(String(init.body ?? "{}")))
@@ -1415,7 +1422,9 @@ describe("AppChromeV2", () => {
 
   it("disables New Chat while a creation request is in flight and ignores a rapid second click", async () => {
     let finishCreation!: () => void
-    const pending = new Promise<void>((resolve) => { finishCreation = resolve })
+    const pending = new Promise<void>((resolve) => {
+      finishCreation = resolve
+    })
     const { requests, creations } = mockChatCreation({ pending })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     queryClient.setQueryData(["chats", "recent"], chatsIndexPayload())
