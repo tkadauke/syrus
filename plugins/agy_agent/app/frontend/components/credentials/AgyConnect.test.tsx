@@ -33,7 +33,7 @@ function mockRoutes(routes: { patch?: () => Response; agyTest?: () => Response }
 }
 
 function validationStage(label: string) {
-  return screen.getAllByRole("listitem").find(stage => within(stage).queryByText(label))
+  return screen.getAllByRole("listitem").find((stage) => within(stage).queryByText(label))
 }
 
 describe("AgyConnect", () => {
