@@ -120,6 +120,14 @@ class WorkUnit < ApplicationRecord
     succeeded? || failed? || cancelled?
   end
 
+  def holds_runtime_locks?
+    return true unless running?
+    return false unless workflow
+
+    keys = work_unit_locks.select { |lock| lock.released_at.nil? }.map(&:active_lock_key)
+    (lock_keys_for_runtime - keys).empty?
+  end
+
   def active?
     queued? || blocked? || running?
   end
