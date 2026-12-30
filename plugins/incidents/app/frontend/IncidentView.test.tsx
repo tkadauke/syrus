@@ -292,6 +292,34 @@ it("shows the audience, links evidence, and replies to a Markdown entry as a rea
   await waitFor(() => expect(fetch.mock.calls.some(([, init]) => String(init?.body).includes('"parent_id":11'))).toBe(true))
 })
 
+it("keeps an unsent comment and the current digest page when toggling a highlight", async () => {
+  const item = { entry_id: 2, operation: "event", body: "Recovered", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
+  let version = 0
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
+    if (init?.method === "POST") return jsonResponse({ entry_id: 2, version: ++version })
+    return jsonResponse({ readers: 2, responding: true, items: [{ ...item, version, highlighted: version === 1 }] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/incidents/INC-7?digest=1&cursor=100/0/3"]}>
+        <Timeline reference="INC-7" />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const text = "Still checking payment retries"
+  fireEvent.change(await screen.findByLabelText(/Markdown/), { target: { value: text } })
+  for (const [action, next] of [
+    ["Highlight", "Remove highlight"],
+    ["Remove highlight", "Highlight"]
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: action }))
+    expect(await screen.findByRole("button", { name: next })).toBeEnabled()
+    expect(screen.getByLabelText(/Markdown/)).toHaveValue(text)
+    expect(screen.getByRole("button", { name: "Digest" })).toHaveAttribute("aria-pressed", "true")
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toContain("digest=1&before=100%2F0%2F3")
+  }
+})
+
 it("removes current and previous text from the page and query cache after confirmed redaction", async () => {
   const client = new QueryClient()
   resetHighlighterCachesForTest()
@@ -325,6 +353,10 @@ it("removes current and previous text from the page and query cache after confir
   expect(screen.getByText("Earlier text").tagName).toBe("CODE")
   expect(highlighterCacheStatsForTest().entries).toBe(0)
   fireEvent.click(screen.getByRole("button", { name: "Redact" }))
+  const confirmation = screen.getByRole("combobox").closest("form")
+  expect(confirmation).toHaveTextContent("#12")
+  expect(confirmation).toHaveTextContent(new Date(item.occurred_at).toLocaleString())
+  expect(confirmation).not.toHaveTextContent(/Sensitive text|Earlier text/)
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "secret" } })
   fireEvent.click(screen.getAllByRole("button", { name: "Redact" })[0])
   expect(await screen.findByText("Content redacted")).toBeInTheDocument()

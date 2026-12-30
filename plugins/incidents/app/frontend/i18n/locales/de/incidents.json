@@ -161,7 +161,7 @@
   "suggested": "Hervorhebung vorgeschlagen",
   "redact": "Schwärzen",
   "redacted": "Inhalt geschwärzt",
-  "erase": "Text und alle Fassungen endgültig löschen",
+  "erase": "Text und alle Fassungen von Eintrag #{{id}} ({{time}}) endgültig löschen",
   "chooseReason": "Grund wählen",
   "secret": "Offengelegtes Geheimnis",
   "personal": "Personenbezogene Daten",
