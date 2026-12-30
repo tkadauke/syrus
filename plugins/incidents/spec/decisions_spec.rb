@@ -461,6 +461,40 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
     end
   end
 
+  it "serializes opposite merges so only one canonical incident survives" do
+    other = Incidents::Incident.create!(title: "Also delayed", level: "L2", impact: "Slow",
+      incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
+    session = sessions.first
+    Incidents::Responder.create!(incident: other, user_id: users.first.id)
+    rows = Current.set(session: session) do
+      [ [ incident, other ], [ other, incident ] ].map do |source, destination|
+        Incidents::Decisions.propose!(action: "merge", incident_id: source.id, idempotency_key: SecureRandom.uuid,
+          proposal: { canonical_id: destination.id }, rationale: "Duplicate", evidence: "Shared impact")
+      end
+    end
+    cleanup = lambda do
+      Incidents::DecisionEvent.where(decision_request: rows).delete_all
+      Incidents::DecisionRequest.where(id: rows.map(&:id)).delete_all
+      Incidents::Responder.where(incident: other).delete_all
+      other.destroy!
+      cleanup_for.call
+    end
+    writers = rows.map do |row|
+      lambda do |barrier|
+        Current.set(session: session) do
+          barrier.wait(:merge)
+          Incidents::Decisions.decide!(id: row.id, revision: row.revision, outcome: "accepted")
+        rescue Incidents::Decisions::Conflict
+          nil
+        end
+      end
+    end
+    run_concurrent_writers(writers, cleanup:) do
+      expect(rows.map { |row| row.reload.decision.outcome }).to contain_exactly("accepted", "superseded")
+      expect([ incident.reload, other.reload ].count(&:merged_into_id)).to eq(1)
+    end
+  end
+
   it "commits only one signature when two eligible responders accept together" do
     row = Current.set(session: sessions.first) do
       Incidents::Decisions.propose!(action: "resolve", incident_id: incident.id, idempotency_key: SecureRandom.uuid,

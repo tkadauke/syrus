@@ -550,6 +550,18 @@ Select the evidence to share, check
 its reader count and choose **Attach evidence**. This closes the request
 without creating another incident or adding a responder.
 
+If both reports are already filed, open the duplicate and choose **Merge
+duplicate**. Review similar incidents or enter the reference to keep. Add
+your reason and evidence, then choose **Request confirmation**. In
+**Decisions**, check the destination and reader counts. A human responder
+on both reports must choose **Confirm merge**. Only the selected report
+remains in incident lists.
+
+Old addresses open the selected incident when you have access to both.
+Readers who can only see the original stay there. **Merged source records**
+links back to the original discussion, evidence and decisions for readers
+with access. Each record keeps its authors, history and access rules.
+
 From a Job or Monitor Failure, choose **Link to incident** or **Propose
 incident**. In **Work**, responders can distinguish suspected and confirmed
 causes, identify a primary Job and connect investigations, fixes and
