@@ -25,9 +25,12 @@ module CredentialStore
           def inspect = "#<#{self.class.name}>"
           def as_json(*) = {}
 
-          def execute(...)
+          def execute(*binds, **options)
             @session.authorize_read!(@sql)
-            @statement.execute(...)
+            # mysql2 cursors can expose the SELECT metadata for EXPLAIN.
+            # Buffer only the optimizer plan. Rule rows still stream.
+            options.merge!(stream: false, cache_rows: true) if @sql.start_with?("EXPLAIN ")
+            @statement.execute(*binds, **options)
           end
 
           def close = @statement.close
