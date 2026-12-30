@@ -266,7 +266,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["confirmed", "Cancelled · JOB-44", "cancelled"],
+    ["confirmed", "Cancelled · JOB-44", "Cancelled"],
     ["cancelled", "Cancel Job cancelled · JOB-44", null],
     ["rejected", "Cancel Job rejected · JOB-44", null]
   ] as const)("renders a live %s cancellation outcome", (state, summary, subjectState) => {
