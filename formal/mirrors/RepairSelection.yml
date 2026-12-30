@@ -38,11 +38,11 @@ models:
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     constant: OPERATION_BY_KIND
-    sha: 106b3f8ca6b23ee1
+    sha: ccdeb2c5e20806b5
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.open_job_ids
-    sha: 74edd7777004c309
+    sha: e24bf58b96231594
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.histories_for
