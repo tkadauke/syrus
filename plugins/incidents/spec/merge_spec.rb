@@ -126,6 +126,27 @@ RSpec.describe "Duplicate incident decisions", type: :request do
     expect(Incidents::ResponseHistory.new(target).payload[:fields]).to be_empty
   end
 
+  it "keeps a hidden alternative pending until a human confirms a merge" do
+    responder = Factories.user(admin: false)
+    RepositoryMembership.create!(repository: repo, user: responder, role: "write")
+    [ source, target ].each { |record| Incidents::Responder.create!(incident: record, user_id: responder.id) }
+    hidden = record("Restricted destination", other)
+    alternative = suggest(source, hidden)
+    previous = suggest(source, target)
+
+    sign_in_as(responder)
+    get "#{decisions}/#{alternative.fetch('id')}"
+    expect(response).to have_http_status(:forbidden)
+    replacement = suggest(source, target)
+    expect(Incidents::DecisionRequest.find(previous.fetch("id")).decision.outcome).to eq("superseded")
+    pending = Incidents::DecisionRequest.find(alternative.fetch("id"))
+    expect(pending.decision).to be_nil
+
+    accept(replacement)
+    expect(pending.reload.decision.outcome).to eq("superseded")
+    expect(source.reload.merged_into_id).to eq(target.id)
+  end
+
   it "rechecks both roles and supersedes the preview if the destination changes" do
     row = suggest(source, target)
     Incidents::Responder.where(incident: target).delete_all

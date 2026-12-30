@@ -10,6 +10,10 @@ module Incidents
 
     def target_id = proposal["canonical_id"]
 
+    def replacements(scope)
+      scope.where("json_extract(incident_decision_requests.proposal, '$.canonical_id') = ?", target_id)
+    end
+
     def visible?(user)
       super && target_id.is_a?(Integer) && Policy.new(user).scope.exists?(id: target_id)
     end
