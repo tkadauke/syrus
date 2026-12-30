@@ -31,14 +31,14 @@ class ChatAgentQuestion < AgentQuestion
           content: answer_content.merge(ChatQueuedMessage::INTERNAL_SENDER_USER_ID_KEY => sender_user&.id)
         )
       else
+        enqueue_turn = response_chat.should_trigger_agent?(answer_content.fetch("text"))
         user_message = response_chat.messages.create!(
           role: "user",
           content: answer_content,
           sender_user: sender_user,
-          skip_turn_trigger: false
+          skip_turn_trigger: !enqueue_turn
         )
         user_message_id = user_message.id
-        enqueue_turn = true
       end
       response_chat.update!(last_message_at: now)
       response_chat.pin_chat_provider!
