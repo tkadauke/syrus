@@ -6,13 +6,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
 import { KubernetesClusters } from "./KubernetesClusters"
-import * as useConfirmModule from "@app/hooks/useConfirm"
-
-function mockUseConfirm(confirmed: boolean) {
-  const mockConfirm = vi.fn<ReturnType<typeof useConfirmModule.useConfirm>["confirm"]>().mockResolvedValue(confirmed)
-  vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
-  return mockConfirm
-}
 
 function encodeFilterTree(tree: Record<string, unknown>) {
   return btoa(unescape(encodeURIComponent(JSON.stringify(tree))))
@@ -225,26 +218,25 @@ describe("KubernetesClusters", () => {
     renderClusters()
 
     await screen.findByText("Production")
-    const tablePanel = screen.getByRole("table").closest("section") as HTMLElement
-    expect(within(tablePanel).getByRole("button", { name: "Columns" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument()
 
-    let rows = within(tablePanel).getAllByRole("row")
+    let rows = within(screen.getByRole("table")).getAllByRole("row")
     expect(rows[1]).toHaveTextContent("Production")
     expect(rows[2]).toHaveTextContent("Staging")
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Label" }))
+    fireEvent.click(screen.getByRole("button", { name: "Label" }))
 
     await waitFor(() => {
-      rows = within(tablePanel).getAllByRole("row")
+      rows = within(screen.getByRole("table")).getAllByRole("row")
       expect(rows[1]).toHaveTextContent("Staging")
       expect(rows[2]).toHaveTextContent("Production")
     })
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Columns" }))
-    expect(within(tablePanel).getByLabelText("API server")).toBeChecked()
-    expect(within(tablePanel).getByLabelText("Created")).not.toBeChecked()
-    expect(within(tablePanel).getByLabelText("Updated")).not.toBeChecked()
-    expect(within(tablePanel).getByRole("button", { name: "Move API server down" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }))
+    expect(screen.getByLabelText("API server")).toBeChecked()
+    expect(screen.getByLabelText("Created")).not.toBeChecked()
+    expect(screen.getByLabelText("Updated")).not.toBeChecked()
+    expect(screen.getByRole("button", { name: "Move API server down" })).toBeInTheDocument()
   })
 
   it("filters clusters through the shared FilterBar query", async () => {
@@ -318,12 +310,13 @@ describe("KubernetesClusters", () => {
 
   it("deletes a cluster after confirmation", async () => {
     setupFetchMock()
-    const mockConfirm = mockUseConfirm(true)
     renderClusters()
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
 
-    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true })))
+    const dialog = await screen.findByRole("dialog", { name: /Delete cluster "Staging".*cannot be undone/ })
+    expect(screen.getByText("Staging")).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => expect(screen.queryByText("Staging")).not.toBeInTheDocument())
     expect(await screen.findByText("No clusters yet. Add one to get started.")).toBeInTheDocument()
   })
@@ -332,7 +325,7 @@ describe("KubernetesClusters", () => {
     setupFetchMock()
     renderClusters()
 
-    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Staging/ })
     fireEvent.click(within(row).getByRole("button", { name: "Test" }))
 
     expect(await within(row).findByText("Connection succeeded.")).toBeInTheDocument()
@@ -354,7 +347,7 @@ describe("KubernetesClusters", () => {
     setupFetchMock()
     renderClusters()
 
-    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Staging/ })
     fireEvent.click(within(row).getByRole("button", { name: "Browse" }))
 
     expect(await screen.findByText("Browsing Staging")).toBeInTheDocument()
@@ -367,7 +360,7 @@ describe("KubernetesClusters", () => {
     ])
     renderClusters("/k8s_clusters?query=prod")
 
-    const row = (await screen.findByText("Production")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Production/ })
     expect(screen.queryByText("Staging")).not.toBeInTheDocument()
     fireEvent.click(within(row).getByRole("button", { name: "Browse" }))
 
@@ -383,7 +376,7 @@ describe("KubernetesClusters", () => {
     setupFetchMock()
     renderClusters()
 
-    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    const row = await screen.findByRole("row", { name: /Staging/ })
     fireEvent.click(within(row).getByRole("button", { name: "Browse" }))
     fireEvent.click(await screen.findByRole("button", { name: "Cluster view" }))
     fireEvent.click(await screen.findByRole("option", { name: "Workloads" }))
@@ -394,13 +387,14 @@ describe("KubernetesClusters", () => {
     expect(screen.getByText("0 2 * * *")).toHaveAttribute("title", "Every day at 02:00")
   })
 
-  it("lets the page scroll instead of clipping the list/edit form vertically", async () => {
-    setupFetchMock()
+  it("keeps the last cluster editable in a long list", async () => {
+    setupFetchMock(Array.from({ length: 12 }, (_, id) => stagingCluster({ id: id + 1, label: `Cluster ${String(id + 1).padStart(2, "0")}` })))
     renderClusters()
 
     const main = await screen.findByRole("main", { name: "Kubernetes Cluster Viewer" })
 
-    expect(main.className).not.toContain("overflow-hidden")
-    expect(main.className).not.toContain("h-full")
+    const lastRow = await within(main).findByRole("row", { name: /Cluster 12/ })
+    fireEvent.click(within(lastRow).getByRole("button", { name: "Edit" }))
+    expect(within(await screen.findByRole("dialog")).getByLabelText("Label")).toHaveValue("Cluster 12")
   })
 })

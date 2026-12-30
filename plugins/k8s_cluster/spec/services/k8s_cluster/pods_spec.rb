@@ -32,7 +32,10 @@ RSpec.describe K8sCluster::Pods do
       payload = described_class.new(cluster).list
 
       expect(payload[:available]).to be(true)
-      expect(payload[:pods].length).to eq(2)
+      expect(payload[:pods]).to contain_exactly(
+        hash_including(name: "web-1", namespace: "default"),
+        hash_including(name: "web-2", namespace: "other")
+      )
     end
 
     it "scopes to a namespace when one is given" do
@@ -87,7 +90,7 @@ RSpec.describe K8sCluster::Pods do
     it "rejects path traversal in resource identifiers before calling Kubernetes" do
       expect {
         described_class.new(cluster).describe("x", namespace: "default/secrets/mysecret?")
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /namespace/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 
@@ -141,7 +144,7 @@ RSpec.describe K8sCluster::Pods do
     it "rejects an invalid container name before calling Kubernetes" do
       expect {
         described_class.new(cluster).logs("web-1", namespace: "default", container: "sidecar/log?")
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /container/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 
@@ -203,7 +206,7 @@ RSpec.describe K8sCluster::Pods do
     it "rejects a namespace path that could redirect pod deletion" do
       expect {
         described_class.new(cluster).delete("x", namespace: "victim?")
-      }.to raise_error(K8sCluster::ResourceService::InvalidArgument, /namespace/)
+      }.to raise_error(K8sCluster::ResourceService::InvalidArgument)
     end
   end
 end

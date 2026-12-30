@@ -45,7 +45,7 @@ RSpec.describe K8sCluster::DaemonSets do
 
       payload = described_class.new(cluster).list
 
-      expect(payload[:daemon_sets].length).to eq(1)
+      expect(payload[:daemon_sets]).to contain_exactly(hash_including(name: "monitoring", namespace: "default"))
     end
   end
 

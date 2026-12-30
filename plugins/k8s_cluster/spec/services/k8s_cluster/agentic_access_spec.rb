@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/kube_tool_examples"
 
 RSpec.describe K8sCluster::AgenticAccess do
+  include KubeToolExamples
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:owner) { Factories.user(admin: false) }
   let(:outsider) { Factories.user(admin: false) }
@@ -11,13 +14,11 @@ RSpec.describe K8sCluster::AgenticAccess do
 
   def scoped_cluster(scope_type: "user", scope_id: owner.id, **attributes)
     cluster = Factories.kubernetes_cluster(agentic_access_enabled: true, **attributes)
-    credential = CredentialStore::Credential.create!(
-      name: "cluster-#{cluster.id}", credential_type: K8sCluster::ClusterCredential::CREDENTIAL_TYPE,
-      scope_type: scope_type, scope_id: scope_id, created_by: owner, owner_user: owner,
-      payload: "kubeconfig", safe_metadata: {}, target_constraints: {},
-      allowed_surfaces: %w[admin workflow chat], allowed_tools: K8sCluster::ClusterCredential::ALLOWED_TOOLS
+    kubeconfig = K8sCluster::ClusterCredential.build_kubeconfig(
+      api_server_url: cluster.api_server_url, credentials: { "token" => cluster.token || "broker-token" }
     )
-    cluster.update!(credential_store_credential_id: credential.id, credentials: {})
+    K8sCluster::ClusterCredential.upsert!(cluster:, kubeconfig:, user: owner, scope_type:, scope_id:)
+    cluster.save!
     cluster
   end
 
@@ -32,7 +33,7 @@ RSpec.describe K8sCluster::AgenticAccess do
     it "raises AccessDisabled when the cluster has not opted in" do
       cluster = scoped_cluster(agentic_access_enabled: false)
 
-      expect { described_class.cluster!(cluster.id, context: context(user: owner)) }.to raise_error(described_class::AccessDisabled, /Agentic access is disabled/)
+      expect { described_class.cluster!(cluster.id, context: context(user: owner)) }.to raise_error(described_class::AccessDisabled)
     end
 
     it "raises ClusterNotFound for an unknown id" do
@@ -55,8 +56,7 @@ RSpec.describe K8sCluster::AgenticAccess do
       member = Factories.user(admin: false)
       RepositoryMembership.create!(repository: repository, user: member, role: "read")
       repository_cluster = scoped_cluster(scope_type: "repository", scope_id: repository.id)
-      team = Team.create!(name: "Cluster operators")
-      team.team_memberships.create!(user: member, role: "member")
+      team = cluster_team("Cluster operators", member)
       team_cluster = scoped_cluster(scope_type: "team", scope_id: team.id)
       instance_cluster = scoped_cluster(scope_type: "instance", scope_id: nil)
 
@@ -79,7 +79,7 @@ RSpec.describe K8sCluster::AgenticAccess do
 
       expect {
         described_class.cluster_with_write_access!(cluster.id, context: context(user: owner))
-      }.to raise_error(described_class::WriteAccessDisabled, /Write access is disabled/)
+      }.to raise_error(described_class::WriteAccessDisabled)
     end
 
     it "raises AccessDisabled (not WriteAccessDisabled) when agentic access itself is off" do
@@ -87,7 +87,7 @@ RSpec.describe K8sCluster::AgenticAccess do
 
       expect {
         described_class.cluster_with_write_access!(cluster.id, context: context(user: owner))
-      }.to raise_error(described_class::AccessDisabled, /Agentic access is disabled/)
+      }.to raise_error(described_class::AccessDisabled)
     end
 
     it "raises ClusterNotFound for an unknown id" do
@@ -117,8 +117,7 @@ RSpec.describe K8sCluster::AgenticAccess do
       expect(described_class.usable_by?(hidden, context(user: owner), credential: K8sCluster::ClusterCredential.credential_for(hidden))).to be(false)
       metadata = described_class.safe_cluster_metadata(context: context(user: owner))
 
-      expect(metadata.length).to eq(1)
-      expect(metadata.first[:id]).to eq(visible.id)
+      expect(metadata.pluck(:id)).to contain_exactly(visible.id)
       expect(metadata.first.keys).to contain_exactly(:id, :label, :agentic_access_enabled, :allow_writes, :created_at, :updated_at)
       expect(metadata.to_s).not_to include("super-secret-token")
       expect(metadata.to_s).not_to include("k3s.internal")

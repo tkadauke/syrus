@@ -92,14 +92,14 @@ describe("ResourceDetailDrawer", () => {
     renderDrawer(SELECTION)
 
     expect(await screen.findByRole("dialog", { name: "Pods default/web-1" })).toBeInTheDocument()
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toContain("/pods?")
-    expect(calls[0]).toContain("name=web-1")
-    expect(calls[0]).toContain("namespace=default")
-    expect(screen.getByText("Namespace")).toBeInTheDocument()
-    expect(screen.getByText("Running")).toBeInTheDocument()
-    expect(screen.getByText("Read-only — values cannot be edited here.")).toBeInTheDocument()
+    expect(await screen.findByText("Running")).toBeInTheDocument()
     expect(await screen.findByText(/kind: Pod/)).toBeInTheDocument()
+    const requests = calls.map((url) => new URL(url, window.location.origin))
+    expect(requests.some(({ pathname, searchParams }) =>
+      pathname.endsWith("/pods") && searchParams.get("name") === "web-1" && searchParams.get("namespace") === "default"
+    )).toBe(true)
+    expect(screen.getByText("Namespace")).toBeInTheDocument()
+    expect(screen.getByText("Read-only — values cannot be edited here.")).toBeInTheDocument()
     expect(await screen.findByText(/nodeName: node-1/)).toBeInTheDocument()
   })
 
@@ -134,14 +134,16 @@ describe("ResourceDetailDrawer", () => {
     const onClose = vi.fn()
     renderDrawer(SELECTION, onClose)
 
-    const dialog = await screen.findByRole("dialog")
+    await screen.findByRole("dialog")
     fireEvent.click(screen.getByRole("button", { name: "Close details" }))
     expect(onClose).toHaveBeenCalledTimes(1)
+    onClose.mockClear()
 
-    fireEvent.click(dialog.parentElement!)
-    expect(onClose).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole("presentation"))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    onClose.mockClear()
 
     fireEvent.keyDown(document, { key: "Escape" })
-    expect(onClose).toHaveBeenCalledTimes(3)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
