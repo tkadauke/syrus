@@ -149,8 +149,7 @@ describe("chat API", () => {
 
     await fetchChats({ unread_only: true }, 42)
 
-    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin))
-      .find((url) => url.pathname === "/api/v1/app/chats")
+    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin)).find((url) => url.pathname === "/api/v1/app/chats")
     expect(Object.fromEntries(request!.searchParams)).toMatchObject({ unread_only: "1", active_chat_id: "42" })
   })
 
@@ -159,8 +158,7 @@ describe("chat API", () => {
 
     await searchChatJobs("running job")
 
-    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin))
-      .find((url) => url.pathname === "/api/v1/app/jobs")
+    const request = fetchMock.mock.calls.map(([url]) => new URL(String(url), window.location.origin)).find((url) => url.pathname === "/api/v1/app/jobs")
     expect(Object.fromEntries(request!.searchParams)).toMatchObject({ q: "running job", fields: "picker", include_active_work: "true", limit: "10" })
   })
 

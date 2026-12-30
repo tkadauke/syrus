@@ -48,7 +48,11 @@ describe("jobs API", () => {
     await fetchPickerJobs({ state: "running", repo: "acme/widgets", limit: 25 })
 
     expect(Object.fromEntries(requestParams(fetchMock.mock.calls, "/api/v1/app/jobs"))).toMatchObject({
-      state: "running", repo: "acme/widgets", fields: "picker", include_active_work: "true", limit: "25"
+      state: "running",
+      repo: "acme/widgets",
+      fields: "picker",
+      include_active_work: "true",
+      limit: "25"
     })
   })
 
@@ -58,7 +62,11 @@ describe("jobs API", () => {
     await fetchPickerJobs({ q: "older job", withPr: true })
 
     expect(Object.fromEntries(requestParams(fetchMock.mock.calls, "/api/v1/app/jobs"))).toMatchObject({
-      q: "older job", with_pr: "true", fields: "picker", include_active_work: "true", limit: "50"
+      q: "older job",
+      with_pr: "true",
+      fields: "picker",
+      include_active_work: "true",
+      limit: "50"
     })
   })
 })

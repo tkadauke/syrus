@@ -524,7 +524,9 @@ describe("dashboard DataTable migrations", () => {
         t={(key, opts) => (key === "notice_position" ? `Notice ${opts?.index} of ${opts?.count}` : key)}
         uiPanels={[
           {
-            id: "github_source.untagged_issues", component: "github_source/UntaggedIssuesBanner", order: 10,
+            id: "github_source.untagged_issues",
+            component: "github_source/UntaggedIssuesBanner",
+            order: 10,
             props: { untagged_issues: { total: 1, repositories: [{ id: 1, slug: "acme/widgets", count: 1, issues_path: "/issues" }] } }
           },
           { id: "test.first_notice", component: "test/Notice", order: 5, props: { message: "plugin notice test.first_notice" } }

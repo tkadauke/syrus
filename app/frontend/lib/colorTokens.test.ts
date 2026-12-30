@@ -66,11 +66,10 @@ describe("semantic color design tokens", () => {
 
   it("keeps the same token set in both modes", () => {
     const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules))
-    const tokens = (selector: string) => rules.flatMap((rule) =>
-      rule instanceof CSSStyleRule && rule.selectorText === selector
-        ? Array.from(rule.style).filter((name) => name.startsWith("--color-"))
-        : []
-    )
+    const tokens = (selector: string) =>
+      rules.flatMap((rule) =>
+        rule instanceof CSSStyleRule && rule.selectorText === selector ? Array.from(rule.style).filter((name) => name.startsWith("--color-")) : []
+      )
     const light = tokens(":root")
     const dark = tokens(".dark")
     expect(light).toEqual(expect.arrayContaining(Object.keys(LIGHT_TOKENS)))
