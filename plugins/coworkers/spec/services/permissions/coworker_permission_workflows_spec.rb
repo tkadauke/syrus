@@ -38,11 +38,7 @@ RSpec.describe "coworker permission requests and self-surrender" do
     chat.define_singleton_method(:coworker) { chat_coworker }
     other_chat_coworker = other_coworker
     other_chat.define_singleton_method(:coworker) { other_chat_coworker }
-    catalog = [ descriptor, session_only_descriptor ]
-    allow(Permissions::Catalog).to receive(:find!) do |capability:, operation: nil|
-      catalog.find { |candidate| candidate.capability == capability.to_s && (operation.blank? || candidate.operation == operation.to_s) } ||
-        raise(Permissions::Catalog::UnknownCapability, "unknown permission capability or operation")
-    end
+    allow(Permissions::Catalog).to receive(:descriptors).and_return([ descriptor, session_only_descriptor ])
   end
 
   def server_context(session = chat, actor = coworker) = { chat_session: session, agent_actor: actor }

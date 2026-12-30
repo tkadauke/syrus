@@ -20,7 +20,11 @@ class RunHeartbeat
     end
     return false unless rows
 
-    run.last_heartbeat_at = now if rows.positive?
+    if rows.positive?
+      # update_all already persisted this value. Keep the Run lockable for continuation claims.
+      run.last_heartbeat_at = now
+      run.clear_attribute_changes([ :last_heartbeat_at ])
+    end
     rows.positive?
   end
 
