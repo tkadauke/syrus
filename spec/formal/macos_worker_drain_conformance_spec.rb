@@ -24,10 +24,14 @@ RSpec.describe "macOS worker drain formal conformance", :ci_only do
     MacosWorkerDrain.where(worker_storage_key: @storage_key).delete_all
     WorkerHostHealthSample.where(worker_storage_key: @storage_key).delete_all
     InstanceVersion.where(hostname: @hostname, role: "worker").delete_all
+    # The writers commit outside a test transaction. Remove the owner's job
+    # and its active run before other examples reconcile global work.
+    complete_memory_offboarding!(@owner)
   end
 
   def build_world
-    job = Factories.job
+    @owner = Factories.user
+    job = Factories.job(repository: Factories.repository(user: @owner))
     run = job.initial_run
     run.workflow.update!(worker_storage_key: @storage_key, worker_hostname: @hostname)
     InstanceVersion.create!(
