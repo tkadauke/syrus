@@ -9,6 +9,29 @@ RSpec.describe Coworkers::Coworker do
     )
   end
 
+  it "resolves mixed listing and transcript scopes in call order with bounded reads" do
+    chat = ChatSession.create!(user: owner, title: "Reader")
+    Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    calls = [
+      [ "list_chats", { scope: "Reader" } ],
+      [ "read_chat_messages", { "chat_session_id" => chat.id } ],
+      [ "list_chats", { scope: "missing" } ],
+      [ "list_chats", { scope: "global" } ],
+      [ "list_jobs", { page: 1 } ]
+    ]
+    expected = [ "coworker:#{coworker.id}", "coworker:#{coworker.id}", "unresolved:missing", "global", nil ]
+    reads = lambda do |copies|
+      queries = []
+      listener = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM\s+["`]?coworkers\b/i) }
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        expect(coworker.permission_arguments_for_batch(calls * copies).pluck(:chat_scope)).to eq(expected * copies)
+      end
+      queries.size
+    end
+    baseline = reads.call(1)
+    expect(reads.call(8)).to be <= baseline
+  end
+
   describe "#authorizes_own_chat_read?" do
     # Regression: the fallback for tools without an own-chat rule was a
     # zero-argument lambda called with the tool's arguments, so every other

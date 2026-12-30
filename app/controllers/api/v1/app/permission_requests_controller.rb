@@ -48,6 +48,8 @@ module Api
         def decide
           requests = decide_requests!([ params[:id] ])
           render json: { request: slim_request(requests.first.reload) }
+        rescue Permissions::RequestResource::Changed => error
+          render_error("stale_permission_decision", error.message, status: :conflict)
         rescue ArgumentError, ActiveRecord::RecordInvalid => error
           render_error("invalid_permission_decision", error.message, status: :unprocessable_content)
         end
@@ -55,7 +57,7 @@ module Api
         def batch_decide
           requests = decide_requests!(params.require(:request_ids))
           render json: { requests: requests.map { |request| slim_request(request.reload) } }
-        rescue Permissions::SmartDecision::AlreadyDecided => error
+        rescue Permissions::RequestResource::Changed, Permissions::SmartDecision::AlreadyDecided => error
           render_error("stale_permission_decision", error.message, status: :conflict)
         rescue ArgumentError, ActiveRecord::RecordInvalid => error
           render_error("invalid_permission_decision", error.message, status: :unprocessable_content)
@@ -70,7 +72,7 @@ module Api
             .call(decision: "approved", smart: { duration: params.require(:duration).to_s, digest: params[:digest].to_s,
                                                prefix: params[:prefix].presence, breadth: params[:breadth].presence })
           render json: { request: slim_request(request.reload), additional_resolved: result.additional_resolved }
-        rescue Permissions::SmartDecision::AlreadyDecided, Permissions::RuleDraft::Stale => error
+        rescue Permissions::RequestResource::Changed, Permissions::SmartDecision::AlreadyDecided, Permissions::RuleDraft::Stale => error
           render_error("stale_permission_decision", error.message, status: :conflict)
         rescue ArgumentError, ActiveRecord::RecordInvalid => error
           render_error("invalid_permission_decision", error.message, status: :unprocessable_content)
