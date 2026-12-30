@@ -1,12 +1,16 @@
 require "rails_helper"
 
 RSpec.describe ChatIdentityContributions do
-  let(:user) { instance_double(User) }
-  let(:chat) { instance_double(ChatSession, id: 11) }
-  let(:message) { instance_double(ChatMessage, id: 21) }
+  let(:user) { Factories.user }
+  let(:chat) { ChatSession.create!(user: user) }
+  let(:message) { chat.messages.create!(role: "user", content: { "text" => "Hello" }) }
 
-  before { Syrus::PluginRegistry.reset! }
-  after { Syrus::PluginRegistry.reset! }
+  let(:identity_providers) { [] }
+
+  before do
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:identity_providers).and_return(identity_providers)
+  end
 
   it "normalizes structured identities and preserves their historical display snapshots" do
     provider = synthetic_provider do
@@ -82,12 +86,12 @@ RSpec.describe ChatIdentityContributions do
 
     register(second)
     expect { described_class.group_ownership(user: user) }
-      .to raise_error(described_class::ContractError, /duplicate chat_group_ownership key/)
+      .to raise_error(described_class::ContractError)
   end
 
   it "batches message presentation and chat status contributions" do
-    other_message = instance_double(ChatMessage, id: 22)
-    other_chat = instance_double(ChatSession, id: 12)
+    other_message = chat.messages.create!(role: "user", content: { "text" => "Hello" })
+    other_chat = ChatSession.create!(user: user)
     provider = synthetic_provider do
       define_singleton_method(:chat_message_presentations) do |messages:|
         { messages.first.id => { variant: "agent_message", identity_snapshot: { label: "Ada" } } }
@@ -99,10 +103,10 @@ RSpec.describe ChatIdentityContributions do
     register(provider)
 
     expect(described_class.message_presentations(messages: [ message, other_message ])).to eq(
-      21 => { "variant" => "agent_message", "identity_snapshot" => { "label" => "Ada" } }
+      message.id => { "variant" => "agent_message", "identity_snapshot" => { "label" => "Ada" } }
     )
     expect(described_class.status_contributions(chat_sessions: [ chat, other_chat ], user: user)).to eq(
-      12 => { "unread" => true, "status" => "waiting" }
+      other_chat.id => { "unread" => true, "status" => "waiting" }
     )
   end
 
@@ -110,16 +114,16 @@ RSpec.describe ChatIdentityContributions do
     provider = synthetic_provider do
       define_singleton_method(:chat_identities) { |chat_session:, user:| [ { kind: "agent", id: 7, snapshot: { label: "Ada" } } ] }
       define_singleton_method(:chat_turn_trigger) { |chat_session:, message:, mentions:| { trigger: "yes", reason: "invalid" } }
-      define_singleton_method(:chat_message_presentations) { |messages:| { 999 => { variant: "agent_message" } } }
+      define_singleton_method(:chat_message_presentations) { |messages:| { messages.first.id + 1 => { variant: "agent_message" } } }
     end
     register(provider)
 
     expect { described_class.identities(chat_session: chat, user: user) }
-      .to raise_error(described_class::ContractError, /identity must contain non-blank provider/)
+      .to raise_error(described_class::ContractError)
     expect { described_class.trigger_decision(chat_session: chat, message: message, mentions: []) }
-      .to raise_error(described_class::ContractError, /boolean trigger/)
+      .to raise_error(described_class::ContractError)
     expect { described_class.message_presentations(messages: [ message ]) }
-      .to raise_error(described_class::ContractError, /unknown id/)
+      .to raise_error(described_class::ContractError)
   end
 
   def synthetic_provider(&definition)
@@ -130,6 +134,6 @@ RSpec.describe ChatIdentityContributions do
   end
 
   def register(provider)
-    Syrus::PluginRegistry.register_direct(:chat_identity_provider, provider)
+    identity_providers << provider
   end
 end

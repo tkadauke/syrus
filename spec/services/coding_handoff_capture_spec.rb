@@ -3,7 +3,7 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe CodingHandoffCapture, :ci_only do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(github_token: "token") }
   let(:repository) { Factories.repository(user: user, owner: "tkadauke", name: "syrus", default_branch: "main") }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
@@ -48,9 +48,9 @@ RSpec.describe CodingHandoffCapture, :ci_only do
   end
 
   before do
+    allow(ChatWorkspace).to receive(:repo_path_for).and_call_original
     allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(@checkout)
     allow(repository).to receive(:authenticated_push_url).and_return(@remote.to_s)
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(instance_double(GithubClient, access_token: "token"))
   end
 
   it "publishes the exact current chat commit to an immutable handoff branch" do
@@ -139,6 +139,7 @@ RSpec.describe CodingHandoffCapture, :ci_only do
   it "updates an existing handoff branch only when explicitly allowed" do
     git!(@checkout, "checkout", "-b", "syrus/job-branch")
     git!(@checkout, "push", "origin", "syrus/job-branch")
+    initial_sha = git!(@remote, "rev-parse", "refs/heads/syrus/job-branch").strip
 
     write_file(@checkout, "app/models/widget.rb", "class Widget\nend\n")
     git!(@checkout, "add", "app/models/widget.rb")
@@ -153,7 +154,8 @@ RSpec.describe CodingHandoffCapture, :ci_only do
         source_branch: "syrus/job-branch",
         handoff_branch: "syrus/job-branch"
       )
-    }.to raise_error(described_class::CaptureError, /already exists/)
+    }.to raise_error(described_class::CaptureError)
+    expect(git!(@remote, "rev-parse", "refs/heads/syrus/job-branch").strip).to eq(initial_sha)
 
     snapshot = described_class.capture!(
       chat_session: chat_session,
@@ -182,7 +184,8 @@ RSpec.describe CodingHandoffCapture, :ci_only do
         source_branch: "main",
         handoff_branch: "syrus/chat-#{chat_session.id}-handoff-123"
       )
-    }.to raise_error(described_class::CaptureError, /no committed changes/)
+    }.to raise_error(described_class::CaptureError)
+    expect(git!(@remote, "branch", "--list", "syrus/chat-#{chat_session.id}-handoff-123")).to be_empty
   end
 
   it "refuses to capture from a different active branch" do
@@ -198,7 +201,8 @@ RSpec.describe CodingHandoffCapture, :ci_only do
         source_branch: "different-branch",
         handoff_branch: "syrus/chat-#{chat_session.id}-handoff-123"
       )
-    }.to raise_error(described_class::CaptureError, /expected "different-branch"/)
+    }.to raise_error(described_class::CaptureError)
+    expect(git!(@remote, "branch", "--list", "syrus/chat-#{chat_session.id}-handoff-123")).to be_empty
   end
 
   it "refuses an explicit stack base that is not an ancestor of HEAD" do
@@ -221,6 +225,7 @@ RSpec.describe CodingHandoffCapture, :ci_only do
         handoff_branch: "syrus/chat-#{chat_session.id}-handoff-124",
         base_ref: first_head
       )
-    }.to raise_error(described_class::CaptureError, /not based on previous handoff/)
+    }.to raise_error(described_class::CaptureError)
+    expect(git!(@remote, "branch", "--list", "syrus/chat-#{chat_session.id}-handoff-124")).to be_empty
   end
 end

@@ -14,16 +14,15 @@ RSpec.describe BaseRefreshRetryEnqueuer do
       state: "succeeded", head_sha: "checkpoint-sha", base_sha: "old-base")
   end
 
+  let(:base) { stub_repository_content(repository, files: {}) }
+
   before do
+    base
+    checkpoint = stub_repository_content(repository, ref: RunCheckpoint.remote_ref_for(run), files: {})
+    run.update!(head_sha: checkpoint.id)
     RunCheckpoint.create!(run: run, workflow: source, step: step, job: job, repository: repository, user: user,
-      step_kind: "implement", commit_sha: "checkpoint-sha", base_sha: "old-base",
+      step_kind: "implement", commit_sha: checkpoint.id, base_sha: "old-base",
       remote_ref: RunCheckpoint.remote_ref_for(run), status: "published", published_at: Time.current)
-    reader = instance_double(RepositoryContent::Reader, read_if_present: nil)
-    allow(reader).to receive(:resolve) do |ref, **|
-      sha = ref == RunCheckpoint.remote_ref_for(run) ? "checkpoint-sha" : "new-base"
-      RepositoryContent::Revision.new(id: sha, ref: ref, observed_at: Time.current)
-    end
-    allow(RepositoryContent).to receive(:for).and_return(reader)
   end
 
   it "moves the failed Job to queued and starts a new branchless workflow Run" do
@@ -35,7 +34,7 @@ RSpec.describe BaseRefreshRetryEnqueuer do
     expect(job.reload).to be_queued
     expect(result.workflow.artifacts).to include(
       RebaseTarget::BRANCH_ARTIFACT => "syrus/issue-#{job.issue_number}-#{job.id}",
-      RebaseTarget::BASE_SHA_ARTIFACT => "new-base",
+      RebaseTarget::BASE_SHA_ARTIFACT => base.id,
       "checkpoint_source_workflow_id" => source.id,
       "checkpoint_source_run_id" => run.id,
       "base_refresh_old_base_sha" => "old-base"
@@ -82,6 +81,7 @@ RSpec.describe BaseRefreshRetryEnqueuer do
   end
 
   it "pins the effective stacked parent ref" do
+    stub_repository_content(repository, ref: "syrus/parent", files: {})
     allow(job).to receive(:effective_base_branch).and_return("syrus/parent")
     result = described_class.call(job: job, source_workflow: source, reason: "parent advanced")
     expect(result).to be_success
@@ -148,6 +148,7 @@ RSpec.describe BaseRefreshRetryEnqueuer do
   it "rejects a blocked source with active ownership before reserving its checkpoint" do
     source.update!(state: "blocked")
     add_recoverable_blocked_failure
+    allow(WorkUnits::Ownership).to receive(:active_for_job?).and_call_original
     allow(WorkUnits::Ownership).to receive(:active_for_job?).with(job).and_return(true)
 
     result = described_class.call(job: job, source_workflow: source, reason: "restore durable implementation")
@@ -175,11 +176,7 @@ RSpec.describe BaseRefreshRetryEnqueuer do
   it "rejects a checkpoint whose durable ref no longer reaches the recorded commit" do
     source.update!(state: "blocked")
     add_recoverable_blocked_failure
-    allow(RepositoryContent).to receive(:for).and_return(
-      instance_double(RepositoryContent::Reader, resolve: RepositoryContent::Revision.new(
-        id: "different-sha", ref: RunCheckpoint.remote_ref_for(run), observed_at: Time.current
-      ))
-    )
+    stub_repository_content(repository, ref: RunCheckpoint.remote_ref_for(run), files: { "changed" => "yes" })
 
     result = described_class.call(job: job, source_workflow: source, reason: "restore durable implementation")
 
@@ -196,11 +193,7 @@ RSpec.describe BaseRefreshRetryEnqueuer do
   end
 
   it "rejects a failed source when its durable ref cannot be verified" do
-    allow(RepositoryContent).to receive(:for).and_return(
-      instance_double(RepositoryContent::Reader).tap do |reader|
-        allow(reader).to receive(:resolve).and_raise(RepositoryContent::Unavailable, "provider unavailable")
-      end
-    )
+    stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("provider unavailable"))
 
     result = BaseRefreshRetryEligibility.call(job: job, source_workflow_id: source.id)
 
