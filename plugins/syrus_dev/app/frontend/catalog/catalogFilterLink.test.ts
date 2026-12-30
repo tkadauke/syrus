@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { encodeFilterTree } from "@app/components/filterBar/helpers"
 import { buildCatalogFilterLink, catalogFilterTreeFromSearch, catalogFiltersFromSearch, decodeFilterChips } from "./catalogFilterLink"
 
-const FIELDS = [ "name", "owner", "status" ] as const
-const TEXT_FIELDS: readonly (typeof FIELDS)[number][] = [ "name" ]
+const FIELDS = ["name", "owner", "status"] as const
+const TEXT_FIELDS: readonly (typeof FIELDS)[number][] = ["name"]
 
 describe("catalogFiltersFromSearch", () => {
   it("extracts only the declared fields, trimmed, from the query string", () => {
@@ -34,7 +34,12 @@ describe("catalogFilterTreeFromSearch", () => {
 
 describe("decodeFilterChips", () => {
   it("round-trips chips encoded by FilterBar's own encodeFilterTree", () => {
-    const encoded = encodeFilterTree({ and: [ { field: "owner", op: "is", value: "plugin" }, { field: "name", op: "contains", value: "erd" } ] })
+    const encoded = encodeFilterTree({
+      and: [
+        { field: "owner", op: "is", value: "plugin" },
+        { field: "name", op: "contains", value: "erd" }
+      ]
+    })
     expect(decodeFilterChips(encoded)).toEqual([
       { field: "owner", value: "plugin" },
       { field: "name", value: "erd" }
@@ -77,7 +82,7 @@ describe("buildCatalogFilterLink", () => {
   })
 
   it("decodes an encoded FilterBar chip tree ('q') into flat declared-field params, replacing prior ones", () => {
-    const encoded = encodeFilterTree({ and: [ { field: "owner", op: "is", value: "core" } ] })
+    const encoded = encodeFilterTree({ and: [{ field: "owner", op: "is", value: "core" }] })
     const result = link("/admin/things", "?name=Bash&status=stale", { q: encoded })
     const params = new URLSearchParams(result.split("?")[1])
     expect(params.get("owner")).toBe("core")

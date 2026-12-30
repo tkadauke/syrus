@@ -45,9 +45,7 @@ describe("AdminPermissionModel", () => {
       audit: { id: 42, completed_at: "2026-11-04T12:00:00Z", default_version: preview.default_version }
     }
     const endpoint = "/api/v1/app/admin/permission_factory_resets"
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (path) =>
-      jsonResponse(path === `${endpoint}/preview` ? preview : result)
-    )
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (path) => jsonResponse(path === `${endpoint}/preview` ? preview : result))
     renderPage()
 
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "instance" } })
@@ -68,7 +66,10 @@ describe("AdminPermissionModel", () => {
     const applyRequest = fetchSpy.mock.calls.find(([path]) => path === endpoint)
     expect(applyRequest?.[1]?.method).toBe("POST")
     expect(JSON.parse(String(applyRequest?.[1]?.body))).toMatchObject({
-      scope_type: "instance", scope_id: null, confirmation_digest: preview.confirmation_digest, typed_confirmation: "RESET INSTANCE"
+      scope_type: "instance",
+      scope_id: null,
+      confirmation_digest: preview.confirmation_digest,
+      typed_confirmation: "RESET INSTANCE"
     })
   })
 
