@@ -26,6 +26,7 @@ import { useT } from "../../hooks/useT"
 import { Button, buttonClasses } from "../../components/Button"
 import { CopyableSlug } from "../../components/CopyableSlug"
 import { SlugHoverCard } from "../../components/SlugHoverCard"
+import { ChevronIcon } from "../../components/ChevronIcon"
 import { Checkbox } from "../../components/Checkbox"
 import { DataTable, Select } from "../../components/ui"
 import { useOrderedColumns } from "./useOrderedColumns"
@@ -114,7 +115,7 @@ export function JobsDashboardTable({
 
   return (
     <div className="space-y-3">
-      <BulkJobActions controls={controls} items={items} selectedIds={selectedArray} />
+      <BulkJobActions onClear={() => setSelectedIds(new Set())} controls={controls} items={items} selectedIds={selectedArray} />
       {landingQueueVisible ? (
         <LandingLanesStrip
           fallback={landingQueueStatus ? <LandingQueueSummary status={landingQueueStatus} prefix={prefix} /> : null}
@@ -145,10 +146,12 @@ export function JobsDashboardTable({
 }
 
 export function JobDashboardNoticePanels({
+  compact = false,
   panels,
   prefix,
   t
 }: {
+  compact?: boolean
   panels?: UiSlotPanel[]
   prefix: string
   t: (key: string, opts?: Record<string, unknown>) => string
@@ -162,7 +165,7 @@ export function JobDashboardNoticePanels({
         next: t("next_notice")
       }}
       panels={panels}
-      props={{ prefix }}
+      props={{ prefix, compact }}
     />
   )
 }
@@ -199,7 +202,17 @@ function LandingQueueSummary({ status, prefix }: { status: DashboardLandingQueue
 const BULK_TOOLBAR_CLASS =
   "flex flex-wrap items-center justify-between gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900"
 
-function BulkJobActions({ controls, items, selectedIds }: { controls: DashboardPayload["controls"]; items: DashboardJobItem[]; selectedIds: number[] }) {
+function BulkJobActions({
+  controls,
+  items,
+  selectedIds,
+  onClear
+}: {
+  onClear: () => void
+  controls: DashboardPayload["controls"]
+  items: DashboardJobItem[]
+  selectedIds: number[]
+}) {
   const { t } = useT("dashboard")
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
@@ -332,6 +345,9 @@ function BulkJobActions({ controls, items, selectedIds }: { controls: DashboardP
     <div className={BULK_TOOLBAR_CLASS}>
       <div>
         <span className="font-medium text-gray-900 dark:text-gray-100">{t("selected_count", { count: selectedIds.length })}</span>
+        <Button className="ml-2 lg:hidden" onClick={onClear} size="sm" variant="secondary">
+          {t("clear_selection")}
+        </Button>
         <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
         {action.isError ? (
           <span className="ml-3 text-red-700 dark:text-red-300" role="alert">
@@ -911,8 +927,8 @@ function MobileJobsList({
   selectedIds: Set<number>
 }) {
   return (
-    <div className="border-y border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900 sm:rounded sm:border">
-      <div className="@container divide-y divide-gray-100 dark:divide-gray-800">
+    <div className="border-y border-border bg-surface sm:rounded sm:border">
+      <div className="@container divide-y divide-border">
         {groupByEpic
           ? landingQueueGroups.map((group, index) => (
               <MobileLandingQueueJobGroup
@@ -1109,32 +1125,45 @@ function MobileJobRow({
 
   const hasLatest = job.latest_workflow_id != null
   const triggerKind = hasLatest ? job.latest_workflow_trigger_kind : job.active_workflow_trigger_kind
+  const started = job.latest_workflow_started_at || job.started_at
+  const timestamp = started || job.created_at
+  const [expanded, setExpanded] = useState(false)
   return (
     <article
       aria-label={job.title}
       className={[
-        "relative grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-[10px] p-[14px] [overflow-wrap:anywhere]",
+        "relative grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-[10px] px-[14px] py-2 [overflow-wrap:anywhere]",
         topSeparator && "border-t-4 border-gray-300 dark:border-gray-600",
-        job.priority === "urgent" && "bg-danger-surface"
+        job.priority === "urgent" ? "bg-danger-surface" : selected && "bg-brand/10"
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <Checkbox className="mt-0.5" aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
-      <div className="min-w-0 text-gray-700 dark:text-gray-200">
-        <div className="dashboard-mobile-badges flex flex-wrap items-center gap-[6px]">
+      <label className="-ml-[14px] -mt-2 grid size-10 cursor-pointer place-items-center">
+        <Checkbox aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
+      </label>
+      <div className="min-w-0 text-text-primary">
+        <div className="dashboard-mobile-badges flex flex-wrap items-center gap-1.5 pr-8">
           {triggerKind && (
             <WorkflowTriggerPill ariaPrefix={hasLatest ? t("latest_workflow_trigger_aria") : t("active_workflow_trigger_aria")} triggerKind={triggerKind} />
           )}
           {hasLatest && job.latest_workflow_state !== resolveJobStatus(job).key && <StatusPill state={job.latest_workflow_state} wrap />}
           <DashboardJobStatus job={job} striped />
           {job.priority === "urgent" && <TonePill tone="red">{t("priority_values.urgent")}</TonePill>}
-          <RepositorySlugLink className="ml-auto min-w-0 font-mono text-[11px] text-text-muted hover:text-brand" prefix={prefix} repository={job.repository} />
+          <button
+            aria-expanded={expanded}
+            aria-label={t("job_details", { slug: `JOB-${job.id}` })}
+            className="absolute right-0 top-0 grid h-10 w-11 place-items-center rounded text-text-secondary hover:text-brand"
+            onClick={() => setExpanded(!expanded)}
+            type="button"
+          >
+            <ChevronIcon className={`size-4 ${expanded ? "-rotate-90" : "rotate-90"}`} />
+          </button>
         </div>
-        <div className="mt-[7px] flex min-w-0">
+        <div className="mt-1 flex min-w-0">
           <DashboardJobNavigationLink
             ariaLabel={job.title}
-            className="min-w-0 max-w-full rounded-sm text-sm font-semibold leading-5 text-brand underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-w-0 max-w-full rounded-sm text-[0.9375rem] font-semibold leading-[1.2rem] tracking-[-0.01em] hover:text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             currentJob={job}
             items={navigationItems}
             prefix={prefix}
@@ -1143,47 +1172,59 @@ function MobileJobRow({
             <PendingJobTitle pending={Boolean(job.title_pending)} title={job.title} />
           </DashboardJobNavigationLink>
         </div>
-        <div className="mt-[6px] flex flex-wrap items-center gap-[5px] text-[11px] text-text-muted">
+        <div className="-ml-1 mt-1 flex items-center gap-1 text-xs text-text-muted">
           <MetadataLine className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1">
-            {job.kind !== "issue" ? <span>{humanizeOption(job.kind)}</span> : null}
-            <JobSlugMetadata job={job} prefix={prefix} />
-            {job.issue_number ? <IssueMetadata job={job} /> : null}
+            <JobSlug job={job} />
             {job.pr_number ? (
               <PrHoverCard jobId={job.id} prNumber={job.pr_number} prUrl={job.pr_url ?? ""}>
                 <ExternalMetadataLink href={job.pr_url}>PR #{job.pr_number}</ExternalMetadataLink>
               </PrHoverCard>
             ) : null}
-            {job.pr_is_external ? <ExternalPrBadge external={job.pr_is_external} /> : null}
-            {job.source_chat ? <JobSourceChatLink job={job} prefix={prefix} /> : null}
-            {job.claimed_by_user && !job.claimed_by_current_user ? <DashboardOwnerLabel job={job} prefix={prefix} quiet /> : null}
-            {job.owner_badge ? <OwnerBadge badge={job.owner_badge} /> : null}
-            {job.landing_queue_blocked_reason || job.landing_queue_wait_reason || job.landing_blocker_override_requested_at ? (
-              <LandingQueueStatusBadges job={job} wrapPill />
-            ) : null}
+            <RepositorySlugLink className="min-w-0 hover:text-brand hover:underline" prefix={prefix} repository={job.repository} />
           </MetadataLine>
-          <span className="ml-auto">
-            <RelativeTimestamp value={job.latest_workflow_started_at || job.started_at || job.created_at} />
-          </span>
+          <RelativeTimestamp className="ml-auto shrink-0 tabular-nums" format="compact" value={timestamp} />
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs empty:hidden">
+          {job.has_open_agent_question ? (
+            <TonePill tone="amber" wrap>
+              {t("smart_folder.names.waiting_for_answer", { ns: "nav" })}
+            </TonePill>
+          ) : null}
+          {job.pr_is_external ? <ExternalPrBadge external /> : null}
           <ProviderAvailabilityWarning availability={job.provider_availability} />
-          {job.total_cost_usd == null ? null : (
-            <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{formatCurrency(job.total_cost_usd)}</span>
-          )}
-          <ProposerAttribution label={(values) => t("proposed_by", values)} proposer={job.proposer} />
+          {job.landing_queue_blocked_reason || job.landing_queue_wait_reason || job.landing_blocker_override_requested_at ? (
+            <LandingQueueStatusBadges job={job} wrapPill />
+          ) : null}
         </div>
         <JobAttentionLine includeBlockedReason job={job} />
-        {job.tags.length > 0 ? (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {job.tags.map((tag) => (
-              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-300" key={tag.id}>
-                {tag.name}
-              </span>
-            ))}
+        {expanded ? (
+          <div className="mt-2 space-y-1 text-sm text-text-secondary">
+            <MetadataLine className="flex flex-wrap gap-x-1.5 gap-y-1">
+              <span>{humanizeOption(job.kind)}</span>
+              {job.epic ? <EpicSlug epic={job.epic} prefix={prefix} /> : null}
+              {job.issue_number ? <IssueMetadata job={job} /> : null}
+              {job.source_chat ? <JobSourceChatLink job={job} prefix={prefix} /> : null}
+              {job.total_cost_usd != null ? <span>{formatCurrency(job.total_cost_usd)}</span> : null}
+            </MetadataLine>
+            {timestamp ? (
+              <div>
+                {t(started ? "column_label.started_at" : "column_label.created_at")} <RelativeTimestamp format="exact" value={timestamp} />
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {job.claimed_by_user && !job.claimed_by_current_user ? <DashboardOwnerLabel job={job} prefix={prefix} quiet /> : null}
+              {job.owner_badge ? <OwnerBadge badge={job.owner_badge} /> : null}
+              <ProposerAttribution label={(values) => t("proposed_by", values)} proposer={job.proposer} />
+              {job.tags.map((tag) => (
+                <span className="rounded bg-surface-muted px-1.5 py-0.5 text-xs" key={tag.id}>
+                  {tag.name}
+                </span>
+              ))}
+            </div>
           </div>
         ) : null}
+        <WorkflowProgress job={job} mobile />
       </div>
-      <WorkflowProgress job={job} mobile />
     </article>
   )
 }
@@ -1669,7 +1710,7 @@ function WorkflowProgress({ job, mobile = false }: { job: DashboardJobItem; mobi
   }
   if (mobile)
     return (
-      <div className="col-span-full mt-[13px]" {...meter}>
+      <div className="mt-2 dashboard-mobile-progress" {...meter}>
         {track}
       </div>
     )
@@ -1690,27 +1731,32 @@ function WorkflowProgress({ job, mobile = false }: { job: DashboardJobItem; mobi
   )
 }
 
-function JobSlugMetadata({ job, prefix }: { job: DashboardJobItem; prefix: string }) {
-  if (job.epic) {
-    return (
-      <span className="inline-flex items-center">
-        <SlugHoverCard id={job.epic.id} kind="epic">
-          <Link className="text-gray-500 hover:text-brand hover:underline dark:text-gray-400" to={withRoutePrefix(job.epic.path, prefix)}>
-            {job.epic.display_number}
-          </Link>
-        </SlugHoverCard>
-        <span>/</span>
-        <SlugHoverCard id={job.id} kind="job">
-          <CopyableSlug slug={`JOB-${job.id}`} />
-        </SlugHoverCard>
-      </span>
-    )
-  }
+function EpicSlug({ epic, prefix }: { epic: NonNullable<DashboardJobItem["epic"]>; prefix: string }) {
+  return (
+    <SlugHoverCard id={epic.id} kind="epic">
+      <Link className="text-gray-500 hover:text-brand hover:underline dark:text-gray-400" to={withRoutePrefix(epic.path, prefix)}>
+        {epic.display_number}
+      </Link>
+    </SlugHoverCard>
+  )
+}
 
+function JobSlug({ job }: { job: DashboardJobItem }) {
   return (
     <SlugHoverCard id={job.id} kind="job">
       <CopyableSlug slug={`JOB-${job.id}`} />
     </SlugHoverCard>
+  )
+}
+
+function JobSlugMetadata({ job, prefix }: { job: DashboardJobItem; prefix: string }) {
+  if (!job.epic) return <JobSlug job={job} />
+  return (
+    <span className="inline-flex items-center">
+      <EpicSlug epic={job.epic} prefix={prefix} />
+      <span>/</span>
+      <JobSlug job={job} />
+    </span>
   )
 }
 

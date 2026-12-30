@@ -1,4 +1,10 @@
 {
+  "new_action": "+ Neu",
+  "create": "Erstellen",
+  "list_view": "Liste",
+  "kanban_view": "Kanban",
+  "job_details": "Details zu {{slug}}",
+  "clear_selection": "Auswahl aufheben",
   "progress": {
     "done": "{{completed}}/{{total}} fertig",
     "remaining": "{{completed}} erledigt · {{remaining}} offen einschließlich des aktuellen Schritts",
