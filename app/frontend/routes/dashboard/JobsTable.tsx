@@ -1113,37 +1113,28 @@ function MobileJobRow({
     <article
       aria-label={job.title}
       className={[
-        "grid items-center gap-[9px] px-2.5 py-2 has-[.dashboard-progress]:min-h-[97px] [overflow-wrap:anywhere]",
-        hasLatest && "grid-cols-[auto_minmax(0,1fr)_auto]",
-        !hasLatest && "grid-cols-[auto_minmax(0,1fr)]",
+        "grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-[10px] p-[14px] [overflow-wrap:anywhere]",
         topSeparator && "border-t-4 border-gray-300 dark:border-gray-600",
         job.priority === "urgent" && "bg-red-50 dark:bg-red-950/40"
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <Checkbox aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
+      <Checkbox className="mt-0.5" aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
       <div className="min-w-0 text-gray-700 dark:text-gray-200">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {!hasLatest ? (
-            <WorkflowBadges state={job.summary_state} triggerAriaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />
-          ) : job.summary_state !== job.latest_workflow_state ? (
-            <StatusPill state={job.summary_state} wrap />
-          ) : null}
-          <ProviderAvailabilityWarning availability={job.provider_availability} />
-          {job.total_cost_usd == null ? null : (
-            <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{formatCurrency(job.total_cost_usd)}</span>
-          )}
-          <RepositorySlugLink className="min-w-0 font-mono text-[11px] text-text-muted hover:text-brand" prefix={prefix} repository={job.repository} />
-          <span className="text-[11px] text-text-muted">
-            <RelativeTimestamp value={job.latest_workflow_started_at || job.started_at || job.created_at} />
-          </span>
-          <ProposerAttribution label={(values) => t("proposed_by", values)} proposer={job.proposer} />
+        <div className="dashboard-mobile-badges flex flex-wrap items-center gap-[6px]">
+          <WorkflowBadges
+            state={hasLatest ? job.latest_workflow_state : job.summary_state}
+            triggerAriaPrefix={hasLatest ? t("latest_workflow_trigger_aria") : t("active_workflow_trigger_aria")}
+            triggerKind={hasLatest ? job.latest_workflow_trigger_kind : job.active_workflow_trigger_kind}
+          />
+          {hasLatest && job.summary_state !== job.latest_workflow_state ? <StatusPill state={job.summary_state} wrap /> : null}
+          <RepositorySlugLink className="ml-auto min-w-0 font-mono text-[11px] text-text-muted hover:text-brand" prefix={prefix} repository={job.repository} />
         </div>
-        <div className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="mt-[7px] flex min-w-0">
           <DashboardJobNavigationLink
             ariaLabel={job.title}
-            className="line-clamp-2 min-w-0 max-w-full rounded-sm text-[13px] font-semibold leading-snug text-brand underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-w-0 max-w-full rounded-sm text-sm font-semibold leading-5 text-brand underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             currentJob={job}
             items={navigationItems}
             prefix={prefix}
@@ -1152,23 +1143,35 @@ function MobileJobRow({
             <PendingJobTitle pending={Boolean(job.title_pending)} title={job.title} />
           </DashboardJobNavigationLink>
         </div>
-        <MetadataLine className="mt-1 flex flex-wrap gap-x-1.5 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
-          {job.kind !== "issue" ? <span>{humanizeOption(job.kind)}</span> : null}
-          <JobSlugMetadata job={job} prefix={prefix} />
-          {job.issue_number ? <IssueMetadata job={job} /> : null}
-          {job.pr_number ? (
-            <PrHoverCard jobId={job.id} prNumber={job.pr_number} prUrl={job.pr_url ?? ""}>
-              <ExternalMetadataLink href={job.pr_url}>PR #{job.pr_number}</ExternalMetadataLink>
-            </PrHoverCard>
-          ) : null}
-          {job.pr_is_external ? <ExternalPrBadge external={job.pr_is_external} /> : null}
-          {job.source_chat ? <JobSourceChatLink job={job} prefix={prefix} /> : null}
-          {job.claimed_by_user && !job.claimed_by_current_user ? <DashboardOwnerLabel job={job} prefix={prefix} quiet /> : null}
-          {job.owner_badge ? <OwnerBadge badge={job.owner_badge} /> : null}
-          {job.landing_queue_blocked_reason || job.landing_queue_wait_reason || job.landing_blocker_override_requested_at ? (
-            <LandingQueueStatusBadges job={job} wrapPill />
-          ) : null}
-        </MetadataLine>
+        <div className="mt-[6px] flex flex-wrap items-center gap-[5px] text-[11px] text-text-muted">
+          <MetadataLine className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-1">
+            {job.kind !== "issue" ? <span>{humanizeOption(job.kind)}</span> : null}
+            <JobSlugMetadata job={job} prefix={prefix} />
+            {job.issue_number ? <IssueMetadata job={job} /> : null}
+            {job.pr_number ? (
+              <PrHoverCard jobId={job.id} prNumber={job.pr_number} prUrl={job.pr_url ?? ""}>
+                <ExternalMetadataLink href={job.pr_url}>PR #{job.pr_number}</ExternalMetadataLink>
+              </PrHoverCard>
+            ) : null}
+            {job.pr_is_external ? <ExternalPrBadge external={job.pr_is_external} /> : null}
+            {job.source_chat ? <JobSourceChatLink job={job} prefix={prefix} /> : null}
+            {job.claimed_by_user && !job.claimed_by_current_user ? <DashboardOwnerLabel job={job} prefix={prefix} quiet /> : null}
+            {job.owner_badge ? <OwnerBadge badge={job.owner_badge} /> : null}
+            {job.landing_queue_blocked_reason || job.landing_queue_wait_reason || job.landing_blocker_override_requested_at ? (
+              <LandingQueueStatusBadges job={job} wrapPill />
+            ) : null}
+          </MetadataLine>
+          <span className="ml-auto">
+            <RelativeTimestamp value={job.latest_workflow_started_at || job.started_at || job.created_at} />
+          </span>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+          <ProviderAvailabilityWarning availability={job.provider_availability} />
+          {job.total_cost_usd == null ? null : (
+            <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{formatCurrency(job.total_cost_usd)}</span>
+          )}
+          <ProposerAttribution label={(values) => t("proposed_by", values)} proposer={job.proposer} />
+        </div>
         <JobAttentionLine includeBlockedReason job={job} />
         {job.tags.length > 0 ? (
           <div className="mt-1 flex flex-wrap gap-1">
@@ -1180,7 +1183,7 @@ function MobileJobRow({
           </div>
         ) : null}
       </div>
-      {hasLatest ? <LatestWorkflow job={job} /> : null}
+      <WorkflowProgress job={job} mobile />
     </article>
   )
 }
@@ -1623,7 +1626,6 @@ function LatestWorkflowCell({ job }: { job: DashboardJobItem }) {
 
 function LatestWorkflow({ job }: { job: DashboardJobItem }) {
   const { t } = useT("dashboard")
-  const progress = job.latest_workflow_state === "running" ? job.latest_workflow_progress : null
   return (
     <div className="dashboard-latest">
       <div className="flex flex-wrap items-center gap-[5px]">
@@ -1632,29 +1634,56 @@ function LatestWorkflow({ job }: { job: DashboardJobItem }) {
         ) : null}
         <StatusPill state={job.latest_workflow_state} />
       </div>
-      {progress && progress.step && progress.completed >= 0 && progress.completed < progress.total ? <WorkflowProgress progress={progress} /> : null}
+      <WorkflowProgress job={job} />
     </div>
   )
 }
 
-function WorkflowProgress({ progress }: { progress: NonNullable<DashboardJobItem["latest_workflow_progress"]> }) {
+function WorkflowProgress({ job, mobile = false }: { job: DashboardJobItem; mobile?: boolean }) {
   const { t } = useT("dashboard")
+  const progress = job.latest_workflow_progress
+  if (
+    job.latest_workflow_id == null ||
+    job.latest_workflow_state !== "running" ||
+    !progress?.step ||
+    !(progress.completed >= 0 && progress.completed < progress.total)
+  )
+    return null
+
   const { step, completed, total, graders, repair_round: round } = progress
   const label = t(`progress.steps.${step}`, { defaultValue: humanizeOption(step) })
   const description = t("progress.remaining", { completed, remaining: total - completed })
   const count = t("progress.done", { completed, total })
+  const track = (
+    <div className="dashboard-progress-track">
+      <div style={{ width: `${(100 * completed) / total}%` }} />
+    </div>
+  )
+  const meter = {
+    role: "progressbar",
+    "aria-label": label,
+    "aria-valuenow": completed,
+    "aria-valuemin": 0,
+    "aria-valuemax": total,
+    "aria-valuetext": `${count} · ${description}`
+  }
+  if (mobile)
+    return (
+      <div className="col-span-full mt-[13px]" {...meter}>
+        {track}
+      </div>
+    )
+
   const detail = round ? t("progress.repair", { round }) : graders?.total ? t("progress.graders", { ...graders }) : null
 
   return (
     <div className="dashboard-progress" title={description}>
-      <div role="progressbar" aria-label={label} aria-valuenow={completed} aria-valuemin={0} aria-valuemax={total} aria-valuetext={`${count} · ${description}`}>
+      <div {...meter}>
         <div className="flex items-center justify-between gap-1">
           <strong className="min-w-0 font-semibold [overflow-wrap:anywhere]">{label}</strong>
           <span className="shrink-0 whitespace-nowrap tabular-nums">{count}</span>
         </div>
-        <div className="dashboard-progress-track">
-          <div style={{ width: `${(100 * completed) / total}%` }} />
-        </div>
+        {track}
       </div>
       {detail ? <div className="dashboard-progress-detail">{detail}</div> : null}
     </div>

@@ -286,22 +286,41 @@ describe("dashboard DataTable migrations", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "11")
     expect(meter).toHaveAttribute("aria-valuemax", "20")
     expect(meter).toHaveAttribute("aria-valuetext", "11/20 done · 11 completed · 9 remaining including the current step")
-    expect(screen.getByTitle("11 completed · 9 remaining including the current step")).toContainElement(meter)
-    expect(screen.getByText("87/128 grader steps done")).toBeInTheDocument()
-    const latest = meter.closest(".dashboard-latest")!
-    expect(latest.querySelector("[data-running-spinner]")).toBeInTheDocument()
-    expect(latest.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "55%" })
+    if (desktop) {
+      expect(screen.getByTitle("11 completed · 9 remaining including the current step")).toContainElement(meter)
+      expect(screen.getByText("87/128 grader steps done")).toBeInTheDocument()
+      expect(meter).toHaveTextContent("Grade loop")
+      expect(meter.closest(".dashboard-latest")?.querySelector("[data-running-spinner]")).toBeInTheDocument()
+    } else {
+      const row = screen.getByRole("article")
+      expect(row).toHaveClass("grid-cols-[16px_minmax(0,1fr)]", "p-[14px]", "gap-x-[10px]")
+      expect(row.lastElementChild).toBe(meter)
+      expect(meter).toHaveClass("col-span-full", "mt-[13px]")
+      expect(row).not.toHaveTextContent(/Grade loop|11\/20|grader steps done/)
+      expect(row.querySelector("[data-running-spinner]")).toBeInTheDocument()
+      const checkbox = within(row).getByRole("checkbox")
+      fireEvent.click(checkbox)
+      expect(checkbox).toBeChecked()
+    }
+    expect(meter.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "55%" })
     expect(screen.getByText(/^approved$/i)).toBeInTheDocument()
     expect(screen.getAllByText(/^initial$/i)).toHaveLength(1)
     expect(meter.closest(desktop ? "td" : "article")).toBeInTheDocument()
-    if (!desktop) expect(screen.getByRole("article")).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto]")
 
     rerender(table({ latest_workflow_progress: { ...grade, repair_round: 1 } }))
-    expect(screen.getByText("Fixing failures · Round 1")).toBeInTheDocument()
+    expect(screen.getByRole("progressbar", { name: "Grade loop" })).toHaveAttribute("aria-valuenow", "11")
+    if (desktop) {
+      expect(screen.getByText("Fixing failures · Round 1")).toBeInTheDocument()
+      expect(screen.getByText("11/20 done")).toBeInTheDocument()
+    } else {
+      expect(screen.getByRole("article")).not.toHaveTextContent(/Grade loop|11\/20|Fixing failures|Round 1/)
+    }
     expect(screen.queryByText(/grader steps done/)).toBeNull()
-    expect(screen.getByText("11/20 done")).toBeInTheDocument()
     rerender(table({ latest_workflow_progress: { step: "summarize", completed: 12, total: 20 } }))
-    expect(screen.getByRole("progressbar", { name: "Summarize" })).toHaveTextContent("12/20 done")
+    const next = screen.getByRole("progressbar", { name: "Summarize" })
+    expect(next).toHaveAttribute("aria-valuenow", "12")
+    if (desktop) expect(next).toHaveTextContent("12/20 done")
+    else expect(screen.getByRole("article")).not.toHaveTextContent(/Summarize|12\/20/)
     expect(screen.queryByText(/Fixing failures/)).toBeNull()
 
     rerender(table({ latest_workflow_id: 5, latest_workflow_progress: null }))
@@ -315,9 +334,8 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("progressbar")).toBeNull()
     if (!desktop) {
       const row = screen.getByRole("article")
-      expect(row).toHaveClass("grid-cols-[auto_minmax(0,1fr)]")
-      expect(row).not.toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto]")
-      expect(row.querySelector(".dashboard-latest")).toBeNull()
+      expect(row.children).toHaveLength(2)
+      expect(row.querySelector(".dashboard-progress-track")).toBeNull()
     }
   })
 
