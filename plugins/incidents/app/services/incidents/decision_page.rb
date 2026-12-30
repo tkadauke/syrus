@@ -15,6 +15,8 @@ module Incidents
       end
       @attachments = history && !incident ? visible_attachments : {}
       @responder = incident && Responder.exists?(incident: incident, user_id: user.id)
+      destinations = rows.filter_map { |row| row.proposal["canonical_id"] }
+      @responding_to = Responder.where(user_id: user.id, incident_id: destinations).pluck(:incident_id).to_set
       targets = rows.filter_map { |row| row.proposal["repository_id"] }
       @writable = writable.where(id: targets).pluck(:id).to_set
     end
@@ -25,6 +27,8 @@ module Incidents
 
     def eligible?(row)
       return true unless row.incident_id
+
+      return @responder && @responding_to.include?(row.proposal["canonical_id"]) if row.proposal["canonical_id"]
 
       target = row.proposal["repository_id"]
       @responder && (!target || @writable.include?(target))
