@@ -31,10 +31,21 @@ RSpec.describe "App API unified search", type: :request do
   end
 
   it "rejects unknown result types" do
-    get "/api/v1/app/search", params: { query: "deploy", types: [ "job", "note" ] }
+    get "/api/v1/app/search", params: { query: "deploy", types: [ "job", "unknown_result_type" ] }
 
     expect(response).to have_http_status(:bad_request)
     expect(parse_body.dig("error", "code")).to eq("bad_request")
+  end
+
+  it "names every supported result type in the unknown-type diagnostic" do
+    get "/api/v1/app/search", params: { query: "deploy", controls: "only" }
+    supported = parse_body.fetch("controls").fetch("types").pluck("type")
+    expect(supported).to include("job", "epic", "chat")
+
+    get "/api/v1/app/search", params: { query: "deploy", types: [ "unknown_result_type" ] }
+
+    message = parse_body.fetch("error").fetch("message")
+    supported.each { |type| expect(message).to match(/\b#{Regexp.escape(type)}\b/) }
   end
 
   it "merges jobs, epics, and chat messages into normalized ranked results" do
