@@ -212,7 +212,9 @@ module Repairs
       return hidden(:break_glass, :terminal_job) if job.closed?
       return disabled(:break_glass, :active_work_lock) if WorkUnits::Ownership.active_for_job_kind?(job, Workflows::BreakGlassRepair.trigger_kind)
       return disabled(:break_glass, :earlier_repair_available) if job.auto_retry_attempts.pending.exists?
-      if workflow&.failed?
+      # Recovery selection also returns historical failures. Only the current
+      # attempt can supply a ladder or the explicit reconfirmation exception.
+      if workflow&.failed? && workflow.latest_for_job?
         return available(:break_glass) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
 
         run = workflow.runs.where(state: "failed").reorder(id: :desc).first
