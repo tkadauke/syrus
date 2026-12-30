@@ -15,6 +15,17 @@ RSpec.describe "CLAUDE.md startup context size" do
     expect(File.executable?(File.join(root, "bin/check-plugin-boundaries"))).to be(true)
   end
 
+  # Most merge-train grade failures were tests coupled to implementation
+  # detail, so the guide carries the catalog's one-line rules. Every rule the
+  # catalog defines must appear in the guide, whatever their number.
+  it "summarizes every rule of the test quality catalog" do
+    catalog = File.read(File.join(root, "docs/engineering/conventions/testing.md"))
+    rule_ids = catalog.scan(/^### (T\d+)\./).flatten
+
+    expect(rule_ids).not_to be_empty
+    expect(rule_ids).to all(satisfy { |id| File.read(claude_md_path).match?(/^- #{id} \S/) })
+  end
+
   it "keeps AGENTS.md resolving to the same slim guide" do
     agents_path = File.join(root, "AGENTS.md")
 

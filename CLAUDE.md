@@ -284,6 +284,30 @@ test environment (e.g. SolidQueue tables aren't loaded in test —
 test runs single-database), stub the boundary and say so in a
 comment. Don't skip the test.
 
+**Tests pin behavior, not implementation.** A good test fails when the
+behavior it protects breaks, and stays green through a correct refactor or an
+unrelated change landing beside it. Most merge-train grade failures are tests
+that broke this way. Before writing or reviewing specs, read the test quality
+catalog in [testing conventions](docs/engineering/conventions/testing.md); in
+short:
+
+- T1 Assert outcomes, not interactions.
+- T2 Mock only boundaries you do not own, and let unrelated calls through.
+- T3 Never pin an incidental count.
+- T4 Check a property of every member, not the list or its size.
+- T5 Match structured values, not message text.
+- T6 Test through the public interface (no `send`, no `instance_variable_get`).
+- T7 Build state through factories and real code paths.
+- T8 A test owns its world; shared stubs are permissive by default.
+- T9 Synchronize on events, never on wall-clock time.
+- T10 Budgets assert scaling, or a ceiling with stated headroom.
+- T11 Prove the test fails without the change, with a message naming the breakage.
+- T12 Frontend tests find what a user sees and wait for state.
+
+Reviewers run the catalog's checklist on every changed spec and report
+findings by rule number. When a test fails only in combination with another
+change, fix the test's coupling instead of updating its expected value.
+
 The suite is large. During implementation, run the narrowest useful local
 validation: the exact failing example, the smallest affected spec file, or the
 focused frontend test file. Syrus runs typed framework graders from

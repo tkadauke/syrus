@@ -15,7 +15,8 @@ Read the guide that matches the work in front of you:
   propagation.
 - [Database and migrations](database-and-migrations.md) — persistence,
   ownership invariants, migration safety, and backfills.
-- [Testing and workspace safety](testing.md) — test seams, diffs, and workspace
+- [Testing and workspace safety](testing.md) — the test quality catalog
+  (rules T1–T12 and the review checklist), test seams, diffs, and workspace
   isolation.
 - [Runtime lifecycle acceptance](runtime-acceptance.md) — the deterministic
   Runtime provider fixture and the production slow-startup acceptance rerun.

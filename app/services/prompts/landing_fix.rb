@@ -74,6 +74,7 @@ module Prompts
       [
         "Inspect the current branch for integration problems that could make the final graders fail after the latest rebase or concurrent branch changes.",
         "If prior grader failures are included below, fix those failures directly and keep the change scoped to making the final graders pass.",
+        "When a test fails only because another change landed beside this one (a count, a list, a call's arguments or a message moved), fix the test's coupling to that detail rather than updating its expected value: assert the behavior it protects, a property of every member instead of an exact count, or only the arguments it is about.",
         "If there is no concrete problem to fix, make no code changes.",
         "Do not broaden the feature, rewrite unrelated code, or change the repository's grader configuration unless the grader configuration itself is the broken code.",
         "Make commits to the current branch only when you actually change files."

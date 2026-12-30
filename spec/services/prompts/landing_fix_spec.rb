@@ -21,6 +21,17 @@ RSpec.describe Prompts::LandingFix do
     expect(output).to include(Prompts::GitSafety::TEXT)
   end
 
+  # Regression: repairs of tests that failed only in combination updated the
+  # expected value, so the next combination failed the same way.
+  it "tells the repair to fix a combination-only test's coupling instead of its expected value" do
+    issue = Struct.new(:title, :body).new("Keep dashboard honest", "")
+    output = described_class.new(
+      issue: issue, pr_number: 123, repo_slug: "acme/widgets", branch_name: "syrus/issue-42-9", recent_commits: []
+    ).to_s
+
+    expect(output).to include("fix the test's coupling to that detail rather than updating its expected value")
+  end
+
   it "includes Epic context before recent commits when supplied" do
     issue = Struct.new(:title, :body).new("Keep dashboard honest", "Run the final checks after rebasing.")
     epic = instance_double(
