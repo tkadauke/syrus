@@ -4,6 +4,7 @@ import { CloseIcon } from "@app/components/CloseIcon"
 import { CopyableSlug } from "@app/components/CopyableSlug"
 import { SlugHoverCard } from "@app/components/SlugHoverCard"
 import { Notice } from "@app/components/ui"
+import { useShortcut } from "@app/contexts/ShortcutsContext"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
@@ -884,6 +885,18 @@ function BriefLine({ row }: { row: BriefRow }) {
   )
 }
 
+function DecisionShortcut({ combo, description, onAction }: { combo: string; description: string; onAction: () => void }) {
+  const { t } = useT("review_workspace")
+  useShortcut(
+    combo,
+    (event) => {
+      if (!event.repeat) onAction()
+    },
+    { group: t("title"), description }
+  )
+  return null
+}
+
 function DecisionPanel({
   detail,
   job,
@@ -958,11 +971,8 @@ function DecisionPanel({
     const shortcut = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return
       const key = event.key.toLowerCase()
-      if (key === "a" && canApprove) {
-        if (isDesktop) requestApproval()
-        else setConfirming(true)
-      }
-      if (key === "f") setFeedbackOpen(true)
+      if (!isDesktop && key === "a" && canApprove) setConfirming(true)
+      if (!isDesktop && key === "f") setFeedbackOpen(true)
       if (key === "j") onMove(1)
       if (key === "k") onMove(-1)
       if (event.key === "ArrowLeft") onEvidenceMove(-1)
@@ -999,6 +1009,13 @@ function DecisionPanel({
           </p>
         </section>
       </div>
+      {isDesktop ? (
+        <>
+          {canApprove && !approve.isPending ? <DecisionShortcut combo="a" description={t("approve")} onAction={requestApproval} /> : null}
+          <DecisionShortcut combo="f" description={t("feedback")} onAction={() => setFeedbackOpen(true)} />
+          <DecisionShortcut combo="d" description={t("defer")} onAction={onDefer} />
+        </>
+      ) : null}
       <div className={MOBILE_ACTION_BAR_CLASS}>
         <Button
           className="w-full max-lg:order-2 max-lg:col-span-2 max-lg:min-h-11"
@@ -1013,7 +1030,7 @@ function DecisionPanel({
           <FeedbackIcon className="hidden size-5 max-lg:block" />
         </Button>
         <Button aria-label={t("defer")} className="w-full max-lg:order-1 max-lg:min-h-11" onClick={onDefer} variant="secondary">
-          <span className="max-lg:hidden">{t("defer")}</span>
+          <span className="max-lg:hidden">{t(isDesktop ? "defer_shortcut" : "defer")}</span>
           <DeferToQueueEndIcon className="hidden size-5 max-lg:block" />
         </Button>
       </div>

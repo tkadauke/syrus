@@ -101,6 +101,9 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
     audit = AdminAction.find_by!(user: admin, action: "pending_action_deny_coworker_environment_publication")
     expect(audit.params.fetch("result")).to eq("type" => "Coworkers::EnvironmentRevision", "id" => revision.id)
 
+    audit = AdminAction.find_by!(user: admin, action: "pending_action_deny_coworker_environment_publication")
+    expect(audit.params.fetch("result")).to eq("type" => revision.class.name, "id" => revision.id)
+
     expect {
       invocation("deny_coworker_environment_publication", reason: "deny stale candidate").call
     }.to raise_error(ArgumentError, /only a candidate/)
