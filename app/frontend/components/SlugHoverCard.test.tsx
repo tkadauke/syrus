@@ -86,11 +86,13 @@ describe("SlugReferenceCard on a touch / non-pointer device", () => {
     vi.restoreAllMocks()
   })
 
-  it("renders children without opening from hover", () => {
+  it("renders children without opening from hover", async () => {
+    vi.useFakeTimers()
     renderCard("job", 1)
     const link = screen.getByRole("link", { name: "JOB-1" })
 
     fireEvent.mouseEnter(link)
+    await act(async () => { vi.runOnlyPendingTimers() })
 
     expect(screen.queryByRole("link", { name: /Job preview/ })).not.toBeInTheDocument()
   })
