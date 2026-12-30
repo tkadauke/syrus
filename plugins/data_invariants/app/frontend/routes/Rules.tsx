@@ -104,6 +104,10 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function connectionSummary(item: Connection) {
+  return [item.label, "#" + item.id, item.engine, item.database, item.schema].filter(Boolean).join(" · ")
+}
+
 function TargetForm({ target, local, options, onSelection }: { target?: Target; local?: boolean; options: Options; onSelection?: (pending: boolean) => void }) {
   const { t } = useT("data_invariants")
   const action = useAction()
@@ -117,34 +121,47 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
   const replicas = choices.filter((item) => String(item.id) !== ref)
   const reset = !!target?.reset_required && !!ref
   const canReset = ["edit", "test", "activate", "cursor"].every((action) => target?.actions.includes(action))
-  const invalid =
-    (!!ref && !choices.some((item) => String(item.id) === ref)) || (target?.replica && !!ref && !replicas.some((item) => String(item.id) === replica))
-  const picker = (secondary: boolean) => (
-    <label>
-      {t(secondary ? "replicaPicker" : "reference")}
-      <Select
-        value={secondary ? replica : ref}
-        disabled={secondary ? !replicas.length : !choices.length}
-        aria-describedby="connection-hint"
-        onChange={(e) => {
-          setConfirmed(false)
-          if (secondary) setReplica(e.target.value)
-          else {
-            onSelection?.(!!e.target.value)
-            setRef(e.target.value)
-            setReplica("")
-          }
-        }}
-      >
-        <option value="">{t("selectConnection")}</option>
-        {(secondary ? replicas : choices).map((item) => (
-          <option key={item.id} value={item.id}>
-            {[item.label, "#" + item.id, item.engine, item.database, item.schema].filter(Boolean).join(" · ")}
-          </option>
-        ))}
-      </Select>
-    </label>
-  )
+  const primaryChoice = choices.find((item) => String(item.id) === ref)
+  const replicaChoice = replicas.find((item) => String(item.id) === replica)
+  const invalid = (!!ref && !primaryChoice) || (target?.replica && !!ref && !replicaChoice)
+  const picker = (secondary: boolean) => {
+    const items = secondary ? replicas : choices
+    const selected = secondary ? replicaChoice : primaryChoice
+    const summaryId = secondary ? "replica-summary" : "connection-summary"
+    return (
+      <div className="grid min-w-0 gap-1">
+        <label className="min-w-0">
+          {t(secondary ? "replicaPicker" : "reference")}
+          <Select
+            value={secondary ? replica : ref}
+            disabled={!items.length}
+            aria-describedby={selected ? summaryId : "connection-hint"}
+            onChange={(e) => {
+              setConfirmed(false)
+              if (secondary) setReplica(e.target.value)
+              else {
+                onSelection?.(!!e.target.value)
+                setRef(e.target.value)
+                setReplica("")
+              }
+            }}
+          >
+            <option value="">{t("selectConnection")}</option>
+            {items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {connectionSummary(item)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {selected && (
+          <Text id={summaryId} className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+            {connectionSummary(selected)}
+          </Text>
+        )}
+      </div>
+    )
+  }
   return (
     <Panel title={t(target ? "connection" : "newTarget")}>
       <label>
@@ -175,7 +192,7 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
         </div>
       )}
       {adapter !== "syrus" && (
-        <div className="grid gap-2">
+        <div className="grid min-w-0 gap-2">
           {(!target?.reset_required || canReset) && (
             <>
               {picker(false)}
