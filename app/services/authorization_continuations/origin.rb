@@ -12,7 +12,7 @@ module AuthorizationContinuations
     end
 
     def resumable? = raise NotImplementedError
-    def deliver!(_payload) = raise NotImplementedError
+    def deliver!(_payload, request:) = raise NotImplementedError
     def dispatch! = raise NotImplementedError
     def rollback_delivery! = nil
     def complete_on_delivery? = true
