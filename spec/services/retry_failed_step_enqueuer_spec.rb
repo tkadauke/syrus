@@ -387,7 +387,9 @@ RSpec.describe RetryFailedStepEnqueuer do
 
     expect do
       described_class.call(workflow: workflow, restart_grade_loop: false)
-    end.to raise_error(described_class::Error, "Step #{fanout.id} cannot be reopened from succeeded")
+    end.to raise_error(described_class::Error)
+    expect(fanout.reload).to be_succeeded
+    expect(collect.reload).to be_cancelled
   end
 
   it "restarts a cancelled grade loop before retrying a downstream failure" do
@@ -1695,7 +1697,9 @@ RSpec.describe RetryFailedStepEnqueuer do
       details: { "output" => "grader log", "cancelled_reason" => "x", "name" => "n" }
     )
 
-    described_class.new(workflow: workflow).send(:revive_cancelled_step!, step)
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+    failed = Step.create!(workflow: workflow, kind: "prepare", position: 2, state: "failed", next_step: step)
+    expect(described_class.call(workflow: workflow, failed_step: failed)).to be_success
 
     reloaded = Step.find(step.id)
     expect(reloaded).to be_queued

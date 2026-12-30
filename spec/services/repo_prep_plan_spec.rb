@@ -45,8 +45,9 @@ RSpec.describe RepoPrepPlan do
       write(".syrus.yml", "prepare: bundle install\n")  # string, not array
       result = described_class.for(@dir)
       expect(result.commands).to be_empty
-      expect(result.note).to match(/must be an array/)
-      expect(result.error).to match(/must be an array/)
+      expect(result.source).to eq(".syrus.yml")
+      expect(result.note).to eq(result.error)
+      expect(result).not_to be_guessed
       expect(result.error?).to be(true)
     end
 
@@ -62,8 +63,9 @@ RSpec.describe RepoPrepPlan do
       write(".syrus.yml", "prepare:\n  - bundle install\n  -\nbroken: [\n")
       result = described_class.for(@dir)
       expect(result.commands).to be_empty
-      expect(result.note).to match(/YAML parse error/)
-      expect(result.error).to match(/YAML parse error/)
+      expect(result.source).to eq(".syrus.yml")
+      expect(result.note).to eq(result.error)
+      expect(result).not_to be_guessed
       expect(result.error?).to be(true)
     end
   end

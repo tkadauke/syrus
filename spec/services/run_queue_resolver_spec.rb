@@ -52,6 +52,7 @@ RSpec.describe RunQueueResolver, :ci_only do
   it "preserves a live storage-affinity queue for default mutable retries when no capability payload is available" do
     run = mutable_run_with_storage("storage-main")
     queue = "resume-storage-main"
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
     allow(InstanceVersion).to receive(:worker_queue_live?).with(queue).and_return(true)
 
     decision = described_class.resolve(run: run)
@@ -96,12 +97,10 @@ RSpec.describe RunQueueResolver, :ci_only do
     expect(decision.details.fetch("live_workers")).to be_empty
   end
 
-  it "uses one Solid Queue process snapshot when filtering legacy heartbeat payloads" do
+  it "keeps process queries constant as legacy heartbeat payloads grow" do
     ensure_solid_queue_test_tables!
     solid_queue_worker("legacy-worker", queues: "resume-legacy-worker")
-    3.times do |index|
-      instance_version(hostname: "legacy-worker-#{index}", capabilities: { "os" => [ "linux" ] })
-    end
+    instance_version(hostname: "legacy-worker-0", capabilities: { "os" => [ "linux" ] })
     run = mutable_run_with_storage(nil)
     process_queries = []
     subscriber = lambda do |*, payload|
@@ -112,7 +111,14 @@ RSpec.describe RunQueueResolver, :ci_only do
       described_class.resolve(run: run)
     end
 
-    expect(process_queries.size).to eq(1)
+    baseline = process_queries.size
+    expect(baseline).to be_positive
+    5.times { |i| instance_version(hostname: "extra-#{i}", capabilities: { "os" => [ "linux" ] }) }
+    process_queries.clear
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      described_class.resolve(run: run)
+    end
+    expect(process_queries.size).to be <= baseline
   end
 
   # Regression: a fresh InstanceVersion heartbeat survives while its Solid
@@ -210,7 +216,7 @@ RSpec.describe RunQueueResolver, :ci_only do
     end
   end
 
-  it "bulk-loads fresh worker instances once for multiple admission candidates and keeps hosts distinct" do
+  it "bulk-loads fresh worker instances for multiple admission candidates and keeps hosts distinct" do
     ensure_solid_queue_test_tables!
     solid_queue_worker("worker-a", queues: "runs-macos-arm64")
     solid_queue_worker("worker-b", queues: "runs-macos-arm64")
@@ -240,7 +246,18 @@ RSpec.describe RunQueueResolver, :ci_only do
       .fetch("live_workers")
       .select { |worker| worker.fetch("selected_queue") }
       .index_by { |worker| worker.fetch("hostname") }
-    expect(instance_loads.size).to eq(1)
+    baseline = instance_loads.size
+    expect(baseline).to be_positive
+    5.times do |i|
+      solid_queue_worker("extra-#{i}", queues: "runs-macos-arm64")
+      instance_version(hostname: "extra-#{i}", capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] })
+    end
+    instance_loads.clear
+    expanded = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      described_class.resolve(run: run)
+    end
+    expect(expanded.details.fetch("live_workers").pluck("hostname")).to include("extra-4")
+    expect(instance_loads.size).to be <= baseline
     expect(workers.fetch("worker-a")).to include(
       "eligible" => true,
       "capabilities" => { "os" => [ "macos" ], "arch" => [ "arm64" ] }

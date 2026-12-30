@@ -33,11 +33,6 @@ RSpec.describe RetryWorkflowEnqueuer do
     expect(outside.workflows.where(trigger_kind: "retry")).to be_empty
   end
 
-  def github_issue_with_labels(*names)
-    labels = names.map { |name| Struct.new(:name, keyword_init: true).new(name: name) }
-    Struct.new(:labels, keyword_init: true).new(labels: labels)
-  end
-
   def record_provider_transient_failure!(provider: "claude", issue_number:)
     failed_job = Factories.job(repository: repository, issue_number: issue_number, agent_provider: provider)
     Run.create!(
@@ -54,7 +49,6 @@ RSpec.describe RetryWorkflowEnqueuer do
   it "creates and starts a retry workflow" do
     finish_current_run!
 
-    expect(WorkUnits::Launcher).to receive(:start!).once.and_call_original
     expect {
       result = described_class.call(job: job)
       expect(result).to be_success
@@ -317,7 +311,7 @@ RSpec.describe RetryWorkflowEnqueuer do
     expect {
       result = described_class.call(job: failed_job)
       expect(result).not_to be_success
-      expect(result.error).to include("already queued or running")
+      expect(result.error).to eq(described_class::ACTIVE_RETRY_MESSAGE)
     }.not_to change { failed_job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -363,18 +357,22 @@ RSpec.describe RetryWorkflowEnqueuer do
     finish_current_run!
     job.close_with_reason!("cancelled")
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("closed")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("Thread is closed - reopen it to continue.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
   it "rejects jobs with an active run" do
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("active_run")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("A Run is already in progress - wait for it to finish.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -382,10 +380,12 @@ RSpec.describe RetryWorkflowEnqueuer do
     finish_current_run!
     WorkUnits::Launcher.instantiate(kind: "retry", job: job, idempotency_key: "active-retry")
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("duplicate_retry")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("A retry workflow is already queued or running for this Job.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -402,7 +402,7 @@ RSpec.describe RetryWorkflowEnqueuer do
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to include("already queued or running")
+      expect(result.error).to eq(described_class::ACTIVE_RETRY_MESSAGE)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -416,10 +416,12 @@ RSpec.describe RetryWorkflowEnqueuer do
       pr_checks_state: "passing"
     )
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("pr_ready")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("PR is already current and checks are passing.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
 
     expect(job.reload).to be_implemented
@@ -428,10 +430,12 @@ RSpec.describe RetryWorkflowEnqueuer do
   it "rejects retries before the initial workflow has run" do
     job.initial_run.destroy!
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("initial_not_run")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("The initial workflow has not run yet - start or wait for it before retrying.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -441,10 +445,12 @@ RSpec.describe RetryWorkflowEnqueuer do
     job.approve!(via: "operator", by_user: user)
     job.save!
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("approved")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("Job is already approved for landing - unapprove it before retrying.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -452,10 +458,12 @@ RSpec.describe RetryWorkflowEnqueuer do
     finish_current_run!
     job.update!(state: "implemented", landing_failure_reason: "auto_merge: required grader failed")
 
+    eligibility = RetryWorkflowEligibility.call(job: job)
+    expect(eligibility.code).to eq("landing_failed")
     expect {
       result = described_class.call(job: job)
       expect(result).not_to be_success
-      expect(result.error).to eq("Landing failed - reapprove the Job or retry the failed landing workflow instead of retrying implementation.")
+      expect(result.error).to eq(eligibility.message)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -501,18 +509,19 @@ RSpec.describe RetryWorkflowEnqueuer do
   it "syncs skip-prepare from the source issue before instantiating the workflow" do
     finish_current_run!
     user.update!(github_token: "ghp_test_token")
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-    allow(client).to receive(:fetch_issue)
-      .with(repository.slug, job.issue_number)
-      .and_return(github_issue_with_labels("syrus", Workflows::SKIP_PREPARE_LABEL))
+    labels = [ "syrus", Workflows::SKIP_PREPARE_LABEL ].map { |name| { name: name } }
+    stub_request(:get, "https://api.github.com/repos/#{repository.slug}/issues/#{job.issue_number}")
+      .to_return(body: { labels: labels }.to_json, headers: { "Content-Type" => "application/json" })
     stub_repository_content(repository, files: { ".syrus.yml" => "visual_review:\n  enabled: false\n" })
 
     result = described_class.call(job: job)
 
     expect(result).to be_success
     expect(job.reload).to be_skip_prepare
-    expect(result.workflow.steps.order(:position).pluck(:kind)).to eq(%w[ implement dependency_audit summarize test_plan pr_open ])
+    kinds = result.workflow.steps.order(:position).pluck(:kind)
+    expect(kinds).not_to include("prepare")
+    expected = %w[implement dependency_audit summarize test_plan pr_open]
+    expect(kinds.select { |kind| expected.include?(kind) }).to eq(expected)
   end
 
   it "transitions a :failed Job back to :queued before instantiating the new workflow" do
@@ -614,7 +623,7 @@ RSpec.describe RetryWorkflowEnqueuer do
     result = described_class.call(job: job, agent_provider: "claude", provider_validation: :retry_alternate)
 
     expect(result).not_to be_success
-    expect(result.error).to eq("That agent is not available for retry.")
+    expect(result.reason_code).to eq("agent_unavailable")
   end
 
   it "suppresses automatic retries while the provider circuit is open" do
@@ -628,6 +637,7 @@ RSpec.describe RetryWorkflowEnqueuer do
       job_count: 3,
       signature: "timeout"
     )
+    allow(ProviderCircuitBreaker).to receive(:call).and_call_original
     allow(ProviderCircuitBreaker).to receive(:call)
       .with(
         job.workflow_agent_provider,
@@ -641,7 +651,7 @@ RSpec.describe RetryWorkflowEnqueuer do
       result = described_class.call(job: job, automatic: true)
       expect(result).not_to be_success
       expect(result.circuit).to be_open
-      expect(result.error).to include("Claude Code appears degraded")
+      expect(result.circuit).to eq(decision)
     }.not_to change { job.workflows.where(trigger_kind: "retry").count }
   end
 
@@ -656,6 +666,7 @@ RSpec.describe RetryWorkflowEnqueuer do
       job_count: 3,
       signature: "timeout"
     )
+    allow(ProviderCircuitBreaker).to receive(:call).and_call_original
     allow(ProviderCircuitBreaker).to receive(:call)
       .with(
         job.workflow_agent_provider,
@@ -681,14 +692,14 @@ RSpec.describe RetryWorkflowEnqueuer do
       task_key: "retry",
       candidates: [ { "provider" => "claude" }, { "provider" => "codex" } ]
     )
-    allow(WorkUnits::Launcher).to receive(:start!)
 
     expect {
       result = described_class.call(job: job, automatic: true)
       expect(result).to be_success
     }.to change { job.workflows.where(trigger_kind: "retry").count }.by(1)
 
-    expect(WorkUnits::Launcher).to have_received(:start!).with(job.workflows.where(trigger_kind: "retry").last)
+    retry_workflow = job.workflows.where(trigger_kind: "retry").last
+    expect(retry_workflow.first_step.runs).to be_present
   end
 
   context "runaway protection" do
@@ -743,28 +754,28 @@ RSpec.describe RetryWorkflowEnqueuer do
     it "re-runs a failed rebase as a rebase, not as a full re-implementation" do
       add_failed_workflow!("rebase")
 
-      expect(WorkUnits::Launcher).to receive(:instantiate)
-        .with(hash_including(kind: "rebase")).and_call_original
+      result = described_class.call(job: job)
 
-      described_class.call(job: job)
+      expect(result).to be_success
+      expect(result.workflow.reload.trigger_kind).to eq("rebase")
     end
 
     it "re-runs a failed stack_rebase as a stack_rebase" do
       add_failed_workflow!("stack_rebase")
 
-      expect(WorkUnits::Launcher).to receive(:instantiate)
-        .with(hash_including(kind: "stack_rebase")).and_call_original
+      result = described_class.call(job: job)
 
-      described_class.call(job: job)
+      expect(result).to be_success
+      expect(result.workflow.reload.trigger_kind).to eq("stack_rebase")
     end
 
     it "re-runs a failed main_branch_repair as a main_branch_repair" do
       add_failed_workflow!("main_branch_repair")
 
-      expect(WorkUnits::Launcher).to receive(:instantiate)
-        .with(hash_including(kind: "main_branch_repair")).and_call_original
+      result = described_class.call(job: job)
 
-      described_class.call(job: job)
+      expect(result).to be_success
+      expect(result.workflow.reload.trigger_kind).to eq("main_branch_repair")
     end
 
     # Regression: a real main-branch repair Job opens with its main_branch_repair
@@ -775,12 +786,10 @@ RSpec.describe RetryWorkflowEnqueuer do
       Workflow.create!(job: repair_job, user: repair_job.user, trigger_kind: "main_branch_repair",
         state: "failed", started_at: 2.hours.ago, finished_at: 1.hour.ago)
 
-      expect(WorkUnits::Launcher).to receive(:instantiate)
-        .with(hash_including(kind: "main_branch_repair")).and_call_original
-
       result = described_class.call(job: repair_job, automatic: true, provider_validation: :none)
 
-      expect(result.error).not_to include("initial workflow has not run") if result.error
+      expect(result).to be_success
+      expect(result.workflow.reload.trigger_kind).to eq("main_branch_repair")
     end
 
     # auto_merge and merge_train own job lifecycle and have their own retry
@@ -788,10 +797,10 @@ RSpec.describe RetryWorkflowEnqueuer do
     it "still uses the initial-chain retry for a failed auto_merge" do
       add_failed_workflow!("auto_merge")
 
-      expect(WorkUnits::Launcher).to receive(:instantiate)
-        .with(hash_including(kind: "retry")).and_call_original
+      result = described_class.call(job: job)
 
-      described_class.call(job: job)
+      expect(result).to be_success
+      expect(result.workflow.reload.trigger_kind).to eq("retry")
     end
   end
 end

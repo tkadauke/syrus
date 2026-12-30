@@ -3,6 +3,14 @@ require "rails_helper"
 RSpec.describe RequestCoalescer do
   after { described_class.reset! }
 
+  def release_when_waiting(follower, release)
+    Timeout.timeout(60, RuntimeError, "Follower never blocked on the in-flight request") do
+      Thread.pass while follower.status == "run"
+    end
+  ensure
+    release << true
+  end
+
   it "runs the block for a single caller and reports it as the leader" do
     result, coalesced = described_class.call("solo") { 42 }
 
@@ -24,7 +32,7 @@ RSpec.describe RequestCoalescer do
       end
     end
 
-    entered.pop # wait until the leader is inside the block before the follower joins
+    raise "Leader did not enter the request" unless entered.pop(timeout: 60)
 
     follower_result = nil
     follower_coalesced = nil
@@ -32,9 +40,7 @@ RSpec.describe RequestCoalescer do
       follower_result, follower_coalesced = described_class.call("job:1:workflows") { calls.increment; "follower-should-not-run" }
     end
 
-    # Give the follower a moment to register as a waiter before releasing the leader.
-    sleep 0.05
-    release << true
+    release_when_waiting(follower, release)
 
     leader_result, leader_coalesced = leader.value
     follower.join
@@ -49,9 +55,23 @@ RSpec.describe RequestCoalescer do
   it "does not collapse calls for different keys" do
     calls = Concurrent::AtomicFixnum.new(0)
 
-    results = [ "a", "b" ].map do |key|
-      Thread.new { described_class.call(key) { calls.increment } }
-    end.map(&:value)
+    entered = Queue.new
+    release = Queue.new
+    workers = [ "a", "b" ].map do |key|
+      Thread.new do
+        described_class.call(key) do
+          entered << key
+          release.pop
+          calls.increment
+        end
+      end
+    end
+    begin
+      expect(workers.map { entered.pop(timeout: 60) }).to contain_exactly("a", "b")
+    ensure
+      workers.each { release << true }
+    end
+    results = workers.map(&:value)
 
     expect(calls.value).to eq(2)
     expect(results.map(&:first)).to contain_exactly(1, 2)
@@ -62,26 +82,26 @@ RSpec.describe RequestCoalescer do
     release = Queue.new
     entered = Queue.new
 
+    failure = RuntimeError.new("boom")
     leader = Thread.new do
       Thread.current.report_on_exception = false
       described_class.call("job:1:workflows") do
         entered << true
         release.pop
-        raise "boom"
+        raise failure
       end
     end
 
-    entered.pop
+    raise "Leader did not enter the request" unless entered.pop(timeout: 60)
 
     follower = Thread.new do
       Thread.current.report_on_exception = false
       described_class.call("job:1:workflows") { "unreachable" }
     end
-    sleep 0.05
-    release << true
+    release_when_waiting(follower, release)
 
-    expect { leader.value }.to raise_error("boom")
-    expect { follower.value }.to raise_error("boom")
+    expect { leader.value }.to raise_error(failure)
+    expect { follower.value }.to raise_error(failure)
 
     result, coalesced = described_class.call("job:1:workflows") { "fresh" }
     expect(result).to eq("fresh")

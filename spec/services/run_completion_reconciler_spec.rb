@@ -4,6 +4,12 @@ RSpec.describe RunCompletionReconciler do
   let(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
+  def stub_pull_request(number, merged: nil)
+    job.user.update!(github_token: "ghp_test")
+    stub_request(:get, "https://api.github.com/repos/#{job.repository.slug}/pulls/#{number}")
+      .to_return(status: merged.nil? ? 404 : 200, body: { merged: }.to_json, headers: { "Content-Type" => "application/json" })
+  end
+
   def make_pr_open_run
     step = Step.create!(workflow: workflow, kind: "pr_open", position: 99)
     run = step.runs.create!(job: job, trigger_kind: "initial", agent_provider: job.agent_provider)
@@ -43,7 +49,6 @@ RSpec.describe RunCompletionReconciler do
       step.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
       run.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
 
-      allow(StepDispatcher).to receive(:advance_from)
 
       result = described_class.call(run, allow_terminal_recovery: true)
 
@@ -52,7 +57,6 @@ RSpec.describe RunCompletionReconciler do
       expect(run.reload).to be_succeeded
       expect(step.reload).to be_succeeded
       expect(workflow.reload).to be_succeeded
-      expect(StepDispatcher).to have_received(:advance_from).with(step)
     end
 
     it "strips stale cancellation metadata when a cancelled step recovers to succeeded after a terminal race" do
@@ -131,7 +135,6 @@ RSpec.describe RunCompletionReconciler do
       workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
       fanout.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
       run.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
-      allow(StepDispatcher).to receive(:advance_from)
 
       result = described_class.call(run, allow_terminal_recovery: true)
 
@@ -142,7 +145,7 @@ RSpec.describe RunCompletionReconciler do
       expect(workflow.reload).not_to be_failed
       expect(workflow.failure_reason).to be_nil
       expect(workflow.artifact("terminal_success_race_recovered_run_id")).to eq(run.id)
-      expect(StepDispatcher).to have_received(:advance_from).with(fanout)
+      expect(collect.runs.sole).to be_queued
     end
 
     it "recovers deterministic fanout when the step was already reset out of running" do
@@ -194,7 +197,6 @@ RSpec.describe RunCompletionReconciler do
           finished_at: 30.seconds.ago
         )
       end
-      allow(StepDispatcher).to receive(:advance_from)
 
       result = described_class.call(run, allow_terminal_recovery: true)
 
@@ -206,7 +208,7 @@ RSpec.describe RunCompletionReconciler do
       expect(collect.reload).to have_attributes(state: "queued", cancellation_reason: nil, started_at: nil, finished_at: nil)
       expect(grader.details).not_to include("cancelled_by")
       expect(collect.details).not_to include("cancelled_by")
-      expect(StepDispatcher).to have_received(:advance_from).with(fanout)
+      expect(grader.runs.sole).to be_queued
     end
 
     # Regression: the race path revived only Steps whose cancellation reason
@@ -415,8 +417,6 @@ RSpec.describe RunCompletionReconciler do
     end
 
     context "with a running auto_merge step" do
-      let(:client) { instance_double(GithubClient) }
-
       def make_auto_merge_run
         step = Step.create!(workflow: workflow, kind: "auto_merge", position: 99)
         run = step.runs.create!(job: job, trigger_kind: "auto_merge", agent_provider: job.agent_provider)
@@ -429,8 +429,7 @@ RSpec.describe RunCompletionReconciler do
       it "reconciles when GitHub reports the PR as merged" do
         job.update!(pr_number: 77)
         run = make_auto_merge_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_return({ merged: true })
+        stub_pull_request(77, merged: true)
         allow(StepDispatcher).to receive(:advance_from)
 
         result = described_class.call(run)
@@ -444,8 +443,7 @@ RSpec.describe RunCompletionReconciler do
       it "returns unreconciled when GitHub reports the PR as not merged" do
         job.update!(pr_number: 77)
         run = make_auto_merge_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_return({ merged: false })
+        stub_pull_request(77, merged: false)
 
         result = described_class.call(run)
 
@@ -456,8 +454,7 @@ RSpec.describe RunCompletionReconciler do
       it "returns unreconciled when GitHub raises Octokit::NotFound" do
         job.update!(pr_number: 77)
         run = make_auto_merge_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_raise(Octokit::NotFound.new)
+        stub_pull_request(77)
 
         result = described_class.call(run)
 
@@ -476,8 +473,6 @@ RSpec.describe RunCompletionReconciler do
     end
 
     context "with a running merge_train_land step" do
-      let(:client) { instance_double(GithubClient) }
-
       def make_merge_train_land_run(kind: "merge_train_land")
         step = Step.create!(workflow: workflow, kind: kind, position: 99)
         run = step.runs.create!(job: job, trigger_kind: "merge_train", agent_provider: job.agent_provider)
@@ -490,8 +485,7 @@ RSpec.describe RunCompletionReconciler do
       it "reconciles when GitHub reports the integration PR as merged" do
         workflow.set_artifact!(Steps::MergeTrainLand::INTEGRATION_PR_ARTIFACT, 55)
         run = make_merge_train_land_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_return({ merged: true })
+        stub_pull_request(55, merged: true)
         allow(StepDispatcher).to receive(:advance_from)
 
         result = described_class.call(run)
@@ -505,8 +499,7 @@ RSpec.describe RunCompletionReconciler do
       it "returns unreconciled when GitHub reports the integration PR as not merged" do
         workflow.set_artifact!(Steps::MergeTrainLand::INTEGRATION_PR_ARTIFACT, 55)
         run = make_merge_train_land_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_return({ merged: false })
+        stub_pull_request(55, merged: false)
 
         result = described_class.call(run)
 
@@ -517,8 +510,7 @@ RSpec.describe RunCompletionReconciler do
       it "returns unreconciled when GitHub raises Octokit::NotFound" do
         workflow.set_artifact!(Steps::MergeTrainLand::INTEGRATION_PR_ARTIFACT, 55)
         run = make_merge_train_land_run
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_raise(Octokit::NotFound.new)
+        stub_pull_request(55)
 
         result = described_class.call(run)
 
@@ -537,8 +529,7 @@ RSpec.describe RunCompletionReconciler do
       it "also reconciles for merge_train_land_after_rebase" do
         workflow.set_artifact!(Steps::MergeTrainLand::INTEGRATION_PR_ARTIFACT, 55)
         run = make_merge_train_land_run(kind: "merge_train_land_after_rebase")
-        allow(GithubClient).to receive(:for).and_return(client)
-        allow(client).to receive(:pull_request).and_return({ merged: true })
+        stub_pull_request(55, merged: true)
         allow(StepDispatcher).to receive(:advance_from)
 
         result = described_class.call(run)
