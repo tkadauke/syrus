@@ -566,9 +566,7 @@ RSpec.describe WorkflowAdmissionBudget do
     expect(admitted.reload.artifact("workflow_admission_override")).to include("reason" => "minimum_progress_floor")
     candidate = workflow_for(trigger_kind: "retry")
 
-    budget = described_class.new(workflow: candidate)
-    expect(budget.send(:active_minimum_progress_handoff_count)).to eq(1)
-    decision = budget.call
+    decision = described_class.new(workflow: candidate).call
 
     expect(decision.action).to eq("delay_until")
     expect(decision.reason).to eq("worker_host_pressure_high")

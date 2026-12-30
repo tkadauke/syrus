@@ -1,6 +1,14 @@
 require "rails_helper"
 
 RSpec.describe WorkerHostHealthSampler do
+  before { allow(File).to receive(:read).and_call_original }
+
+  def stub_host_files(&read)
+    allow(File).to receive(:read).with(%r{\A/(proc|sys)/}, any_args) do |path, *|
+      read.call(path)
+    end
+  end
+
   describe ".parse_meminfo" do
     it "extracts total, available, and used percentage" do
       metrics = described_class.parse_meminfo(<<~MEMINFO)
@@ -27,7 +35,16 @@ RSpec.describe WorkerHostHealthSampler do
     end
   end
 
-  describe ".memory_metrics" do
+  describe ".sample memory readings" do
+    def sampled_memory
+      sample = described_class.sample
+      {
+        total_bytes: sample.fetch(:memory_total_bytes),
+        available_bytes: sample.fetch(:memory_available_bytes),
+        used_percent: sample.fetch(:memory_used_percent)
+      }
+    end
+
     let(:node_meminfo) do
       <<~MEMINFO
         MemTotal:       41068372 kB
@@ -37,7 +54,6 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     before do
-      allow(File).to receive(:read).and_call_original
       allow(File).to receive(:read).with("/proc/meminfo").and_return(node_meminfo)
     end
 
@@ -50,7 +66,7 @@ RSpec.describe WorkerHostHealthSampler do
         current_memory_bytes: 15.gigabytes
       )
 
-      metrics = described_class.send(:memory_metrics)
+      metrics = sampled_memory
 
       expect(metrics).to eq(
         total_bytes: 16.gigabytes,
@@ -68,7 +84,7 @@ RSpec.describe WorkerHostHealthSampler do
         current_memory_bytes: 17.gigabytes
       )
 
-      expect(described_class.send(:memory_metrics)).to include(available_bytes: 0, used_percent: 100.0)
+      expect(sampled_memory).to include(available_bytes: 0, used_percent: 100.0)
     end
 
     it "keeps the node figures when no cgroup limit binds below them" do
@@ -77,7 +93,7 @@ RSpec.describe WorkerHostHealthSampler do
         current_memory_bytes: 2.gigabytes
       )
 
-      expect(described_class.send(:memory_metrics)).to eq(described_class.parse_meminfo(node_meminfo))
+      expect(sampled_memory).to eq(described_class.parse_meminfo(node_meminfo))
     end
 
     it "keeps the node figures when the cgroup working set is unreadable" do
@@ -86,7 +102,7 @@ RSpec.describe WorkerHostHealthSampler do
         current_memory_bytes: nil
       )
 
-      expect(described_class.send(:memory_metrics)).to eq(described_class.parse_meminfo(node_meminfo))
+      expect(sampled_memory).to eq(described_class.parse_meminfo(node_meminfo))
     end
   end
 
@@ -119,7 +135,7 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "returns partial metrics when host files are unavailable" do
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(described_class).to receive(:cpu_used_percent).and_call_original
       allow(described_class).to receive(:load_average).and_call_original
       allow(described_class).to receive(:memory_metrics).and_call_original
@@ -155,7 +171,7 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "prefers cgroup v2 pressure files and records their source" do
-      allow(File).to receive(:read) do |path|
+      stub_host_files do |path|
         case path
         when "/proc/self/cgroup"
           "0::/kubepods.slice/pod-a/container-a\n"
@@ -187,7 +203,7 @@ RSpec.describe WorkerHostHealthSampler do
     # Usage admission refuses on memory PSI, so the samples must show it: a
     # worker died at 89% host memory with no record of whether PSI had moved.
     it "records memory pressure with the sample" do
-      allow(File).to receive(:read) do |path|
+      stub_host_files do |path|
         case path
         when "/proc/self/cgroup"
           "0::/kubepods.slice/pod-a/container-a\n"
@@ -209,7 +225,7 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "falls back to proc pressure files when cgroup pressure files are absent" do
-      allow(File).to receive(:read) do |path|
+      stub_host_files do |path|
         case path
         when "/proc/self/cgroup"
           "0::/kubepods.slice/pod-a/container-a\n"
@@ -242,7 +258,7 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "uses low cgroup pressure instead of a contradictory high node pressure sample" do
-      allow(File).to receive(:read) do |path|
+      stub_host_files do |path|
         case path
         when "/proc/self/cgroup"
           "0::/\n"
@@ -276,7 +292,7 @@ RSpec.describe WorkerHostHealthSampler do
         used_bytes: 60.gigabytes, available_bytes: 40.gigabytes, used_percent: 60,
         mounted_on: "/data", observed_at: Time.current
       )
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(described_class).to receive(:cpu_used_percent).and_call_original
       allow(described_class).to receive(:load_average).and_call_original
       allow(described_class).to receive(:memory_metrics).and_call_original
@@ -296,7 +312,7 @@ RSpec.describe WorkerHostHealthSampler do
       # The shape observed in production: the node reports heavy CPU
       # pressure generated by a throttled co-tenant, while this worker's own
       # cgroup is idle. Reading /proc here starved runs on a healthy worker.
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(File).to receive(:read).with("/sys/fs/cgroup/cpu.pressure").and_return(
         "some avg10=0.00 avg60=0.00 avg300=0.00 total=20133\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=20122\n"
       )
@@ -315,7 +331,7 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "falls back to /proc pressure when cgroup v2 PSI is unavailable" do
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(File).to receive(:read).with("/proc/pressure/cpu").and_return(
         "some avg10=12.00 avg60=10.00 avg300=9.00 total=1\nfull avg10=2.00 avg60=1.00 avg300=1.00 total=1\n"
       )
@@ -330,7 +346,7 @@ RSpec.describe WorkerHostHealthSampler do
 
   describe ".io_pressure_snapshot" do
     it "returns IO pressure and data-root filesystem context" do
-      allow(File).to receive(:read) do |path|
+      stub_host_files do |path|
         case path
         when "/proc/self/cgroup"
           "0::/\n"
@@ -361,14 +377,14 @@ RSpec.describe WorkerHostHealthSampler do
     end
 
     it "omits fields it could not read instead of raising" do
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(DataRootDiskUsage).to receive(:read).and_return(nil)
 
       expect(described_class.io_pressure_snapshot).to eq({})
     end
 
     it "does not block on the CPU-delta sample .sample takes" do
-      allow(File).to receive(:read).and_raise(Errno::ENOENT)
+      stub_host_files { raise Errno::ENOENT }
       allow(DataRootDiskUsage).to receive(:read).and_return(nil)
       expect(described_class).not_to receive(:sleep)
 
@@ -420,6 +436,7 @@ RSpec.describe WorkerHostHealthSampler do
     it "publishes the memory host admission has booked on the worker beside the measured numbers" do
       allow(WorkerCapabilities).to receive(:current).and_return(capabilities: {}, diagnostics: {})
       allow(described_class).to receive(:sample).and_return(raw_metrics: { "source" => "spec" })
+      allow(RunMemoryBooking).to receive(:snapshot).and_call_original
       allow(RunMemoryBooking).to receive(:snapshot).with(hostname: "worker-a", now: anything)
         .and_return("booked_bytes" => 4.gigabytes, "booking_count" => 1)
       observed_at = Time.current

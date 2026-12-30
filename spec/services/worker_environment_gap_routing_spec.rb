@@ -104,7 +104,7 @@ RSpec.describe "worker environment gaps" do
       first = gap!(hostname: "worker-a")
 
       expect(gap!(hostname: "worker-a").id).to eq(first.id)
-      expect(described_class.count).to eq(1)
+      expect(described_class.where(hostname: first.hostname, repository_id: first.repository_id).sole).to eq(first)
     end
   end
 

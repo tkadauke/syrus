@@ -40,7 +40,7 @@ RSpec.describe TargetHealthReuse do
 
     expect(mac_result).not_to be_reusable
     expect(mac_result.record).to be_nil
-    expect(mac_result.reason).to include("environment/capability mismatch")
+    expect(mac_result.environment_mismatch_record).to eq(reusable_record)
     expect(mac_result.reason).to include("cached os=linux")
     expect(mac_result.reason).to include("current os=linux macos-ruby")
   end
@@ -66,7 +66,7 @@ RSpec.describe TargetHealthReuse do
       graph: graph,
       label: builder_label
     )
-    create_record(
+    builder_record = create_record(
       linux_builder_fingerprints,
       target_label: builder_label.to_s,
       metadata: { "target_fingerprints" => linux_builder_fingerprints.to_h }
@@ -88,7 +88,8 @@ RSpec.describe TargetHealthReuse do
       .for_target(grader_label)
 
     expect(result).not_to be_reusable
-    expect(result.reason).to include("dependency //:assets target health environment/capability mismatch")
+    expect(result.dependency_results).to include(have_attributes(environment_mismatch_record: builder_record))
+    expect(result.reason).to include(builder_label.to_s)
     expect(result.reason).to include("cached os=linux")
     expect(result.reason).to include("current os=macos")
   end
