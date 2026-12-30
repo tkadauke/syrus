@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fetchBootstrap, fetchBootstrapWithRetries, readInitialBootstrap } from "./bootstrap"
+import { BOOTSTRAP_NETWORK_RETRY_DELAYS_MS, fetchBootstrap, fetchBootstrapWithRetries, readInitialBootstrap } from "./bootstrap"
 
 describe("readInitialBootstrap", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -12,7 +12,10 @@ describe("readInitialBootstrap", () => {
 })
 
 describe("fetchBootstrap", () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete window.SyrusStartupDiagnostics
+  })
 
   it("reports the causal error as a bootstrap startup failure", async () => {
     const fail = vi.fn()
@@ -25,13 +28,12 @@ describe("fetchBootstrap", () => {
       })
     )
 
-    await expect(fetchBootstrap()).rejects.toThrow("bootstrap unavailable")
+    await expect(fetchBootstrap()).rejects.toMatchObject({ status: 503 })
 
     expect(mark).toHaveBeenCalledWith("bootstrap_fetch_started")
-    expect(fail).toHaveBeenCalledWith("bootstrap_fetch", expect.objectContaining({ message: "bootstrap unavailable" }), {
+    expect(fail).toHaveBeenCalledWith("bootstrap_fetch", expect.objectContaining({ status: 503, message: "bootstrap unavailable" }), {
       request_correlation: expect.objectContaining({ path: "/api/v1/app/bootstrap", requestId: "request-123", status: 503 })
     })
-    delete window.SyrusStartupDiagnostics
   })
 
   // Regression: a dropped request during a rollout or a suspended mobile tab
@@ -46,21 +48,20 @@ describe("fetchBootstrap", () => {
 
     await expect(fetchBootstrapWithRetries(sleep)).resolves.toMatchObject({ csrf_token: "token" })
 
-    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(sleep).toHaveBeenCalledWith(BOOTSTRAP_NETWORK_RETRY_DELAYS_MS[0])
     expect(fail).not.toHaveBeenCalled()
-    delete window.SyrusStartupDiagnostics
   })
 
   it("reports a startup failure once every network retry is spent", async () => {
     const fail = vi.fn()
     window.SyrusStartupDiagnostics = { fail, mark: vi.fn() }
-    vi.spyOn(window, "fetch").mockRejectedValue(new TypeError("Load failed"))
+    const failure = new TypeError("Load failed")
+    vi.spyOn(window, "fetch").mockRejectedValue(failure)
     const sleep = vi.fn().mockResolvedValue(undefined)
 
-    await expect(fetchBootstrapWithRetries(sleep)).rejects.toThrow("Load failed")
+    await expect(fetchBootstrapWithRetries(sleep)).rejects.toBe(failure)
 
-    expect(sleep).toHaveBeenCalledTimes(2)
+    expect(sleep.mock.calls.map(([delay]) => delay)).toEqual(BOOTSTRAP_NETWORK_RETRY_DELAYS_MS)
     expect(fail).toHaveBeenCalledTimes(1)
-    delete window.SyrusStartupDiagnostics
   })
 })

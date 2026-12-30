@@ -1,18 +1,19 @@
 import { QueryClient } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { APP_EVENT_RECEIVED_EVENT } from "./appEvents"
 import { resetAppConsumerForTest, subscribeToAppEvents, subscribeToChatResourceEvents, subscribeToJobResourceEvents } from "./actionCable"
-import { recordBrowserTrace } from "./performanceTrace"
-
-vi.mock("./performanceTrace", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./performanceTrace")>()),
-  recordBrowserTrace: vi.fn()
-}))
+import { flushBrowserTraceQueue, resetBrowserPerformanceObserversForTest } from "./performanceTrace"
+import { jsonResponse } from "../testSupport"
 
 describe("subscribeToAppEvents", () => {
   beforeEach(() => {
     resetAppConsumerForTest()
-    vi.mocked(recordBrowserTrace).mockClear()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    resetBrowserPerformanceObserversForTest()
+    document.getElementById("syrus-bootstrap-data")?.remove()
   })
 
   // A slow WebSocket connect is invisible in request timing: the upgrade is
@@ -30,27 +31,32 @@ describe("subscribeToAppEvents", () => {
       }
     }
 
+    const bootstrap = document.createElement("script")
+    bootstrap.id = "syrus-bootstrap-data"
+    bootstrap.type = "application/json"
+    bootstrap.textContent = JSON.stringify({ feature_flags: { performance_logging: true } })
+    document.body.append(bootstrap)
+    const traces: Array<{ name: string; duration_ms: number; metadata: { reconnect: string } }> = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/performance_events") traces.push(...JSON.parse(String(init?.body)).performance_events)
+      return jsonResponse({})
+    })
+
     subscribeToAppEvents(queryClient, consumer)
+    connected?.()
+    flushBrowserTraceQueue()
+    const connects = () => traces.filter((trace) => trace.name === "cable.connect")
+    expect(connects()).toMatchObject([{ metadata: { reconnect: "false" } }])
+    expect(connects()[0].duration_ms).toBeGreaterThanOrEqual(0)
 
     connected?.()
-    expect(recordBrowserTrace).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(recordBrowserTrace).mock.calls[0][0]).toMatchObject({
-      name: "cable.connect",
-      metadata: { reconnect: "false" }
-    })
-    expect(vi.mocked(recordBrowserTrace).mock.calls[0][0].duration_ms).toBeGreaterThanOrEqual(0)
-
-    connected?.()
-    expect(recordBrowserTrace).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(recordBrowserTrace).mock.calls[1][0]).toMatchObject({
-      name: "cable.connect",
-      metadata: { reconnect: "true" }
-    })
+    flushBrowserTraceQueue()
+    expect(connects().map((trace) => trace.metadata.reconnect)).toEqual(["false", "true"])
   })
 
   it("subscribes to the app user channel and invalidates queries for received events", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    queryClient.setQueryData(["admin", "overview"], {})
     const unsubscribe = vi.fn()
     let received: ((data: unknown) => void) | undefined
     const consumer = {
@@ -77,7 +83,7 @@ describe("subscribeToAppEvents", () => {
       occurred_at: "2026-05-30T12:00:00.000Z"
     })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["admin", "overview"] })
+    expect(queryClient.getQueryState(["admin", "overview"])?.isInvalidated).toBe(true)
 
     subscription.unsubscribe()
     expect(unsubscribe).toHaveBeenCalled()
@@ -295,7 +301,9 @@ describe("subscribeToJobResourceEvents", () => {
 
   it("runs a bounded, job-scoped refetch on reconnect but not initial connect", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const affected = [["jobs", "42"], ["jobs", "42", "detail", ""], ["jobs", "42", "workflows", ""]]
+    const unrelated = [["jobs", "42", "source_diff"], ["jobs", "43"]]
+    for (const key of [...affected, ...unrelated]) queryClient.setQueryData(key, {})
     let connected: (() => void) | undefined
     const consumer = {
       subscriptions: {
@@ -309,12 +317,11 @@ describe("subscribeToJobResourceEvents", () => {
     subscribeToJobResourceEvents(42, queryClient, consumer)
 
     connected?.() // initial connect
-    expect(invalidate).not.toHaveBeenCalled()
+    for (const key of [...affected, ...unrelated]) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false)
 
     connected?.() // reconnect
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [ "jobs", "42" ], exact: true })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [ "jobs", "42", "detail" ] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [ "jobs", "42", "workflows" ] })
+    for (const key of affected) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true)
+    for (const key of unrelated) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false)
   })
 })
 
@@ -354,7 +361,9 @@ describe("subscribeToChatResourceEvents", () => {
 
   it("runs a bounded, chat-scoped refetch on reconnect but not initial connect", () => {
     const queryClient = new QueryClient()
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    const affected = [["chats", "7"], ["chats", "7", "messages"]]
+    const unrelated = [["chats", "8"], ["chats", "recent"]]
+    for (const key of [...affected, ...unrelated]) queryClient.setQueryData(key, {})
     let connected: (() => void) | undefined
     const consumer = {
       subscriptions: {
@@ -368,9 +377,10 @@ describe("subscribeToChatResourceEvents", () => {
     subscribeToChatResourceEvents(7, queryClient, consumer)
 
     connected?.() // initial connect
-    expect(invalidate).not.toHaveBeenCalled()
+    for (const key of [...affected, ...unrelated]) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false)
 
     connected?.() // reconnect
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [ "chats", "7" ] })
+    for (const key of affected) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true)
+    for (const key of unrelated) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false)
   })
 })

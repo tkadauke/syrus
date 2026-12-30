@@ -2,6 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "../testSupport"
 import { fetchPickerJobs, fetchPreview, fetchPreviewLogs, mergePreviewLogs, previewLogCursor, type PreviewLogsPayload } from "./jobs"
 
+function requestParams(calls: Parameters<typeof fetch>[], path: string) {
+  const request = calls.map(([input]) => new URL(String(input), window.location.origin)).find((url) => url.pathname === path)
+  expect(request, `Expected a request to ${path}`).toBeDefined()
+  return request!.searchParams
+}
+
 describe("jobs API", () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -10,10 +16,13 @@ describe("jobs API", () => {
   it("asks for the preview without its static project list when polling", async () => {
     const fetchMock = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ preview: null })))
 
-    await fetchPreview("/api/v1/app/jobs/1/preview", { includeProjects: false })
-    await fetchPreview("/api/v1/app/jobs/1/preview")
+    const path = "/api/v1/app/jobs/1/preview"
+    await fetchPreview(path, { includeProjects: false })
+    expect(requestParams(fetchMock.mock.calls, path).get("projects")).toBe("0")
 
-    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(["/api/v1/app/jobs/1/preview?projects=0", "/api/v1/app/jobs/1/preview"])
+    fetchMock.mockClear()
+    await fetchPreview(path)
+    expect(requestParams(fetchMock.mock.calls, path).has("projects")).toBe(false)
   })
 
   it("sends the per-file size cursor as since and merges incremental log chunks", async () => {
@@ -23,7 +32,8 @@ describe("jobs API", () => {
 
     expect(previewLogCursor(first)).toEqual({ "log/a.log": 4 })
     await fetchPreviewLogs("/api/v1/app/jobs/1/preview/logs", previewLogCursor(first))
-    expect(String(fetchMock.mock.calls[0][0])).toBe(`/api/v1/app/jobs/1/preview/logs?since=${encodeURIComponent('{"log/a.log":4}')}`)
+    const params = requestParams(fetchMock.mock.calls, "/api/v1/app/jobs/1/preview/logs")
+    expect(JSON.parse(params.get("since")!)).toEqual({ "log/a.log": 4 })
 
     const merged = mergePreviewLogs(first, { preview: env, logs: [{ path: "log/a.log", content: "\nc", missing: false, size: 6, incremental: true }] })
     expect(merged.logs[0]).toMatchObject({ content: "a\nb\nc", size: 6, incremental: false })
@@ -37,10 +47,9 @@ describe("jobs API", () => {
 
     await fetchPickerJobs({ state: "running", repo: "acme/widgets", limit: 25 })
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/app/jobs?state=running&repo=acme%2Fwidgets&fields=picker&include_active_work=true&limit=25",
-      expect.anything()
-    )
+    expect(Object.fromEntries(requestParams(fetchMock.mock.calls, "/api/v1/app/jobs"))).toMatchObject({
+      state: "running", repo: "acme/widgets", fields: "picker", include_active_work: "true", limit: "25"
+    })
   })
 
   it("sends picker search and pull request filters to the server", async () => {
@@ -48,6 +57,8 @@ describe("jobs API", () => {
 
     await fetchPickerJobs({ q: "older job", withPr: true })
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/jobs?q=older+job&with_pr=true&fields=picker&include_active_work=true&limit=50", expect.anything())
+    expect(Object.fromEntries(requestParams(fetchMock.mock.calls, "/api/v1/app/jobs"))).toMatchObject({
+      q: "older job", with_pr: "true", fields: "picker", include_active_work: "true", limit: "50"
+    })
   })
 })
