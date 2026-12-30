@@ -337,8 +337,32 @@ module WorkEngine
             execution_steps: [ "RepositoryConfigIssue.open_from_problem!" ])
         end
 
-        def plan_switch_provider(recovery, _code)
+        def plan_deploy_fix(_recovery, _code)
+          unless RelaunchCircuit.deploy_changed?(primary_run)
+            return waiting_plan("wait_for_repair", "Wait for a different Syrus revision before retrying this defect.")
+          end
+          return if primary_job.runaway_protection.present? || primary_workflow.provider_routing_holds.active.exists?
+          return if AutoRetryAttempt.branch_rewritten_since?(primary_job, primary_run)
+          return unless primary_workflow.retry_available? && primary_step.latest_run == primary_run
+          return unless RetryFailedStepEnqueuer.failed_step_for(primary_workflow) == primary_step
+
+          plan_mode(:retry_step) do
+            automatic_plan("retry_failed_step", primary_run, "Retry once after a Syrus deployment.",
+              execution_steps: [ "AutoRetryJob.perform_later" ], retry_after: nil)
+          end
+        end
+
+        def plan_switch_provider(recovery, code)
           return if primary_workflow.provider_routing_holds.active.exists?
+          if Repairs::AgentRetry::AUTOMATIC_SWITCH.include?(code) && primary_step.agentic? && primary_workflow.retry_available?
+            choice = Repairs::AgentRetry.new(primary_step).automatic_switch(primary_run)
+            if choice
+              return automatic_plan("switch_provider", primary_run, "Retry the failed step on an available alternate provider.",
+                execution_steps: [ "AutoRetryJob.perform_later" ], preconditions: { provider: choice.provider, in_place: true })
+            end
+            return yield if provider_reset_aware_classification? && recovery.automatic?
+            return
+          end
           # The delayed quota retry already follows a changed default in place.
           if provider_reset_aware_classification? && recovery.automatic? && primary_job.job_provider_setting_default? &&
               primary_job.workflow_agent_provider.present? && primary_job.workflow_agent_provider != primary_run.agent_provider

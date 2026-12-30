@@ -45,9 +45,30 @@ module Repairs
       @step = step
     end
 
+    AUTOMATIC_SWITCH = (BUDGET + %w[provider_usage_limit rate_limited provider_transient]).freeze
+
     def choices
-      return [] unless step&.failed? && !step.details.to_h["panel_member"]
-      return [] unless run&.failed? && (BUDGET + AUTH).include?(code)
+      return [] unless step && run && (BUDGET + AUTH).include?(code)
+
+      routed_choices
+    end
+
+    def automatic_switch(source)
+      return unless run == source && AUTOMATIC_SWITCH.include?(source.run_failure_classification&.classification)
+      return if job.no_change_needed? || job.runaway_protection.present? || job.closed?
+      return if step.workflow.workspace_lifecycle_state == "storage_lost" || step.workflow.artifact("pending_source_retry").present?
+      return if AutoRetryAttempt.branch_rewritten_since?(job, source)
+      return unless step.workflow.retry_available? && RetryFailedStepEnqueuer.failed_step_for(step.workflow) == step
+      return unless RetryFailedStepEnqueuer.operator_resumable?(step.workflow, step)
+
+      routed_choices(alternates_only: true).find { |choice| choice.operation == "switch_provider" }
+    end
+
+    private
+
+    def routed_choices(alternates_only: false)
+      return [] unless step.failed? && !step.details.to_h["panel_member"]
+      return [] unless run.failed?
       return [] unless step.agentic? && run.user_id == job.effective_owner_id
       return [] if run.user_id != job.user_id && !run.provider_account_id
       return [] if step.workflow.provider_routing_holds.active.exists?
@@ -77,14 +98,14 @@ module Repairs
         options[candidate.provider] = Choice.new("switch_provider", run, candidate.provider, account, candidate.model, candidate.effort_level, nil)
       end
       options = options.values
+      return options if alternates_only
+
       current = current_choice if candidates.any? { |candidate| matches_source?(candidate) }
       options.unshift(current) if current
       options
     rescue AgentProviders::ConfigurationError, ReviewerTargets::TargetRequired
       []
     end
-
-    private
 
     attr_reader :step
 

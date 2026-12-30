@@ -7,6 +7,7 @@ module WorkEngine
     OPERATION_BY_KIND = {
       "retry_workflow" => :retry_step, "failed_step" => :retry_step,
       "fresh_session" => :retry_step, "resume_failed_step" => :resume_session,
+      "switch_provider_step" => :switch_provider, "deploy_fix" => :deploy_fix,
       "switch_provider" => :switch_provider, "retry_from_source" => :retry_from_source,
       "rerun_graders" => :rerun_graders, "rebuild_train" => :rebuild_train
     }.freeze
@@ -15,6 +16,12 @@ module WorkEngine
       run&.run_diagnostic&.problem_code.presence ||
         run&.run_failure_classification&.classification.presence ||
         run&.workflow&.problem_code.presence || run&.agent_outcome.presence
+    end
+
+    def self.deploy_changed?(run)
+      failed = run&.app_revision
+      current = SyrusVersion.current
+      failed.present? && current.present? && failed != "dev" && current != "dev" && failed != current
     end
 
     def self.alternate_provider(run)
@@ -59,7 +66,11 @@ module WorkEngine
         new(workflow, code) if code.present?
       end
       histories = histories_for(circuits)
-      circuits.filter_map { |c| c.workflow.job_id if c.open?(histories.fetch(c.workflow.job_id)) }.to_set
+      circuits.filter_map do |c|
+        # Ordinary landing launches must observe the same deployment wait.
+        waiting = c.code == "syrus_defect" && !deploy_changed?(runs[c.workflow.id])
+        c.workflow.job_id if waiting || c.open?(histories.fetch(c.workflow.job_id))
+      end.to_set
     end
 
     attr_reader :workflow, :code

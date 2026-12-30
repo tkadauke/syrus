@@ -25,7 +25,7 @@ RSpec.describe Problem::Kind do
         # Returned as literals by Steps::Base#agent_result_problem_code, and a
         # code no longer emitted that persisted classifications still carry.
         %w[stdin_race_failed run_invocation_ended pr_open_validated_head_lost] +
-        Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
+        Dir[Rails.root.join("app/services/failure_problems{,/**/*}.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         # Agent outcomes each map to the problem code the step reports.
         Steps::Base::AGENT_RESULT_PROBLEM_CODES.values +
