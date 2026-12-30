@@ -6,7 +6,7 @@ module AuthorizationContinuations
       !origin.deleted? && !origin.stop_requested_at?
     end
 
-    def deliver!(payload)
+    def deliver!(payload, request:)
       origin.chat_queued_messages.create!(
         content: {
           "text" => payload["outcome"] == "approved" ? "Permission granted. Continuing..." : "Permission denied. Continuing...",
