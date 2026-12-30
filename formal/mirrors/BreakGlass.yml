@@ -132,11 +132,11 @@ models:
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: call
-    sha: 62f723e2a6c7c377
+    sha: dd8f397933d4a222
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: prepare
-    sha: fd06632c3da222c1
+    sha: 5b76e819f7e13a7f
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: snapshot
