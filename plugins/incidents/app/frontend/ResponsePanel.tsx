@@ -50,7 +50,7 @@ const actions: Record<string, string[]> = {
 }
 const times = ["next_update", "impact_ended_at", "started_at"]
 
-export function ResponsePanel({ record, live }: { record: RecordInfo; live: LiveResponse }) {
+export function ResponsePanel({ record, live, onMergeRequested }: { record: RecordInfo; live: LiveResponse; onMergeRequested: (id: number) => void }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const [draft, setDraft] = useState<{ operation: string; revision: string; key: string }>()
@@ -59,13 +59,10 @@ export function ResponsePanel({ record, live }: { record: RecordInfo; live: Live
   const fields = operation === "update" && !record.planned ? [...summary, "impact", "level"] : (forms[operation] ?? [])
   const approval = ["resolve", "reopen", "complete", "merge"].includes(operation)
   const change = useMutation({
-    mutationFn: (body: object) => postJson("/api/v1/app/incidents/" + record.display_id + "/response", body),
-    onSuccess: async () => {
+    mutationFn: (body: object) => postJson<{ request_id: number }>("/api/v1/app/incidents/" + record.display_id + "/response", body),
+    onSuccess: ({ request_id }) => {
       setDraft(undefined)
-      if (operation === "merge") {
-        await client.invalidateQueries({ queryKey: ["incidentDecisions"] })
-        document.getElementById("incident-decisions")?.scrollIntoView?.()
-      }
+      if (operation === "merge") onMergeRequested(request_id)
     },
     onSettled: () => Promise.all(["incidents", "incidentDecisions"].map((key) => client.invalidateQueries({ queryKey: [key] })))
   })
