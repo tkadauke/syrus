@@ -1191,6 +1191,42 @@ RSpec.describe Steps::Grader, :ci_only do
     expect(output).to include("[brr] output not parseable")
   end
 
+  # Regression: a shard that broke wholesale listed 1,708 introduced cases;
+  # the row outgrew MySQL's sort buffer and every sorted read of its
+  # Workflow's Steps that included it failed.
+  it "keeps a bounded identity list with the full count when the base retry finds many introduced failures" do
+    workflow.update!(trigger_kind: "auto_merge")
+    job.update!(mergeability_base_sha: "base123")
+    step.update!(details: step.details.merge(
+      "name" => "rspec",
+      "junit_output" => ".syrus/grade-output/rspec-junit.xml",
+      "failures" => "allow_inherited",
+      "base_retry" => { "strategy" => "plugin" }
+    ))
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")).and_return(instance_double(ProcessRunner, run: ProcessRunner::Result.new(
+      exit_status: 1, timed_out: false, stopped: false,
+      silent_timed_out: false, operator_killed: false,
+      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+    )))
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_return(
+      [ { "suite_name" => "spec/models/widget_spec.rb", "name" => "Widget fails" } ]
+    )
+    introduced = Array.new(1_708) { |i| "spec/models/widget_#{i}_spec.rb\u0000Widget #{i} fails with a long descriptive example name" }
+    allow(BaseRevisionRetry).to receive(:call).and_return(BaseRevisionRetry::Result.new(
+      ran: true, inherited: false, reason: "introduced_failures",
+      command: "bin/rspec-worker", base_failed_identities: [ "spec/a_spec.rb\u0000a" ],
+      introduced_failed_identities: introduced, output: nil, method: "focused_files"
+    ))
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /grader rspec failed/)
+
+    recorded = step.reload.details["base_retry_result"]
+    expect(recorded["introduced_failed_identities"].size).to eq(Steps::Grader::STORED_RETRY_IDENTITIES)
+    expect(recorded["introduced_failed_count"]).to eq(1_708)
+    expect(recorded["base_failed_count"]).to eq(1)
+    expect(step.details.to_json.bytesize).to be < 64 * 1024
+  end
+
   it "still fails when base-revision retry finds candidate-introduced JUnit failures" do
     workflow.update!(trigger_kind: "auto_merge")
     job.update!(mergeability_base_sha: "base123")

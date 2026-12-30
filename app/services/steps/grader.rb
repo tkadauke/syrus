@@ -37,6 +37,8 @@ module Steps
     # reflog append or a new loose ref shows up, without hashing a pack.
     GIT_METADATA_PATHS = %w[HEAD index packed-refs refs logs].freeze
     OUTPUT_INLINE_BYTES = 16 * 1024
+    # How many base-retry test identities a Step's details keep per list.
+    STORED_RETRY_IDENTITIES = 200
     OUTPUT_CONTEXT_BEFORE_LINES = 8
     OUTPUT_CONTEXT_AFTER_LINES = 24
     OUTPUT_FAILURE_SNIPPET_LIMIT = 6
@@ -536,8 +538,14 @@ module Steps
           "method" => result.method,
           "command" => result.command,
           "base_sha" => base_sha,
-          "base_failed_identities" => result.base_failed_identities,
-          "introduced_failed_identities" => result.introduced_failed_identities,
+          # Bounded, with the full counts beside them: a shard that broke
+          # wholesale listed 1,708 introduced cases, and the 373 KB row
+          # outgrew MySQL's sort buffer, failing every sorted read of its
+          # Workflow's Steps that included it.
+          "base_failed_identities" => Array(result.base_failed_identities).first(STORED_RETRY_IDENTITIES),
+          "base_failed_count" => Array(result.base_failed_identities).size,
+          "introduced_failed_identities" => Array(result.introduced_failed_identities).first(STORED_RETRY_IDENTITIES),
+          "introduced_failed_count" => Array(result.introduced_failed_identities).size,
           # Excerpted like every other stored grader output: a full log here
           # once made one Step row larger than MySQL's sort buffer, so every
           # ordered read of its Workflow's Steps failed and the merge train's

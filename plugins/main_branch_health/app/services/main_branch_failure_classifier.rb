@@ -323,7 +323,7 @@ class MainBranchFailureClassifier
       "inherited" => inherited,
       "reason" => retry_result["reason"],
       "base_retry_command" => retry_result["command"],
-      "base_retry_failed_case_count" => Array(retry_result["base_failed_identities"]).size,
+      "base_retry_failed_case_count" => retry_result["base_failed_count"] || Array(retry_result["base_failed_identities"]).size,
       "introduced_failed_cases" => Array(retry_result["introduced_failed_identities"]).first(20)
     )
   end
