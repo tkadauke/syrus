@@ -32,6 +32,9 @@ module BreakGlass
       return yield if target == "/#{@repository.slug}.git/git-upload-pack"
 
       before, inverse = prepare(method, target, body)
+      if inverse.fetch("body", {}).key?("labels")
+        labels = requested_labels(method, target, body, before.fetch("labels"))
+      end
       response = yield
       if response.success?
         if method == "POST" && (updates = inverse["restore_refs"])
@@ -49,7 +52,11 @@ module BreakGlass
         after[:refs] = inverse["restore_refs"].transform_values { |update| update.fetch("expected") } if inverse["restore_refs"]
         after[:comment_id] = id if id
         if inverse.key?("body")
-          after[:fields] = inverse["expected"] = accepted_fields(response, inverse)
+          after[:fields] = accepted_fields(response, inverse)
+          # Keep the actual response for audit. A concurrent edit between
+          # snapshot and mutation must never authorize restoring a stale set.
+          conflict = labels && after[:fields]&.fetch("labels") != labels
+          inverse["expected"] = conflict ? nil : after[:fields]
         end
         BreakGlassEffect.create!(run: @run, operator:, subject: @repository, tool: "github",
           before_value: before, after_value: after, inverse:)
@@ -89,18 +96,35 @@ module BreakGlass
         return [ values, { "method" => method, "path" => target, "body" => values } ]
       end
       if %w[POST PUT DELETE].include?(method) && resource.match?(%r{\A/issues/\d+/labels(?:/[^/]+)?\z})
-        issue = target.split("/labels").first
+        issue = @root + resource.split("/labels").first
         values = { "labels" => snapshot(issue).fetch("labels").map { |label| label.fetch("name") } }
         return [ values, { "method" => "PUT", "path" => "#{issue}/labels", "body" => values } ]
       end
-      if method == "PATCH" && resource.start_with?("/git/refs/heads/")
-        sha = snapshot(target.sub("/git/refs/", "/git/ref/")).fetch("object").fetch("sha")
-        tip = JSON.parse(body)["sha"]
-        raise NoInverse unless tip.is_a?(String) && tip.match?(/\A\h{40}\z/)
+      # REST ref PATCH has no expected-old-tip guard. Only receive-pack
+      # supplies the old and new object IDs of an accepted ref update.
+      raise NoInverse
+    end
 
-        ref = resource.delete_prefix("/git/")
-        return [ { "sha" => sha }, { "restore_refs" => { ref => { "sha" => sha, "expected" => tip } } } ]
+    def requested_labels(method, target, body, previous)
+      if method == "DELETE"
+        return [] if target.match?(%r{/issues/\d+/labels\z})
+
+        name = URI::DEFAULT_PARSER.unescape(target.split("/").last)
+        raise NoInverse unless previous.include?(name)
+
+        return (previous - [ name ]).sort
       end
+
+      payload = JSON.parse(body)
+      names = payload.is_a?(Hash) ? payload.fetch("labels", nil) : payload
+      names = [ names ] if names.is_a?(String)
+      raise NoInverse unless names.is_a?(Array) && names.all? { |name| name.is_a?(String) }
+
+      # GitHub treats an empty addition as removing every label.
+      raise NoInverse if method == "POST" && names.empty?
+
+      (method == "POST" ? previous | names : names.uniq).sort
+    rescue JSON::ParserError
       raise NoInverse
     end
 
