@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { MigrationDiffPayload } from "@app/api/artifacts"
 import { MigrationDiffRenderer } from "./MigrationDiffRenderer"
@@ -51,50 +51,40 @@ describe("MigrationDiffRenderer", () => {
   it("renders added columns with a green 'added' pill", () => {
     render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    const addedPills = screen.getAllByText("added")
-    expect(addedPills.length).toBeGreaterThan(0)
-    expect(addedPills[0]).toHaveClass("bg-success-surface")
+    expect(within(screen.getByRole("list")).getByText("added")).toHaveClass("bg-success-surface")
   })
 
   it("renders removed columns with a red 'removed' pill", () => {
     render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    const removedPills = screen.getAllByText("removed")
-    expect(removedPills.length).toBeGreaterThan(0)
-    expect(removedPills[0]).toHaveClass("bg-danger-surface")
+    expect(within(screen.getByRole("list")).getByText("removed")).toHaveClass("bg-danger-surface")
   })
 
   it("renders modified columns with an amber 'modified' pill", () => {
     render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    const modifiedPills = screen.getAllByText("modified")
-    expect(modifiedPills.length).toBeGreaterThan(0)
-    expect(modifiedPills[0]).toHaveClass("bg-warning-surface")
+    expect(within(screen.getByRole("list")).getByText("modified")).toHaveClass("bg-warning-surface")
   })
 
   it("highlights the added row in the After column with green background", () => {
-    const { container } = render(<MigrationDiffRenderer payload={migrationPayload} />)
+    render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    // email row in After table should have emerald highlight
-    const rows = container.querySelectorAll("tr.bg-success-bg")
-    expect(rows.length).toBeGreaterThan(0)
-    expect(rows[0].textContent).toContain("email")
+    expect(screen.getByRole("row", { name: "email string" })).toHaveClass("bg-success-bg")
   })
 
   it("highlights the removed row in the Before column with red background", () => {
-    const { container } = render(<MigrationDiffRenderer payload={migrationPayload} />)
+    render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    const rows = container.querySelectorAll("tr.bg-danger-bg")
-    expect(rows.length).toBeGreaterThan(0)
-    expect(rows[0].textContent).toContain("legacy_key")
+    expect(screen.getByRole("row", { name: "legacy_key string" })).toHaveClass("bg-danger-bg")
   })
 
   it("lists all change entries in the changes section", () => {
     render(<MigrationDiffRenderer payload={migrationPayload} />)
 
-    expect(screen.getAllByText("email").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("legacy_key").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("status").length).toBeGreaterThan(0)
+    const changes = within(screen.getByRole("list"))
+    expect(changes.getByText("email")).toBeVisible()
+    expect(changes.getByText("legacy_key")).toBeVisible()
+    expect(changes.getByText("status")).toBeVisible()
   })
 
   it("keeps the before/after tables wide enough to scroll on narrow screens", () => {
@@ -102,7 +92,7 @@ describe("MigrationDiffRenderer", () => {
 
     expect(container.firstElementChild).toHaveClass("w-max", "min-w-full")
     expect(container.querySelector(".grid")).toHaveClass("w-max", "min-w-full", "grid-cols-[minmax(22rem,1fr)_minmax(22rem,1fr)]")
-    expect(screen.getAllByText("legacy_key")[0]).toHaveClass("whitespace-nowrap")
+    expect(screen.getByRole("cell", { name: "legacy_key" })).toHaveClass("whitespace-nowrap")
   })
 
   it("renders correctly with no changes", () => {
@@ -132,7 +122,7 @@ describe("MigrationDiffRenderer", () => {
     render(<MigrationDiffRenderer payload={legacyPayload} />)
 
     expect(screen.getByText("AddEmailToUsers")).toBeInTheDocument()
-    expect(screen.getAllByText("email").length).toBeGreaterThan(0)
+    expect(within(screen.getByRole("list")).getByText("email")).toBeVisible()
   })
 
   it("does not crash when before/after or changes are missing entirely", () => {
@@ -228,7 +218,7 @@ describe("MigrationDiffRenderer", () => {
   it("stacks structure fallback panels and wraps long content on narrow screens", () => {
     const longMigrationName = "CreateExtremelyLongNamedAuditRecordsForExternalWorkflowArtifactReferences"
     const longStatement = "CREATE TABLE extremely_long_named_audit_records (external_workflow_artifact_reference_identifier varchar(255) NOT NULL)"
-    const { container } = render(
+    render(
       <MigrationDiffRenderer
         payload={{
           migration_name: longMigrationName,
@@ -241,9 +231,9 @@ describe("MigrationDiffRenderer", () => {
     )
 
     expect(screen.getByTestId("structure-migration-diff")).toHaveClass("min-w-0")
-    expect(screen.getByTestId("migration-name")).toHaveClass("break-all")
+    expect(screen.getByText(longMigrationName)).toHaveClass("break-all")
     expect(screen.getByTestId("structure-comparison")).toHaveClass("min-w-0", "grid-cols-1", "md:grid-cols-2")
     expect(screen.getByTestId("structure-comparison")).not.toHaveClass("min-w-[44rem]")
-    expect(container.querySelector("pre")).toHaveClass("max-w-full", "whitespace-pre-wrap", "[overflow-wrap:anywhere]")
+    expect(screen.getByText(`${longStatement};`)).toHaveClass("max-w-full", "whitespace-pre-wrap", "[overflow-wrap:anywhere]")
   })
 })

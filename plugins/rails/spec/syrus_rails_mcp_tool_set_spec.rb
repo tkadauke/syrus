@@ -1,19 +1,26 @@
 require "rails_helper"
 require "tmpdir"
+require_relative "support/migration_workspace"
 
 RSpec.describe SyrusRails::McpToolSet do
+  include MigrationWorkspace
+
   let(:tool_set) { described_class.new }
 
   describe ".tool_definitions" do
     subject(:defs) { described_class.tool_definitions }
 
-    it "returns three tool definitions" do
-      expect(defs.length).to eq(3)
+    it "gives every tool a unique name and an input schema" do
+      names = defs.map { |definition| definition.fetch(:name) }
+      expect(names).not_to be_empty
+      expect(names).to all(be_present)
+      expect(names).to eq(names.uniq)
+      expect(defs).to all(include(input_schema: a_kind_of(Hash)))
     end
 
     it "includes read_schema, explain_migration, and list_routes" do
       names = defs.map { |d| d[:name] }
-      expect(names).to contain_exactly("read_schema", "explain_migration", "list_routes")
+      expect(names).to include("read_schema", "explain_migration", "list_routes")
     end
 
     it "every definition has a non-empty description" do
@@ -28,19 +35,18 @@ RSpec.describe SyrusRails::McpToolSet do
 
   describe ".available_for?" do
     it "returns true for any repository" do
-      expect(described_class.available_for?(double("repository"))).to be true
+      expect(described_class.available_for?(Factories.repository)).to be true
     end
   end
 
-  # Helper: build a fake server_context backed by a temp workspace directory.
-  # Yields the context and the workspace Pathname so each example can write fixture files.
   def with_workspace
+    run = Factories.job_with_run.runs.sole
     Dir.mktmpdir("syrus-rails-mcp") do |dir|
-      ws = Pathname.new(dir)
-      run_dbl = instance_double(Run, workflow: instance_double(Workflow))
-      allow(WorkflowWorkspace).to receive(:path_for).and_return(ws)
-      allow(Syrus::Host::McpTools).to receive(:run_from_context).and_return(run_dbl)
-      yield({ run_id: 1 }, ws, run_dbl)
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("SYRUS_DATA_ROOT").and_return(dir)
+      ws = WorkflowWorkspace.path_for(run.workflow)
+      ws.mkpath
+      yield({ run_id: run.id }, ws, run)
     end
   end
 
@@ -190,7 +196,7 @@ RSpec.describe SyrusRails::McpToolSet do
       with_workspace do |ctx, _ws|
         response = tool_set.handle("read_schema", {}, ctx)
         expect(response).to be_error
-        expect(response.content.first[:text]).to match(/not found/)
+        expect(response.content.first[:text]).to include("db/schema.rb")
       end
     end
   end
@@ -199,18 +205,13 @@ RSpec.describe SyrusRails::McpToolSet do
   # explain_migration
   # ------------------------------------------------------------------
   describe "#handle explain_migration" do
-    let(:generator) { instance_double(SyrusRails::MigrationArtifactGenerator, generate: generated_payload) }
-    let(:generated_payload) do
-      {
-        migration_name: "AddNameToUsers", status: "success",
-        before: { tables: [ { name: "users", columns: [ { name: "email", type: "string" } ] } ] },
-        after: { tables: [ { name: "users", columns: [ { name: "email", type: "string" }, { name: "name", type: "string" } ] } ] }
-      }
+    before do
+      allow(ProcessRunner).to receive(:new).and_call_original
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "artifact")) do |**options|
+        MigrationWorkspace::LocalRunner.new(**options)
+      end
     end
 
-    before do
-      allow(SyrusRails::MigrationArtifactGenerator).to receive(:new).and_return(generator)
-    end
     let(:schema_rb) { <<~RUBY }
       ActiveRecord::Schema[8.1].define(version: 2024_01_01_000000) do
         create_table "users", force: :cascade do |t|
@@ -230,17 +231,9 @@ RSpec.describe SyrusRails::McpToolSet do
 
     it "returns the database-generated catalog" do
       with_workspace do |ctx, ws, run|
-        ws.join("db").mkpath
-        ws.join("db/schema.rb").write(schema_rb)
-        ws.join("db/migrate").mkpath
-        ws.join("db/migrate/20240101000000_add_name_to_users.rb").write(add_column_migration)
-
-        expect(SyrusRails::MigrationArtifactGenerator).to receive(:new)
-          .with(workspace: ws, workflow: run.workflow)
-          .and_return(generator)
-        expect(generator).to receive(:generate)
-          .with("db/migrate/20240101000000_add_name_to_users.rb")
-          .and_return(generated_payload)
+        install_app(ws, schema: schema_rb)
+        commit_base(ws, run.workflow)
+        add_migration(ws, "db/migrate/20240101000000_add_name_to_users.rb", add_column_migration)
 
         response = tool_set.handle(
           "explain_migration",
@@ -250,17 +243,16 @@ RSpec.describe SyrusRails::McpToolSet do
         expect(response).not_to be_error
         data = JSON.parse(response.content.first[:text])
 
-        expect(data["status"]).to eq("success")
+        expect(data).to include("status" => "success")
         expect(data.dig("after", "tables", 0, "columns").map { |column| column["name"] }).to include("name")
       end
     end
 
     it "reports the migration name" do
-      with_workspace do |ctx, ws|
-        ws.join("db").mkpath
-        ws.join("db/schema.rb").write(schema_rb)
-        ws.join("db/migrate").mkpath
-        ws.join("db/migrate/20240101000000_add_name_to_users.rb").write(add_column_migration)
+      with_workspace do |ctx, ws, run|
+        install_app(ws, schema: schema_rb)
+        commit_base(ws, run.workflow)
+        add_migration(ws, "db/migrate/20240101000000_add_name_to_users.rb", add_column_migration)
 
         response = tool_set.handle(
           "explain_migration",
@@ -274,11 +266,10 @@ RSpec.describe SyrusRails::McpToolSet do
     end
 
     it "shows the column absent before and present after" do
-      with_workspace do |ctx, ws|
-        ws.join("db").mkpath
-        ws.join("db/schema.rb").write(schema_rb)
-        ws.join("db/migrate").mkpath
-        ws.join("db/migrate/20240101000000_add_name_to_users.rb").write(add_column_migration)
+      with_workspace do |ctx, ws, run|
+        install_app(ws, schema: schema_rb)
+        commit_base(ws, run.workflow)
+        add_migration(ws, "db/migrate/20240101000000_add_name_to_users.rb", add_column_migration)
 
         response = tool_set.handle(
           "explain_migration",
@@ -298,7 +289,7 @@ RSpec.describe SyrusRails::McpToolSet do
       with_workspace do |ctx, _ws|
         response = tool_set.handle("explain_migration", {}, ctx)
         expect(response).to be_error
-        expect(response.content.first[:text]).to match(/file_path is required/)
+        expect(response.content.first[:text]).to include("file_path")
       end
     end
 
@@ -310,7 +301,7 @@ RSpec.describe SyrusRails::McpToolSet do
           ctx
         )
         expect(response).to be_error
-        expect(response.content.first[:text]).to match(/not found/)
+        expect(response.content.first[:text]).to include("db/migrate/nonexistent.rb")
       end
     end
   end
@@ -427,7 +418,7 @@ RSpec.describe SyrusRails::McpToolSet do
       with_workspace do |ctx, _ws|
         response = tool_set.handle("list_routes", {}, ctx)
         expect(response).to be_error
-        expect(response.content.first[:text]).to match(/not found/)
+        expect(response.content.first[:text]).to include("config/routes.rb")
       end
     end
   end

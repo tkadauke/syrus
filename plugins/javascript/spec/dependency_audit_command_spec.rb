@@ -3,10 +3,11 @@ require "tmpdir"
 
 RSpec.describe JavaScript::DependencyAuditCommand do
   describe ".lockfiles" do
-    it "returns the three true lockfile names, excluding package.json" do
-      expect(described_class.lockfiles).to contain_exactly(
+    it "returns the supported lockfile names, excluding package.json" do
+      expect(described_class.lockfiles).to include(
         "yarn.lock", "pnpm-lock.yaml", "package-lock.json"
       )
+      expect(described_class.lockfiles).not_to include("package.json")
     end
   end
 

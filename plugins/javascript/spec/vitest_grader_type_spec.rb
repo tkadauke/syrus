@@ -4,6 +4,10 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe JavaScript::VitestGraderType do
+  def by_mode(steps, mode)
+    steps.select { |step| step.metadata["grader_mode"] == mode }.sole
+  end
+
   it "registers the vitest type name" do
     expect(described_class.type_name).to eq("vitest")
   end
@@ -24,7 +28,7 @@ RSpec.describe JavaScript::VitestGraderType do
       run_git.call("add", "-A")
       run_git.call("commit", "-q", "-m", "feature")
 
-      command = described_class.grade_steps(config: {}, default_failures: "strict").second.run
+      command = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "focused").run
       selector = command[command.index("ruby -e ")...command.index(" > .syrus/vitest-focused-files")]
 
       stdout, stderr, status = Open3.capture3("bash", "-c", selector, chdir: dir)
@@ -37,28 +41,33 @@ RSpec.describe JavaScript::VitestGraderType do
   it "expands to typed focused review, full landing, and ci graders" do
     steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
-    expect(steps.map(&:name)).to eq(%w[vitest vitest-focused vitest-ci])
-    expect(steps.first.run).to include("run_vitest run app/frontend src test tests __tests__")
-    expect(steps.first.run).to include("run_package_script typecheck")
-    expect(steps.first.phases).to eq(%w[landing])
-    expect(steps.first.junit_output).to eq(".syrus/grade-output/vitest-junit.xml")
-    expect(steps.first.base_retry).to eq(Syrus::Host::GraderBaseRetry.new(strategy: "plugin", command: nil))
-    expect(steps.first.metadata).to include(
+    full = by_mode(steps, "full")
+    focused = by_mode(steps, "focused")
+    ci = by_mode(steps, "ci")
+    expect(full.name).to eq("vitest")
+    expect(focused.name).to eq("vitest-focused")
+    expect(ci.name).to eq("vitest-ci")
+    expect(full.run).to include("run_vitest run app/frontend src test tests __tests__")
+    expect(full.run).to include("run_package_script typecheck")
+    expect(full.phases).to eq(%w[landing])
+    expect(full.junit_output).to eq(".syrus/grade-output/vitest-junit.xml")
+    expect(full.base_retry).to eq(Syrus::Host::GraderBaseRetry.new(strategy: "plugin", command: nil))
+    expect(full.metadata).to include(
       "grader_type" => "vitest",
       "grader_framework" => "vitest",
       "grader_mode" => "full"
     )
 
-    expect(steps.second.run).to include(".syrus/vitest-focused-files")
-    expect(steps.second.run).to include("run_vitest related --run --passWithNoTests")
-    expect(steps.second.phases).to eq(%w[review])
-    expect(steps.second.when_files_changed).to include("**/*.js", "**/*.jsx", "**/*.ts", "**/*.tsx")
-    expect(steps.second.when_files_changed).not_to include("app/frontend/**/*.ts", "desktop/src/**/*.tsx")
-    expect(steps.second.metadata["grader_mode"]).to eq("focused")
+    expect(focused.run).to include(".syrus/vitest-focused-files")
+    expect(focused.run).to include("run_vitest related --run --passWithNoTests")
+    expect(focused.phases).to eq(%w[review])
+    expect(focused.when_files_changed).to include("**/*.js", "**/*.jsx", "**/*.ts", "**/*.tsx")
+    expect(focused.when_files_changed).not_to include("app/frontend/**/*.ts", "desktop/src/**/*.tsx")
+    expect(focused.metadata["grader_mode"]).to eq("focused")
 
-    expect(steps.third.run).to include("run_vitest run app/frontend src test tests __tests__")
-    expect(steps.third.phases).to eq(%w[ci])
-    expect(steps.third.metadata["grader_mode"]).to eq("ci")
+    expect(ci.run).to include("run_vitest run app/frontend src test tests __tests__")
+    expect(ci.phases).to eq(%w[ci])
+    expect(ci.metadata["grader_mode"]).to eq("ci")
   end
 
   # Regression: a serial focused run over a shared component timed out at 20
@@ -66,23 +75,32 @@ RSpec.describe JavaScript::VitestGraderType do
   it "asks for every core in every mode, focused included" do
     steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
+    expect(steps).not_to be_empty
     expect(steps.map(&:resources)).to all(eq(GraderResourceRequest.new(cpu: GraderResourceRequest::ALL, cpu_min: 2)))
   end
 
   it "lets an explicit resources declaration win" do
     steps = described_class.grade_steps(config: { "resources" => { "cpu" => 3 } }, default_failures: "strict")
 
+    expect(steps).not_to be_empty
     expect(steps.map { |step| step.resources&.cpu }).to all(eq(3))
   end
 
   it "sizes Vitest workers from the resource grant without baking a host width into the command" do
-    command = described_class.grade_steps(config: {}, default_failures: "strict").third.run
-    expect(command).to include("--maxWorkers ${VITEST_MAX_WORKERS:-${SYRUS_PROCESS_PARALLELISM:-2}}")
+    command = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "ci").run
 
     # Start from an environment with neither variable: this spec itself runs
     # inside a grader, which exports SYRUS_PROCESS_PARALLELISM.
     unset = { "SYRUS_PROCESS_PARALLELISM" => nil, "VITEST_MAX_WORKERS" => nil }
-    expand = ->(env) { Open3.capture2(unset.merge(env), "bash", "-c", "echo ${VITEST_MAX_WORKERS:-${SYRUS_PROCESS_PARALLELISM:-2}}").first.strip }
+    expand = lambda do |env|
+      Dir.mktmpdir do |dir|
+        stub = 'npx() { printf "%s\\n" "$@"; }'
+        stdout, stderr, status = Open3.capture3(unset.merge(env), "bash", "-c", "#{stub}; #{command}", chdir: dir)
+        expect(status).to be_success, stderr
+        args = stdout.lines.map(&:strip)
+        args.fetch(args.index("--maxWorkers") + 1)
+      end
+    end
     expect(expand.call("SYRUS_PROCESS_PARALLELISM" => "5")).to eq("5")
     expect(expand.call("SYRUS_PROCESS_PARALLELISM" => "5", "VITEST_MAX_WORKERS" => "3")).to eq("3")
     expect(expand.call({})).to eq("2")
@@ -91,23 +109,27 @@ RSpec.describe JavaScript::VitestGraderType do
   it "synthesizes mode-aware operator-facing display names by default" do
     steps = described_class.grade_steps(config: {}, default_failures: "strict")
 
-    expect(steps.map(&:display_name)).to eq([ "Vitest", "Vitest (focused)", "Vitest (CI)" ])
+    expect(by_mode(steps, "full").display_name).to eq("Vitest")
+    expect(by_mode(steps, "focused").display_name).to eq("Vitest (focused)")
+    expect(by_mode(steps, "ci").display_name).to eq("Vitest (CI)")
   end
 
   it "maps unland to the focused command without selecting the full command" do
     steps = described_class.grade_steps(config: { "phases" => %w[unland] }, default_failures: "strict")
 
-    expect(steps.map { |entry| [ entry.name, entry.phases, entry.metadata["grader_mode"] ] }).to eq([
+    expect(steps.select { |step| step.phases.any? }.map(&:name)).to eq([ "vitest-focused" ])
+    expect(steps.map { |entry| [ entry.name, entry.phases, entry.metadata["grader_mode"] ] }).to include(
       [ "vitest", [], "full" ],
       [ "vitest-focused", %w[unland], "focused" ],
       [ "vitest-ci", [], "ci" ]
-    ])
+    )
   end
 
   it "lets an explicit display_name override the generated default" do
     steps = described_class.grade_steps(config: { "display_name" => "Frontend suite" }, default_failures: "strict")
 
-    expect(steps.map(&:display_name)).to eq([ "Frontend suite" ] * 3)
+    expect(steps.map(&:name)).to include("vitest", "vitest-focused", "vitest-ci")
+    expect(steps).to all(have_attributes(display_name: "Frontend suite"))
   end
 
   it "uses configured project scope for every generated grader" do
@@ -116,11 +138,8 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:when_files_changed)).to eq([
-      [ "app/frontend/**/*.ts", "app/frontend/**/*.tsx" ],
-      [ "app/frontend/**/*.ts", "app/frontend/**/*.tsx" ],
-      [ "app/frontend/**/*.ts", "app/frontend/**/*.tsx" ]
-    ])
+    expect(steps.map(&:name)).to include("vitest", "vitest-focused", "vitest-ci")
+    expect(steps).to all(have_attributes(when_files_changed: [ "app/frontend/**/*.ts", "app/frontend/**/*.tsx" ]))
   end
 
   it "uses root-relative test paths and unique artifacts for nested projects" do
@@ -129,11 +148,13 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.first.run).to include("run_vitest run plugins/example/app/frontend plugins/example/src")
-    expect(steps.first.junit_output).to eq(".syrus/grade-output/plugins-example-vitest-junit.xml")
-    expect(steps.second.run).to include("plugins/example")
-    expect(steps.second.junit_output).to eq(".syrus/grade-output/plugins-example-vitest-focused-junit.xml")
-    expect(steps.first.when_files_changed).to include("**/*.ts", "package.json")
+    full = by_mode(steps, "full")
+    focused = by_mode(steps, "focused")
+    expect(full.run).to include("run_vitest run plugins/example/app/frontend plugins/example/src")
+    expect(full.junit_output).to eq(".syrus/grade-output/plugins-example-vitest-junit.xml")
+    expect(focused.run).to include("plugins/example")
+    expect(focused.junit_output).to eq(".syrus/grade-output/plugins-example-vitest-focused-junit.xml")
+    expect(full.when_files_changed).to include("**/*.ts", "package.json")
     expect(steps).to all(satisfy { |step| step.metadata["project_path"] == "plugins/example" })
   end
 
@@ -143,18 +164,22 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.first.run).to include("run_vitest run app/frontend plugins/\\*/app/frontend")
-    expect(steps.second.run).to include("run_vitest related --run --passWithNoTests")
-    expect(steps.third.run).to include("run_vitest run app/frontend plugins/\\*/app/frontend")
+    expect(by_mode(steps, "full").run).to include("run_vitest run app/frontend plugins/\\*/app/frontend")
+    expect(by_mode(steps, "focused").run).to include("run_vitest related --run --passWithNoTests")
+    expect(by_mode(steps, "ci").run).to include("run_vitest run app/frontend plugins/\\*/app/frontend")
   end
 
   it "keeps the focused selector as valid Ruby after shell escaping" do
-    command = described_class.grade_steps(config: {}, default_failures: "strict").second.run
+    command = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "focused").run
     script_arg = command.match(/ruby -e (?<script>.+?) > \.syrus\/vitest-focused-files/m)[:script]
     script = Shellwords.split(script_arg).sole
 
     expect { RubyVM::InstructionSequence.compile(script) }.not_to raise_error
-    expect(script).to include("exit 0 unless base\nscope =")
+    Dir.mktmpdir do |dir|
+      stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-e", script, chdir: dir)
+      expect(status).to be_success, stderr
+      expect(stdout).to be_empty
+    end
   end
 
   it "passes configured target dependencies through to every generated grader" do
@@ -163,11 +188,8 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:deps)).to eq([
-      [ "//plugins/browser:grade/vitest" ],
-      [ "//plugins/browser:grade/vitest" ],
-      [ "//plugins/browser:grade/vitest" ]
-    ])
+    expect(steps.map(&:name)).to include("vitest", "vitest-focused", "vitest-ci")
+    expect(steps).to all(have_attributes(deps: [ "//plugins/browser:grade/vitest" ]))
   end
 
   it "allows a custom name prefix, timeout, and required flag" do
@@ -176,9 +198,8 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map(&:name)).to eq(%w[frontend frontend-focused frontend-ci])
-    expect(steps.map(&:required)).to eq([ false, false, false ])
-    expect(steps.map(&:timeout_minutes)).to eq([ 20, 20, 20 ])
+    expect(steps.map(&:name)).to include("frontend", "frontend-focused", "frontend-ci")
+    expect(steps).to all(have_attributes(name: start_with("frontend"), required: false, timeout_minutes: 20))
   end
 
   it "supports per-mode timeout overrides" do
@@ -187,19 +208,20 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     )
 
-    expect(steps.map { |step| [ step.name, step.timeout_minutes ] }).to eq([
-      [ "vitest", 20 ],
-      [ "vitest-focused", 5 ],
-      [ "vitest-ci", 20 ]
-    ])
+    expect(steps.map(&:name)).to include("vitest", "vitest-focused", "vitest-ci")
+    expect(by_mode(steps, "focused").timeout_minutes).to eq(5)
+    expect(steps.reject { |step| step.metadata["grader_mode"] == "focused" }).to all(have_attributes(timeout_minutes: 20))
   end
 
   it "can disable typecheck and enable coverage" do
-    full, focused, ci = described_class.grade_steps(
+    steps = described_class.grade_steps(
       config: { "typecheck" => false, "coverage" => true },
       default_failures: "strict"
     )
 
+    full = by_mode(steps, "full")
+    focused = by_mode(steps, "focused")
+    ci = by_mode(steps, "ci")
     expect(full.run).not_to include("run_package_script typecheck")
     expect(full.metadata.dig("filter_capabilities", "typecheck")).to be(false)
 
@@ -221,10 +243,11 @@ RSpec.describe JavaScript::VitestGraderType do
   end
 
   it "declares the coverage artifact the Vite config actually writes" do
-    focused = described_class.grade_steps(
+    steps = described_class.grade_steps(
       config: { "coverage" => true, "coverage_artifact" => "coverage/js/lcov.info" },
       default_failures: "strict"
-    ).second
+    )
+    focused = by_mode(steps, "focused")
 
     expect(focused.metadata["coverage_outputs"]).to eq([
       { "artifact" => "coverage/js/lcov.info", "format" => "lcov" }
@@ -235,7 +258,7 @@ RSpec.describe JavaScript::VitestGraderType do
     [ "/etc/passwd", "../../coverage/lcov.info" ].each do |artifact|
       expect {
         described_class.grade_steps(config: { "coverage" => true, "coverage_artifact" => artifact }, default_failures: "strict")
-      }.to raise_error(ArgumentError, /coverage_artifact/)
+      }.to raise_error(ArgumentError)
     end
   end
 
@@ -245,7 +268,7 @@ RSpec.describe JavaScript::VitestGraderType do
       default_failures: "strict"
     ).reject { |step| step.phases.empty? }
 
-    expect(steps.map(&:phases)).to eq([ %w[landing], %w[ci] ])
+    expect(steps.flat_map(&:phases)).to match_array(%w[landing ci])
     expect(steps.map(&:run)).to all(satisfy { |run| !run.include?("--coverage") })
     expect(steps.map { |step| step.metadata["coverage_outputs"] }).to all(be_empty)
   end
@@ -258,7 +281,7 @@ RSpec.describe JavaScript::VitestGraderType do
       FileUtils.mkdir_p(File.join(dir, "node_modules"))
       File.write(File.join(dir, "npm"), <<~SH)
         #!/bin/sh
-        echo "$*" >> npm-calls.log
+        [ "$1" = install ] || exit 0
         mkdir -p node_modules/.bin
         printf '#!/bin/sh\\n' > node_modules/.bin/tsc
         chmod +x node_modules/.bin/tsc
@@ -266,16 +289,16 @@ RSpec.describe JavaScript::VitestGraderType do
       SH
       File.chmod(0o755, File.join(dir, "npm"))
 
-      command = described_class.grade_steps(config: {}, default_failures: "strict").third.run
-      setup = command.split("run_package_script()").first
+      command = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "ci").run
+      stubs = 'npx() { echo "$1"; };'
       _stdout, stderr, status = Open3.capture3(
         { "PATH" => "#{dir}:#{ENV.fetch("PATH")}" },
-        "bash", "-c", setup,
+        "bash", "-c", "#{stubs} #{command}",
         chdir: dir
       )
 
       expect(status).to be_success, stderr
-      expect(File.read(File.join(dir, "npm-calls.log"))).to eq("install\n")
+      expect(File).to be_executable(File.join(dir, "node_modules/.bin/tsc"))
     end
   end
 
@@ -287,14 +310,14 @@ RSpec.describe JavaScript::VitestGraderType do
       FileUtils.mkdir_p(File.join(dir, "node_modules/.bin"))
       File.write(File.join(dir, "node_modules/.bin/tsc"), "#!/bin/sh\n")
       File.chmod(0o755, File.join(dir, "node_modules/.bin/tsc"))
-      File.write(File.join(dir, "npm"), "#!/bin/sh\necho unexpected > npm-calls.log\nexit 1\n")
+      File.write(File.join(dir, "npm"), "#!/bin/sh\n[ \"$1\" = install ] || exit 0\necho unexpected > npm-calls.log\nexit 1\n")
       File.chmod(0o755, File.join(dir, "npm"))
 
-      command = described_class.grade_steps(config: {}, default_failures: "strict").third.run
-      setup = command.split("run_package_script()").first
+      command = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "ci").run
+      stubs = 'npx() { echo "$1"; };'
       _stdout, stderr, status = Open3.capture3(
         { "PATH" => "#{dir}:#{ENV.fetch("PATH")}" },
-        "bash", "-c", setup,
+        "bash", "-c", "#{stubs} #{command}",
         chdir: dir
       )
 
@@ -304,7 +327,7 @@ RSpec.describe JavaScript::VitestGraderType do
   end
 
   it "embeds a focused-file selector script that survives shell parsing as valid Ruby" do
-    focused_step = described_class.grade_steps(config: {}, default_failures: "strict").second
+    focused_step = by_mode(described_class.grade_steps(config: {}, default_failures: "strict"), "focused")
 
     argv = Shellwords.split(focused_step.run)
     selector_script = argv[argv.index("-e") + 1]

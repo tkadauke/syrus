@@ -18,21 +18,12 @@ RSpec.describe Kotlin::Ecosystem do
     }
 
   it "delegates JVM preparation to Java's facet through the capability registry" do
-    java_plan = Syrus::Host::EcosystemPreparePlan.new(
-      detected: true, commands: [ "./gradlew testClasses" ], version_file: ".java-version",
-      span_labels: [ [ /gradle/, "gradle" ] ], label: "Java"
-    )
-    java_facet = class_double("JavaFacet", detect_prepare: [ java_plan ])
-    java_reference = instance_double(Syrus::Plugin::CapabilityProvider, plugin_name: "java")
-    allow(java_reference).to receive(:invoke).and_yield(java_facet)
-    allow(Syrus::Host::PluginRegistry).to receive(:capability_providers)
-      .with(:ecosystem, :detect_prepare).and_return([ java_reference ])
-
     Dir.mktmpdir("kotlin-ecosystem") do |dir|
       File.write(File.join(dir, "build.gradle.kts"), "plugins { kotlin(\"jvm\") }\n")
+      File.write(File.join(dir, "gradlew"), "")
       plan = described_class.detect_prepare(Syrus::Plugin::Context::RepoContext.new(repo_path: dir)).first
 
-      expect(plan.commands).to eq([ "./gradlew testClasses" ])
+      expect(plan.commands).to eq([ "./gradlew --no-daemon testClasses" ])
       expect(plan.label).to eq("Kotlin")
     end
   end

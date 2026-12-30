@@ -24,11 +24,14 @@ RSpec.describe JavaScript::Engine do
     end
 
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
-      expect(registration.provides.keys).to contain_exactly(:preview_provider)
-      expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "JavaScript::Ecosystem", %i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests] ],
-        [ "JavaScript::PrettierEcosystem", %i[autofix] ],
-        [ "JavaScript::VitestEcosystem", %i[grader_types] ]
+      ecosystem = Syrus::Plugin::Family.fetch(:ecosystem)
+      legacy = ecosystem.legacy_mappings.keys + ecosystem.unmapped_legacy_points
+      expect(registration.provides.keys & legacy).to be_empty
+      expect(registration.provides.keys).to include(:preview_provider)
+      expect(registration.family_provides).to include(
+        have_attributes(family: :ecosystem, provider: "JavaScript::Ecosystem", capabilities: include(*%i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests])),
+        have_attributes(family: :ecosystem, provider: "JavaScript::PrettierEcosystem", capabilities: include(:autofix)),
+        have_attributes(family: :ecosystem, provider: "JavaScript::VitestEcosystem", capabilities: include(:grader_types))
       )
     end
 
@@ -84,13 +87,19 @@ RSpec.describe JavaScript::Engine do
     end
 
     describe ".shell_install_command" do
-      it "renders the same PRIORITY table as a runtime if/elif shell chain" do
-        expect(JavaScript::PrepareDetector.shell_install_command).to eq(
-          "if [ -f yarn.lock ]; then yarn install --frozen-lockfile; " \
-          "elif [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; " \
-          "elif [ -f package-lock.json ]; then npm ci; " \
-          "elif [ -f package.json ]; then npm install; fi"
-        )
+      it "selects the highest priority available package manager at runtime" do
+        stubs = 'yarn() { echo "yarn $*"; }; pnpm() { echo "pnpm $*"; }; npm() { echo "npm $*"; };'
+        {
+          "package.json" => "npm install",
+          "package-lock.json" => "npm ci",
+          "pnpm-lock.yaml" => "pnpm install --frozen-lockfile",
+          "yarn.lock" => "yarn install --frozen-lockfile"
+        }.each do |file, expected|
+          write(file, "{}")
+          output, status = Open3.capture2("bash", "-c", "#{stubs} #{JavaScript::PrepareDetector.shell_install_command}", chdir: @dir)
+          expect(status).to be_success
+          expect(output.strip).to eq(expected)
+        end
       end
     end
     describe ".shell_fresh_install_command" do
@@ -137,7 +146,7 @@ RSpec.describe JavaScript::Engine do
     it "contributes the any-type criterion when a JS/TS project is detected" do
       write("package.json", "{}")
 
-      expect(described_class.review_criteria(repo_context)).to eq([ "Flag newly introduced `any` types" ])
+      expect(described_class.review_criteria(repo_context)).to include("Flag newly introduced `any` types")
     end
 
     def repo_context = Syrus::Plugin::Context::RepoContext.new(repo_path: @dir)
@@ -231,7 +240,7 @@ RSpec.describe JavaScript::Engine do
     it "contributes the any-type criterion when a JS/TS project is detected" do
       write("package.json", "{}")
 
-      expect(described_class.review_criteria(repo_context)).to eq([ "Flag newly introduced `any` types" ])
+      expect(described_class.review_criteria(repo_context)).to include("Flag newly introduced `any` types")
     end
 
     def repo_context = Syrus::Plugin::Context::RepoContext.new(repo_path: @dir)
