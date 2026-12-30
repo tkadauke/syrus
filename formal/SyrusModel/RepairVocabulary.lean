@@ -23,6 +23,9 @@ For grader reruns, capableWorker combines the per-shard resolver decisions
 against one inventory per evaluation. Each target keeps its own requirements.
 RunQueueRouting.batch_requires_eligible_worker covers explicit capabilities.
 Default shared-queue decisions remain resolver observations.
+On Epic detail, the model covers repair availability through merge_train_status.
+Pending proposals and deployment stages explain blocked prerequisites separately
+and supply no additional repair guards.
 -/
 
 namespace SyrusModel
