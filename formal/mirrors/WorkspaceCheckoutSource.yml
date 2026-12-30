@@ -14,7 +14,10 @@ models:
       immutable grader checkouts, external PRs,
       visual-diff/deploy/main snapshots, transport failures, and corrupt
       checkouts are outside the domain. The safety theorem is unbounded over
-      every Boolean input satisfying the caller-coherence premise.
+      every Boolean input satisfying the caller-coherence premise. Which
+      branch the base source names (including re-pinning a stacked Workflow's
+      base when its closed parent's branch is gone) is outside the model; it
+      never changes the source precedence.
   mirrors:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
@@ -95,7 +98,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: validate_clone_checkout_branch!
-    sha: ad53559734ae1b7d
+    sha: 33cb5e80cc121812
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: remote_branch_exists?

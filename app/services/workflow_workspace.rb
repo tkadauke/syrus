@@ -1174,6 +1174,7 @@ class WorkflowWorkspace
     return if remote_branch_exists?(branch)
     return if remote_repo_empty?
     return recover_missing_direct_base_branch!(branch) if recoverable_missing_direct_base_branch?(branch)
+    return recover_closed_stack_parent_base_branch!(branch) if closed_stack_parent_base_branch?(branch)
 
     raise_missing_remote_branch!(branch)
   end
@@ -1209,6 +1210,34 @@ class WorkflowWorkspace
       fallback_branch: fallback
     )
     notify("missing base branch #{branch.inspect} for unpublished #{@job.slug}; retrying from #{fallback.inspect}")
+  end
+
+  # A stacked Workflow pins its parent's branch as its base for its whole life
+  # (JobStackResolver#pinned_base_artifacts). When that parent lands or closes
+  # first, its branch is deleted, and every later Step that needs a fresh
+  # clone failed as a non-retryable missing branch -- after the child had
+  # already finished implementing and passed review. Its parent's work is on
+  # the parent's own base now, so rebase onto where the Job would stack
+  # today, and pin that for the rest of the Workflow as the original pin did.
+  def closed_stack_parent_base_branch?(branch)
+    return false if branch.blank? || branch != @workflow.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)
+
+    parent_ids = [ @workflow.artifact("stack_parent_job_id"), @job.parent_job_id ].compact.map(&:to_i).uniq
+    Job.where(id: parent_ids, repository_id: @repository.id, branch_name: branch).any? { |parent| !parent.open? }
+  end
+
+  def recover_closed_stack_parent_base_branch!(branch)
+    fallback = RebaseTarget.branch_for(job: @job)
+    return raise_missing_remote_branch!(branch) if fallback == branch
+
+    @base_branch = fallback
+    @workflow.set_artifact!(RebaseTarget::BASE_BRANCH_ARTIFACT, fallback)
+    record_missing_branch_recovery!(
+      kind: "closed_stack_parent_base_branch",
+      missing_branch: branch,
+      fallback_branch: fallback
+    )
+    notify("stack parent branch #{branch.inspect} for #{@job.slug} is gone because its Job closed; continuing on #{fallback.inspect}")
   end
 
   def recover_unpublished_direct_branch_if_missing!(remote_sha)
