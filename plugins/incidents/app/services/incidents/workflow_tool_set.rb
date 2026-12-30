@@ -15,7 +15,8 @@ module Incidents
       definitions = super(tier: :deferred)
       return definitions unless context && !Participation::WRITE_ROLES.include?(context.role)
 
-      definitions.map do |definition|
+      definitions.filter_map do |definition|
+        next if RESPONSE.key?(definition[:name])
         next definition unless definition[:name] == PARTICIPANTS
 
         definition.deep_merge(description: "Use status to inspect responders and recent handovers.",

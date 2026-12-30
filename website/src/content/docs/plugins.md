@@ -556,6 +556,23 @@ confirmation. Agents and bearer tokens cannot approve requests.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 
+The incident page keeps the lead, current and peak level, impact, findings,
+hypotheses, evidence and next steps together. Responders use **Update response**
+to revise the summary and schedule the next update. Decisions retains earlier
+versions and the reason for each change.
+
+Use **Mark mitigated** when an intervention reduces impact and **Return to Active**
+if it returns. You can request resolution from either state. Give the end time,
+verification and remaining risks. New impact invalidates pending resolution.
+Any current human responder can confirm on the incident or in an expanded chat
+card. Passing checks alone never resolve an incident. Reopening also needs human
+approval and starts a separate impact interval. Leave an unknown start blank.
+Earlier resolutions, signed reviews and peak severity remain in the history.
+
+L4 plans stay Scheduled until a responder starts them. Request completion with
+the outcome and verification for a human responder to confirm. File an actual
+outage separately so its impact times stay independent of the planned window.
+
 Choose **Subscribe** on an incident to see recent lead handovers, decision
 requests and outcomes under **Subscription updates** on the Incidents page.
 Unsubscribing or losing access removes those updates. Choose **Join as responder**

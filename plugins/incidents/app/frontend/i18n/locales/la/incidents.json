@@ -70,7 +70,13 @@
     "rollback_plan": "Consilium restitutionis",
     "success_criteria": "Normae successus",
     "outcome": "Exitus",
-    "new_readers": "Novi lectores"
+    "new_readers": "Novi lectores",
+    "summary": "Comperta et opera praesentia",
+    "hypotheses": "Coniecturae",
+    "next_action": "Proxima actio",
+    "next_update": "Proximus nuntius",
+    "intervention": "Interventus",
+    "previous_level": "Gradus prior"
   },
   "expand_audience": "Historiam casus cum alio repositorio communica",
   "preview": "Relationem inspicere",
@@ -119,5 +125,22 @@
   "exposure": "Novi lectores commentarios, recensiones et fasciculos priores videre poterunt. Auxiliator humanus cui in novo repositorio scribere licet hoc inter decisiones confirmet.",
   "request": "Confirmationem petere",
   "teamError": "Mutatio fieri non potest. Aditum tuum inspice, ducatum ante discessum trade et saltem unum auxiliatorem humanum retine.",
-  "teamChanged": "Participatio casus mutata est."
+  "teamChanged": "Participatio casus mutata est.",
+  "update": "Responsum mutare",
+  "recorded": "Relatum",
+  "activate": "Eventum destinatum incipere",
+  "complete": "Eventum destinatum perficere",
+  "completed": "Perfectus",
+  "mitigate": "Effectum mitigare",
+  "reactivate": "Ad statum activum redire",
+  "mitigated": "Mitigatus",
+  "peak": "Gradus maximus {{level}}",
+  "intervals": "Tempora effectuum",
+  "ongoing": "Permanet",
+  "unknownTime": "Tempus incertum",
+  "intake": "Relatio prima",
+  "saveResponse": "Responsum servare",
+  "responseVersion": "Versio responsi {{version}}",
+  "responseTimes": "Utere tempore locali. Initia incerta vacua relinque.",
+  "responseFailed": "Tempora et iura tua inspice. Si casus mutatus est, desiste et iterum incipe."
 }

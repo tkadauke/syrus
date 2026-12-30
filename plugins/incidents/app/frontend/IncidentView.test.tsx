@@ -198,3 +198,43 @@ it("links subscription updates to their incidents", async () => {
   expect(screen.getByText(/Resolve incident · Accepted/)).toBeInTheDocument()
   expect(screen.getAllByRole("link", { name: /INC-7 · Delayed builds/ })[0]).toHaveAttribute("href", incident.web_path)
 })
+
+it("pins findings separately from hypotheses and requests resolution against the displayed version", async () => {
+  const live = {
+    state: "mitigated",
+    peak_level: "L1",
+    version: 4,
+    revision: "seen",
+    readers: 3,
+    responding: true,
+    fields: { summary: "Rollback applied", hypotheses: "Stale cache" },
+    intervals: [{ started_at: null }]
+  }
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url) =>
+      jsonResponse(String(url).includes("incident_decisions") ? { decisions: [] } : { incident: { ...incident, repositories: [], response: live } })
+    )
+  visit("/incidents/INC-7")
+  expect(await screen.findByText("Mitigated · Peak L1")).toBeInTheDocument()
+  expect(screen.getByText("Response revision 4")).toBeInTheDocument()
+  expect(screen.getByText("Hypotheses").nextElementSibling).toHaveTextContent("Stale cache")
+  expect(screen.getByText("Verified findings and current work").nextElementSibling).toHaveTextContent("Rollback applied")
+  expect(screen.getByText(/Unknown time – Ongoing/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Resolve incident" }))
+  for (const [label, value] of Object.entries({
+    "Impact ended": "2026-01-01T12:00",
+    Verification: "Retested",
+    "Remaining risks": "None",
+    Rationale: "Restored",
+    Evidence: "Trace"
+  })) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Request confirmation" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/response"))
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ operation: "resolve", revision: "seen", proposal: { verification: "Retested", risks: "None" } })
+  })
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
+})

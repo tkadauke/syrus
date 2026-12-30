@@ -70,7 +70,13 @@
     "rollback_plan": "Rollback-Plan",
     "success_criteria": "Erfolgskriterien",
     "outcome": "Ergebnis",
-    "new_readers": "Neue Leseberechtigte"
+    "new_readers": "Neue Leseberechtigte",
+    "summary": "Bestätigte Erkenntnisse und laufende Arbeiten",
+    "hypotheses": "Hypothesen",
+    "next_action": "Nächster Schritt",
+    "next_update": "Nächste Meldung",
+    "intervention": "Maßnahme",
+    "previous_level": "Vorherige Stufe"
   },
   "expand_audience": "Vorfallsverlauf mit einem weiteren Repository teilen",
   "preview": "Meldung prüfen",
@@ -119,5 +125,22 @@
   "exposure": "Neue Leser sehen auch frühere Kommentare, Reviews und Uploads. Eine menschliche Einsatzkraft mit Schreibzugriff auf das neue Repository muss unter Entscheidungen bestätigen.",
   "request": "Bestätigung anfordern",
   "teamError": "Änderung nicht möglich. Prüfe deinen Zugriff, übergib vor dem Austritt die Leitung und behalte mindestens eine menschliche Einsatzkraft im Team.",
-  "teamChanged": "Teilnahme am Vorfall aktualisiert."
+  "teamChanged": "Teilnahme am Vorfall aktualisiert.",
+  "update": "Einsatz aktualisieren",
+  "recorded": "Erfasst",
+  "activate": "Geplantes Ereignis starten",
+  "complete": "Geplantes Ereignis abschließen",
+  "completed": "Abgeschlossen",
+  "mitigate": "Als eingedämmt markieren",
+  "reactivate": "Wieder aktiv setzen",
+  "mitigated": "Eingedämmt",
+  "peak": "Höchste Stufe {{level}}",
+  "intervals": "Zeiträume mit Auswirkungen",
+  "ongoing": "Dauert an",
+  "unknownTime": "Zeit unbekannt",
+  "intake": "Ursprüngliche Meldung",
+  "saveResponse": "Änderung speichern",
+  "responseVersion": "Einsatzstand {{version}}",
+  "responseTimes": "Verwende deine Ortszeit. Lass unbekannte Startzeiten leer.",
+  "responseFailed": "Prüfe die Zeiten und deinen Zugriff. Bei Änderungen brich ab und beginne erneut."
 }
