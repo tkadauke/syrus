@@ -1574,7 +1574,7 @@ describe("ReviewWorkspaceRoute", () => {
       renderRoute("/review/JOB-42")
       await screen.findByRole("region", { name: "Decision brief" })
       expect(rowText("Security review")).toBeUndefined()
-      expect(rowText("Reviews")).toBeTruthy()
+      expect(rowText("Reviews")).toContain("Not confirmed for the current commit")
     })
 
     it("keeps unknown and pending checks and skipped reviews honest", async () => {
