@@ -38,7 +38,10 @@ describe("list_wakeups tool card", () => {
       }
     ])
   })
-  afterEach(() => setSlugReferenceRegistryForTests(null))
+  afterEach(() => {
+    setSlugReferenceRegistryForTests(null)
+    vi.useRealTimers()
+  })
 
   it("registers under the normalized MCP tool name", () => {
     expect(listWakeupsToolCard.toolName).toBe(normalizedToolName("mcp__syrus-chat-sidecar__list_wakeups"))
@@ -73,7 +76,8 @@ describe("list_wakeups tool card", () => {
     expect(screen.getByRole("link", { name: "CHAT-42" })).toHaveAttribute("href", "/chats/42")
     expect(screen.getByText("pending")).toBeInTheDocument()
     expect(screen.getByText("42 min")).toBeInTheDocument()
-    const time = document.querySelector('time[datetime="2026-09-07T12:00:00Z"]')
+    const time = screen.getByRole("time")
+    expect(time).toHaveAttribute("datetime", wakeup.fire_at)
     expect(time).toHaveTextContent("in 42 minutes")
     expect(time).not.toHaveTextContent("2026-09-07T12:00:00Z")
     expect(screen.getByRole("link", { name: "JOB-322" })).toHaveAttribute("href", "/jobs/322")
@@ -97,7 +101,8 @@ describe("list_wakeups tool card", () => {
       <MemoryRouter>{listWakeupsToolCard.renderExpanded(context({ parsedResult: { wakeups: [zonedWakeup] }, timeZone: "Pacific/Honolulu" }))}</MemoryRouter>
     )
 
-    expect(document.querySelector('time[datetime="2026-09-08T13:00:00Z"]')).toHaveTextContent("today")
+    expect(screen.getByRole("time")).toHaveAttribute("datetime", zonedWakeup.fire_at)
+    expect(screen.getByRole("time")).toHaveTextContent("today")
   })
 
   it("falls back to null for malformed payloads", () => {
