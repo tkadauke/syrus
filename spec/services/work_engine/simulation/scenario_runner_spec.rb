@@ -173,12 +173,24 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   end
 
   it "does not relaunch a capability-blocked landing before its worker environment is repaired" do
-    result = run_scenario("landing_capability_hold_waits_for_environment_repair")
-    dispatches = result.events.grep(/landing_queue dispatched/)
+    previous_id = Workflow.maximum(:id).to_i
+    parked = nil
+    result = described_class.call(
+      path: SCENARIO_FIXTURE_ROOT.join("landing_capability_hold_waits_for_environment_repair.yml"),
+      tick_observer: lambda do |tick|
+        next unless tick == 29 # Last tick before the worker is repaired.
+
+        parked = Workflow.where(id: (previous_id + 1).., trigger_kind: "auto_merge", state: "queued").sole
+        expect(parked.artifact("start_blocked_reason")).to eq(RunQueueResolver::BLOCKED_OUTCOME)
+        expect(parked.runs).to be_empty
+      end
+    )
 
     expect(result).to be_success
-    expect(dispatches.size).to eq(2)
-    expect(dispatches.last).to start_with("tick 30:")
+    expect(result.events.grep(/landing_queue dispatched/).size).to eq(1)
+    expect(parked.reload).to be_succeeded
+    expect(parked.job_id).to eq(result.job_ids.sole)
+    expect(parked.job.auto_retry_attempts).to be_empty
   end
 
   it "drives a queued initial workflow to an implemented job" do
