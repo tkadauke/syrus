@@ -88,14 +88,16 @@ func TestPluginImageSelection(t *testing.T) {
 func TestPluginDockerErrorsAndExitStatus(t *testing.T) {
 	directory := t.TempDir()
 	t.Run("missing", func(t *testing.T) {
-		err := executeLocalPlugin(t, &fakePluginRunner{available: errors.New("Docker is required")}, "plugin", "test", directory)
-		if err == nil || !strings.Contains(err.Error(), "Docker is required") {
+		failure := errors.New("Docker is required")
+		err := executeLocalPlugin(t, &fakePluginRunner{available: failure}, "plugin", "test", directory)
+		if !errors.Is(err, failure) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 	t.Run("pull", func(t *testing.T) {
-		err := executeLocalPlugin(t, &fakePluginRunner{pullErr: errors.New("pull failed")}, "plugin", "test", directory)
-		if err == nil || !strings.Contains(err.Error(), "pull failed") {
+		failure := errors.New("pull failed")
+		err := executeLocalPlugin(t, &fakePluginRunner{pullErr: failure}, "plugin", "test", directory)
+		if !errors.Is(err, failure) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

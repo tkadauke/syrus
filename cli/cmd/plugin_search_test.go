@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -63,12 +64,13 @@ func TestPluginRegistryClientFiltersIncompatibleAndRevokedEntries(t *testing.T) 
 }
 
 func TestPluginRegistryClientUsesConditionalCache(t *testing.T) {
-	requests := 0
+	var revalidated atomic.Bool
+	now := time.Unix(0, 0)
 	server := pluginRegistryServerWithIndexHook(t, func(r *http.Request, w http.ResponseWriter) bool {
-		requests++
-		if requests == 2 {
+		if r.Header.Get("If-None-Match") != "" {
+			revalidated.Store(true)
 			if r.Header.Get("If-None-Match") != `"v1"` {
-				t.Fatalf("If-None-Match = %q", r.Header.Get("If-None-Match"))
+				t.Errorf("If-None-Match = %q", r.Header.Get("If-None-Match"))
 			}
 			w.WriteHeader(http.StatusNotModified)
 			return true
@@ -79,7 +81,7 @@ func TestPluginRegistryClientUsesConditionalCache(t *testing.T) {
 	directory := t.TempDir()
 	pluginRegistryCacheDir = func() (string, error) { return directory, nil }
 	pluginRegistryHTTP = server.Client()
-	pluginRegistryNow = func() time.Time { return time.Unix(int64(requests)*600, 0) }
+	pluginRegistryNow = func() time.Time { return now }
 	t.Cleanup(func() {
 		pluginRegistryCacheDir = os.UserCacheDir
 		pluginRegistryNow = time.Now
@@ -89,8 +91,10 @@ func TestPluginRegistryClientUsesConditionalCache(t *testing.T) {
 	if _, err := client.search(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.search(t.Context(), ""); err != nil {
-		t.Fatal(err)
+	now = now.Add(pluginRegistryTTL + time.Second)
+	entries, err := client.search(t.Context(), "")
+	if err != nil || !revalidated.Load() || len(entries) != 1 || entries[0].Name != "acme_weather" {
+		t.Fatalf("expected expired index to revalidate and retain weather: conditional=%t entries=%v error=%v", revalidated.Load(), entries, err)
 	}
 }
 
@@ -159,15 +163,31 @@ func TestPluginRegistryClientPropagatesContextToResourceRequests(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	pluginRegistryCacheDir = func() (string, error) { return t.TempDir(), nil }
+	prev := pluginRegistryCacheDir
+	t.Cleanup(func() { pluginRegistryCacheDir = prev })
+	directory := t.TempDir()
+	pluginRegistryCacheDir = func() (string, error) { return directory, nil }
 	client := pluginRegistryClient{URL: server.URL, SyrusVersion: "2.0.0", HTTPClient: server.Client()}
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, err := client.search(ctx, ""); done <- err }()
-	<-started
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("search ended before resource request: %v", err)
+	case <-ctx.Done():
+		t.Fatal("trust store request never arrived")
+	}
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("error = %v", err)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v", err)
+		}
+	case <-time.After(time.Minute):
+		server.CloseClientConnections()
+		t.Fatal("registry search did not return after cancellation")
 	}
 }
 
@@ -176,28 +196,34 @@ func TestPluginRegistryClientReturnsCachedEntriesWithRefreshWarning(t *testing.T
 	pluginRegistryCacheDir = func() (string, error) { return directory, nil }
 	pluginRegistryNow = func() time.Time { return time.Unix(3600, 0) }
 	t.Cleanup(func() { pluginRegistryCacheDir = os.UserCacheDir; pluginRegistryNow = time.Now })
-	client := pluginRegistryClient{URL: "https://registry.example.test", SyrusVersion: "2.0.0",
-		HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("offline") })}}
-	path, err := registryCachePath(client.cacheKey(), "catalog.json")
-	if err != nil {
+	server := pluginRegistryServer(t)
+	defer server.Close()
+	client := pluginRegistryClient{URL: server.URL, SyrusVersion: "2.0.0", HTTPClient: server.Client()}
+	if _, err := client.search(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	cache := pluginRegistryCache{FetchedAt: time.Unix(0, 0), Entries: []pluginCatalogEntry{{Name: "acme_weather"}}}
-	if err := writePluginRegistryCache(path, cache); err != nil {
-		t.Fatal(err)
-	}
-
+	pluginRegistryNow = func() time.Time { return time.Unix(3600, 0).Add(pluginRegistryTTL + time.Second) }
+	offline := errors.New("offline")
+	client.HTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, offline })}
 	entries, err := client.search(t.Context(), "")
-	if len(entries) != 1 || err == nil || !strings.Contains(err.Error(), "using cached") {
-		t.Fatalf("entries = %#v, error = %v", entries, err)
+	if len(entries) != 1 || entries[0].Name != "acme_weather" || !errors.Is(err, offline) {
+		t.Fatalf("expected cached weather and refresh failure, got %v, %v", entries, err)
 	}
 }
 
 func TestPluginRegistryHTTPCacheIsScopedBySyrusVersion(t *testing.T) {
-	first := pluginRegistryClient{URL: "https://registry.example.test", SyrusVersion: "1.0.0"}
-	second := pluginRegistryClient{URL: first.URL, SyrusVersion: "2.0.0"}
-	if first.cacheKey() == second.cacheKey() {
-		t.Fatal("registry caches for different Syrus versions must not collide")
+	server := pluginRegistryServer(t)
+	defer server.Close()
+	directory := t.TempDir()
+	previous := pluginRegistryCacheDir
+	pluginRegistryCacheDir = func() (string, error) { return directory, nil }
+	t.Cleanup(func() { pluginRegistryCacheDir = previous })
+	for _, version := range []string{"2.0.0", "3.0.0", "2.0.0"} {
+		client := pluginRegistryClient{URL: server.URL, SyrusVersion: version, HTTPClient: server.Client()}
+		entries, err := client.search(t.Context(), "future")
+		if err != nil || (version == "2.0.0" && len(entries) != 0) || (version == "3.0.0" && (len(entries) != 1 || entries[0].Name != "acme_future")) {
+			t.Fatalf("wrong cached compatibility for %s: %v, %v", version, entries, err)
+		}
 	}
 }
 
