@@ -29,12 +29,14 @@ models:
       decision and head selection, and the turn-finish hook's post-release
       promotion call. Inserts, releases and locked promotions interleave
       arbitrarily. FIFO order holds after every step and the idle property
-      holds after every promotion. Each public operation's final promoter call is assumed to run;
-      process death, database errors, retry exhaustion, messages intentionally
+      allows pending ready work only with a continuation after promotion.
+      Each public operation's final promoter call is assumed to run.
+      Process death, database errors, retry exhaustion, messages intentionally
       held by readiness gates, system-notice batching, loop-message discard,
       and stops are outside this delivery domain. For ready user rows the
-      locked drain includes any number of non-triggering messages before
-      the first triggering row. Each live trigger decision is an arbitrary
+      locked drain stops at the first triggering row or the batch limit.
+      A continuation re-enters the same promotion protocol after commit.
+      Each live trigger decision is an arbitrary
       input per unique id, abstracting mention resolution and membership.
       Receipt linkage, provider pinning and broadcasts do not select rows.
       Message ids are unique; idempotent replay is modeled as a no-op. The
@@ -108,20 +110,24 @@ models:
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
     method: deliver_one_if_idle!
-    sha: cfa6d6c3e8f27fbb
+    sha: a3152e9474d699c8
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
     method: promote!
-    sha: 548e2c91d28e78c5
+    sha: d793d0ae3ed43362
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
-    method: next_promotable_messages
-    sha: ce0bd2c2e09c18d5
+    constant: BATCH_SIZE
+    sha: a35e7290d9becf8b
+  - path: app/jobs/chat_queue_promotion_job.rb
+    owner: ChatQueuePromotionJob
+    method: perform
+    sha: bda5b5e28a809280
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
     method: queued_messages_to_promote
-    sha: 4fcc3e17c2d848c6
+    sha: 60deb14677c9bc5a
   - path: app/services/chat_queued_message_promoter.rb
     owner: ChatQueuedMessagePromoter
     method: turn_triggered?
-    sha: 0466b5a77d045d29
+    sha: 2447570b8e1221fa
