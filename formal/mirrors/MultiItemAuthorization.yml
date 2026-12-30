@@ -22,11 +22,15 @@ models:
   - path: app/services/permissions/authorization_decision.rb
     owner: AuthorizationDecision
     method: call
-    sha: 5b7d338afb941219
+    sha: f2bd29ef381b5188
   - path: app/services/permissions/permanent_authority_reconciler.rb
     owner: PermanentAuthorityReconciler
     method: reconcile
-    sha: 5fd0d5e2034b0308
+    sha: cf41fcd3a81cdbd7
+  - path: app/services/permissions/permanent_authority_reconciler.rb
+    owner: PermanentAuthorityReconciler
+    method: covered_items
+    sha: a8177bae6197c194
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: ready_for_authorized_invocation?

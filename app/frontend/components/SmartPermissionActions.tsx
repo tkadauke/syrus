@@ -40,6 +40,8 @@ export function SmartPermissionActions({
   options,
   busy,
   error,
+  grantOnly,
+  onResolved,
   onAllowOnce,
   onDeny,
   onConfirm,
@@ -53,6 +55,8 @@ export function SmartPermissionActions({
   options?: SmartPermissionOption[]
   busy: boolean
   error: unknown
+  grantOnly?: boolean
+  onResolved?: (count: number) => void
   onAllowOnce: () => void
   onDeny: () => void
   onConfirm: (option: SmartPermissionOption) => void
@@ -112,6 +116,10 @@ export function SmartPermissionActions({
   // the suggestion untouched keeps the digest already in hand.
   const confirm = async (candidate: SmartPermissionOption) => {
     const edited = prefix?.trim()
+    if (candidate.prefix && edited && prefixDigest) {
+      onConfirm({ ...candidate, digest: prefixDigest, prefix: { ...candidate.prefix, value: edited } })
+      return
+    }
     if (!candidate.prefix || !edited || edited === candidate.prefix.value) {
       onConfirm(candidate.prefix && edited ? { ...candidate, prefix: { ...candidate.prefix, value: edited } } : candidate)
       return
@@ -136,6 +144,32 @@ export function SmartPermissionActions({
   const failure = error ? (stale ? t("permission_smart.stale") : errorMessage(error, t("permission_smart.error"))) : null
   const availableOptions = sortOptions(options?.length ? options : option ? [option] : [])
   const activeOption = selectedOption
+  const [estimate, setEstimate] = useState<number | null>(null)
+  const [estimateError, setEstimateError] = useState<string | null>(null)
+  const [prefixDigest, setPrefixDigest] = useState<string | null>(null)
+  const requestId = request?.requestId
+  const itemId = request?.itemId
+  const needsEstimate = Boolean(previewing && request && activeOption?.draft.duration)
+  useEffect(() => {
+    setEstimate(null)
+    setEstimateError(null)
+    setPrefixDigest(null)
+    if (!needsEstimate || !requestId || !itemId || !activeOption) return
+    let current = true
+    void previewRuleDraftFromRequest(requestId, itemId, activeOption.duration, "allow", prefix?.trim(), activeOption.breadth)
+      .then(({ preview }) => {
+        if (!current) return
+        setEstimate(preview.additional_matches ?? 0)
+        if (prefix?.trim()) setPrefixDigest(preview.digest)
+      })
+      .catch((caught) => {
+        // handled-error-expected: draft validation blocks confirmation until the scope is valid.
+        if (current) setEstimateError(errorMessage(caught, t("permission_smart.error")))
+      })
+    return () => {
+      current = false
+    }
+  }, [needsEstimate, requestId, itemId, activeOption, prefix, t])
   const label = activeOption ? rememberLabel(activeOption) : ""
 
   function rememberLabel(candidate: SmartPermissionOption) {
@@ -171,6 +205,11 @@ export function SmartPermissionActions({
             <Row label={t("permission_smart.duration")} value={t(`permission_smart.durations.${activeOption.duration}`)} />
             <Row label={t("permission_smart.revoke")} value={t("permission_smart.revoke_how")} />
           </dl>
+          {needsEstimate ? (
+            <p role="status" className="text-xs font-medium">
+              {estimateError ? estimateError : estimate == null ? t("approval_inbox.estimating") : t("approval_inbox.estimate", { count: estimate })}
+            </p>
+          ) : null}
           <SummaryList items={activeOption.summary.allows} title={t("permission_smart.allows")} />
           <SummaryList items={activeOption.summary.excludes} title={t("permission_smart.excludes")} />
           {activeOption.prefix && request ? (
@@ -209,7 +248,7 @@ export function SmartPermissionActions({
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               className={`${BUTTON} bg-brand text-on-brand`}
-              disabled={busy || resolvingPrefix || (!!activeOption.prefix && !prefix?.trim())}
+              disabled={busy || resolvingPrefix || (needsEstimate && estimate == null) || (!!activeOption.prefix && !prefix?.trim())}
               onClick={() => void confirm(activeOption)}
               type="button"
             >
@@ -218,7 +257,7 @@ export function SmartPermissionActions({
             <button className="text-sm font-medium text-text-secondary underline-offset-2 hover:underline" disabled={busy} onClick={leavePreview} type="button">
               {t("permission_smart.back")}
             </button>
-            {request ? (
+            {grantOnly ? null : request ? (
               <button
                 className="text-sm font-medium text-brand underline-offset-2 hover:underline"
                 disabled={busy}
@@ -241,9 +280,11 @@ export function SmartPermissionActions({
           data-testid="smart-permission-footer"
         >
           <div aria-label={t("permission_smart.group")} className="flex flex-wrap items-center gap-2" role="group">
-            <button className={`${BUTTON} bg-brand text-on-brand`} disabled={busy} onClick={onAllowOnce} type="button">
-              {t("permission_smart.allow_once")}
-            </button>
+            {!grantOnly ? (
+              <button className={`${BUTTON} bg-brand text-on-brand`} disabled={busy} onClick={onAllowOnce} type="button">
+                {t("permission_smart.allow_once")}
+              </button>
+            ) : null}
             <button className={`${BUTTON} border border-border text-text-secondary`} disabled={busy} onClick={onDeny} type="button">
               {t("permission_smart.deny")}
             </button>
@@ -275,7 +316,8 @@ export function SmartPermissionActions({
       {request ? (
         <Modal className={EDITOR_PANEL} label={t("permission_editor.title")} onClose={() => setCustomizing(false)} open={customizing}>
           <PermissionRuleEditor
-            onApplied={({ policy }) => {
+            onApplied={({ policy, additionalResolved }) => {
+              if (additionalResolved != null) onResolved?.(additionalResolved)
               setCustomizing(false)
               // The saved rule is standing policy; this pending call still needs its own decision.
               onCustomized?.(policy === "deny" ? "denied" : "approved")
@@ -300,7 +342,12 @@ export function SmartPermissionActions({
   )
 
   function whereText(candidate: SmartPermissionOption) {
-    return [candidate.context.repository, candidate.context.resource_scope_label || t("permission_smart.any_scope")].filter(Boolean).join(" · ")
+    const lifetime = candidate.draft.chat_session_id
+      ? t("approval_inbox.chat_scope", { id: candidate.draft.chat_session_id })
+      : candidate.draft.job_id
+        ? t("approval_inbox.job_scope", { id: candidate.draft.job_id })
+        : null
+    return [lifetime, candidate.context.repository, candidate.context.resource_scope_label || t("permission_smart.any_scope")].filter(Boolean).join(" · ")
   }
 }
 
