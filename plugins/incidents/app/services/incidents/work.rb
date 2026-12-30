@@ -24,7 +24,7 @@ module Incidents
           target: target, rationale: SharedText.redact(row.rationale), show_recovery: row.show_recovery?)
       end
       { links: links, incoming: self.class.backlinks(@scope, "incident", @incident.id.to_s),
-        responding: responding?, relations: targets.relations }
+        responding: responding?, relations: targets.relations, follow_ups: follow_ups(links), owners: owners }
     end
 
     def link(target_type:, target_ref:, relationship:, certainty: nil, rationale: nil, show_recovery: false)
@@ -91,6 +91,36 @@ module Incidents
     end
 
     private
+
+    def items = FollowUp.where(incident: @incident)
+
+    def owners
+      responders = Responder.where(incident: @incident, user_id: @policy.audience.last)
+      Syrus::Host::UserRecord.where(id: responders.select(:user_id)).order(:name, :id).pluck(:id, :name)
+    end
+
+    def follow_ups(links)
+      assigned, standalone = items.order(:id).partition(&:work_link_id)
+      by_link = assigned.index_by(&:work_link_id)
+      linked = links.filter_map do |link|
+        next unless link[:target_type] == "job" && link[:relationship] == "prevents"
+
+        item = by_link[link[:id]] || FollowUp.new(work_link_id: link[:id])
+        item.project(FollowUp.outcome(link[:target])).merge(job_id: link[:target_ref].to_i)
+      end
+      proposals = Syrus::Host::ChatProposalRecord.where(id: standalone.filter_map(&:chat_proposal_id),
+        repository_id: @scope.repositories.select(:id)).index_by(&:id)
+      filed = targets.resolve_many("job", proposals.values.filter_map(&:job_id).map(&:to_s))
+      linked + standalone.filter_map do |item|
+        next item.project(nil) unless item.chat_proposal_id
+
+        proposal = proposals[item.chat_proposal_id]
+        next unless proposal && proposal.repository_id == item.repository_id
+        next if proposal.job_id && !filed.key?(proposal.job_id.to_s)
+
+        item.project(%w[withdrawn rejected].include?(proposal.state) ? "decision_needed" : "proposal_pending")
+      end
+    end
 
     def outgoing = WorkLink.active.where(incident: @incident)
     def targets = @targets ||= WorkTargets.new(@user, @scope, delegated: @agent.present?)
