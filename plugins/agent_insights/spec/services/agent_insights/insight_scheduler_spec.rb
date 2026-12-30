@@ -20,20 +20,21 @@ RSpec.describe AgentInsights::Scheduler do
   end
 
   it "rechecks for active insight jobs while holding the repository lock" do
-    allow(repository).to receive(:with_lock).and_wrap_original do |method, &block|
-      user.jobs.create!(
+    # Simulate a competing enqueue just before the database grants the lock.
+    competing_job = nil
+    allow(repository).to receive(:with_lock).and_wrap_original do |method, *args, **options, &block|
+      competing_job ||= Factories.job_record(
         repository: repository,
         kind: "agent_insight",
         issue_number: nil,
         issue_title: "Concurrent insight analysis",
         owner_user: user
       )
-      method.call(&block)
+      method.call(*args, **options, &block)
     end
 
-    expect {
-      expect(described_class.enqueue_if_idle!(repository)).to be_nil
-    }.to change { repository.jobs.where(kind: "agent_insight").count }.by(1)
+    expect(described_class.enqueue_if_idle!(repository)).to be_nil
+    expect(repository.jobs.where(kind: "agent_insight")).to contain_exactly(competing_job)
   end
 
   it "uses the explicit user when a manual caller starts analysis" do

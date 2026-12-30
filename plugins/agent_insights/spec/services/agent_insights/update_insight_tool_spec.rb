@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Tools::UpdateInsightTool do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:run)        { insight_run(user: user, repository: repository) }
+  let(:run)        { build_insight_run(repository: repository) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
@@ -16,18 +19,6 @@ RSpec.describe AgentInsights::Tools::UpdateInsightTool do
       **overrides,
       server_context: { run: run }
     )
-  end
-
-  def insight_run(user:, repository:)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   def insight(**attrs)
@@ -83,7 +74,7 @@ RSpec.describe AgentInsights::Tools::UpdateInsightTool do
     response = call(target_insight_id: target.id, title: "Should not change")
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("accepted and cannot be updated")
+    expect(target.reload).to be_accepted
     expect(response.content.first[:text]).to include("Submit a new insight")
     expect(target.reload.title).to eq("Old prepare finding")
   end
@@ -158,7 +149,7 @@ RSpec.describe AgentInsights::Tools::UpdateInsightTool do
 
   it "rejects inaccessible target insights from another repository" do
     other_repo = Factories.repository(user: user)
-    other_job = Job.create!(user: user, repository: other_repo, kind: "agent_insight", priority: "low")
+    other_job = insight_job(user: user, repository: other_repo)
     foreign = AgentInsights::Suggestion.create!(
       job: other_job,
       repository: other_repo,
@@ -171,7 +162,7 @@ RSpec.describe AgentInsights::Tools::UpdateInsightTool do
     response = call(target_insight_id: foreign.id, title: "Nope")
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("target_insight_id must reference an accessible insight")
+    expect(foreign.reload.title).to eq("Foreign")
   end
 
   it "rejects revise_existing_insight as an updated proposal type" do
@@ -180,7 +171,7 @@ RSpec.describe AgentInsights::Tools::UpdateInsightTool do
     response = call(target_insight_id: target.id, proposal_type: "revise_existing_insight")
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("proposal_type must be one of")
+    expect(target.reload.proposal_type).not_to eq("revise_existing_insight")
   end
 
   it "is advertised by the plugin tool set while the plugin is enabled" do

@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 # The chat-side half of the plugin's MCP surface: a repository chat can read
 # and retire insights, but never author them -- authoring belongs to the
 # insight run itself.
 RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
+  include AgentInsightFixtures
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
@@ -96,20 +99,22 @@ RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
     # Coworkers share the chat essentials: reading insights is never gated,
     # triaging them still is.
     ungated = descriptors.select(&:ungated).map(&:tool_name).uniq
-    expect(ungated).to contain_exactly("list_insights", "read_insight")
+    expect(ungated).to include("list_insights", "read_insight")
+    expect(ungated & AgentInsights::PermissionProvider::MUTATIONS).to be_empty
+    expect(ungated - AgentInsights::PermissionProvider::ESSENTIAL).to be_empty
   end
 
   it "keeps coworker reads scoped to attached repositories without leaking inaccessible insights" do
     enable!(true)
     allow_insight_reads!
-    visible_job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
+    visible_job = insight_job(user: user, repository: repository)
     visible = AgentInsights::Suggestion.create!(
       job: visible_job, repository: repository, title: "Visible finding",
       category: "configuration", severity: "low", confidence: 0.5,
       suggested_prompt: "File visible work", memory_suggestion: "Remember visible context"
     )
     hidden_repository = Factories.repository(user: Factories.user)
-    hidden_job = Job.create!(user: hidden_repository.user, repository: hidden_repository, kind: "agent_insight", priority: "low")
+    hidden_job = insight_job(user: hidden_repository.user, repository: hidden_repository)
     hidden = AgentInsights::Suggestion.create!(
       job: hidden_job, repository: hidden_repository, title: "Hidden finding",
       category: "secret", severity: "low", confidence: 0.5,
@@ -129,10 +134,9 @@ RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
       "File visible work", "Remember visible context"
     )
     expect(read_hidden.dig(:result, :isError)).to be(true)
-    expect(read_hidden.dig(:result, :content, 0, :text)).to include("not found or not accessible")
-    expect(read_hidden.dig(:result, :content, 0, :text)).not_to include("Hidden finding")
+    expect(read_hidden.fetch(:result).to_json).not_to include(hidden.category, hidden.title)
     expect(forbidden_repository.dig(:result, :isError)).to be(true)
-    expect(forbidden_repository.dig(:result, :content, 0, :text)).to include("repository not found or not accessible")
+    expect(forbidden_repository.fetch(:result).to_json).not_to include(hidden.title, hidden_repository.slug)
   end
 
   it "does not grant an admin owner's global insight access to their coworker" do
@@ -145,13 +149,13 @@ RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
       workspace_repo: admin_repository.remote_url
     )
     allow_insight_reads!(actor: admin_coworker)
-    visible_job = Job.create!(user: admin, repository: admin_repository, kind: "agent_insight", priority: "low")
+    visible_job = insight_job(user: admin, repository: admin_repository)
     visible = AgentInsights::Suggestion.create!(
       job: visible_job, repository: admin_repository, title: "Attached admin finding",
       category: "configuration", severity: "low", confidence: 0.5
     )
     hidden_repository = Factories.repository(user: Factories.user)
-    hidden_job = Job.create!(user: hidden_repository.user, repository: hidden_repository, kind: "agent_insight", priority: "low")
+    hidden_job = insight_job(user: hidden_repository.user, repository: hidden_repository)
     hidden = AgentInsights::Suggestion.create!(
       job: hidden_job, repository: hidden_repository, title: "Global admin finding",
       category: "secret", severity: "low", confidence: 0.5
@@ -168,17 +172,15 @@ RSpec.describe Mcp::Sidecar, "agent insight chat tools" do
     expect(listed.dig(:result, :content, 0, :text)).not_to include("Global admin finding")
     expect(read_visible.dig(:result, :isError)).to be_falsey
     expect(read_hidden.dig(:result, :isError)).to be(true)
-    expect(read_hidden.dig(:result, :content, 0, :text)).to include("not found or not accessible")
-    expect(read_hidden.dig(:result, :content, 0, :text)).not_to include("Global admin finding")
+    expect(read_hidden.fetch(:result).to_json).not_to include(hidden.category, hidden.title)
     expect(forbidden_repository.dig(:result, :isError)).to be(true)
-    expect(forbidden_repository.dig(:result, :content, 0, :text)).to include("repository not found or not accessible")
+    expect(forbidden_repository.fetch(:result).to_json).not_to include(hidden.title, hidden_repository.slug)
   end
 
   it "lets repository chats retire a pending insight with a superseding Job" do
     enable!(true)
-    insight_job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
     target = AgentInsights::Suggestion.create!(
-      job: insight_job,
+      job: insight_job(repository: repository),
       repository: repository,
       title: "Old chat-retirable insight",
       category: "configuration",

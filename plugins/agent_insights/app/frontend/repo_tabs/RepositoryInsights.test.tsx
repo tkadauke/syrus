@@ -1,16 +1,11 @@
 import { jsonResponse } from "@app/testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
+import { describe, expect, it, vi, afterEach } from "vitest"
 import { RepositoryInsightsRoute } from "./RepositoryInsights"
-import * as useConfirmModule from "@app/hooks/useConfirm"
 import i18n from "@app/i18n"
-
-vi.mock("@app/api/repoPluginTabs", () => ({
-  fetchRepoPluginTabs: vi.fn().mockResolvedValue({ tabs: [] })
-}))
 
 function makeSuggestion(overrides: Record<string, unknown> = {}) {
   const id = Number(overrides.id || 1)
@@ -249,7 +244,7 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   it("keeps discussion available but hides mutation actions for read-only collaborators", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload([makeSuggestion()], undefined, undefined, false)))
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload([makeSuggestion()], undefined, undefined, false)))
 
     renderRepositoryInsightsRoute()
 
@@ -282,22 +277,18 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   describe("dismiss confirmation", () => {
-    let mockConfirm: ReturnType<typeof vi.fn>
-
-    beforeEach(() => {
-      mockConfirm = vi.fn().mockResolvedValue(true)
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm as any, dialog: <></> })
-    })
-
     it("shows a confirm dialog before dismissing", async () => {
       renderRoute()
 
       const dismissBtn = await screen.findByRole("button", { name: "Dismiss" })
       fireEvent.click(dismissBtn)
 
-      await waitFor(() => {
-        expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
-      })
+      const dialog = await screen.findByRole("dialog", { name: /Dismiss this insight/ })
+      const confirm = within(dialog).getByRole("button", { name: "Dismiss" })
+      expect(confirm).toBeVisible()
+      // The shared button exposes the destructive variant only through its color token.
+      expect(confirm).toHaveClass("bg-danger")
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeVisible()
     })
 
     it("fires the dismiss API when the user confirms", async () => {
@@ -312,6 +303,7 @@ describe("RepositoryInsightsRoute", () => {
       renderRoute()
       const dismissBtn = await screen.findByRole("button", { name: "Dismiss" })
       fireEvent.click(dismissBtn)
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Dismiss" }))
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/insight_suggestions/1", expect.objectContaining({ method: "PATCH" }))
@@ -319,27 +311,18 @@ describe("RepositoryInsightsRoute", () => {
     })
 
     it("does not fire the dismiss API when the user cancels", async () => {
-      mockConfirm.mockResolvedValue(false)
-      const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload()))
+      const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload()))
 
       renderRoute()
       const dismissBtn = await screen.findByRole("button", { name: "Dismiss" })
-      await act(async () => {
-        fireEvent.click(dismissBtn)
-      })
-
-      await waitFor(() => {
-        expect(mockConfirm).toHaveBeenCalled()
-      })
+      fireEvent.click(dismissBtn)
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
       expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/insight_suggestions/1", expect.objectContaining({ method: "PATCH" }))
     })
   })
 
   describe("Accept suggestion modal", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("loads the omitted prompt before opening the accept dialog", async () => {
       const summary = makeSuggestion({ suggested_prompt: undefined, has_suggested_prompt: true })
       const detail = makeSuggestion({ suggested_prompt: "Fix the prepare step", has_suggested_prompt: true })
@@ -600,10 +583,6 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   describe("remove-memory proposals", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("renders stale memory details distinctly and accepts by removing memory", async () => {
       const removeMemory = makeSuggestion({
         proposal_type: "remove_memory",
@@ -642,10 +621,6 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   describe("discussion chat", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("renders a Discuss in new chat button for every proposal type", async () => {
       renderRoute([
         makeSuggestion({ id: 1, title: "Create job", proposal_type: "create_job" }),
@@ -656,7 +631,11 @@ describe("RepositoryInsightsRoute", () => {
       ])
 
       expect(await screen.findByText("Create job")).toBeInTheDocument()
-      expect(screen.getAllByRole("button", { name: "Discuss in new chat" })).toHaveLength(5)
+      for (const title of ["Create job", "Save memory", "Remove memory", "Revise insight", "Informational"]) {
+        const card = screen.getAllByRole("article").find((article) => within(article).queryByRole("heading", { name: title }))
+        expect(card, title).toBeDefined()
+        expect(within(card!).getByRole("button", { name: "Discuss in new chat" })).toBeVisible()
+      }
     })
 
     it("opens the returned chat path in a new tab after creating the discussion chat", async () => {
@@ -680,10 +659,6 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   describe("legacy revise-insight proposals", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("renders legacy revise rows as context without a normal accept action", async () => {
       const legacy = makeSuggestion({
         title: "Revise old insight",
@@ -709,10 +684,6 @@ describe("RepositoryInsightsRoute", () => {
   })
 
   describe("evidence table", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("does not render evidence links in the card header", async () => {
       renderRoute([
         makeSuggestion({
@@ -792,16 +763,12 @@ describe("RepositoryInsightsRoute", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Expand" }))
       fireEvent.click(screen.getByRole("button", { name: "Evidence (1)" }))
 
-      expect(screen.getByText("anomaly detected")).toBeInTheDocument()
-      expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2)
+      const evidence = screen.getByRole("row", { name: /— anomaly detected —/ })
+      expect(within(evidence).queryByRole("link")).not.toBeInTheDocument()
     })
   })
 
   describe("card body expansion", () => {
-    beforeEach(() => {
-      vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: vi.fn() as any, dialog: <></> })
-    })
-
     it("expands and collapses a suggestion when clicking the card body", async () => {
       renderRoute()
 
@@ -818,11 +785,7 @@ describe("RepositoryInsightsRoute", () => {
     it("expands a suggestion when clicking the card shell", async () => {
       renderRoute()
 
-      const title = await screen.findByText("Frequent prepare failures")
-      const card = title.closest("article")
-      expect(card).toBeInTheDocument()
-
-      fireEvent.click(card!)
+      fireEvent.click(await screen.findByRole("article"))
 
       expect(screen.getByText("Suggested prompt")).toBeInTheDocument()
     })
@@ -933,9 +896,11 @@ describe("RepositoryInsightsRoute", () => {
       })
 
       fireEvent.click(await screen.findByRole("link", { name: /Retired/ }))
-      fireEvent.click(await screen.findByRole("button", { name: "Expand" }))
+      const card = within(await screen.findByRole("article"))
+      const state = card.getByText("Retired")
+      fireEvent.click(card.getByRole("button", { name: "Expand" }))
 
-      expect(screen.getAllByText("Retired").length).toBeGreaterThanOrEqual(2)
+      expect(card.getAllByText("Retired").find((label) => label !== state)).toBeVisible()
       expect(screen.getByText("Folded into a newer finding.")).toBeInTheDocument()
       expect(screen.getByText("Superseded by insight #7")).toBeInTheDocument()
       expect(screen.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument()
@@ -1018,18 +983,18 @@ describe("RepositoryInsightsRoute", () => {
       const page2Suggestions = [makeSuggestion({ id: 21, title: "Suggestion 21" })]
       const fetchSpy = vi
         .spyOn(window, "fetch")
-        .mockResolvedValue(jsonResponse(payload(page2Suggestions, makeMeta({ total: 21, page: 2, per_page: 20, total_pages: 2 }))))
+        .mockImplementation(async () => jsonResponse(payload(page2Suggestions, makeMeta({ total: 21, page: 2, per_page: 20, total_pages: 2 }))))
 
       try {
         renderRepositoryInsightsRoute("/app-shell/repositories/1/plugin/insights?state=all&page=2#INSIGHT-21")
 
-        const heading = await screen.findByRole("heading", { name: "Suggestion 21" })
-        const card = heading.closest("article")
+        const card = await screen.findByRole("article")
+        expect(within(card).getByRole("heading", { name: "Suggestion 21" })).toBeVisible()
 
         await waitFor(() => {
           expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("page=2"), expect.anything())
           expect(card).toHaveFocus()
-          expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" })
+          expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }))
         })
       } finally {
         if (originalScrollIntoView) {

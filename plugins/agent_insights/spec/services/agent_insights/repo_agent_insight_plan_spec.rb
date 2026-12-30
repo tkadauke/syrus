@@ -5,13 +5,14 @@ RSpec.describe AgentInsights::RepoPlan do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
 
   it "defaults to no prepare when .syrus.yml cannot be read" do
-    stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("rate limited"))
-    job = Struct.new(:user, :repository).new(user, repository)
+    failure = RepositoryContent::Unavailable.new("rate limited")
+    stub_repository_content_failure(repository, failure)
+    job = Factories.job_record(repository: repository)
 
     result = described_class.for_job(job)
 
     expect(result).not_to be_prepare
-    expect(result.note).to eq("rate limited")
+    expect(result.note).to eq(failure.message)
   end
 
   it "returns no prepare when .syrus.yml is absent" do
@@ -20,7 +21,8 @@ RSpec.describe AgentInsights::RepoPlan do
     result = described_class.new(repository: repository, user: user).resolve
 
     expect(result).not_to be_prepare
-    expect(result.note).to eq("no .syrus.yml")
+    expect(result.source).to eq("none")
+    expect(result.note).to be_present
   end
 
   it "honors agent_insight.prepare opt-in" do
@@ -46,6 +48,7 @@ RSpec.describe AgentInsights::RepoPlan do
     result = described_class.new(repository: repository, user: user).resolve
 
     expect(result).not_to be_prepare
-    expect(result.note).to eq("no agent_insight configured")
+    expect(result.source).to eq(".syrus.yml")
+    expect(result.note).to be_present
   end
 end

@@ -23,28 +23,29 @@ RSpec.describe InsightSweepJob do
     Factories.job_record(user: repo.user, repository: repo, state: "closed")
   end
 
-  before do
-    allow(AgentInsights::Scheduler).to receive(:enqueue_if_idle!)
-  end
-
   it "does nothing when the agent_insights feature is off" do
     enable_config(repository)
     3.times { closed_coding_job(repository) }
 
     described_class.perform_now
 
-    expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+    expect(repository.jobs.where(kind: "agent_insight")).to be_empty
   end
 
   context "when agent_insights is enabled" do
     before { enable_agent_insights! }
 
     it "resolves obsolete remove-memory suggestions outside read requests" do
-      allow(AgentInsights::Suggestion).to receive(:resolve_obsolete_remove_memory!)
+      memory = AgentMemory::Entry.create!(user: user, kind: "project_fact", scope: "repository",
+        scope_id: repository.id, content: "Obsolete advice")
+      suggestion = AgentInsights::Suggestion.create!(
+        job: closed_coding_job(repository), repository: repository, title: "Remove stale advice",
+        category: "configuration", severity: "low", confidence: 0.9,
+        proposal_type: "remove_memory", target_memory: memory, stale_memory_evidence: "Fixed"
+      )
+      memory.soft_delete_by!(user)
 
-      described_class.perform_now
-
-      expect(AgentInsights::Suggestion).to have_received(:resolve_obsolete_remove_memory!)
+      expect { described_class.perform_now }.to change { suggestion.reload.state }.from("pending").to("accepted")
     end
 
     it "skips repos with count below min" do
@@ -53,7 +54,7 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+      expect(repository.jobs.where(kind: "agent_insight")).to be_empty
     end
 
     it "enqueues for repos with count at min" do
@@ -62,7 +63,7 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).to have_received(:enqueue_if_idle!).with(repository)
+      expect(repository.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
     end
 
     it "enqueues for repos with count above min" do
@@ -71,7 +72,7 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).to have_received(:enqueue_if_idle!).with(repository)
+      expect(repository.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
     end
 
     it "skips repos whose AgentInsights::ScheduleConfig is disabled" do
@@ -80,7 +81,7 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+      expect(repository.jobs.where(kind: "agent_insight")).to be_empty
     end
 
     it "skips archived repositories" do
@@ -90,7 +91,7 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!)
+      expect(repository.jobs.where(kind: "agent_insight")).to be_empty
     end
 
     it "processes multiple repositories independently" do
@@ -103,8 +104,8 @@ RSpec.describe InsightSweepJob do
 
       described_class.perform_now
 
-      expect(AgentInsights::Scheduler).to have_received(:enqueue_if_idle!).with(repository)
-      expect(AgentInsights::Scheduler).not_to have_received(:enqueue_if_idle!).with(repo2)
+      expect(repository.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
+      expect(repo2.jobs.where(kind: "agent_insight")).to be_empty
     end
 
     it "isolates one repo's failure from the rest" do
@@ -114,14 +115,15 @@ RSpec.describe InsightSweepJob do
       closed_coding_job(repository)
       closed_coding_job(repo2)
 
-      call_count = 0
-      allow(AgentInsights::Scheduler).to receive(:enqueue_if_idle!) do |repo|
-        call_count += 1
-        raise "boom" if call_count == 1
-      end
+      # Fail only this repository at the host launch boundary.
+      allow(Syrus::Host::WorkLauncher).to receive(:create_and_start!).and_call_original
+      allow(Syrus::Host::WorkLauncher).to receive(:create_and_start!)
+        .with(hash_including(job: have_attributes(repository_id: repository.id))).and_raise("launch failed")
 
-      expect { described_class.perform_now }.not_to raise_error
-      expect(call_count).to eq(2)
+      described_class.perform_now
+
+      expect(repository.jobs.where(kind: "agent_insight")).to be_empty
+      expect(repo2.jobs.where(kind: "agent_insight").sole.workflows.last.trigger_kind).to eq("agent_insight")
     end
   end
 end

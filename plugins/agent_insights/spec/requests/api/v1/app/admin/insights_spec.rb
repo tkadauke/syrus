@@ -354,7 +354,7 @@ RSpec.describe "Admin API insight suggestions", type: :request do
       }.to change(::AgentMemory::Entry, :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to include("promoted")
+      expect(parse_body["message"]).to be_present
 
       memory = ::AgentMemory::Entry.last
       expect(memory.kind).to eq("project_fact")

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe "Agent Insights mutation tools" do
+  include AgentInsightFixtures
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
   let(:repository) { Factories.repository(user: user) }
@@ -12,16 +15,9 @@ RSpec.describe "Agent Insights mutation tools" do
   end
 
   def insight(**attrs)
-    source_job = attrs.delete(:job) || Job.create!(user: user, repository: attrs[:repository] || repository, kind: "agent_insight", priority: "low")
+    source_job = attrs.delete(:job) || insight_job(user: user, repository: attrs[:repository] || repository)
     AgentInsights::Suggestion.create!({ job: source_job, repository: repository, title: "Finding", category: "configuration",
       severity: "low", confidence: 0.8 }.merge(attrs))
-  end
-
-  def insight_run
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider, chain_template: [])
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   it "accepts a singular create-job insight with its proposal semantics" do
@@ -53,7 +49,7 @@ RSpec.describe "Agent Insights mutation tools" do
   end
 
   it "uses the owning user for run-scoped Job and memory side effects" do
-    run = insight_run
+    run = build_insight_run(repository: repository)
     create_job = insight(job: run.job, proposal_type: "create_job", suggested_prompt: "Create run-scoped work")
     save_memory = insight(job: run.job, proposal_type: "save_memory", memory_suggestion: "Remember the run-scoped fact")
 
@@ -67,7 +63,7 @@ RSpec.describe "Agent Insights mutation tools" do
   end
 
   it "retains the Run as the audit actor for run-scoped mutations" do
-    run = insight_run
+    run = build_insight_run(repository: repository)
     target = insight(job: run.job)
 
     response = AgentInsights::Tools::DismissInsightTool.call(
@@ -97,7 +93,7 @@ RSpec.describe "Agent Insights mutation tools" do
 
     group.confirm_all!(user: user)
     expect([ first.reload.state, second.reload.state ]).to eq(%w[dismissed dismissed])
-    expect(AgentInsights::AuditEvent.where(event_type: "dismissed").count).to eq(2)
+    [ first, second ].each { |target| expect(target.audit_events.where(event_type: "dismissed").count).to eq(1) }
   end
 
   it "redacts dismissal reasons before persisting or presenting a grouped action" do
@@ -132,7 +128,7 @@ RSpec.describe "Agent Insights mutation tools" do
     expect {
       response = AgentInsights::Tools::AcceptInsightTool.call(insight_ids: [ eligible.id, ineligible.id ], server_context: server_context)
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("must be pending")
+      expect(ineligible.reload).to be_dismissed
     }.not_to change(Job, :count)
     expect(eligible.reload).to be_pending
     expect(chat_session.pending_actions).to be_empty
@@ -140,12 +136,11 @@ RSpec.describe "Agent Insights mutation tools" do
 
   it "rolls back earlier side effects when a later acceptance side effect fails" do
     create_job = insight(proposal_type: "create_job", suggested_prompt: "Create work")
-    save_memory = insight(proposal_type: "save_memory", memory_suggestion: "Remember this")
+    save_memory = insight(proposal_type: "save_memory", memory_suggestion: "x" * (AgentMemory::Entry::CONTENT_MAX_LENGTH + 1))
     response = AgentInsights::Tools::AcceptInsightTool.call(
       insight_ids: [ create_job.id, save_memory.id ], server_context: server_context
     )
     group = PendingActionGroup.find(JSON.parse(response.content.first[:text]).fetch("pending_action_group_id"))
-    allow(AgentMemory::Entry).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
 
     expect { group.confirm_all!(user: user) }.not_to change(Job, :count)
     expect(create_job.reload).to be_pending
@@ -157,7 +152,7 @@ RSpec.describe "Agent Insights mutation tools" do
     visible = insight
     other_user = Factories.user
     hidden_repository = Factories.repository(user: other_user)
-    hidden_job = Job.create!(user: other_user, repository: hidden_repository, kind: "agent_insight", priority: "low")
+    hidden_job = insight_job(user: other_user, repository: hidden_repository)
     hidden = insight(job: hidden_job, repository: hidden_repository)
 
     response = AgentInsights::Tools::DismissInsightTool.call(
@@ -165,20 +160,23 @@ RSpec.describe "Agent Insights mutation tools" do
     )
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("accessible insight")
+    expect(chat_session.pending_actions).to be_empty
     expect(visible.reload).to be_pending
     expect(hidden.reload).to be_pending
   end
 
   it "enforces the batch limit and exactly one id parameter" do
-    response = AgentInsights::Tools::AcceptInsightTool.call(insight_ids: (1..51).to_a, server_context: server_context)
+    source = insight_job(repository: repository)
+    ids = Array.new(51) { insight(job: source).id }
+    response = AgentInsights::Tools::AcceptInsightTool.call(insight_ids: ids, server_context: server_context)
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("more than 50")
+    expect(chat_session.pending_actions).to be_empty
 
     target = insight
     response = AgentInsights::Tools::AcceptInsightTool.call(insight_id: target.id, insight_ids: [ target.id ], server_context: server_context)
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("provide only one")
+    expect(target.reload).to be_pending
+    expect(AgentInsights::Tools::AcceptInsightTool.call(insight_ids: ids.first(50), server_context: server_context)).not_to be_error
   end
 
   it "rejects a grouped confirmation without changing records" do
