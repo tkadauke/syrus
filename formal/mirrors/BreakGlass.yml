@@ -244,3 +244,7 @@ models:
     owner: Broker
     method: record_proxy_request
     sha: 3e3ba6bb628c0814
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: record_run_started_activity!
+    sha: 2dd21cb95ba8784a
