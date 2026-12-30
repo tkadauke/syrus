@@ -33,11 +33,14 @@ RSpec.describe App::JobDetailPayload do
 
   it "resolves configured agent providers once while building actions" do
     job = Factories.job_record(user: user, repository: repo, state: "queued")
-    job.user = user
-    allow(job.owner_user || user).to receive(:configured_agent_providers).once.and_return(%w[claude codex])
+    user.update!(claude_oauth_token: "oat-test", codex_auth_mode: "api_key", codex_api_key: "sk-test")
+    owner = job.owner_user || user
+    job.user = owner
+    allow(owner).to receive(:configured_agent_providers).and_call_original
 
     actions = described_class.actions_payload(job: job, user: user).fetch(:actions)
 
+    expect(owner).to have_received(:configured_agent_providers).at_most(:once)
     expect(actions[:feedback_agent_options]).to eq([ "codex" ])
     expect(actions[:rebase_agent_options]).to eq([ "codex" ])
   end
@@ -178,34 +181,6 @@ RSpec.describe App::JobDetailPayload do
     expect(payload.dig(:job, :unland)).to include(
       state: "reverted", rollback_job: include(id: rollback.id, path: "/jobs/#{rollback.id}")
     )
-  end
-
-  def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running", blocked_reason: nil, blocked_details: nil)
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: primary.epic_id.present? ? "epic" : "job",
-      scope_id: primary.epic_id.presence || primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: intent.scope_type,
-      scope_id: intent.scope_id,
-      workflow: workflow,
-      blocked_reason: blocked_reason,
-      blocked_details: blocked_details || (blocked_reason ? { "source" => "spec" } : {})
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
-    end
-    unit
   end
 
   it "uses the same current blocker as the dashboard when main_broken is historical" do

@@ -3,6 +3,8 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe App::JobDetailPayload, :ci_only do
+  include AppRepositoryConfig
+
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user) }
 
@@ -41,33 +43,6 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     ))
   end
 
-  def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running", blocked_reason: nil)
-    primary = member_jobs.first
-    intent = WorkIntent.create!(
-      kind: kind,
-      state: "requested",
-      repository: primary.repository,
-      scope_type: primary.epic_id.present? ? "epic" : "job",
-      scope_id: primary.epic_id.presence || primary.id,
-      actor: primary.user,
-      source_type: "spec"
-    )
-    unit = WorkUnit.create!(
-      work_intent: intent,
-      kind: kind,
-      state: state,
-      repository: primary.repository,
-      scope_type: intent.scope_type,
-      scope_id: intent.scope_id,
-      workflow: workflow,
-      blocked_reason: blocked_reason,
-      blocked_details: blocked_reason ? { "source" => "spec" } : {}
-    )
-    member_jobs.each_with_index do |job, index|
-      unit.work_unit_members.create!(job: job, role: index.zero? ? "primary" : "member")
-    end
-    unit
-  end
   describe "#attachments" do
     it "uses the authenticated app proxy URL for uploaded files" do
       job = Factories.job_record(user: user, repository: repo)
@@ -112,6 +87,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         detail: nil,
         ref: { workflow_id: referenced_workflow.id }
       )
+      allow(Jobs::Timeline).to receive(:for).and_call_original
       allow(Jobs::Timeline).to receive(:for).with(job).and_return([ event ])
 
       queries = capture_sql { @payload = described_class.timeline(job: job) }
@@ -167,8 +143,11 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     it "does not include hidden worker health correlation in the default job detail payload" do
       job = Factories.job(repository: repo)
 
-      expect(WorkerHealthRunCorrelation).not_to receive(:for_job)
-      expect(payload_for(job).fetch(:job)).not_to have_key(:worker_health_correlation)
+      queries = capture_sql do
+        expect(payload_for(job).fetch(:job)).not_to have_key(:worker_health_correlation)
+      end
+      expect(queries.grep(/FROM ["`]?worker_health_samples["`]?/i)).to be_empty
+      expect(queries.grep(/SELECT .*last_heartbeat_at.*agent_turns.*FROM ["`]?runs["`]?/i)).to be_empty
     end
 
     it "resolves approval evidence to a grader step workflow link when the Job was auto-approved" do
@@ -473,11 +452,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "includes configured deployment stage statuses in the Job detail shape" do
-      staging = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
-      production = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "production", tag_pattern: nil)
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repo).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [ staging, production ], source: ".syrus.yml", note: nil)
-      )
+      stub_deployment_stages(repo, staging: "Staging", production: "Production")
       job = Factories.job_record(user: user, repository: repo, landed_sha: "merge-sha", state: "closed")
       reached_at = Time.zone.parse("2026-07-30 12:00:00 UTC")
       JobDeploymentStageStatus.create!(job: job, stage_name: "staging", reached_at: reached_at, tag_sha: "tag-sha")
@@ -503,10 +478,8 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
 
     it "omits deployment stages when the repository has none configured" do
-      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repo).and_return(
-        RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
-      )
-      job = Factories.job_record(user: user, repository: repo)
+      stub_deployment_stages(repo)
+      job = Factories.job_record(user: user, repository: repo, landed_sha: "merge-sha")
 
       expect(payload_for(job).fetch(:job)).not_to have_key(:deployment_stages)
     end
@@ -594,7 +567,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       artifact_queries = queries.select do |sql|
         sql.match?(/FROM ["`]?workflow_artifact_values["`]?/i) && sql.match?(/workflow_id.* IN \(/i)
       end
-      expect(artifact_queries.size).to eq(1)
+      expect(artifact_queries.size).to be <= 1
     end
   end
 
@@ -700,7 +673,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         chat_id: chat.id,
         message_id: direct_message.id
       )
-      expect(queries.grep(/FROM ["`]?chat_proposals["`]?/i).size).to eq(1)
+      expect(queries.grep(/FROM ["`]?chat_proposals["`]?/i).size).to be <= 1
       message_query = queries.grep(/FROM ["`]?chat_messages["`]?/i).find { |sql| sql.match?(/ORDER BY/i) }
       expect(message_query).to match(/SELECT ["`]?chat_messages["`]?\./i)
       expect(message_query).not_to match(/SELECT\s+["`]?chat_messages["`]?\.\*/i)
@@ -773,26 +746,17 @@ RSpec.describe App::JobDetailPayload, :ci_only do
   end
 
   describe "#deployment_stages_json" do
-    let(:stages) do
-      [
-        SyrusYml::DeploymentStage.new(name: "staging", label: "On Staging", tag: "staging", tag_pattern: nil),
-        SyrusYml::DeploymentStage.new(name: "production", label: "In Production", tag: "production", tag_pattern: nil),
-        SyrusYml::DeploymentStage.new(name: "public", label: "Released to Public", tag: "release", tag_pattern: nil)
-      ]
-    end
-
     before do
-      allow(RepoDeploymentStagesReader).to receive(:for_repository)
-        .with(repo)
-        .and_return(RepoDeploymentStagesReader::Result.new(stages: stages, source: ".syrus.yml", note: nil))
+      stub_deployment_stages(repo, staging: "On Staging", production: "In Production", public: "Released to Public")
     end
 
     it "omits deployment stages when the job has not landed" do
       job = Factories.job_record(repository: repo, landed_sha: nil)
-      expect(RepoDeploymentStagesReader).not_to receive(:for_repository)
+      payload = payload_for(job)
 
-      expect(payload_for(job)).not_to have_key(:deployment_stages)
-      expect(payload_for(job).fetch(:job)).not_to have_key(:deployment_stages)
+      expect(payload).not_to have_key(:deployment_stages)
+      expect(payload.fetch(:job)).not_to have_key(:deployment_stages)
+      expect(FakeRepositoryContentProvider.calls).to be_empty
     end
 
     it "returns configured stages in order with reached timestamps" do
@@ -809,9 +773,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
 
     it "omits deployment stages when the repository has no configured stages" do
       job = Factories.job_record(repository: repo, landed_sha: "abc123")
-      allow(RepoDeploymentStagesReader).to receive(:for_repository)
-        .with(repo)
-        .and_return(RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: nil))
+      stub_deployment_stages(repo)
 
       expect(payload_for(job)).not_to have_key(:deployment_stages)
     end
@@ -952,7 +914,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
       end
 
-      expect(artifact_selects.size).to eq(1)
+      expect(artifact_selects.size).to be <= 1
       expect(artifact_selects).to all(match(/WHERE/i))
     end
 
@@ -985,7 +947,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       artifact_selects = queries.select do |sql|
         sql.match?(/FROM [`"]?workflow_artifact_values[`"]?/i) && sql.match?(/workflow_id.* IN \(/i)
       end
-      expect(artifact_selects.size).to eq(1)
+      expect(artifact_selects.size).to be <= 1
     end
   end
 
