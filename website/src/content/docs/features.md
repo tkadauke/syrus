@@ -94,7 +94,9 @@ origins and redacted arguments. **Allow once** applies to one call. **Allow
 all** and **Deny all** apply only to the calls shown. A changed request
 requires a fresh review. Each call keeps its own history and execution.
 Calls that require individual confirmation stay separate and pending even
-when a remembered approval covers the same operation.
+when a remembered approval covers the same operation. If a name now refers
+to a different coworker, Syrus removes those reads from the group and
+refuses to run them under the previous approval.
 
 Before you remember an approval, check its scope and the estimated number of
 other pending requests it covers. A chat or Job grant stays within that chat
@@ -103,7 +105,8 @@ request against the saved authority and current policy, then shows how many
 additional requests it resolved. A request for permission alone runs no tool.
 For scheduled work, a Job approval covers matching calls from that Job’s Runs.
 It does not carry over to the next scheduled Job. Workflow and repository
-denials still apply.
+denials still apply. Cancelling a Run also prevents its queued approvals
+from starting tools, even if the Job remains open.
 When several calls from one Run are ready together, the agent receives each
 result or denial in one turn. Denied calls do not run.
 
