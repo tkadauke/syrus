@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChatPendingActionInline } from "@app/api/chats"
@@ -48,11 +49,11 @@ function liveAction(state: ChatPendingActionInline["state"]): ChatPendingActionI
 
 describe("wake_provider_admission tool card", () => {
   it("exports catalog fixtures for every reviewable action state", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_scoped_wake", "confirmed_scoped_wake", "rejected_all_users_wake", "preview_error"])
+    expectCatalogExamples(examples, ["pending_scoped_wake", "confirmed_scoped_wake", "rejected_all_users_wake", "preview_error"])
 
     for (const example of examples) {
       const exampleContext = toolCardContextForExample(card.toolName, example)
-      expect(() => card.renderExpanded(exampleContext)).not.toThrow()
+      expect(card.renderExpanded(exampleContext), example.id).not.toBeNull()
     }
   })
 

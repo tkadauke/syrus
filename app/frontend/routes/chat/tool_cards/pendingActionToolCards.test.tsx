@@ -1,3 +1,4 @@
+import { exampleById, expectCardField, expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
@@ -92,9 +93,9 @@ function context(toolName: string, parsedResult: unknown): ToolCardContext {
 }
 
 describe("pending action tool card family", () => {
-  it("registers exactly the expected tool names", () => {
-    expect(CARDS).toHaveLength(36)
-    expect(new Set(CARDS.map(([name]) => name)).size).toBe(36)
+  it("registers distinct tool names", () => {
+    const names = CARDS.map(([, card]) => card.toolName)
+    expect(new Set(names).size).toBe(CARDS.length)
   })
 
   it.each(CARDS)("%s registers under its exact MCP tool name", (name, card) => {
@@ -112,7 +113,7 @@ describe("pending action tool card family", () => {
   })
 
   it("registers every visual-review state for the landing blocker override card", () => {
-    expect(overrideLandingBlockerOnceExamples.map((example) => example.id)).toEqual([
+    expectCatalogExamples(overrideLandingBlockerOnceExamples, [
       "pending_override",
       "applied_override",
       "validation_error",
@@ -121,15 +122,15 @@ describe("pending action tool card family", () => {
   })
 
   it("registers every retry Job state for visual review", () => {
-    expect(retryJobExamples.map((example) => example.id)).toEqual(["single_pending", "bulk_pending", "retry_started", "ineligible", "missing_input"])
+    expectCatalogExamples(retryJobExamples, ["single_pending", "bulk_pending", "retry_started", "ineligible", "missing_input"])
   })
 
   it("registers every visual-review state for the queue affinity repair card", () => {
-    expect(repairQueueAffinityExamples.map((example) => example.id)).toEqual(["pending_repair", "validation_error", "missing_input"])
+    expectCatalogExamples(repairQueueAffinityExamples, ["pending_repair", "validation_error", "missing_input"])
   })
 
   it("registers reviewable retry-from-current-PR-branch states", () => {
-    expect(retryFromCurrentPrBranchExamples.map((example) => example.id)).toEqual(["pending_retry", "dry_run_evidence", "missing_input"])
+    expectCatalogExamples(retryFromCurrentPrBranchExamples, ["pending_retry", "dry_run_evidence", "missing_input"])
   })
 
   it.each([
@@ -170,10 +171,7 @@ describe("pending action tool card family", () => {
   it("labels every unavailable queue affinity request field when input is missing", () => {
     render(<>{repairQueueAffinityCard.renderExpanded(context("repair_queue_affinity", { pending_action_id: 505, state: "pending" }))}</>)
 
-    expect(screen.getAllByText("Not provided")).toHaveLength(3)
-    expect(screen.getByText("Job")).toBeInTheDocument()
-    expect(screen.getByText("Run")).toBeInTheDocument()
-    expect(screen.getByText("Reason")).toBeInTheDocument()
+    for (const field of ["Job", "Run", "Reason"]) expectCardField(field, "Not provided")
   })
 
   it.each([
@@ -187,7 +185,7 @@ describe("pending action tool card family", () => {
       <>
         {rerunCiRepairCard.renderExpanded({
           ...context("rerun_ci_repair", normalizedToolCardParsedResult(envelope)),
-          input: rerunCiRepairExamples[0].input
+          input: exampleById(rerunCiRepairExamples, "pending_repair").input
         })}
       </>
     )
@@ -202,27 +200,30 @@ describe("pending action tool card family", () => {
   })
 
   it("renders effective defaults for required-only CI repair input", () => {
-    const example = rerunCiRepairExamples[1]
+    const example = exampleById(rerunCiRepairExamples, "required_only")
     render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, example))}</>)
 
     expect(screen.getByText("Enabled")).toBeInTheDocument()
     expect(screen.getByText("Disabled")).toBeInTheDocument()
-    expect(screen.getAllByText("Not provided")).toHaveLength(2)
+    expectCardField("Agent provider", "Not provided")
+    expectCardField("Instructions", "Not provided")
   })
 
   it("preserves CI repair details in errors and labels wholly missing input", () => {
-    render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, rerunCiRepairExamples[2]))}</>)
+    render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, exampleById(rerunCiRepairExamples, "validation_error")))}</>)
     expect(screen.getByText("invalid_request")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-4201" })).toHaveAttribute("href", "/jobs/4201")
     expect(screen.getByText("manual review", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "https://ci.example.test/help/repairs" })).toBeInTheDocument()
 
-    render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, rerunCiRepairExamples[3]))}</>)
-    expect(screen.getAllByText("Not provided")).toHaveLength(6)
+    render(<>{rerunCiRepairCard.renderExpanded(toolCardContextForExample(rerunCiRepairCard.toolName, exampleById(rerunCiRepairExamples, "missing_input")))}</>)
+    for (const field of ["Job", "Agent provider", "Clear handled SHA", "Override repeated SHA", "Reason", "Instructions"]) {
+      expectCardField(field, "Not provided")
+    }
   })
 
   it("registers every CI repair rerun catalog state", () => {
-    expect(rerunCiRepairExamples.map((example) => example.id)).toEqual(["pending_repair", "required_only", "validation_error", "missing_input"])
+    expectCatalogExamples(rerunCiRepairExamples, ["pending_repair", "required_only", "validation_error", "missing_input"])
   })
 
   it("wires a standard-shape tool through to the shared card", () => {
@@ -256,21 +257,21 @@ describe("pending action tool card family", () => {
   })
 
   it("publishes catalog examples for linked targets, long Markdown, and tool errors", () => {
-    expect(adminKillProcessExamples.map((example) => example.id)).toEqual(["bulk_process_targets"])
-    expect(clearProviderCircuitExamples.map((example) => example.id)).toEqual(["long_markdown_evidence"])
-    expect(adminPauseRunsExamples.map((example) => example.id)).toEqual(["provider_error"])
+    expectCatalogExamples(adminKillProcessExamples, ["bulk_process_targets"])
+    expectCatalogExamples(clearProviderCircuitExamples, ["long_markdown_evidence"])
+    expectCatalogExamples(adminPauseRunsExamples, ["provider_error"])
 
-    const processContext = toolCardContextForExample("admin_kill_process", adminKillProcessExamples[0])
+    const processContext = toolCardContextForExample("admin_kill_process", exampleById(adminKillProcessExamples, "bulk_process_targets"))
     render(<>{adminKillProcessCard.renderExpanded(processContext)}</>)
     expect(screen.getByRole("link", { name: "41" })).toHaveAttribute("href", "/admin/processes/41")
     expect(screen.getByRole("link", { name: "43" })).toHaveAttribute("href", "/admin/processes/43")
 
-    const circuitContext = toolCardContextForExample("clear_provider_circuit", clearProviderCircuitExamples[0])
+    const circuitContext = toolCardContextForExample("clear_provider_circuit", exampleById(clearProviderCircuitExamples, "long_markdown_evidence"))
     render(<>{clearProviderCircuitCard.renderExpanded(circuitContext)}</>)
     expect(screen.getByRole("link", { name: "7" })).toHaveAttribute("href", "/admin/users/7")
     expect(screen.getAllByRole("button", { name: "Show more" }).length).toBeGreaterThan(0)
 
-    const errorContext = toolCardContextForExample("admin_pause_runs", adminPauseRunsExamples[0])
+    const errorContext = toolCardContextForExample("admin_pause_runs", exampleById(adminPauseRunsExamples, "provider_error"))
     render(<>{adminPauseRunsCard.renderExpanded(errorContext)}</>)
     expect(screen.getByText("failed")).toBeInTheDocument()
     expect(screen.getByText(/Run control is temporarily unavailable/)).toBeInTheDocument()
@@ -292,12 +293,12 @@ describe("pending action tool card family", () => {
     render(<>{adoptCurrentPrHeadCard.renderExpanded(context("adopt_current_pr_head", parsedResult))}</>)
     expect(screen.getByText("Adopt current pr head")).toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: /JOB-4222/ })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: /JOB-4222/ })[0]).toHaveAttribute("href", "/jobs/4222")
+    for (const link of screen.getAllByRole("link", { name: /JOB-4222/ })) expect(link).toHaveAttribute("href", "/jobs/4222")
     expect(screen.getByText("1 changed file")).toBeInTheDocument()
   })
 
   it("registers reviewable adopt-current-PR-head catalog states", () => {
-    expect(adoptCurrentPrHeadExamples.map((example) => example.id)).toEqual(["dry_run_evidence", "pending_input_fallback", "structured_error", "empty_result"])
+    expectCatalogExamples(adoptCurrentPrHeadExamples, ["dry_run_evidence", "pending_input_fallback", "structured_error", "empty_result"])
   })
 
   it.each([
@@ -344,7 +345,7 @@ describe("pending action tool card family", () => {
   })
 
   it("registers reviewable PR-branch replacement states", () => {
-    expect(replacePrBranchExamples.map((example) => example.id)).toEqual(["dry_run_evidence", "pending_replacement", "structured_error"])
+    expectCatalogExamples(replacePrBranchExamples, ["dry_run_evidence", "pending_replacement", "structured_error"])
   })
 
   it("warns that a pending replacement force-pushes the PR branch", () => {

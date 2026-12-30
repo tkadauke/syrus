@@ -57,9 +57,9 @@ describe("list_open_prs tool card", () => {
     expect(screen.getByText("checking")).toBeInTheDocument()
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0)
     expect(screen.getByText("May 3, 2026")).toHaveAttribute("datetime", "2026-05-03T09:00:00Z")
-    expect(screen.getByText("Filter:").parentElement).toHaveTextContent("Filter:openLimit:3")
+    expect(document.body).toHaveTextContent(/Filter:\s*open\s*Limit:\s*3/)
     expect(screen.getByRole("table")).toHaveClass("block", "sm:table")
-    expect(screen.getByText("Add tool cards").closest("td")).toHaveAttribute("data-label", "Title")
+    expect(screen.getByRole("cell", { name: /Add tool cards/ })).toHaveAttribute("data-label", "Title")
   })
 
   it("uses the shared provider-envelope and tool-name normalizers", () => {

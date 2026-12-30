@@ -58,9 +58,9 @@ describe("list_job_workflows tool card", () => {
     expect(screen.getByText("repo")).toBeInTheDocument()
     expect(screen.getByText("//:test")).toBeInTheDocument()
     expect(screen.getByText("explicit")).toBeInTheDocument()
-    expect(document.querySelector('time[datetime="2026-01-01T00:00:00Z"]')).toBeInTheDocument()
-    expect(document.querySelector('time[datetime="2026-01-01T00:01:00Z"]')).toBeInTheDocument()
-    expect(document.querySelector('time[datetime="2026-01-01T00:02:14Z"]')).toBeInTheDocument()
+    for (const timestamp of [workflow.created_at, workflow.started_at, workflow.finished_at]) {
+      expect(screen.getByText(new Date(timestamp).toLocaleString())).toHaveAttribute("datetime", timestamp)
+    }
     expect(screen.getByText("1m 14s")).toBeInTheDocument()
   })
 
@@ -68,8 +68,8 @@ describe("list_job_workflows tool card", () => {
     render(<>{listJobWorkflowsToolCard.renderExpanded(context({ parsedResult: { job_id: 9, workflows: [workflow] } }))}</>)
 
     expect(screen.getByRole("table")).toHaveClass("block", "sm:table")
-    expect(screen.getByText("WF-42").closest("td")).toHaveAttribute("data-label", "Workflow")
-    expect(screen.getByText("review feedback").closest("td")).toHaveAttribute("data-label", "Summary")
+    expect(screen.getByRole("cell", { name: /WF-42/ })).toHaveAttribute("data-label", "Workflow")
+    expect(screen.getByRole("cell", { name: /review feedback/ })).toHaveAttribute("data-label", "Summary")
   })
 
   it("shows the complete markdown summary on request", () => {

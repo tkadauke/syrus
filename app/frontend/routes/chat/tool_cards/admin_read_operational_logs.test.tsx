@@ -102,9 +102,7 @@ describe("admin_read_operational_logs tool card", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     const dialog = screen.getByRole("dialog", { name: "Log message and context" })
-    expect(
-      within(dialog).getByText((_, element) => element?.tagName === "CODE" && element.textContent?.includes('"visible": "detail"') === true)
-    ).toBeInTheDocument()
+    expect(within(dialog).getByRole("code")).toHaveTextContent('"visible": "detail"')
     expect(dialog).toHaveTextContent("[redacted]")
     expect(dialog).not.toHaveTextContent(secret)
   })

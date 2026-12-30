@@ -1,6 +1,7 @@
+import { expectCardField } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName, parseJsonText } from "../toolRendering"
 import sendChatMessageToolCard from "./send_chat_message"
@@ -41,7 +42,7 @@ describe("send_chat_message tool card", () => {
     expect(screen.getByText("the change").tagName).toBe("STRONG")
     expect(screen.getByRole("link", { name: "https://example.test/context" })).toHaveAttribute("href", "https://example.test/context")
     expect(screen.getAllByRole("link", { name: "CHAT-42" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "CHAT-42" })[0]).toHaveAttribute("href", "/chats/42")
+    for (const link of screen.getAllByRole("link", { name: "CHAT-42" })) expect(link).toHaveAttribute("href", "/chats/42")
     expect(screen.getByRole("link", { name: "Message #99" })).toHaveAttribute("href", "/chats/42#message-99")
     expect(screen.getByText("#7")).toBeInTheDocument()
     expect(screen.getByText("1 / 6")).toBeInTheDocument()
@@ -57,12 +58,16 @@ describe("send_chat_message tool card", () => {
 
   it("shows the input thread when replying to an existing bridge", () => {
     render(<MemoryRouter>{sendChatMessageToolCard.renderExpanded(context({ input: { text: "Reply", thread_id: 7 }, parsedResult: success }))}</MemoryRouter>)
-    expect(screen.getByText("Requested thread")).toBeInTheDocument()
-    expect(screen.getAllByText("#7")).toHaveLength(2)
+    expectCardField("Requested thread", "#7")
+    expectCardField("Thread", "#7")
   })
 
   it("passes markdown link clicks to the chat surface interceptor", () => {
-    const onLinkClick = vi.fn()
+    let intercepted = ""
+    const onLinkClick: ToolCardContext["onLinkClick"] = (href, event) => {
+      event.preventDefault()
+      intercepted = href
+    }
     render(
       <MemoryRouter>
         {sendChatMessageToolCard.renderExpanded(
@@ -76,7 +81,7 @@ describe("send_chat_message tool card", () => {
     )
 
     fireEvent.click(screen.getByRole("link", { name: "the workspace file" }))
-    expect(onLinkClick).toHaveBeenCalledWith("/syrus-home/.syrus/chat-workspaces/122/repositories/tkadauke/syrus/app/models/job.rb", expect.any(Object))
+    expect(intercepted).toBe("/syrus-home/.syrus/chat-workspaces/122/repositories/tkadauke/syrus/app/models/job.rb")
   })
 
   it("renders a closed thread state after the hop cap is reached", () => {

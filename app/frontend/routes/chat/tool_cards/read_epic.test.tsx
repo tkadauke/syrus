@@ -132,9 +132,9 @@ describe("read_epic tool card", () => {
 
     render(<>{readEpicToolCard.renderExpanded(context({ parsedResult }))}</>)
 
-    expect(screen.getAllByTestId("markdown-preview-content")[0]).toHaveTextContent("Epic markdown description")
+    expect(screen.getByText(/^Epic /)).toHaveTextContent("Epic markdown description")
     expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
-    expect(screen.getAllByTestId("markdown-preview-content")[2]).toHaveTextContent("Child markdown body")
+    expect(screen.getByText(/^Child .*body$/)).toHaveTextContent("Child markdown body")
     expect(screen.getAllByText(/Source text was truncated/)).toHaveLength(2)
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus")
     expect(screen.getByRole("link", { name: "GitHub issue" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/issues/9")

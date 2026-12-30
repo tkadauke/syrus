@@ -1,3 +1,4 @@
+import { expectCardField } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import i18n from "@app/i18n"
@@ -100,7 +101,7 @@ describe("propose_epic_with_jobs tool card", () => {
     expect(screen.getByRole("link", { name: "EPIC-8" })).toHaveAttribute("href", "/epics/8")
     expect(screen.getByRole("link", { name: "JOB-15" })).toHaveAttribute("href", "/jobs/15")
     expect(screen.getAllByRole("link", { name: "JOB-12" }).length).toBeGreaterThan(0)
-    expect(screen.getByText("Planned execution").parentElement).toHaveTextContent("target: //:test · os:linux")
+    expectCardField("Planned execution", "target: //:test · os:linux")
     expect(screen.getByText("JOB-12 — deployment stage · stage: staging")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "layout.png" })).toHaveAttribute("src", "/api/v1/app/chats/5/media/chat_images/42/file")
     expect(screen.getByRole("link", { name: "Core proposal cards" })).toHaveAttribute("href", "/jobs/99")

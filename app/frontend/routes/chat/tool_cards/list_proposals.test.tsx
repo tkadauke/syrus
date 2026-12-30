@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import listProposalsToolCard from "./list_proposals"
@@ -45,7 +45,11 @@ describe("list_proposals tool card", () => {
     ["structured content", { structured_content: { proposals: [proposal] } }],
     ["text content", { content: [{ type: "text", text: JSON.stringify({ proposals: [proposal] }) }] }]
   ])("renders all linked fields and expandable Markdown from a normalized %s envelope", (_label, envelope) => {
-    const onLinkClick = vi.fn()
+    let intercepted = ""
+    const onLinkClick: ToolCardContext["onLinkClick"] = (href, event) => {
+      event.preventDefault()
+      intercepted = href
+    }
     render(<>{listProposalsToolCard.renderExpanded(context({ parsedResult: normalizedToolCardParsedResult(envelope), onLinkClick }))}</>)
 
     expect(screen.getByText(proposal.title)).toBeInTheDocument()
@@ -61,7 +65,7 @@ describe("list_proposals tool card", () => {
     expect(screen.getAllByText("shared-primitives")).toHaveLength(1)
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("link", { name: "https://example.test/details" }))
-    expect(onLinkClick).toHaveBeenCalled()
+    expect(intercepted).toBe("https://example.test/details")
   })
 
   it("links materialized Epics and child Jobs", () => {
