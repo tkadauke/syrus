@@ -850,7 +850,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Queries chat proposals joined to their chat session; columns beyond the join and filters are not promised. Chat is planned to become a plugin, so this contract may move with it. Only the listed members are supported.
+Queries chat proposals by session, slug, repository, kind and state. Read proposal identity, repository_id, state, filed_at and job_id to track confirmed filing. Chat is planned to become a plugin, so this contract may move with it. Only the listed members are supported.
 
 Supported members:
 

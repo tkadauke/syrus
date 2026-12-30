@@ -16,7 +16,8 @@ module Incidents
     provides workspace_tabs: "Incidents::WorkspaceTabs", sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
-    private_transcript_tools "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
+    lifecycle domain_subscribers: "Incidents::FollowUpFiling"
+    private_transcript_tools "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
@@ -30,6 +31,7 @@ module Incidents
     route :get, "/api/v1/app/incident_backlinks", to: "api/v1/app/incident_decisions#backlinks"
     route :get, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#work"
     route :post, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#link_work"
+    route :post, "/api/v1/app/incidents/:id/work/disposition", to: "api/v1/app/incident_decisions#disposition"
     route :post, "/api/v1/app/incidents/:id/work/unlink", to: "api/v1/app/incident_decisions#unlink_work"
     route :get, "/api/v1/app/incident_chats/:group_id", to: "api/v1/app/incident_decisions#linked_incidents"
     route :get, "/api/v1/app/incidents/:id/chat", to: "api/v1/app/incident_decisions#chat"
