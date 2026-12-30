@@ -29,6 +29,8 @@ RSpec.describe "runtime relay call safety", :ci_only do
   it "dispatches and settles once when claim, caller expiry, and response interleave" do
     hello
     call = create_call
+    # The public link serializes pump and receive with the same mutex. Race
+    # the database transitions after each writer has selected this call.
     active_barrier = nil
     allow(RuntimeRelayCall).to receive(:where).and_wrap_original do |original, *args|
       relation = original.call(*args)
@@ -52,7 +54,8 @@ RSpec.describe "runtime relay call safety", :ci_only do
       end
     ]
 
-    run_concurrent_writers(writers)
+    run_concurrent_writers(writers, timeout: 60, barrier_timeout: 60)
+    active_barrier = nil
 
     settled = call.reload
     expect(settled.state).to be_in(%w[completed expired])
@@ -62,9 +65,9 @@ RSpec.describe "runtime relay call safety", :ci_only do
     expect(requests.count { |frame| frame["t"] == "request" }).to be <= 1
 
     first_terminal = settled.attributes.slice("state", "result", "error", "completed_at")
-    link.send(:complete_call, "id" => call.call_id, "ok" => false,
-      "error" => { "code" => "late", "message" => "late response" })
-    link.send(:expire_calls)
+    link.receive(RuntimeRelay::Protocol.encode(:rpc, :response, id: call.call_id, ok: false,
+      error: { code: "late", message: "late response" }))
+    link.pump
     expect(call.reload.attributes.slice("state", "result", "error", "completed_at")).to eq(first_terminal)
   end
 
@@ -72,18 +75,26 @@ RSpec.describe "runtime relay call safety", :ci_only do
     hello
     foreign = create_call(id: "shared-id", state: "dispatched", worker: "other-worker")
 
-    link.send(:complete_call, "id" => "shared-id", "ok" => true, "result" => { "secret" => true })
+    link.receive(RuntimeRelay::Protocol.encode(:rpc, :response, id: foreign.call_id, ok: true, result: { secret: true }))
 
     expect(foreign.reload).to have_attributes(state: "dispatched", result: nil)
   end
 
   JSON.parse(Rails.root.join("spec/fixtures/formal/runtime_relay_result_errors.json").read).each do |fixture|
     it "maps #{fixture.fetch('state')} with #{fixture['error']&.fetch('code', 'no code')} to #{fixture.fetch('exception')}" do
-      call = create_call(state: fixture.fetch("state"), error: fixture["error"])
+      hello
+      allow(RuntimeRelay::Hub).to receive(:wake).and_call_original
+      allow(RuntimeRelay::Hub).to receive(:wake).with(worker_key) do
+        RuntimeRelayCall.for_worker(worker_key).open_calls.sole.update!(
+          state: fixture.fetch("state"), error: fixture["error"], completed_at: Time.current
+        )
+      end
       relay = RuntimeRelay::WorkerRelay.new(worker_key)
       exception = fixture.fetch("exception").constantize
 
-      expect { relay.send(:result_of, call) }.to raise_error(exception, /#{Regexp.escape(fixture.fetch('message'))}/) do |error|
+      expect { relay.call("ios", "tap") }.to raise_error(exception) do |error|
+        # Remote diagnostics must survive the round trip verbatim.
+        expect(error.message).to include(fixture.dig("error", "message")) if fixture["error"]
         expect(error.code).to eq(fixture["code"]) if fixture["code"]
         expect(error.retryable).to eq(fixture["retryable"]) if fixture.key?("retryable")
       end

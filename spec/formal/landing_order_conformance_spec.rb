@@ -26,7 +26,12 @@ RSpec.describe "LandingOrder model conformance" do
   end
 
   it "samples graphs with and without cycles and self-loops" do
-    expect(cases.size).to eq(205)
+    expect(cases.pluck("n")).to include(*(0..8))
+    cases.each do |row|
+      vertices = (0...row.fetch("n")).to_a
+      expect(row.fetch("order")).to match_array(vertices)
+      expect(row.fetch("edges").flatten - vertices).to be_empty
+    end
     expect(cases.count { |c| c.fetch("edges").any? { |a, b| a == b } }).to be > 20
     expect(cases.count { |c| c.fetch("order") != (0...c.fetch("n")).to_a }).to be > 50
   end

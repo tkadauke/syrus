@@ -14,7 +14,9 @@ RSpec.describe "RuntimeResultFence model conformance" do
   end
 
   it "covers every modeled state, operation identity, and lease identity" do
-    expect(cases.size).to eq(405)
+    identities = [ nil, 0, 1 ]
+    expect_input_coverage(cases, opened_operation: identities, current_operation: identities,
+      opened_lease: identities, current_lease: identities, state: %w[starting running failed stopping stopped])
   end
 
   cases.each do |example|

@@ -33,7 +33,7 @@ RSpec.describe "PushProtectionRecovery model conformance" do
   end
 
   it "covers every combination of the modeled inputs" do
-    expect(cases.size).to eq(64)
+    expect_input_coverage(cases, flags: %w[publish owns_ref already_rejected attempts_exhausted anchor_available upstream_contaminated])
   end
 
   cases.each do |example|

@@ -49,20 +49,44 @@ RSpec.describe "SignerPrefix model conformance" do
   # name, and no name whose prefix is blank. Validator rejects every such
   # manifest before an install path trusts the Verifier's verdict.
   describe "names outside the model" do
-    let(:validator) { Syrus::PluginPackage::Validator.new(StringIO.new("")) }
+    # Keep the gemspec and checksums consistent for every name so rejection
+    # cannot come from a mismatch elsewhere in the archive.
+    def validate_package(name)
+      path = "plugin/example.gemspec"
+      gemspec = <<~GEMSPEC
+        Gem::Specification.new do |spec|
+          spec.name = "#{name}"
+          spec.version = "1.0.0"
+        end
+      GEMSPEC
+      manifest = { format_version: Syrus::PluginPackage::Validator::FORMAT_VERSION, name:, version: "1.0.0",
+        files: [ { path:, sha256: Digest::SHA256.hexdigest(gemspec) } ] }
+      entries = { path => gemspec, "package.json" => JSON.generate(manifest) }
+      entries["CHECKSUMS.sha256"] = entries.map { |file, data| "#{Digest::SHA256.hexdigest(data)}  #{file}\n" }.join
+      archive = StringIO.new
+      Zlib::GzipWriter.wrap(archive) do |gzip|
+        Gem::Package::TarWriter.new(gzip) do |tar|
+          entries.each do |file, data|
+            tar.add_file_simple(file, 0o644, data.bytesize) { |io| io.write(data) }
+          end
+        end
+      end
+      Syrus::PluginPackage::Validator.new(StringIO.new(archive.string)).call
+    end
 
     [ nil, "", "_tool", "Tool", "0tool", "p0-tool" ].each do |name|
       it "rejects the manifest name #{name.inspect}" do
-        manifest = { "format_version" => Syrus::PluginPackage::Validator::FORMAT_VERSION, "name" => name, "version" => "1.0.0", "files" => [] }
-
-        expect(validator.send(:validate_manifest, manifest, {})).to include("invalid plugin name")
+        result = validate_package(name)
+        expect(result.manifest).to include("name" => name)
+        expect(result).not_to be_valid
       end
     end
 
     it "accepts the names the fixture uses" do
-      manifest = { "format_version" => Syrus::PluginPackage::Validator::FORMAT_VERSION, "name" => "p0_tool", "version" => "1.0.0", "files" => [] }
-
-      expect(validator.send(:validate_manifest, manifest, {})).not_to include("invalid plugin name")
+      cases.pluck("name_prefix").uniq.each do |prefix|
+        result = validate_package("#{prefix}_tool")
+        expect(result).to be_valid, result.errors.inspect
+      end
     end
   end
 end

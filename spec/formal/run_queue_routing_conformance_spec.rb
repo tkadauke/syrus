@@ -44,7 +44,10 @@ RSpec.describe "Run queue routing model conformance" do
   end
 
   it "matches all source, liveness, drain, queue and capability combinations" do
-    expect(cases.size).to eq(392)
+    sources = %w[solid legacy]
+    statuses = %w[dead draining incapable wrong_queue base_only resume_only eligible]
+    expect_input_coverage(cases, flags: %w[resume_requested], first_source: sources, second_source: sources,
+      first_status: statuses, second_status: statuses)
 
     cases.each do |example|
       workers = [

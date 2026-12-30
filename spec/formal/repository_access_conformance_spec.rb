@@ -6,7 +6,7 @@ RSpec.describe "Repository access model conformance" do
   cases = FormalConformance.cases("repository_access")
 
   it "matches the core relation and its host facade" do
-    expect(cases.size).to eq(8)
+    expect_input_coverage(cases, flags: %w[direct_membership team_membership user_present])
 
     cases.each_with_index do |example, index|
       owner = Factories.user(email_address: "repository-access-owner-#{index}@example.com")

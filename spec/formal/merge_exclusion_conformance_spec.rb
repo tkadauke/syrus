@@ -238,8 +238,26 @@ RSpec.describe "MergeExclusion model conformance" do
   end
 
   it "covers every writer kind and every schedule of six turns" do
-    expect(cases.size).to eq(4592)
-    expect(cases.map { |c| c["writers"] }.uniq.size).to eq(7)
+    writer_sets = %w[hotfix_sync_publish promotion_publish].flat_map do |kind|
+      [ kind, "lane", "lane" ].permutation.to_a.uniq
+    end
+    writer_sets << %w[lane lane emergency_land]
+    by_writers = cases.group_by { |row| row.fetch("writers") }
+    writer_sets.each do |writers|
+      traces = by_writers.fetch(writers)
+      schedules = traces.pluck("schedule")
+      expect(schedules.tally.select { |_, count| count > 1 }).to be_empty
+      # Every prefix must have one continuation for each unfinished writer.
+      6.times do |turn|
+        traces.group_by { |row| row.fetch("schedule").take(turn) }.each do |prefix, rows|
+          released = prefix.each_index.filter_map { |i| prefix[i] if rows.first.fetch("events")[i] == "release" }
+          choices = rows.map { |row| row.fetch("schedule").fetch(turn) }.uniq
+          expect(choices).to match_array(writers.each_index.to_a - released),
+            "Missing or invalid next writer for #{writers.inspect} after #{prefix.inspect}"
+        end
+      end
+      expect(schedules).to all(satisfy { |schedule| schedule.length == 6 })
+    end
     expect(cases.flat_map { |c| c["events"] }.uniq).to match_array(%w[acquire blocked check write release])
     expect(cases).to all(include("valid" => true, "intruded" => false))
   end

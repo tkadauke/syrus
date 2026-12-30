@@ -50,8 +50,16 @@ RSpec.describe "AttemptSupersession model conformance" do
   end
 
   it "covers every attempt list of length one to three" do
-    expect(cases.size).to eq(356)
-    expect(cases.map { |c| c.fetch("attempts").size }.tally).to eq(1 => 4, 2 => 32, 3 => 320)
+    lists = [ [] ]
+    attempts = 3.times.flat_map do |index|
+      lists = lists.flat_map do |prior|
+        sources = [ nil, *(0...index) ] - prior.filter_map { |attempt| attempt["answers"] }
+        sources.product(%w[failed succeeded cancelled in_flight]).map do |source, state|
+          prior + [ { "answers" => source, "state" => state } ]
+        end
+      end
+    end
+    expect_input_coverage(cases, attempts:)
   end
 
   it "uses a trigger kind the rule treats as a whole-Job attempt" do

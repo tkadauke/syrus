@@ -15,7 +15,7 @@ RSpec.describe "PreviewBrokerSafety model conformance" do
   end
 
   it "covers every redirect safety and authority combination" do
-    expect(cases.size).to eq(16)
+    expect_input_coverage(cases, flags: %w[network_safe redirect_granted same_method same_origin])
   end
 
   cases.each_with_index do |example, index|

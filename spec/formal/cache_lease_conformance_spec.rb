@@ -44,9 +44,7 @@ RSpec.describe "CacheLease model conformance" do
   end
 
   it "covers every sequence of up to five events" do
-    expect(cases.size).to eq(1365)
-    expect(cases.map { |c| c["ops"] }.uniq.size).to eq(1365)
-    expect(cases.flat_map { |c| c["ops"] }.uniq).to match_array(%w[acquire expire release_current release_stale])
+    expect_input_coverage(cases, ops: sequences_of(%w[acquire expire release_current release_stale], 0..5))
   end
 
   cases.each do |example|
