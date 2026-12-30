@@ -21,6 +21,11 @@ is the same before and after, and `PolicyEvaluator#call` decides from the
 matching set alone. A rule for an identifier the descriptor never had still
 does not match (`foreign_rule_ignored`).
 
+The rename holds selectors, constraints and resource comparisons fixed.
+This includes workflow and repository roles matching for the same role
+and repository. These checks use no identifier being renamed, so failures
+exclude the same rules on both sides.
+
 `evaluate` follows `PolicyEvaluator#call` over the matching rules: each layer
 selects one rule (a deny first, then the most specific, then deny < ask <
 allow); any selected deny wins (`any_deny_wins`); otherwise the innermost
