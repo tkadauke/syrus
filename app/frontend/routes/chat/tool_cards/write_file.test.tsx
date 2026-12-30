@@ -55,7 +55,7 @@ describe("write_file tool card", () => {
     )
     expect(screen.getAllByText("README.md")).toHaveLength(3)
     expect(screen.getByText("rejected")).toBeInTheDocument()
-    expect(screen.getAllByTestId("markdown-preview-content").some((preview) => preview.textContent?.includes("JOB-42"))).toBe(true)
+    expect(screen.getByText(/See .* and/)).toHaveTextContent("JOB-42")
     expect(screen.getByRole("link", { name: "https://example.com" })).toHaveAttribute("href", "https://example.com")
   })
 

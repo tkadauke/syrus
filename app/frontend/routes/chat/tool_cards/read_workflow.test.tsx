@@ -1,5 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import readWorkflowToolCard from "./read_workflow"
@@ -14,13 +17,9 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   }
 }
 
-describe("read_workflow tool card", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
+afterEach(restoreAppTestGlobals)
 
+describe("read_workflow tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(readWorkflowToolCard.toolName).toBe("read_workflow")
   })
@@ -30,7 +29,7 @@ describe("read_workflow tool card", () => {
     expect(readWorkflowToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("WF-25606 (running)")
   })
 
-  it("renders the header, job link value, trigger kind, agent provider, cost, summary, and step/run timeline", () => {
+  it("renders the header, job link value, trigger kind, agent provider, cost, summary, and step/run timeline", async () => {
     const parsedResult = {
       workflow: {
         id: 25606,
@@ -82,10 +81,12 @@ describe("read_workflow tool card", () => {
     expect(screen.getByText("success")).toBeInTheDocument()
     expect(screen.getByText("$0.4200")).toBeInTheDocument()
     expect(screen.getByText("changed the code")).toBeInTheDocument()
+    let copied = ""
+    stubClipboardWriteText(async (text) => { copied = text })
     fireEvent.click(screen.getByRole("button", { name: "Copy WF-25606 to clipboard" }))
+    await waitFor(() => expect(copied).toBe("WF-25606"))
     fireEvent.click(screen.getByRole("button", { name: "Copy RUN-9 to clipboard" }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("WF-25606")
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("RUN-9")
+    await waitFor(() => expect(copied).toBe("RUN-9"))
   })
 
   it("renders step metadata, markdown, counts, and an explicit empty state", () => {
@@ -94,7 +95,7 @@ describe("read_workflow tool card", () => {
         id: 12,
         state: "running",
         step_count: 1,
-        run_count: 2,
+        run_count: 3,
         created_at: "2026-10-19T10:00:00Z",
         steps: [{ id: 3, kind: "implement", state: "running", position: 2, details: "Fixed **important** behavior.", run_count: 2, runs: [] }]
       }
@@ -102,7 +103,8 @@ describe("read_workflow tool card", () => {
     render(<>{readWorkflowToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     expect(screen.getByText("1 steps")).toBeInTheDocument()
-    expect(screen.getAllByText("2 runs")).toHaveLength(2)
+    expect(screen.getByText("3 runs")).toBeInTheDocument()
+    expect(screen.getByText("2 runs")).toBeInTheDocument()
     expect(screen.getByText("Position 2")).toBeInTheDocument()
     expect(screen.getByText("important")).toBeInTheDocument()
     expect(screen.getByText("2026-10-19T10:00:00Z")).toBeInTheDocument()
@@ -125,9 +127,10 @@ describe("read_workflow tool card", () => {
     }
     render(<>{readWorkflowToolCard.renderExpanded(context({ parsedResult }))}</>)
 
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
-    fireEvent.click(screen.getAllByRole("button", { name: "Show more" })[0])
-    expect(screen.getByRole("dialog", { name: "Workflow summary" })).toHaveTextContent(`Workflow: ${"w".repeat(280)}`)
+    expectExpandedPreviews({
+      "Workflow summary": `Workflow: ${"w".repeat(280)}`,
+      "RUN-5 summary": `Run: ${"r".repeat(480)}`
+    })
   })
 
   it("renders content text and structured content envelopes through the shared normalizer", () => {

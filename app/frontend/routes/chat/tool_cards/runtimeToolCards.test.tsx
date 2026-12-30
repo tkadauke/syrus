@@ -1,3 +1,4 @@
+import { exampleById, expectCardField, expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { ChatToolGroupItem } from "../../../api/chats"
@@ -124,14 +125,14 @@ describe("Runtime tool cards", () => {
     )
 
     render(<>{runtimeListSessionsToolCard.renderExpanded(context("runtime_list_sessions", { parsedResult }))}</>)
-    expect(screen.getAllByText(/Runtime #[12]/, { selector: "a" }).map((element) => element.textContent)).toEqual(["Runtime #1", "Runtime #2"])
+    expect(screen.getAllByRole("link", { name: /^Runtime #[12]$/ }).map((element) => element.textContent)).toEqual(["Runtime #1", "Runtime #2"])
     expect(screen.getByText("stopped")).toBeInTheDocument()
     expect(screen.getByText("failed")).toBeInTheDocument()
     expect(screen.getAllByText("browser").length).toBeGreaterThan(0)
     expect(screen.getByText(workspaceRef)).toHaveClass("break-all")
     expect(screen.getByText("https://runtime.example.test/a/very/long/path")).toHaveClass("break-all")
     expect(screen.getAllByRole("link", { name: "Stream" })).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: "Stream" })[0]).toHaveAttribute("target", "_blank")
+    for (const link of screen.getAllByRole("link", { name: "Stream" })) expect(link).toHaveAttribute("target", "_blank")
     expect(screen.queryByRole("link", { name: "Latest frame" })).not.toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Open Latest frame" })).toHaveLength(2)
     expect(screen.getByAltText("Latest frame for Runtime #1")).toHaveAttribute("src", "/runtime/7/frame?latest_frame_at=2026-09-10T12%3A00%3A05Z")
@@ -182,7 +183,7 @@ describe("Runtime tool cards", () => {
     render(<ToolGroup item={item} />)
     expect(screen.getByText(/1 Runtime session: #31 running/)).toBeInTheDocument()
     expandToolGroup("Runtime list sessions")
-    expect(screen.getByText("Runtime #31", { selector: "a" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Runtime #31" })).toBeInTheDocument()
     expect(screen.queryByText("secret-value-that-must-not-render")).not.toBeInTheDocument()
     expect(screen.getByText("[redacted]")).toBeInTheDocument()
   })
@@ -276,7 +277,7 @@ describe("Runtime tool cards", () => {
     render(<ToolGroup item={item} />)
     expect(screen.getByText(/Runtime #23: running/)).toBeInTheDocument()
     expandToolGroup("Runtime status")
-    expect(screen.getByText("Runtime #23", { selector: "a" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Runtime #23" })).toBeInTheDocument()
     expect(screen.queryByText("secret-value-that-must-not-render")).not.toBeInTheDocument()
     expect(screen.getByText("[redacted]")).toBeInTheDocument()
   })
@@ -469,7 +470,7 @@ describe("Runtime tool cards", () => {
     const toolContext = context("runtime_build_or_reload", {
       input: {
         session_id: 28,
-        options: { gradle_task: ":app:assembleDebug", apk_path: "app/build/outputs/apk/debug/app-debug.apk", install_timeout_seconds: 90 }
+        options: { gradle_task: "assembleDebug", apk_path: "requested-debug.apk", install_timeout_seconds: 90 }
       },
       parsedResult: {
         gradle_task: ":app:assembleDebug",
@@ -480,8 +481,10 @@ describe("Runtime tool cards", () => {
 
     render(<>{runtimeBuildOrReloadToolCard.renderExpanded(toolContext)}</>)
     expect(screen.getByText("28")).toBeInTheDocument()
-    expect(screen.getAllByText(":app:assembleDebug")).toHaveLength(2)
-    expect(screen.getAllByText("app/build/outputs/apk/debug/app-debug.apk")).toHaveLength(2)
+    expect(screen.getByText("assembleDebug")).toBeInTheDocument()
+    expect(screen.getByText(":app:assembleDebug")).toBeInTheDocument()
+    expect(screen.getByText("requested-debug.apk")).toBeInTheDocument()
+    expect(screen.getByText("app/build/outputs/apk/debug/app-debug.apk")).toBeInTheDocument()
     expect(screen.getByText("90")).toBeInTheDocument()
     expect(screen.getByText("Install output")).toBeInTheDocument()
     expect(screen.getByText(/adb install line 1/, { selector: "code" })).toBeInTheDocument()
@@ -510,7 +513,7 @@ describe("Runtime tool cards", () => {
           detail: "session_id: 74",
           display_label: "Runtime build or reload",
           progress_label: "Thinking",
-          raw_payload: { session_id: 74, options: { gradle_task: ":app:installDebug", api_token: "input-secret" } },
+          raw_payload: { session_id: 74, options: { gradle_task: "installDebug", api_token: "input-secret" } },
           result_body: JSON.stringify(wrapped),
           result_json: wrapped,
           result_error: false,
@@ -525,7 +528,8 @@ describe("Runtime tool cards", () => {
     render(<ToolGroup item={item} />)
     expandToolGroup("Runtime build or reload")
     expect(screen.getByText("74")).toBeInTheDocument()
-    expect(screen.getAllByText(":app:installDebug")).toHaveLength(2)
+    expect(screen.getByText("installDebug")).toBeInTheDocument()
+    expect(screen.getByText(":app:installDebug")).toBeInTheDocument()
     expect(screen.queryByText("secret-value-that-must-not-render")).not.toBeInTheDocument()
     expect(screen.queryByText("input-secret")).not.toBeInTheDocument()
     expect(screen.getByText("API_TOKEN=[redacted]", { selector: "code" })).toBeInTheDocument()
@@ -708,9 +712,7 @@ describe("Runtime tool cards", () => {
       "Runtime inspect: terminal_screen, 80×24, generation 7"
     )
     render(<>{runtimeInspectToolCard.renderExpanded(context("runtime_inspect", { parsedResult }))}</>)
-    const preview = screen.getByTestId("text-preview-content")
-    expect(within(preview).getByText(/menu/)).toBeInTheDocument()
-    expect(within(preview).getByText(/quit/)).toBeInTheDocument()
+    expect(screen.getByRole("code")).toHaveTextContent(/menu\s+quit/)
   })
 
   it.each([
@@ -750,10 +752,9 @@ describe("Runtime tool cards", () => {
     expandToolGroup("Runtime inspect")
     expect(screen.getByText("9")).toBeInTheDocument()
     expect(screen.getByText("terminal")).toBeInTheDocument()
-    const preview = screen.getByTestId("text-preview-content")
-    expect(within(preview).getByText(/… 5 earlier lines/)).toBeInTheDocument()
+    const preview = screen.getByText(/… 5 earlier lines/)
     expect(preview.textContent).not.toContain("\nline 1\n")
-    expect(within(preview).getByText(/line 45 API_TOKEN=\[redacted\]/)).toBeInTheDocument()
+    expect(preview).toHaveTextContent("line 45 API_TOKEN=[redacted]")
     expect(screen.queryByText("secret-value-that-must-not-render")).not.toBeInTheDocument()
   })
 
@@ -767,17 +768,20 @@ describe("Runtime tool cards", () => {
 
   it("renders long Runtime logs as a tail preview with request details and full-log popup", () => {
     const entries = Array.from({ length: 45 }, (_, index) => `line ${index + 1}`)
-    const parsedResult = { entries, cursor: 45 }
+    const parsedResult = { entries, cursor: 55 }
 
-    expect(runtimeLogsToolCard.collapsedSummary?.(context("runtime_logs", { parsedResult }))).toBe("Runtime logs: 45 lines, cursor 45")
+    expect(runtimeLogsToolCard.collapsedSummary?.(context("runtime_logs", { parsedResult }))).toBe("Runtime logs: 45 lines, cursor 55")
 
-    render(<>{runtimeLogsToolCard.renderExpanded(context("runtime_logs", { parsedResult, input: { session_id: 7, cursor: 0, limit: 45 } }))}</>)
+    render(<>{runtimeLogsToolCard.renderExpanded(context("runtime_logs", { parsedResult, input: { session_id: 7, cursor: 10, limit: 50 } }))}</>)
     expect(screen.getByText("Session ID")).toBeInTheDocument()
     expect(screen.getByText("Limit")).toBeInTheDocument()
     expect(screen.getByText("Requested cursor")).toBeInTheDocument()
     expect(screen.getByText("Next cursor")).toBeInTheDocument()
     expect(screen.getByText("7")).toBeInTheDocument()
-    expect(screen.getAllByText("45")).toHaveLength(3)
+    expect(screen.getByText("10")).toBeInTheDocument()
+    expect(screen.getByText("50")).toBeInTheDocument()
+    expect(screen.getByText("45")).toBeInTheDocument()
+    expect(screen.getByText("55")).toBeInTheDocument()
     const preview = screen.getByText("Log preview").closest("details")
     expect(preview).not.toBeNull()
     if (!preview) throw new Error("missing log preview")
@@ -1160,8 +1164,7 @@ describe("Runtime tool cards", () => {
     render(<>{runtimeInputToolCard.renderExpanded(toolContext)}</>)
     expect(screen.getByText("delivered")).toBeInTheDocument()
     expect(screen.getAllByText("terminal").length).toBeGreaterThan(0)
-    const valueRow = screen.getByText("Value").parentElement
-    expect(valueRow).toHaveTextContent(`[typed text: ${longText.length} characters]`)
+    expectCardField("Value", `[typed text: ${longText.length} characters]`)
     expect(screen.queryByText(/whoami/)).not.toBeInTheDocument()
     expect(screen.getByText("41")).toBeInTheDocument()
     expect(screen.getByText("Input event")).toBeInTheDocument()
@@ -1354,12 +1357,12 @@ describe("Runtime tool cards", () => {
   })
 
   it("publishes browser and stale Android snapshot catalog fixtures", () => {
-    expect(runtimeSnapshotExamples.map((example) => example.id)).toEqual(["browser_capture", "android_stale_frame"])
+    expectCatalogExamples(runtimeSnapshotExamples, ["browser_capture", "android_stale_frame"])
   })
 
   it("publishes a full-color terminal artifact catalog fixture", () => {
-    expect(runtimeCaptureArtifactExamples.map((example) => example.id)).toEqual(["terminal_screenshot"])
-    expect(runtimeCaptureArtifactExamples[0].parsedResult).toMatchObject({
+    expectCatalogExamples(runtimeCaptureArtifactExamples, ["terminal_screenshot"])
+    expect(exampleById(runtimeCaptureArtifactExamples, "terminal_screenshot").parsedResult).toMatchObject({
       kind: "terminal_screenshot",
       metadata: { rows: 3, columns: 14, checkpoint_label: "unicode palette" }
     })
@@ -1587,10 +1590,8 @@ describe("Runtime tool cards", () => {
     expect(screen.getByText("17")).toBeInTheDocument()
     expect(screen.getByText("screenshot")).toBeInTheDocument()
     expect(screen.getByText("Runtime JSON")).toBeInTheDocument()
-    expect(
-      screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent?.includes('"error_code": "capture_denied"') === true)
-    ).toBeInTheDocument()
-    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent?.includes('"retryable": false') === true)).toBeInTheDocument()
+    const details = screen.getByText(/"error_code": "capture_denied"/)
+    expect(JSON.parse(details.textContent!)).toMatchObject({ error_code: "capture_denied", retryable: false })
   })
 
   it("renders no-op release distinctly", () => {

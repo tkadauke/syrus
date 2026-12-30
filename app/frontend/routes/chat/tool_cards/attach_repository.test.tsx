@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { toolCardContextForExample } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
@@ -9,13 +11,9 @@ function context(overrides: Partial<ToolCardContext> = {}): ToolCardContext {
   return { toolName: "attach_repository", resultBody: "", resultError: false, parsedResult: null, ...overrides }
 }
 
-describe("attach_repository tool card", () => {
-  beforeEach(() => {
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) }
-    })
-  })
+afterEach(restoreAppTestGlobals)
 
+describe("attach_repository tool card", () => {
   it("registers under the exact MCP tool name", () => {
     expect(attachRepositoryToolCard.toolName).toBe("attach_repository")
   })
@@ -25,7 +23,7 @@ describe("attach_repository tool card", () => {
     expect(attachRepositoryToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("Attached tkadauke/syrus")
   })
 
-  it("renders and links every repository and workspace result field", () => {
+  it("renders and links every repository and workspace result field", async () => {
     const parsedResult = {
       repository: { id: 1, slug: "tkadauke/syrus", default_branch: "main" },
       workspace_path: "/data/workspaces/chat-1",
@@ -44,8 +42,10 @@ describe("attach_repository tool card", () => {
 
     const idCopyButton = screen.getByRole("button", { name: "Copy 1 to clipboard" })
     expect(idCopyButton).toHaveClass("h-11", "w-11", "sm:h-7", "sm:w-7")
+    let copied = ""
+    stubClipboardWriteText(async (text) => { copied = text })
     fireEvent.click(idCopyButton)
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("1")
+    await waitFor(() => expect(copied).toBe("1"))
     expect(screen.getByText("main")).toBeInTheDocument()
     expect(screen.getByText("/data/workspaces/chat-1")).toBeInTheDocument()
     expect(screen.getByText("/data/workspaces/chat-1/syrus")).toBeInTheDocument()
@@ -59,7 +59,10 @@ describe("attach_repository tool card", () => {
     }
 
     const { container } = render(<>{attachRepositoryToolCard.renderExpanded(context({ parsedResult }))}</>)
-    expect(container.querySelectorAll("dd.break-all")).toHaveLength(4)
+    const fields = screen.getAllByRole("definition")
+    for (const value of ["1", parsedResult.repository.default_branch, parsedResult.workspace_path, parsedResult.repository_path]) {
+      expect(fields.find((field) => field.textContent === value), value).toHaveClass("break-all")
+    }
     expect(container.querySelector(".overflow-x-auto")).not.toBeInTheDocument()
   })
 

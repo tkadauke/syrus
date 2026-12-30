@@ -68,16 +68,17 @@ describe("applyAttention", () => {
 
 describe("workspaceTabBadge", () => {
   it("renders an accessible numeric badge capped at 9+", () => {
-    render(<>{workspaceTabBadge({ count: 12, dot: false }, t)}</>)
+    render(<button>Media {workspaceTabBadge({ count: 12, dot: false }, t)}</button>)
+    expect(screen.getByRole("button", { name: "Media tab_attention_new_items:12" })).toBeInTheDocument()
     expect(screen.getByText("9+")).toHaveAttribute("aria-hidden", "true")
     expect(screen.getByText("9+").closest(".bg-danger")).toHaveClass("text-surface")
     expect(screen.getByText("tab_attention_new_items:12")).toHaveClass("sr-only")
   })
 
   it("renders an unnumbered dot with screen-reader text", () => {
-    render(<>{workspaceTabBadge({ count: 0, dot: true }, t)}</>)
+    render(<button>Media {workspaceTabBadge({ count: 0, dot: true }, t)}</button>)
     expect(screen.getByText("tab_attention_new_activity")).toHaveClass("sr-only")
-    expect(screen.getByTestId("workspace-tab-badge")).not.toHaveTextContent(/\d/)
+    expect(screen.getByRole("button", { name: "Media tab_attention_new_activity" })).not.toHaveTextContent(/\d/)
   })
 
   it("renders nothing without attention", () => {

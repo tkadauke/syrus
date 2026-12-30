@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import createRepoDocumentToolCard from "./create_repo_document"
@@ -85,14 +85,17 @@ describe("repository document tool cards", () => {
     const documentLink = screen.getByRole("link", { name: "API Guide" })
     expect(documentLink).toHaveAttribute("href", "/api/v1/app/repository_documents/12/file")
     expect(documentLink).toHaveClass("break-all")
-    expect(documentLink.closest("article")).toHaveClass("min-w-0")
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
     expect(screen.getByText("repo-doc-12")).toBeInTheDocument()
-    expect(screen.getAllByText("file")).toHaveLength(2)
-    expect(screen.getAllByText("attached")).toHaveLength(2)
-    const repositoryLinks = screen.getAllByRole("link", { name: "tkadauke/syrus" })
-    expect(repositoryLinks).toHaveLength(2)
-    expect(repositoryLinks[0]).toHaveAttribute("href", "/repositories/7")
+    const articles = screen.getAllByRole("article")
+    for (const row of documentRows) {
+      const article = articles.find((item) => within(item).queryByRole("link", { name: row.title }))
+      if (!article) throw new Error(`Missing document: ${row.title}`)
+      expect(article).toHaveClass("min-w-0")
+      expect(within(article).getByText(row.kind)).toBeInTheDocument()
+      expect(within(article).getByText(row.status)).toBeInTheDocument()
+      expect(within(article).getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", `/repositories/${row.repository_id}`)
+    }
     expect(screen.getByText("text/markdown")).toBeInTheDocument()
     expect(screen.getByText("2.0 KB")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Launch Notes" })).toHaveAttribute("href", "/api/v1/app/repository_documents/13/file")
