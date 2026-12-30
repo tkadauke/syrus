@@ -221,14 +221,17 @@ only merge with planned work. Add a rationale and evidence, then choose
 In **Decisions**, check the destination, the two reader counts and any
 audience warning. Only a human responder on both incidents can choose
 **Confirm merge**. Changes to either record or audience can invalidate the
-preview. Request confirmation again if that happens.
+preview. Request confirmation again if that happens. Suggesting a different
+destination leaves the other requests pending. Confirming a merge closes
+the remaining requests on the duplicate.
 
 Only the selected incident appears in incident lists. Old references and
 slugs lead to it when the reader can follow the link. A reader with access
 only to the original can still open that record without seeing the destination.
 Open **Merged source records** to see originals you can read, including their
-discussion, uploads, links, authors and decisions. No material or access
-rights move between incidents.
+discussion, uploads, links, authors and decisions. Links to individual
+entries stay on the original when you reply or choose **All entries**.
+No material or access rights move between incidents.
 
 ## Discussion and digest
 
