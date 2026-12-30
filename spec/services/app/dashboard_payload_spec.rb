@@ -1137,11 +1137,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
         landing_queue_blocker_job_ids: [ hidden.id, visible.id ],
         landing_queue_dependency_edges: [ hidden, visible ].map { |job| { from_job_id: job.id, to_job_id: queued.id } }
       )
-      payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "job"))
-      allow(payload).to receive(:current_landing_queue_jobs).and_return([ queued.reload ])
-      allow(payload).to receive(:landing_queue_visible?).and_return(true)
-
-      entry = payload.send(:landing_queue_entries_json).sole
+      result = call(subject: "job", smart_folder_id: landing_queue_folder.id)
+      entry = result.dig(:landing_queue, :entries).find { |row| row[:job_ids].include?(queued.id) }
       expect(entry[:blocker_jobs].sole).to include(
         id: visible.id, bundle_other_job_count: 0, landing_failure_reason: "Checks failed",
         repository: hash_including(multiple_members: true), work_status: hash_including(effective_state: "landing_failed")
