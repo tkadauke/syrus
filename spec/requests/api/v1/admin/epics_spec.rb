@@ -97,12 +97,14 @@ RSpec.describe "API: /api/v1/admin/epics", type: :request do
         }.not_to change(Epic, :count)
         expect(response).to have_http_status(:unprocessable_content)
         expect(parse_body.dig("error", "code")).to eq("validation_failed")
+        expect(parse_body.dig("error", "message")).to include(Epic.human_attribute_name(:title))
 
         expect {
           post "/api/v1/admin/epics", params: { epic: { repository: "missing/repo", title: "Lost" } }, headers: auth(admin_token)
         }.not_to change(Epic, :count)
         expect(response).to have_http_status(:unprocessable_content)
         expect(parse_body.dig("error", "code")).to eq("validation_failed")
+        expect(parse_body.dig("error", "message")).to include("Repository not found")
       end
     end
   end

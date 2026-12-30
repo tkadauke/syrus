@@ -166,6 +166,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(parse_body.dig("error", "message")).to include("question")
     end
 
     it "returns a validation error when the skill name doesn't resolve" do
@@ -180,6 +181,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/skills", type: :req
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
+      expect(parse_body.dig("error", "message")).to include("does-not-exist")
     end
 
     it "sets delivery_track when provided" do
