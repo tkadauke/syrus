@@ -6,7 +6,6 @@ RSpec.describe App::RepositoryFeatureRecommendations do
   let(:snapshot) { {} }
 
   before do
-    allow(App::PreviewAvailability).to receive(:configured?).and_return(false)
     stub_repository_content(repository, files: snapshot)
   end
 
@@ -115,7 +114,6 @@ RSpec.describe App::RepositoryFeatureRecommendations do
 
   it "limits the banner stack to three ordered recommendations" do
     repository.update!(prepare_enabled: false, pr_cost_footer_enabled: false, ci_health: "not_configured")
-    allow(App::PreviewAvailability).to receive(:configured?).and_return(true)
     stub_repo_files(%w[package.json])
     stub_syrus_yml("preview:\n  start: npm run dev\nvisual_review:\n  enabled: false\n")
 
@@ -139,7 +137,6 @@ RSpec.describe App::RepositoryFeatureRecommendations do
     end
 
     before do
-      allow(App::PreviewAvailability).to receive(:configured?).and_return(true)
       stub_syrus_yml(yml)
     end
 
