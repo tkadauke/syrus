@@ -115,7 +115,7 @@ export function Timeline({ reference, composer, planned = false }: { reference: 
   })
   function navigate(next: Record<string, string>) {
     reset({ operation: "comment" })
-    setParams(next, { preventScrollReset: true })
+    setParams(params.has("source") ? { ...next, source: "1" } : next, { preventScrollReset: true })
     document.getElementById("timeline")?.scrollIntoView?.()
   }
   const change = useMutation({
