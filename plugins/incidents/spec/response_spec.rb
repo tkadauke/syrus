@@ -44,6 +44,27 @@ RSpec.describe "Incident response", type: :request do
     expect(response.status).to eq(expected), response.body
   end
 
+  it "rejects whitespace-only chat timestamps but allows clearing a scheduled update" do
+    scheduled = 1.hour.from_now.iso8601
+    change("update", { next_update: scheduled })
+    tools = Incidents::ChatToolSet.new
+    args = { incident: incident.display_id, operation: "update", proposal: { next_update: "  " },
+      evidence: "Probe 42", rationale: "Rescheduling", revision: status["revision"], idempotency_key: "schedule" }
+    expect(tools.handle("update_incident", args, { chat_session: chat }).error?).to be(true)
+    expect(status.dig("fields", "next_update")).to eq(scheduled)
+    args[:proposal] = { next_update: "" }
+    expect(tools.handle("update_incident", args, { chat_session: chat }).error?).to be_falsey
+    expect(status.dig("fields", "next_update")).to eq("")
+  end
+
+  it "preserves long mitigation impact when only the summary changes" do
+    impact = "x" * 16_001
+    change("mitigate", mitigation.merge(impact: impact))
+    change("update", { summary: "Recovery confirmed" })
+    expect(status.dig("fields", "summary")).to eq("Recovery confirmed")
+    expect(incident.reload.impact).to eq(impact)
+  end
+
   it "keeps attributed revisions, rejects stale edits and retains peak severity after downgrade" do
     old = status.fetch("revision")
     change("update", { summary: "Verified", hypotheses: "Suspected", level: "L1", next_action: "Trace", next_update: 1.hour.from_now.iso8601 })

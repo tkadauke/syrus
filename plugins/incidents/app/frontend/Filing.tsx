@@ -27,6 +27,7 @@ const times = ["detected_at", "started_at", "impact_ended_at", "window_start", "
 export function localTime(value: string) {
   if (!value) return ""
   const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 }
 

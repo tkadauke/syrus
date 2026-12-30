@@ -191,7 +191,8 @@ and their own responder role. Send that revision, a rationale, source events
 as evidence, a proposal and an idempotency key. Reuse the key on retries.
 
 - `update_incident` accepts `update` with changed summary, hypotheses,
-  next_action, next_update, impact or level fields. Use `mitigate` or
+  next_action, next_update, impact or level fields. Omitted fields stay unchanged.
+  Set `next_update` to an RFC 3339 timestamp or `""` to clear it. Use `mitigate` or
   `reactivate` with intervention and impact, or `activate` with an empty
   proposal for a plan.
 - `request_incident_decision` accepts `resolve` with impact_ended_at,
