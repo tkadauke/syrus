@@ -100,6 +100,11 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
     get "/api/v1/app/admin/stuck"
     etag = response.headers.fetch("ETag")
+    expect(parse_body.fetch("items")).to include(include("kind" => "expired"))
+
+    run = Factories.job_with_run(user: admin, run_attrs: {
+      state: "running", started_at: 10.minutes.ago, last_heartbeat_at: 10.minutes.ago
+    }).initial_run
 
     travel_to(captured_at + Admin::StuckItemsCache::STALE_AFTER + 1.second) do
       get "/api/v1/app/admin/stuck", headers: { "If-None-Match" => etag }
@@ -107,7 +112,9 @@ RSpec.describe "API: /api/v1/app/admin/stuck", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.headers.fetch("ETag")).not_to eq(etag)
-    expect(parse_body.fetch("items")).to be_empty
+    items = parse_body.fetch("items")
+    expect(items).to include(include("run_id" => run.id, "kind" => "running_run_without_live_worker_evidence"))
+    expect(items).not_to include(include("kind" => "expired"))
     expect(Time.iso8601(parse_body.dig("snapshot", "captured_at"))).to be > captured_at
   end
 
