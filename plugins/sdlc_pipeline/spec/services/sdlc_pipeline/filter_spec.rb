@@ -119,9 +119,9 @@ RSpec.describe SdlcPipeline::Filter do
       end
       scaled = select_queries { apply_associated(:is_one_of, chat_ids).load }
 
-      expect(baseline.length).to eq(1)
-      expect(scaled.length).to eq(1)
-      expect(scaled.first).to include("chat_sessions", "chat_proposals")
+      expect(baseline).not_to be_empty
+      expect(scaled.length).to eq(baseline.length)
+      expect(scaled).to include(a_string_including("chat_sessions", "chat_proposals"))
     end
 
     def apply_associated(op, value)

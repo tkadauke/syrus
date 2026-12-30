@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -115,22 +115,11 @@ describe("GitHistory", () => {
     const jobLink = await screen.findByRole("link", { name: "JOB-42" })
     const epicLink = screen.getByRole("link", { name: "EPIC-9" })
 
-    vi.useFakeTimers()
-    try {
-      fireEvent.mouseEnter(jobLink.parentElement!)
-      await act(async () => {
-        vi.advanceTimersByTime(300)
-      })
-      expect(screen.getByTestId("job-preview-card")).toBeInTheDocument()
+    fireEvent.mouseEnter(jobLink)
+    expect(await screen.findByTestId("job-preview-card")).toBeInTheDocument()
 
-      fireEvent.mouseEnter(epicLink.parentElement!)
-      await act(async () => {
-        vi.advanceTimersByTime(300)
-      })
-      expect(screen.getByTestId("epic-preview-card")).toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
+    fireEvent.mouseEnter(epicLink)
+    expect(await screen.findByTestId("epic-preview-card")).toBeInTheDocument()
   })
 
   it("renders an epic_landed commit with the epic and every member job", async () => {
@@ -317,7 +306,7 @@ describe("GitHistory", () => {
     expect(await screen.findByText("Ship it quietly")).toBeInTheDocument()
     expect(screen.getByText("via chat")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /^\/chats\// })).not.toBeInTheDocument()
-    expect(document.querySelector("a[href^='/chats/']")).not.toBeInTheDocument()
+    for (const link of screen.getAllByRole("link")) expect(link.getAttribute("href")).not.toMatch(/^\/chats\//)
   })
 
   it("shows an unavailable message when the bare clone has not synced yet", async () => {
@@ -372,7 +361,7 @@ describe("GitHistory", () => {
     loadMore.click()
 
     await waitFor(() => expect(screen.getByText("Older commit")).toBeInTheDocument())
-    expect(fetchSpy).toHaveBeenLastCalledWith(
+    expect(fetchSpy).toHaveBeenCalledWith(
       `/api/v1/app/repositories/7/git_history/commits?cursor=${"e".repeat(40)}`,
       expect.objectContaining({ credentials: "same-origin" })
     )

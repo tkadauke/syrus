@@ -62,7 +62,7 @@ describe("show_preview tool card", () => {
       <>{showPreviewToolCard.renderExpanded(context({ parsedResult: { panel_id: "7", state: "open", file_count: 0, note: "Write **index.html** next." } }))}</>
     )
     expect(screen.getByText("Open · empty")).toBeInTheDocument()
-    expect(screen.getByText("index.html").tagName).toBe("STRONG")
+    expect(screen.getByRole("strong")).toHaveTextContent("index.html")
     expect(screen.queryByText("No note provided.")).not.toBeInTheDocument()
   })
 

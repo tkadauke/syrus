@@ -21,7 +21,6 @@ require "rails_helper"
 # statuses for a reopened Job that kept its landed commit.
 RSpec.describe "HistoryPlacement model conformance" do
   cases = FormalConformance.cases("history_placement")
-  stage_names = %w[staging production]
   reachable = cases.select do |c|
     deployments = c.fetch("events").grep(/\Adeployed:/)
     deployments.uniq.size == deployments.size
@@ -34,9 +33,13 @@ RSpec.describe "HistoryPlacement model conformance" do
   let(:created_at) { now - 10.days }
 
   before do
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
-      double(stages: stage_names.map { |name| SyrusYml::DeploymentStage.new(name:, label: name.capitalize, tag: nil, tag_pattern: nil) })
-    )
+    stub_repository_content(repository, files: { ".syrus.yml" => <<~YAML })
+      deployment_stages:
+        - name: staging
+          tag: staging
+        - name: production
+          tag: production
+    YAML
   end
 
   def job_in(state, issue_number)
@@ -70,7 +73,8 @@ RSpec.describe "HistoryPlacement model conformance" do
     end
     orders = (1..3).flat_map { |n| events.product(*[ events ] * (n - 1)) }.reject(&moves_while_closed)
     expect(cases.reject { |c| c.fetch("events").empty? }.map { |c| c.fetch("events") }).to match_array(orders)
-    expect(cases.size - reachable.size).to eq(22)
+    duplicates = orders.select { |order| order.tally.any? { |event, count| event.start_with?("deployed:") && count > 1 } }
+    expect((cases - reachable).pluck("events")).to match_array(duplicates)
     expect(reachable.map { |c| c.fetch("events") }).to include(%w[reopened deployed:production], %w[deployed:staging reopened moved])
   end
 

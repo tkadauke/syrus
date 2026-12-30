@@ -35,13 +35,14 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/git_history", type:
   end
 
   before do
+    @previous_data_root = ENV["SYRUS_DATA_ROOT"]
     ENV["SYRUS_DATA_ROOT"] = syrus_data_root.to_s
     repository.repository_memberships.create!(user: collaborator, role: "read")
     stub_relay_reachable!
   end
 
   after do
-    ENV.delete("SYRUS_DATA_ROOT")
+    ENV["SYRUS_DATA_ROOT"] = @previous_data_root
     FileUtils.rm_rf(syrus_data_root)
     FileUtils.rm_rf(origin_dir)
   end
@@ -88,14 +89,15 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/git_history", type:
   end
 
   it "omits static repository chrome from cursor pages" do
-    allow(GitHistory::Commits).to receive(:call).and_return(
-      GitHistory::Commits::Result.new(commits: [], next_cursor: nil, has_more: false, available: true)
-    )
+    older = commit!("first")
+    tip = commit!("second")
+    bare_clone!
     sign_in_as(owner)
 
-    get "/api/v1/app/repositories/#{repository.id}/git_history/commits", params: { cursor: "a" * 40 }
+    get "/api/v1/app/repositories/#{repository.id}/git_history/commits", params: { cursor: GitHistory::CommitLog.cursor_for(tip:, offset: 1) }
 
     expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("commits").pluck("sha")).to eq([ older ])
     expect(parse_body).not_to include("repository", "tabs")
   end
 
@@ -211,7 +213,7 @@ RSpec.describe "API: /api/v1/app/repositories/:repository_id/git_history", type:
   it "attributes an externally-opened PR commit as external_pr, not syrus_landed" do
     sha = commit!("external contribution")
     bare_clone!
-    job = Job.create!(
+    job = Factories.job(
       user: owner, repository: repository,
       kind: "external_pr", state: "implemented",
       issue_number: nil, external_pr_number: 55, external_pr_author: "octocat",

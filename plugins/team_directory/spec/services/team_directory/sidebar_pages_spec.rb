@@ -12,7 +12,7 @@ RSpec.describe TeamDirectory::SidebarPages do
     Factories.user
     Factories.user
 
-    page = described_class.sidebar_pages.sole
+    page = described_class.sidebar_pages.select { |entry| entry[:id] == "team_directory.index" }.sole
 
     expect(page[:path]).to eq("/profiles")
     expect(page[:component]).to eq("team_directory/TeamDirectory")

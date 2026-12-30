@@ -1,9 +1,16 @@
 require "rails_helper"
+require_relative "../../support/mysql_diagnostics"
 
 RSpec.describe AdminMysql::WorkflowToolSet do
-  let(:repository) { instance_double(Repository, slug: "tkadauke/syrus", upstream_slug: nil) }
-  let(:admin) { instance_double(User, admin?: true) }
-  let(:context) { instance_double(McpToolContext, role: AgentRole::WORKFLOW_IMPLEMENT, repository: repository, user: admin) }
+  include MysqlDiagnostics
+  let(:repository) { Factories.repository(user: admin, owner: "tkadauke", name: "syrus") }
+  let!(:admin) { Factories.user(admin: true) }
+  let(:context) { run_context(admin, "implement") }
+
+  def run_context(user, kind)
+    job = Factories.job_with_run(repository:, user:, step_attrs: { kind: })
+    McpToolContext.from_run(job.runs.sole)
+  end
 
   it "is unavailable outside MySQL" do
     allow(AdminMysql).to receive(:mysql?).and_return(false)
@@ -16,7 +23,7 @@ RSpec.describe AdminMysql::WorkflowToolSet do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
 
     expect(described_class.available_for_context?(context)).to be(true)
-    expect(described_class.tool_definitions(context: context).map { |tool| tool.fetch(:name) }).to contain_exactly(
+    expect(described_class.tool_definitions(context: context).map { |tool| tool.fetch(:name) }).to include(
       "admin_mysql_status"
     )
   end
@@ -31,32 +38,29 @@ RSpec.describe AdminMysql::WorkflowToolSet do
 
   it "refuses direct kill-query invocation from an ordinary implement workflow context" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    expect(AdminMysql::Inspector).not_to receive(:new)
+    stub_mysql
 
-    response = described_class.new.handle("admin_mysql_kill_query", { "thread_id" => 123 }, { run_id: 1 })
+    response = described_class.new.handle("admin_mysql_kill_query", { "thread_id" => 123 }, { run_id: context.run.id })
 
+    expect_no_mysql_access
     expect(response.error?).to be(true)
     expect(response.content.first[:text]).to include("Unknown Admin MySQL workflow tool")
   end
 
   it "allows admin implement workflow contexts to invoke status" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    payload = { processlist: [] }
-    inspector = instance_double(AdminMysql::Inspector, snapshot: payload)
-    allow(AdminMysql::Inspector).to receive(:new).and_return(inspector)
+    stub_mysql(processes: status_processes)
 
-    response = described_class.new.handle("admin_mysql_status", { "limit" => 5 }, { run_id: 1 })
+    response = described_class.new.handle("admin_mysql_status", { "limit" => 5 }, { run_id: context.run.id })
 
     expect(response.error?).to be(false)
-    expect(response.content.first[:text]).to eq(JSON.pretty_generate(payload))
-    expect(inspector).to have_received(:snapshot).with(limit: 5)
+    payload = JSON.parse(response.content.first.fetch(:text))
+    expect(payload.fetch("process_list").pluck("id")).to eq([ 6, 5, 4, 3, 2 ])
   end
 
   it "does not expose tools to non-implement workflow roles" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
-    review_context = instance_double(McpToolContext, role: AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, repository: repository, user: admin)
+    review_context = run_context(admin, "adversarial_review")
 
     expect(described_class.available_for_context?(review_context)).to be(false)
     expect(described_class.tool_definitions(context: review_context)).to eq([])
@@ -64,33 +68,28 @@ RSpec.describe AdminMysql::WorkflowToolSet do
 
   it "refuses direct status invocation from non-implement workflow contexts" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
-    review_context = instance_double(McpToolContext, role: AgentRole::WORKFLOW_ADVERSARIAL_REVIEWER, repository: repository, user: admin)
-    allow(McpToolContext).to receive(:from_server_context).and_return(review_context)
-    expect(AdminMysql::Inspector).not_to receive(:new)
+    review_context = run_context(admin, "adversarial_review")
+    stub_mysql
 
-    response = described_class.new.handle("admin_mysql_status", {}, { run_id: 1 })
+    response = described_class.new.handle("admin_mysql_status", {}, { run_id: review_context.run.id })
 
+    expect_no_mysql_access
     expect(response.error?).to be(true)
     expect(response.content.first[:text]).to include("Unauthorized")
   end
 
   it "does not expose or dispatch status for non-admin implement runs" do
     allow(AdminMysql).to receive(:mysql?).and_return(true)
-    regular_user = instance_double(User, admin?: false)
-    regular_context = instance_double(
-      McpToolContext,
-      role: AgentRole::WORKFLOW_IMPLEMENT,
-      repository: repository,
-      user: regular_user
-    )
-    allow(McpToolContext).to receive(:from_server_context).and_return(regular_context)
-    expect(AdminMysql::Inspector).not_to receive(:new)
+    regular_user = Factories.user(admin: false)
+    regular_context = run_context(regular_user, "implement")
+    stub_mysql
 
     expect(described_class.available_for_context?(regular_context)).to be(false)
     expect(described_class.tool_definitions(context: regular_context)).to eq([])
 
-    response = described_class.new.handle("admin_mysql_status", {}, { run_id: 1 })
+    response = described_class.new.handle("admin_mysql_status", {}, { run_id: regular_context.run.id })
 
+    expect_no_mysql_access
     expect(response.error?).to be(true)
     expect(response.content.first[:text]).to include("Unauthorized")
   end

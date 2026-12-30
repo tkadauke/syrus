@@ -5,8 +5,8 @@ RSpec.describe ReviewPlanning::Engine do
 
   def parse(yaml) = SyrusYml.new(yaml).parse
 
-  def stub_plan(enabled)
-    allow(ReviewPlanning::Plan).to receive(:for_job).and_return(ReviewPlanning::Plan::Result.new(enabled: enabled, source: ".syrus.yml", note: nil))
+  def step_kinds(job)
+    Workflows::Initial.steps_for(job).flatten.map { |node| node.respond_to?(:step_kind) ? node.step_kind : node.to_s }
   end
 
   def disable_plugin!
@@ -29,7 +29,7 @@ RSpec.describe ReviewPlanning::Engine do
     expect(entry.agentic).to be(true)
     expect(entry.required_mcp_tools).to eq(%w[submit_review_plan])
     expect(entry.fail_policy).to eq(:advance)
-    expect(ReviewPlanning::WorkflowPostPr.post_pr.first).to include(step_kind: "review_plan", fail_policy: :advance)
+    expect(ReviewPlanning::WorkflowPostPr.post_pr).to include(include(step_kind: "review_plan", fail_policy: :advance))
   end
 
   it "is on by default and disableable" do
@@ -40,18 +40,22 @@ RSpec.describe ReviewPlanning::Engine do
   it "adds the step after pr_open for an opted-in repository only" do
     job = Factories.job
 
-    stub_plan(true)
-    expect(Workflows::Initial.steps_for(job).flatten.map { |n| n.respond_to?(:step_kind) ? n.step_kind : n.to_s }.last(2)).to eq(%w[pr_open review_plan])
+    stub_repository_content(job.repository, files: { ".syrus.yml" => "review_plan: true\n" })
+    kinds = step_kinds(job)
+    expect(kinds).to include("pr_open", "review_plan")
+    expect(kinds.index("review_plan")).to be > kinds.index("pr_open")
 
-    stub_plan(false)
-    expect(Workflows::Initial.steps_for(job).flatten.map(&:to_s)).not_to include("review_plan")
+    opted_out = Factories.job
+    stub_repository_content(opted_out.repository, files: { ".syrus.yml" => "review_plan: false\n" })
+    expect(step_kinds(opted_out)).not_to include("review_plan")
   end
 
   it "adds no step when the plugin is disabled, even for an opted-in repository" do
-    stub_plan(true)
+    job = Factories.job
+    stub_repository_content(job.repository, files: { ".syrus.yml" => "review_plan: true\n" })
     disable_plugin!
 
-    expect(Workflows::CompositionAnchors.post_pr(job: Factories.job)).not_to include("review_plan")
+    expect(step_kinds(job)).not_to include("review_plan")
     expect(Step::Kind.values).not_to include("review_plan")
   end
 

@@ -35,8 +35,10 @@ RSpec.describe "CurrentHead model conformance" do
   end
 
   it "covers every Job the model enumerates" do
-    expect(cases.size).to eq(183)
-    expect(cases.map { |c| c["workflows"] }.uniq.size).to eq(183)
+    heads = [ nil, 1, 2 ]
+    steps = (0..2).flat_map { |length| heads.repeated_permutation(length).to_a }
+    histories = (0..2).flat_map { |length| steps.repeated_permutation(length).to_a }
+    expect(cases.pluck("workflows")).to match_array(histories)
   end
 
   cases.each do |example|
