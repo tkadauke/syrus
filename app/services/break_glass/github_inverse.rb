@@ -1,7 +1,11 @@
 module BreakGlass
   class GithubInverse
     class RefChanged < StandardError; end
-    ZERO = "0" * 40
+    UPDATE_REFS = <<~GRAPHQL.freeze
+      mutation($input: UpdateRefsInput!) {
+        updateRefs(input: $input) { clientMutationId }
+      }
+    GRAPHQL
 
     def initialize(repository)
       @repository = repository
@@ -22,6 +26,10 @@ module BreakGlass
         path = inverse.fetch("path")
         raise ArgumentError unless path.start_with?("/repos/#{@repository.slug}/") && !path.include?("..")
 
+        # Legacy REST ref inverses have no expected tip and cannot be
+        # replayed safely, even with a fresh read.
+        raise RefChanged if path.start_with?("/repos/#{@repository.slug}/git/refs/")
+
         client.public_send({ "DELETE" => :delete, "PATCH" => :patch, "PUT" => :put }.fetch(inverse.fetch("method")),
           path, inverse.fetch("body", {}).symbolize_keys)
       end
@@ -37,24 +45,15 @@ module BreakGlass
     end
 
     def restore_ref(ref, update)
-      name = ref.delete_prefix("refs/")
-      slug = @repository.slug
-      old = update.fetch("sha")
-      current = begin
-        client.ref(slug, name).object.sha
-      rescue Octokit::NotFound
-        ZERO
-      end
-      return if current == old
-      raise RefChanged unless current == update.fetch("expected")
-
-      if old == ZERO
-        client.delete_ref(slug, name)
-      elsif current == ZERO
-        client.create_ref(slug, ref, old)
-      else
-        client.update_ref(slug, name, old, true)
-      end
+      # GitHub checks beforeOid atomically, including the zero oid for
+      # creation. A read followed by a forced REST update can lose a push.
+      @node_id ||= client.repository(@repository.slug).node_id
+      mutation_id = SecureRandom.uuid
+      input = { repositoryId: @node_id, clientMutationId: mutation_id, refUpdates: [
+        { name: ref, beforeOid: update.fetch("expected"), afterOid: update.fetch("sha"), force: true }
+      ] }
+      result = client.post("/graphql", { query: UPDATE_REFS, variables: { input: } }.to_json).to_h
+      raise RefChanged if result[:errors].present? || result.dig(:data, :updateRefs, :clientMutationId) != mutation_id
     end
   end
 end

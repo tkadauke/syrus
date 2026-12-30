@@ -109,6 +109,17 @@ RSpec.describe BreakGlass::Fence do
       performed_at: Time.current)
   end
 
+  it "records the expected post-write SHA for conditional REST ref restoration" do
+    record_intervention
+    old = "1" * 40
+    tip = "2" * 40
+    journal = BreakGlass::GithubWrite.new(run) { double(success?: true, body: { object: { sha: old } }.to_json) }
+    journal.call(method: "PATCH", path: "/repos/#{job.repository.slug}/git/refs/heads/topic", body: { sha: tip }.to_json) do
+      double(success?: true, status: 200)
+    end
+    expect(BreakGlassEffect.sole.inverse).to eq("restore_refs" => { "refs/heads/topic" => { "sha" => old, "expected" => tip } })
+  end
+
   it "records only the edited fields and a compensating request for each successful GitHub write" do
     record_intervention
     path = "/repos/#{job.repository.slug}/pulls/7"

@@ -45,6 +45,54 @@ RSpec.describe BreakGlass::Completion do
     expect(lock.active_lock_key).to eq(lock.lock_key)
   end
 
+  it "restores a cancelled tree together with its intent, owner, locks and timestamps" do
+    unit = stale_unit(job)
+    unit.update!(state: "queued")
+    dedup_key = unit.active_dedup_key
+    target = unit.workflow
+    target.update_columns(state: "queued")
+    child = run_for(target)
+    lock = unit.work_unit_locks.active.sole
+    expect(invoke("cancel_stale_work", workflow_id: target.id)).to have_key("effect_id")
+    expect(unit.reload).to be_cancelled
+    expect(lock.reload).not_to be_active
+    expect(unit.work_intent.reload).to be_cancelled
+    expect(child.reload).to be_cancelled
+    repair.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
+    expect(unit.reload).to have_attributes(state: "queued", active_dedup_key: dedup_key, finished_at: nil, preemption_reason: nil)
+    expect(unit.work_intent.reload).to have_attributes(state: "requested", cancelled_at: nil)
+    expect(lock.reload).to be_active
+    expect(target.reload.artifact("cancellation")).to be_nil
+    [ target, child.step, child ].each { |row| expect(row.reload).to have_attributes(state: "queued", finished_at: nil) }
+    expect(child.step.cancellation_reason).to be_nil
+  end
+
+  it "keeps retryable queued tails but detects an already failed publication" do
+    failed = workflow_for(job, "initial", "failed")
+    publication = run_for(failed, "pr_open")
+    publication.update_columns(state: "failed")
+    publication.step.update_columns(kind: "implement")
+    expect(BreakGlass::Validator.new(job).violations).not_to include(:terminal_cleanup)
+    publication.step.update_columns(kind: "pr_open")
+    expect(BreakGlass::Validator.new(job).violations).to include(:terminal_cleanup, :diagnose_reconcile)
+  end
+
+  it "detects a live Run on a terminal Step even when the Workflow is running" do
+    caller_run.step.update_columns(state: "succeeded")
+    expect(BreakGlass::Validator.new(job).violations).to include(:diagnose_reconcile)
+  end
+
+  it "checks historical terminal descendants with a bounded number of queries" do
+    8.times { workflow_for(job, "initial", "succeeded") }
+    queries = []
+    collect = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/SELECT .*FROM ["`]?steps["`]?/i) }
+    ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+      expect(BreakGlass::Validator.new(job).violations).to be_empty
+    end
+    expect(queries.size).to be < 8
+  end
+
   it "keeps a valid repair and requests one scoped sweep after releasing ownership" do
     change_pr(nil, 54)
     allow(WorkEngine::Reconciler).to receive(:request)
@@ -70,6 +118,17 @@ RSpec.describe BreakGlass::Completion do
     expect(repair.reload.problem.code).to eq("break_glass_invalid_state")
     expect(repair.problem_evidence).to include("violations" => [ "diagnose_reconcile" ], "reverted" => true)
     expect(other.reload).not_to be_manual_paused
+  end
+
+  it "replays publication pushes through the same conditional inverse as broker pushes" do
+    inverse = { "restore_refs" => { "refs/heads/topic" => { "sha" => "1" * 40, "expected" => "2" * 40 } } }
+    BreakGlassEffect.create!(run: caller_run, operator:, subject: job.repository, tool: "git_push",
+      before_value: {}, after_value: {}, inverse:)
+    github = instance_double(BreakGlass::GithubInverse)
+    allow(BreakGlass::GithubInverse).to receive(:new).and_return(github)
+    expect(github).to receive(:call).with(inverse)
+    repair.fail!
+    expect(repair.reload.problem_evidence).to include("reverted" => true)
   end
 
   it "holds a failed repair even if a GitHub inverse fails and still restores database effects" do
@@ -98,6 +157,25 @@ RSpec.describe BreakGlass::Completion do
 end
 
 RSpec.describe Repairs::Availability, "break-glass admission" do
+  it "checks approval before offering or reserving an unclassified repair" do
+    job = Factories.job_record(state: "implemented", auto_merge_enabled: true)
+    checks = described_class.new(job)
+    expect(checks.approve).to be_available
+    expect(checks.break_glass.reason_code).to eq("earlier_repair_available")
+    expect {
+      ManualAgenticRun::Enqueuer.call(user: Factories.user(admin: true), job:, base: "fresh_checkout",
+        instructions: "Inspect.", reason: "Repair.", push: false, github_access: true, expected_outcomes: { state: "open" })
+    }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "checks ordinary retries when the failed workflow has no typed problem" do
+    job = Factories.job_record(state: "failed")
+    Workflow.create!(job:, trigger_kind: "initial", state: "failed", agent_provider: "claude")
+    checks = described_class.new(job)
+    expect(checks.new_attempt).to be_available
+    expect(checks.break_glass.reason_code).to eq("earlier_repair_available")
+  end
+
   it "refuses a stale confirmation under the reservation lock" do
     job = Factories.job_record(state: "failed")
     checks = described_class.new(job)

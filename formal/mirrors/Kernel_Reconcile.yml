@@ -8,7 +8,7 @@ models:
   - path: app/services/break_glass/validator.rb
     owner: Validator
     method: stale_runs?
-    sha: 8e6d2e83183742d9
+    sha: 316c952fe91dff94
   - path: app/services/repair_preflight.rb
     owner: RepairPreflight
     method: terminal_lock_blockers
