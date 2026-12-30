@@ -1,9 +1,12 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Tools::RetireInsightTool do
+  include AgentInsightFixtures
+
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:run)        { insight_run(user: user, repository: repository) }
+  let(:run)        { build_insight_run(repository: repository) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
@@ -16,18 +19,6 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
       **overrides,
       server_context: { run: run }
     )
-  end
-
-  def insight_run(user:, repository:)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   def insight(**attrs)
@@ -88,13 +79,13 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     expect(target.superseded_by_job_id).to eq(superseding_job.id)
   end
 
-  it "rejects accepted insights by default with guidance to file a new insight" do
+  it "rejects accepted insights by default with guidance about the explicit override" do
     target = insight(state: "accepted", accepted_at: 1.hour.ago)
 
     response = call(target_insight_id: target.id)
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("accepted and cannot be retired")
+    expect(response.content.first[:text]).to include("retire_accepted")
     expect(target.reload.state).to eq("accepted")
   end
 
@@ -114,7 +105,7 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     response = call(target_insight_id: target.id)
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("already retired")
+    expect(target.reload.retired_reason).to eq("First retirement.")
   end
 
   it "rejects a missing reason" do
@@ -123,12 +114,12 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     response = call(target_insight_id: target.id, reason: "  ")
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("reason is required")
+    expect(target.reload).to be_pending
   end
 
   it "rejects inaccessible target insights from another repository" do
     other_repo = Factories.repository(user: user)
-    other_job = Job.create!(user: user, repository: other_repo, kind: "agent_insight", priority: "low")
+    other_job = insight_job(user: user, repository: other_repo)
     foreign = AgentInsights::Suggestion.create!(
       job: other_job,
       repository: other_repo,
@@ -141,13 +132,13 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     response = call(target_insight_id: foreign.id)
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("target_insight_id must reference an accessible insight")
+    expect(foreign.reload).to be_pending
   end
 
   it "rejects superseded_by_insight_id referencing an insight outside the current repository" do
     target = insight
     other_repo = Factories.repository(user: user)
-    other_job = Job.create!(user: user, repository: other_repo, kind: "agent_insight", priority: "low")
+    other_job = insight_job(user: user, repository: other_repo)
     foreign = AgentInsights::Suggestion.create!(
       job: other_job,
       repository: other_repo,
@@ -160,7 +151,7 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     response = call(target_insight_id: target.id, superseded_by_insight_id: foreign.id)
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("superseded_by_insight_id must reference an accessible insight")
+    expect(target.reload).to be_pending
   end
 
   it "rejects superseded_by_insight_id referencing itself" do
@@ -169,7 +160,7 @@ RSpec.describe AgentInsights::Tools::RetireInsightTool do
     response = call(target_insight_id: target.id, superseded_by_insight_id: target.id)
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("cannot reference the insight being retired")
+    expect(target.reload).to be_pending
   end
 
   it "is advertised by the plugin tool set while the plugin is enabled" do

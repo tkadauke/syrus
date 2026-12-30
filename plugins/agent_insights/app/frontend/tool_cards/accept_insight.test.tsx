@@ -30,7 +30,11 @@ describe("accept_insight tool card", () => {
 
     expect(screen.getByText("INSIGHT-41", { selector: "strong" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "https://example.test/details" })).toHaveAttribute("href", "https://example.test/details")
-    expect(screen.getAllByRole("link", { name: "INSIGHT-41" })).toHaveLength(2)
+    expect(screen.getByText("Requested insights")).toBeVisible()
+    expect(screen.getByText("Result insights")).toBeVisible()
+    const references = screen.getAllByRole("link", { name: "INSIGHT-41" })
+    expect(references.length).toBeGreaterThanOrEqual(2)
+    for (const link of references) expect(link).toHaveAttribute("href", "/s/INSIGHT-41")
     expect(screen.getByText("INSIGHT-41: accepted")).toBeInTheDocument()
     expect(screen.getByText("INSIGHT-41: create job")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-7761" })).toHaveAttribute("href", "/jobs/7761")

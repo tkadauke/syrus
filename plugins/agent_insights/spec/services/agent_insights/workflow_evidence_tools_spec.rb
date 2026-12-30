@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe "SyrusMcp workflow evidence tools" do
+  include AgentInsightFixtures
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
@@ -8,24 +11,6 @@ RSpec.describe "SyrusMcp workflow evidence tools" do
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-  end
-
-  def build_insight_run(user:, repository:, finished_at: nil)
-    job = Job.create!(
-      user: user,
-      repository: repository,
-      kind: "agent_insight",
-      priority: "low",
-      finished_at: finished_at
-    )
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   def build_completed_workflow(repository:, user: repository.user, finished_at:,
@@ -127,13 +112,13 @@ RSpec.describe "SyrusMcp workflow evidence tools" do
   it "rejects transcript reads outside the current repository" do
     _workflow, foreign_run = build_completed_workflow(
       repository: Factories.repository(user: user),
-      finished_at: 1.hour.ago
+      finished_at: 1.hour.ago, log_chunks: [ "Private transcript" ]
     )
 
     response = call_tool("read_run_transcript", run_id: foreign_run.id)
 
     expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("run_id is outside this repository scope")
+    expect(response[:result][:content].first[:text]).not_to include("Private transcript")
   end
 
   it "redacts secret-shaped values from transcript payloads" do

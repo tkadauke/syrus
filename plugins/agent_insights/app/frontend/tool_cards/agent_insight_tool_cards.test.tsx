@@ -61,34 +61,53 @@ describe("Agent Insights tool cards", () => {
   it("renders pending, accepted, and retired insights with summaries, metadata, and source links", () => {
     const insights = [
       baseInsight,
-      { ...baseInsight, id: 42, title: "Resolved memory cleanup", state: "accepted", severity: "medium" },
-      { ...baseInsight, id: 43, title: "Retired duplicate", state: "retired", severity: "low" }
+      {
+        ...baseInsight,
+        id: 42,
+        title: "Resolved memory cleanup",
+        summary: "Removed the stale advice.",
+        repository: { id: 4, slug: "acme/cleanup" },
+        state: "accepted",
+        severity: "medium"
+      },
+      {
+        ...baseInsight,
+        id: 43,
+        title: "Retired duplicate",
+        summary: "Already covered.",
+        repository: { id: 5, slug: "acme/duplicates" },
+        state: "retired",
+        severity: "low"
+      }
     ]
 
     render(<>{listInsightsToolCard.renderExpanded(context({ parsedResult: { insights } }))}</>)
 
-    expect(screen.getAllByText("Prepare failures cluster")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("Several prepare failures share the same Bundler setup issue.")).toHaveLength(6)
-    expect(screen.getAllByText("Resolved memory cleanup")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("Retired duplicate")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("pending")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("accepted")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("retired")[0]).toBeInTheDocument()
-    expect(screen.getAllByText("acme/widgets")).toHaveLength(6)
-    expect(screen.getAllByRole("link", { name: "WF-12" })[0]).toHaveAttribute("href", "/jobs/200?tab=workflows#workflow-12")
-    expect(screen.getAllByRole("link", { name: "RUN-99" })[0]).toHaveAttribute("href", "/admin/runs/99/transcript")
-    fireEvent.click(screen.getAllByRole("button", { name: "Copy INSIGHT-41 to clipboard" })[0])
+    const table = screen.getByRole("table")
+    // The compact cards repeat the table data outside the table.
+    const compact = (matches: HTMLElement[]) => matches.find((element) => !table.contains(element))
+    for (const insight of insights) {
+      const row = within(table).getByRole("row", { name: new RegExp(insight.title) })
+      for (const value of [insight.title, insight.state, insight.summary, insight.repository.slug]) {
+        expect(within(row).getByText(value)).toBeInTheDocument()
+        expect(compact(screen.getAllByText(value))).toBeInTheDocument()
+      }
+    }
+    for (const value of ["repeated failure", "Job", "92% confidence"]) {
+      expect(compact(screen.getAllByText(value))).toBeInTheDocument()
+    }
+    for (const [name, href] of [
+      ["INSIGHT-41", "/s/INSIGHT-41"],
+      ["WF-12", "/jobs/200?tab=workflows#workflow-12"],
+      ["RUN-99", "/admin/runs/99/transcript"],
+      ["acme/widgets", "/repositories/3"]
+    ]) {
+      const links = screen.getAllByRole("link", { name })
+      expect(compact(links)).toHaveAttribute("href", href)
+      for (const link of links) expect(link).toHaveAttribute("href", href)
+    }
+    fireEvent.click(within(table).getByRole("button", { name: "Copy INSIGHT-41 to clipboard" }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("INSIGHT-41")
-    expect(screen.getAllByRole("link", { name: "INSIGHT-41" })[0]).toHaveAttribute("href", "/s/INSIGHT-41")
-    const mobileList = screen.getAllByText("Prepare failures cluster")[0].closest(".sm\\:hidden")
-    expect(mobileList).not.toBeNull()
-    const mobileRow = within(mobileList!.firstElementChild as HTMLElement)
-    expect(mobileRow.getByText("repeated failure")).toBeInTheDocument()
-    expect(mobileRow.getByText("Job")).toBeInTheDocument()
-    expect(mobileRow.getByText("92% confidence")).toBeInTheDocument()
-    expect(mobileRow.getByRole("link", { name: "WF-12" })).toHaveAttribute("href", "/jobs/200?tab=workflows#workflow-12")
-    expect(mobileRow.getByRole("link", { name: "RUN-99" })).toHaveAttribute("href", "/admin/runs/99/transcript")
-    expect(mobileRow.getByRole("link", { name: "acme/widgets" })).toHaveAttribute("href", "/repositories/3")
   })
 
   it("renders read_insight details with long evidence, recommended action, links, and retirement outcome", () => {
@@ -128,7 +147,13 @@ describe("Agent Insights tool cards", () => {
     expect(screen.getByRole("link", { name: "JOB-200" })).toHaveAttribute("href", "/jobs/200")
     expect(screen.getByRole("link", { name: "https://example.test/details" })).toHaveAttribute("href", "https://example.test/details")
     expect(screen.getByText("Memory suggestion")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Copy MEMORY-18 to clipboard" })).toHaveLength(2)
+    expect(screen.getByText("Target memory")).toBeInTheDocument()
+    expect(screen.getByText("Memory retirement")).toBeInTheDocument()
+    const copies = screen.getAllByRole("button", { name: "Copy MEMORY-18 to clipboard" })
+    const fields = screen.getAllByRole("definition")
+    const inDetails = (button: HTMLElement) => fields.some((field) => field.contains(button))
+    expect(copies.find(inDetails)).toBeVisible()
+    expect(copies.find((button) => !inDetails(button))).toBeVisible()
     expect(screen.getByText("Target insight")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "INSIGHT-40" })).toHaveAttribute("href", "/s/INSIGHT-40")
     expect(screen.getByText("Show more")).toBeInTheDocument()
@@ -311,15 +336,16 @@ describe("Agent Insights tool cards", () => {
     })
 
     expect(submitInsightToolCard.collapsedSummary?.(wrapped)).toBe("Saved insight #53")
-    render(<>{submitInsightToolCard.renderExpanded(wrapped)}</>)
+    const view = render(<>{submitInsightToolCard.renderExpanded(wrapped)}</>)
     expect(screen.getByText("Suggestion #53 saved.")).toBeInTheDocument()
+    expect(screen.getByText("Provider-shaped insight")).toBeVisible()
     expect(screen.getByRole("link", { name: "INSIGHT-53" })).toHaveAttribute("href", "/s/INSIGHT-53")
 
     const pending = context({ toolName: "submit_insight", input, resultBody: "", parsedResult: null })
     expect(submitInsightToolCard.collapsedSummary?.(pending)).toBe("Saving insight")
-    render(<>{submitInsightToolCard.renderExpanded(pending)}</>)
+    view.rerender(<>{submitInsightToolCard.renderExpanded(pending)}</>)
     expect(screen.getByText("Saving insight")).toBeInTheDocument()
-    expect(screen.getAllByText("Provider-shaped insight")).toHaveLength(2)
+    expect(screen.getByText("Provider-shaped insight")).toBeVisible()
     expect(screen.queryByText("INSIGHT-pending")).not.toBeInTheDocument()
 
     const empty = context({ toolName: "submit_insight", resultBody: "", parsedResult: null })
@@ -485,15 +511,19 @@ describe("Agent Insights tool cards", () => {
   })
 
   it("localizes mutation summaries, labels, and fallback messages", async () => {
-    await i18n.changeLanguage("de")
-    const cardContext = context({ parsedResult: { insight_ids: [41] } })
-    expect(submitInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 gespeichert")
-    expect(updateInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 aktualisiert")
-    expect(retireInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 zurückgezogen")
-    render(<>{retireInsightToolCard.renderExpanded(cardContext)}</>)
-    expect(screen.getByText("Ergebnis der Zurückziehung")).toBeInTheDocument()
-    expect(screen.getByText("Änderung des Einblicks angefordert.")).toBeInTheDocument()
-    await i18n.changeLanguage("en")
+    const originalLanguage = i18n.language
+    try {
+      await i18n.changeLanguage("de")
+      const cardContext = context({ parsedResult: { insight_ids: [41] } })
+      expect(submitInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 gespeichert")
+      expect(updateInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 aktualisiert")
+      expect(retireInsightToolCard.collapsedSummary?.(cardContext)).toBe("Einblick #41 zurückgezogen")
+      render(<>{retireInsightToolCard.renderExpanded(cardContext)}</>)
+      expect(screen.getByText("Ergebnis der Zurückziehung")).toBeInTheDocument()
+      expect(screen.getByText("Änderung des Einblicks angefordert.")).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage(originalLanguage)
+    }
   })
 
   it("falls back to the generic renderer for malformed list and detail payloads", () => {
@@ -504,8 +534,7 @@ describe("Agent Insights tool cards", () => {
   it("ignores malformed insight rows while preserving valid rows", () => {
     render(<>{listInsightsToolCard.renderExpanded(context({ parsedResult: { insights: [{ oops: true }, baseInsight] } }))}</>)
 
-    const rows = screen.getAllByRole("row")
-    expect(rows).toHaveLength(2)
-    expect(within(rows[1]).getByText("Prepare failures cluster")).toBeInTheDocument()
+    const rows = screen.getAllByRole("row").filter((row) => within(row).queryAllByRole("cell").length > 0)
+    expect(rows).toEqual([screen.getByRole("row", { name: /Prepare failures cluster/ })])
   })
 })

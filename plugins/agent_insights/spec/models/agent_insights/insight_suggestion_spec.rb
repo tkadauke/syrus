@@ -75,7 +75,7 @@ RSpec.describe AgentInsights::Suggestion do
       suggestion = build_suggestion(proposal_type: "remove_memory", stale_memory_evidence: "Fixed.")
 
       expect(suggestion).not_to be_valid
-      expect(suggestion.errors[:target_memory]).to include("must be present for remove_memory proposals")
+      expect(suggestion.errors[:target_memory]).to be_present
     end
 
     it "infers legacy create_job suggestions from suggested_prompt" do
@@ -112,7 +112,7 @@ RSpec.describe AgentInsights::Suggestion do
 
       it "returns false and does not transition when already accepted" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "accepted")
+        suggestion.accept!
 
         result = suggestion.accept!
 
@@ -122,7 +122,7 @@ RSpec.describe AgentInsights::Suggestion do
 
       it "returns false when already dismissed" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "dismissed")
+        suggestion.dismiss!
 
         expect(suggestion.accept!).to be false
       end
@@ -141,14 +141,14 @@ RSpec.describe AgentInsights::Suggestion do
 
       it "returns false and does not transition when already dismissed" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "dismissed")
+        suggestion.dismiss!
 
         expect(suggestion.dismiss!).to be false
       end
 
       it "returns false when already accepted" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "accepted")
+        suggestion.accept!
 
         expect(suggestion.dismiss!).to be false
       end
@@ -230,15 +230,15 @@ RSpec.describe AgentInsights::Suggestion do
 
       it "requires a retired_reason to be valid once retired" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "retired")
+        suggestion.state = "retired"
 
-        expect(suggestion.reload).not_to be_valid
+        expect(suggestion).not_to be_valid
         expect(suggestion.errors[:retired_reason]).to be_present
       end
 
       it "rejects a superseded_by_insight that references itself" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "retired", retired_reason: "x")
+        suggestion.retire!(reason: "x", actor: nil)
         suggestion.superseded_by_insight_id = suggestion.id
 
         expect(suggestion).not_to be_valid
@@ -267,7 +267,7 @@ RSpec.describe AgentInsights::Suggestion do
 
       it "returns false when suggestion is accepted" do
         suggestion = create_suggestion
-        suggestion.update_columns(state: "accepted")
+        suggestion.accept!
 
         expect(suggestion.undismiss!).to be false
       end

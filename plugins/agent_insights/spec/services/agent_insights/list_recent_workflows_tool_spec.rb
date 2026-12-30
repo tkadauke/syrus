@@ -37,7 +37,9 @@ RSpec.describe AgentInsights::Tools::ListRecentWorkflowsTool do
       queries << payload unless payload[:cached] || payload[:name] == "SCHEMA"
     end
 
-    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { call }
+    response = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { call }
+    workflows = JSON.parse(response.content.first[:text]).fetch("workflows").index_by { |row| row.fetch("id") }
+    listed_ids.each_with_index { |id, index| expect(workflows.fetch(id).fetch("summary")).to eq("Summary #{index}") }
 
     targeted_reads = queries.select do |payload|
       next false unless payload[:sql].match?(/SELECT .* FROM [`"]?workflow_artifact_values[`"]?.*workflow_id[`"]?\s*=\s*/i)
@@ -89,14 +91,14 @@ RSpec.describe AgentInsights::Tools::ListRecentWorkflowsTool do
 
     payload = workflow_payload(call)
 
-    expect(payload["warnings"].size).to eq(1)
-    expect(payload["warnings"].first).to include(
+    warning = payload.fetch("warnings").find { |entry| entry["kind"] == "grader_side_effect" }
+    expect(warning).to include(
       "kind" => "grader_side_effect",
       "severity" => "medium",
       "state" => "pending",
       "created_job_id" => nil
     )
-    expect(payload["warnings"].first["evidence"]).to eq({ "grader_name" => "tests", "changed_files" => [ "foo.txt" ] })
+    expect(warning["evidence"]).to eq({ "grader_name" => "tests", "changed_files" => [ "foo.txt" ] })
   end
 
   it "returns an empty warnings array when there are none" do

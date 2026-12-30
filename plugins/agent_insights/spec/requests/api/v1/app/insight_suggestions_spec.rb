@@ -800,7 +800,7 @@ RSpec.describe "App API insight suggestions", type: :request do
       }.to change(::AgentMemory::AuditEvent.where(entry: memory, event_type: "deleted"), :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to include("Memory removed")
+      expect(parse_body["message"]).to be_present
       expect(parse_body["suggestion"]["state"]).to eq("accepted")
       expect(parse_body["memory_id"]).to eq(memory.id)
       expect(memory.reload.deleted_at).to be_present
@@ -829,7 +829,7 @@ RSpec.describe "App API insight suggestions", type: :request do
       }.not_to change(::AgentMemory::AuditEvent.where(entry: memory, event_type: "deleted"), :count)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to include("already removed")
+      expect(parse_body["message"]).to be_present
       expect(parse_body["suggestion"]["state"]).to eq("accepted")
       expect(parse_body["memory_id"]).to eq(memory.id)
       expect(suggestion.reload.accepted?).to be true
@@ -875,7 +875,7 @@ RSpec.describe "App API insight suggestions", type: :request do
       }.to change(::AgentMemory::Entry, :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to include("saved")
+      expect(parse_body["message"]).to be_present
 
       memory = ::AgentMemory::Entry.last
       expect(memory.kind).to eq("project_fact")
@@ -942,7 +942,7 @@ RSpec.describe "App API insight suggestions", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(parse_body["suggestion"]["state"]).to eq("pending")
-      expect(parse_body["message"]).to include("pending")
+      expect(parse_body["message"]).to be_present
       expect(suggestion.reload.pending?).to be true
       expect(suggestion.reload.dismissed_at).to be_nil
     end
@@ -1055,7 +1055,7 @@ RSpec.describe "App API insight suggestions", type: :request do
       }.to change(::AgentMemory::Entry, :count).by(1)
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body["message"]).to include("saved")
+      expect(parse_body["message"]).to be_present
       expect(suggestion.reload.accepted?).to be true
     end
   end

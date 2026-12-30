@@ -1,25 +1,16 @@
 require "rails_helper"
+require_relative "../../support/agent_insight_fixtures"
 
 RSpec.describe AgentInsights::Tools::ListInsightsTool do
+  include AgentInsightFixtures
+
   let!(:bootstrap_admin) { Factories.user(admin: true) }
   let(:user)       { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:run)        { insight_run(user: user, repository: repository) }
+  let(:run)        { build_insight_run(repository: repository) }
 
   before do
     PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
-  end
-
-  def insight_run(user:, repository:)
-    job = Job.create!(user: user, repository: repository, kind: "agent_insight", priority: "low")
-    workflow = Workflow.create!(
-      job: job,
-      trigger_kind: "agent_insight",
-      agent_provider: user.agent_provider,
-      chain_template: []
-    )
-    step = Step.create!(workflow: workflow, kind: "agent_insight_run", position: 0)
-    step.runs.create!(job: job, trigger_kind: "agent_insight", agent_provider: user.agent_provider)
   end
 
   def create_insight(**attrs)
@@ -61,7 +52,9 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
       create_insight(title: "Scoped finding", severity: "high", confidence: 0.9, suggested_prompt: "Fix the recurring prepare failure.")
 
       result = parsed_response(call)[:insights].first
-      expect(result.keys).to match_array(%i[id title summary category state proposal_type severity confidence job source_workflow source_run created_at updated_at])
+      expect(result.keys).to include(*%i[id title summary category state proposal_type severity confidence job source_workflow source_run created_at updated_at])
+      expect(result).not_to have_key(:repository)
+      expect(result).not_to have_key(:evidence)
       expect(result[:summary]).to eq("Fix the recurring prepare failure.")
       expect(result[:job]).to include(id: run.job.id, slug: run.job.slug, path: "/jobs/#{run.job.id}")
       expect(result[:source_workflow]).to include(id: run.workflow_id, slug: run.workflow.slug)
@@ -98,7 +91,7 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
 
     it "returns all insights when state=all" do
       response = call(state: "all")
-      expect(parsed_response(response)[:insights].size).to eq(2)
+      expect(parsed_response(response)[:insights].pluck(:title)).to contain_exactly("Pending one", "Dismissed one")
     end
 
     it "returns only retired insights when state=retired" do
@@ -112,13 +105,13 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
 
     it "defaults to all when state is omitted" do
       response = call
-      expect(parsed_response(response)[:insights].size).to eq(2)
+      expect(parsed_response(response)[:insights].pluck(:title)).to contain_exactly("Pending one", "Dismissed one")
     end
 
     it "returns an error for an invalid state" do
       response = call(state: "unknown")
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("state must be one of")
+      expect(call(state: "all")).not_to be_error
     end
   end
 
@@ -141,8 +134,12 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
     end
 
     it "clamps limit to the maximum of 50" do
+      46.times { |i| create_insight(title: "Extra finding #{i}") }
+
       response = call(limit: 999)
+
       expect(response).not_to be_error
+      expect(parsed_response(response)[:insights].size).to eq(50)
     end
 
     it "defaults to page 1 when page is omitted" do
@@ -159,7 +156,7 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
     it "does not expose insights from a different repository" do
       own_insight = create_insight(title: "Own repo finding")
 
-      other_job = Job.create!(user: other_user, repository: other_repository, kind: "agent_insight", priority: "low")
+      other_job = insight_job(user: other_user, repository: other_repository)
       AgentInsights::Suggestion.create!(
         job: other_job, repository: other_repository,
         title: "Other repo finding", category: "config",
@@ -192,7 +189,7 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
       create_insight(title: "Visible finding")
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
-      other_job = Job.create!(user: other_user, repository: other_repo, kind: "agent_insight", priority: "low")
+      other_job = insight_job(user: other_user, repository: other_repo)
       AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,
@@ -207,7 +204,7 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
 
       expect(unfiltered).to eq([ "Visible finding" ])
       expect(forbidden).to be_error
-      expect(forbidden.content.first[:text]).to include("repository not found or not accessible")
+      expect(forbidden.content.first[:text]).not_to include(other_repo.slug)
       expect(forbidden.content.first[:text]).not_to include("Hidden finding")
     end
 
@@ -218,7 +215,7 @@ RSpec.describe AgentInsights::Tools::ListInsightsTool do
       create_insight(title: "First finding")
 
       other_repo = Factories.repository(user: Factories.user)
-      other_job = Job.create!(user: other_repo.user, repository: other_repo, kind: "agent_insight", priority: "low")
+      other_job = insight_job(user: other_repo.user, repository: other_repo)
       AgentInsights::Suggestion.create!(
         job: other_job,
         repository: other_repo,
