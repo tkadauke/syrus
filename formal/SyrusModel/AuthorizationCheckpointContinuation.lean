@@ -9,9 +9,13 @@ deliveries serialize through the Run and checkpoint row locks. Claim installs
 the prompt and marks the checkpoint resumed in one transaction. This is the
 projection onto one checkpoint of a claim over all ready rows. Each row has
 its own response. Other rows cannot change its eligibility or response.
+The claim event assumes a staged response or a confirming or confirmed call
+with its own stored result. Missing evidence is a separate claim event.
+This abstracts payload decoding because only availability affects transitions.
+promptRewritten tracks inclusion of this checkpoint in the new prompt.
 The model abstracts the rendering and ordering of prompt text, checked by
 the worker integration spec. It assumes dispatch failure precedes any claim
-for the row, and excludes legacy queued prompts without staged responses.
+for the row. A legacy shared prompt is never evidence for a claim.
 
 The proof covers every finite schedule of decision/dispatch attempts, RunJob
 claims, and orphan-classifier observations. It assumes database row-lock
@@ -37,6 +41,7 @@ structure State where
 inductive Event where
   | decideAndDispatch (success : Bool)
   | claim
+  | claimMissingResponse
   | classifyOrphan
   deriving DecidableEq, Repr
 
@@ -61,6 +66,10 @@ def step (s : State) : Event → State
   | .claim =>
     if s.checkpoint = .resuming then
       { s with checkpoint := .resumed, promptRewritten := true, resumes := s.resumes + 1 }
+    else s
+  | .claimMissingResponse =>
+    if s.checkpoint = .resuming then
+      { s with checkpoint := .resumeFailed, promptRewritten := false }
     else s
   | .classifyOrphan => s
 
@@ -94,6 +103,12 @@ theorem every_schedule_resumes_at_most_once (events : List Event) :
     final.resumes ≤ 1 ∧ (final.checkpoint = .resumed → final.resumes = 1) :=
   ⟨(run_safe initial events initial_safe).1,
     (run_safe initial events initial_safe).2.2.2.1⟩
+
+/-- An unidentified response preserves the claim count and permits retry. -/
+theorem missing_response_is_retryable (s : State) (h : s.checkpoint = .resuming) :
+    (step s .claimMissingResponse).checkpoint = .resumeFailed ∧
+    (step s .claimMissingResponse).resumes = s.resumes := by
+  simp [step, h]
 
 /-- Every unresolved checkpoint state is exempt from orphan classification. -/
 theorem unresolved_checkpoint_is_never_orphaned (checkpoint : Checkpoint)
