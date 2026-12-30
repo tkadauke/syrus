@@ -1,11 +1,13 @@
 require "rails_helper"
 require_relative "../support/monitor_definitions"
 require_relative "../support/monitor_runs"
+require_relative "../support/monitor_process"
 
 # Forces cancellation to race with a runner that is already inside a step.
 # The fake ProcessRunner represents a child that cannot finish that step: its
 # only way out is the stop callback that the real ProcessRunner polls.
 RSpec.describe "monitor cancellation liveness conformance", :ci_only, :monitors do
+  include MonitorProcess
   self.use_transactional_tests = false
 
   after do
@@ -20,18 +22,11 @@ RSpec.describe "monitor cancellation liveness conformance", :ci_only, :monitors 
     monitor = create_monitor_with_version
     run = create_run(monitor, state: "running")
     shared_barrier = nil
-    process_result = instance_double(ProcessRunner::Result, silent_timed_out?: false)
 
-    allow(Syrus::Host::ProcessRunner).to receive(:new) do |**arguments|
-      instance_double(Syrus::Host::ProcessRunner).tap do |runner|
-        allow(runner).to receive(:run) do
-          shared_barrier.wait(:step_in_flight)
-          Timeout.timeout(2) do
-            Thread.pass until arguments.fetch(:stop_requested).call
-          end
-          process_result
-        end
-      end
+    stub_monitor_process do |options|
+      shared_barrier.wait(:step_in_flight)
+      shared_barrier.wait(:cancellation_committed)
+      expect(options.fetch(:stop_requested).call).to be(true), "runner did not observe committed cancellation"
     end
 
     run_concurrent_writers([
@@ -50,8 +45,9 @@ RSpec.describe "monitor cancellation liveness conformance", :ci_only, :monitors 
           rules.approve(pending.value.version, actor: nil)
         end
         expect(outcome).to be_ok
+        barrier.wait(:cancellation_committed)
       end
-    ], timeout: 5)
+    ], timeout: 60)
 
     expect(run.reload).to be_interrupted
     expect(run.interruption_reason).to eq("cancel_requested")

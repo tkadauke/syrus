@@ -167,8 +167,7 @@ RSpec.describe Monitors::DefinitionValidator, :monitors do
       end
 
       it "needs a script step to give a source or a declared shared module, not both" do
-        shared = Monitors::SharedModule.create!(name: "helpers")
-        shared.update!(current_version: shared.versions.create!(number: 1, source: "export const x = 1"))
+        expect(service.create_shared_module(name: "helpers", source: "export const x = 1")).to be_ok
 
         expect(codes(single_step("script", {}))).to eq([ :config_field_missing ])
         expect(codes(single_step("script", { "source" => "x", "module" => "helpers", "export" => "f" }))).to eq([ :config_field_exclusive ])
@@ -179,8 +178,7 @@ RSpec.describe Monitors::DefinitionValidator, :monitors do
       end
 
       it "needs a module export to be an identifier the checker can import" do
-        shared = Monitors::SharedModule.create!(name: "helpers")
-        shared.update!(current_version: shared.versions.create!(number: 1, source: "export const x = 1"))
+        expect(service.create_shared_module(name: "helpers", source: "export const x = 1")).to be_ok
         modules = { "modules" => [ { "name" => "helpers" } ] }
 
         expect(codes(single_step("script", { "module" => "helpers", "export" => "a b" }).merge(modules))).to eq([ :config_field_invalid ])
@@ -406,13 +404,10 @@ RSpec.describe Monitors::DefinitionValidator, :monitors do
   end
 
   describe "shared modules" do
-    let!(:shared) do
-      Monitors::SharedModule.create!(name: "helpers").tap do |record|
-        first = record.versions.create!(number: 1, source: "export const a = 1")
-        second = record.versions.create!(number: 2, source: "export const a = 2")
-        record.update!(current_version: second)
-        first
-      end
+    before do
+      first = service.create_shared_module(name: "helpers", source: "export const a = 1")
+      expect(first).to be_ok
+      expect(service.update_shared_module(first.value.shared_module, source: "export const a = 2")).to be_ok
     end
 
     it "pins an unversioned reference to the module's current version" do

@@ -1,10 +1,12 @@
 require "rails_helper"
+require_relative "../../../support/monitor_deploys"
 require_relative "../../../support/monitor_definitions"
 require_relative "../../../support/monitor_runs"
 require_relative "../../../support/monitor_ui"
 require_relative "../../../support/monitor_investigations"
 
 RSpec.describe Monitors::Investigations::Input, :monitors do
+  include MonitorDeploys
   include ActiveSupport::Testing::TimeHelpers
 
   let!(:admin) { Factories.user(admin: true) }
@@ -20,7 +22,7 @@ RSpec.describe Monitors::Investigations::Input, :monitors do
       @flake_repeat = finish_repeat(flaked, "passed")
     end
     @flake_repeat.update_columns(target_revision: "rev-1")
-    @deploy = Monitors::DeployEvent.create!(target: monitor.target, old_revision: "rev-1", new_revision: "rev-2", source: "detected", occurred_at: 90.minutes.ago)
+    record_deploy(monitor.target, at: 90.minutes.ago)
     @incident = incident_for(monitor)
     @incident.first_run.repeat_of_run.update_columns(target_revision: "rev-2")
     Monitors::Artifact.create!(
@@ -41,7 +43,7 @@ RSpec.describe Monitors::Investigations::Input, :monitors do
 
     expect(version["number"]).to eq(1)
     expect(version["definition"]["steps"].first).to include("id" => "health")
-    expect(version["definition"]["steps"].first["assertions"].map { |assertion| assertion["id"] }).to eq(%w[status_ok state_ok fast])
+    expect(version["definition"]["steps"].first["assertions"].map { |assertion| assertion["id"] }).to eq(health_step.fetch("assertions").pluck("id"))
   end
 
   it "carries every step result with its typed outcome and fields, and its artifacts" do

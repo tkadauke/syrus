@@ -22,9 +22,7 @@ RSpec.describe Monitors::ScriptTypeCheck, :monitors do
     end
 
     it "returns nothing, without running the checker, when there are no scripts" do
-      expect(Syrus::Host::ProcessRunner).not_to receive(:new)
-
-      expect(refusals_for(definition(health_step))).to be_empty
+      expect(described_class.definition(definition(health_step), node: "/nonexistent/node")).to be_empty
     end
 
     it "refuses a type error at the script's position with the diagnostic's code" do

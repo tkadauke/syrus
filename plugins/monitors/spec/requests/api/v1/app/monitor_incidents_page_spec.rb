@@ -45,15 +45,17 @@ RSpec.describe "API: the incidents page", :monitors, type: :request do
 
   it "limits the closed incidents to the most recent" do
     stub_const("Monitors::IncidentList::CLOSED_LIMIT", 1)
+    freeze_time
     confirm_failure(checkout)
     2.times { finish_run(checkout, "passed") }
+    travel 1.minute
     confirm_failure(checkout)
     2.times { finish_run(checkout, "passed") }
     sign_in_as(admin)
 
     get "/api/v1/app/monitors/incidents"
 
-    expect(parse_body.fetch("closed").size).to eq(1)
+    expect(parse_body.fetch("closed").sole.fetch("id")).to eq(checkout.incidents.order(:closed_at).last.id)
     expect(parse_body.fetch("closed_limit")).to eq(1)
   end
 

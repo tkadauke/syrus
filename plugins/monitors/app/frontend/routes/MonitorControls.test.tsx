@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { diffPayload, historyPayload, monitorDetail, versionsPayload } from "../monitorsFixtures"
+import { diffPayload, historyPayload, monitorDetail, runInspection, versionsPayload } from "../monitorsFixtures"
 import MonitorsPage from "./MonitorsPage"
 
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: () => ({ unsubscribe: () => undefined }) } }) }))
@@ -14,6 +14,10 @@ function renderDetail(detail: ReturnType<typeof monitorDetail> | (() => ReturnTy
   const spy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
     const url = String(input)
     if (init?.method && init.method !== "GET") return Promise.resolve(write(url, init) ?? jsonResponse({}))
+    if (url.endsWith("/runs/99")) {
+      const inspection = runInspection()
+      return Promise.resolve(jsonResponse({ ...inspection, run: { ...inspection.run, id: 99 } }))
+    }
     if (url.includes("/history")) return Promise.resolve(jsonResponse(historyPayload()))
     if (url.includes("/versions")) return Promise.resolve(jsonResponse(versionsPayload()))
     if (url.includes("/diff")) return Promise.resolve(jsonResponse(diffPayload()))
@@ -29,8 +33,14 @@ function renderDetail(detail: ReturnType<typeof monitorDetail> | (() => ReturnTy
   return spy
 }
 
-const writes = (spy: ReturnType<typeof renderDetail>) =>
-  spy.mock.calls.filter(([, init]) => init?.method && init.method !== "GET") as Array<[string, RequestInit]>
+async function posted(spy: ReturnType<typeof renderDetail>, path: string) {
+  const url = `/api/v1/app/monitors/1/${path}`
+  return waitFor(() => {
+    const requests = spy.mock.calls.filter(([input, init]) => String(input) === url && init?.method === "POST")
+    expect(requests, `POST ${url}`).toHaveLength(1)
+    return requests[0][1]!
+  })
+}
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -42,8 +52,8 @@ describe("monitor controls", () => {
     expect(within(controls).getByRole("link", { name: "Edit monitor" })).toHaveAttribute("href", "/monitors/1/edit")
     fireEvent.click(within(controls).getByRole("button", { name: "Run now" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/run_now")
+    await posted(spy, "run_now")
+    expect(await screen.findByRole("heading", { name: "Run #99" })).toBeInTheDocument()
   })
 
   it("shows the refusal when a run is already in flight", async () => {
@@ -85,9 +95,8 @@ describe("monitor controls", () => {
     fireEvent.change(within(form).getByLabelText("Expires (optional)"), { target: { value: "2030-01-01T10:00" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/disable")
-    expect(JSON.parse(String(writes(spy)[0][1].body))).toEqual({ reason: "maintenance", until: new Date("2030-01-01T10:00").toISOString() })
+    const request = await posted(spy, "disable")
+    expect(JSON.parse(String(request.body))).toEqual({ reason: "maintenance", until: new Date("2030-01-01T10:00").toISOString() })
     expect(await screen.findByText("Approval requested. The monitor stays enabled until version 4 is approved.")).toBeInTheDocument()
   })
 
@@ -97,8 +106,7 @@ describe("monitor controls", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Enable monitor" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/enable")
+    await posted(spy, "enable")
     expect(screen.queryByRole("button", { name: "Disable monitor" })).not.toBeInTheDocument()
   })
 
@@ -127,8 +135,9 @@ describe("monitor controls", () => {
     expect(await screen.findByText(/Approval requested/)).toBeInTheDocument()
     fireEvent.click(await screen.findByRole("button", { name: "Enable monitor" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(2))
-    expect(screen.queryByText(/Approval requested/)).not.toBeInTheDocument()
+    await posted(spy, "disable")
+    await posted(spy, "enable")
+    await waitFor(() => expect(screen.queryByText(/Approval requested/)).not.toBeInTheDocument())
   })
 
   it("disables one step with a reason and no expiry and says that the change is held for approval", async () => {
@@ -152,8 +161,8 @@ describe("monitor controls", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
 
     expect(await screen.findByText("This change loosens the check, so version 4 waits for an operator's approval.")).toBeInTheDocument()
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/steps/health/disable")
-    expect(JSON.parse(String(writes(spy)[0][1].body))).toEqual({ reason: "flaky upstream" })
+    const request = await posted(spy, "steps/health/disable")
+    expect(JSON.parse(String(request.body))).toEqual({ reason: "flaky upstream" })
   })
 
   it("enables a disabled step", async () => {
@@ -161,8 +170,7 @@ describe("monitor controls", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Enable step login" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/steps/login/enable")
+    await posted(spy, "steps/login/enable")
   })
 })
 
@@ -179,8 +187,7 @@ describe("loosening approval", () => {
     expect(await within(approvals).findByText("Assertion removed")).toBeInTheDocument()
     fireEvent.click(within(approvals).getByRole("button", { name: "Approve version 3" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/versions/3/approve")
+    await posted(spy, "versions/3/approve")
   })
 
   it("rejects a pending version with a reason", async () => {
@@ -190,9 +197,8 @@ describe("loosening approval", () => {
     fireEvent.change(within(approvals).getByLabelText("Reason for rejecting version 3"), { target: { value: "too lax" } })
     fireEvent.click(within(approvals).getByRole("button", { name: "Reject version 3" }))
 
-    await waitFor(() => expect(writes(spy)).toHaveLength(1))
-    expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/versions/3/reject")
-    expect(JSON.parse(String(writes(spy)[0][1].body))).toEqual({ reason: "too lax" })
+    const request = await posted(spy, "versions/3/reject")
+    expect(JSON.parse(String(request.body))).toEqual({ reason: "too lax" })
   })
 
   it("shows the server's refusal when the version is no longer pending", async () => {

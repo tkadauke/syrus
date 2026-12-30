@@ -1,10 +1,12 @@
 require "rails_helper"
+require_relative "../../../../support/monitor_deploys"
 require_relative "../../../../support/monitor_definitions"
 require_relative "../../../../support/monitor_runs"
 require_relative "../../../../support/monitor_ui"
 require_relative "../../../../support/monitor_investigations"
 
 RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
+  include MonitorDeploys
   let(:admin) { Factories.user(admin: true) }
   let(:monitor) { investigated_monitor(alert_policy: "alert_only") }
   let(:failure) { incident_for(monitor) }
@@ -133,8 +135,7 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
         investigation_repository.repository_memberships.create!(user: member, role: "write")
         post "#{endpoint}/investigate"
         investigation = failure.reload.investigation
-        deploy = Monitors::DeployEvent.create!(target: monitor.target, old_revision: "rev-1",
-          new_revision: "rev-2", source: "detected", occurred_at: 1.hour.ago)
+        deploy = record_deploy(monitor.target)
         expect(report(investigation, proposal: { "kind" => "rollback", "deploy_event_id" => deploy.id })).to be_ok
         monitor.target.update!(repository: nil)
 

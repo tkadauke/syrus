@@ -10,7 +10,7 @@ import { MonitorRunInspector } from "./MonitorRunInspector"
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: () => ({ unsubscribe: () => undefined }) } }) }))
 
 function Where() {
-  return <div data-testid="where">{useLocation().pathname}</div>
+  return <output aria-label="Current path">{useLocation().pathname}</output>
 }
 
 function renderInspector(runId = 31) {
@@ -56,20 +56,19 @@ describe("MonitorRunInspector", () => {
     expect(within(summary).getByText("abc1234")).toBeInTheDocument()
 
     const steps = screen.getByRole("region", { name: "Steps" })
-    const [health, create] = within(steps)
-      .getAllByRole("listitem")
-      .filter((item) => item.hasAttribute("data-step-id"))
-    expect(health).toHaveAttribute("data-outcome", "passed")
+    const items = within(steps).getAllByRole("listitem")
+    const health = items.find((item) => within(item).queryByText("health"))!
+    const create = items.find((item) => within(item).queryByText("create_order"))!
+    expect(within(health).getByText("Passed")).toBeInTheDocument()
     expect(within(health).getByText("42 ms")).toBeInTheDocument()
 
-    expect(create).toHaveAttribute("data-outcome", "assertion_failed")
     expect(within(create).getByText("Assertion failed")).toBeInTheDocument()
     expect(within(create).getByText("310 ms")).toBeInTheDocument()
     const result = within(create).getByRole("region", { name: "Result" })
-    expect(within(result).getByText("Expected")).toBeInTheDocument()
-    expect(result.querySelector('[data-field="expected"]')).toHaveTextContent("201")
-    expect(result.querySelector('[data-field="actual"]')).toHaveTextContent("500")
-    expect(result.querySelector('[data-field="assertion"]')).toHaveTextContent("status_ok")
+    const terms = within(result).getAllByRole("term")
+    const values = within(result).getAllByRole("definition")
+    const fields = Object.fromEntries(terms.map((term, index) => [term.textContent, values[index].textContent]))
+    expect(fields).toMatchObject({ Expected: "201", Actual: "500", Assertion: "status_ok" })
 
     const teardown = screen.getByRole("region", { name: "Teardown" })
     expect(within(teardown).getByText("cleanup")).toBeInTheDocument()
@@ -81,11 +80,11 @@ describe("MonitorRunInspector", () => {
 
     renderInspector()
 
-    const create = (await screen.findAllByRole("listitem")).find((item) => item.getAttribute("data-step-id") === "create_order")!
+    const create = (await screen.findAllByRole("listitem")).find((item) => within(item).queryByText("create_order"))!
     expect(within(create).getByRole("region", { name: "Request" })).toHaveTextContent('"path": "/health"')
     expect(within(create).getByRole("region", { name: "Response" })).toHaveTextContent('{"error":"boom"}')
 
-    const log = within(within(create).getByRole("region", { name: "Script log" })).getByTestId("log-lines")
+    const log = within(create).getByRole("region", { name: "Script log" })
     const lines = within(log).getAllByRole("listitem")
     expect(lines.map((line) => line.textContent)).toEqual(["1creating order", "2retrying"])
 
@@ -123,10 +122,11 @@ describe("MonitorRunInspector", () => {
 
     renderInspector()
 
-    const ping = (await screen.findAllByRole("listitem")).find((item) => item.getAttribute("data-step-id") === "ping")!
+    const ping = (await screen.findAllByRole("listitem")).find((item) => within(item).queryByText("ping"))!
     expect(within(ping).getByText("Unreachable")).toBeInTheDocument()
     expect(within(ping).getByText("Error class")).toBeInTheDocument()
-    expect(ping.querySelector('[data-field="host"]')).toHaveTextContent("api.example.com")
+    const result = within(ping).getByRole("region", { name: "Result" })
+    expect(result).toHaveTextContent(/Host\s*api\.example\.com/)
     expect(screen.getByText("Pending")).toBeInTheDocument()
     expect(screen.getByText("Skipped")).toBeInTheDocument()
     expect(screen.getByText("disabled")).toBeInTheDocument()
@@ -185,7 +185,7 @@ describe("MonitorRunInspector", () => {
       renderInspector()
       fireEvent.click(await screen.findByRole("button", { name: "Run again" }))
 
-      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/monitors/runs/77"))
+      await waitFor(() => expect(screen.getByRole("status", { name: "Current path" })).toHaveTextContent("/monitors/runs/77"))
       expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/runs/31/run_again", expect.objectContaining({ method: "POST" }))
     })
 

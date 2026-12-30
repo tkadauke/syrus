@@ -49,7 +49,9 @@ RSpec.describe Monitors::Incident, :monitors do
   it "validates its state and counters" do
     expect(open_incident).to be_valid
     expect(described_class.new(state: "paused")).not_to be_valid
-    expect { open_incident(fingerprint: "a:timeout", failure_count: 0) }.to raise_error(ActiveRecord::RecordInvalid, /Failure count/)
+    expect { open_incident(fingerprint: "a:timeout", failure_count: 0) }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+      expect(error.record.errors.of_kind?(:failure_count, :greater_than_or_equal_to)).to be(true)
+    end
   end
 
   it "counts passes, closes at the second and ignores a closed incident" do

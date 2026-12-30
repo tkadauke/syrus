@@ -22,7 +22,7 @@ const cable = vi.hoisted(() => {
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: cable.create } }) }))
 
 function renderOverview(path = "/monitors?tab=in_flight") {
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
         <MonitorsOverview />
@@ -58,7 +58,7 @@ describe("In flight", () => {
     const table = await screen.findByRole("table", { name: "Runs in flight" })
     expect(table).toHaveClass("block", "sm:table")
     expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
-    const row = within(table).getAllByRole("row")[1]
+    const row = within(table).getByRole("row", { name: /checkout/ })
     expect(within(row).getByText("Elapsed (run)")).toHaveClass("sm:hidden")
     expect(within(row).getByText("Elapsed (step)")).toHaveClass("sm:hidden")
     expect(within(row).getByText("Started")).toHaveClass("sm:hidden")
@@ -78,16 +78,16 @@ describe("In flight", () => {
 
   it("counts the runs on the tab and says so when nothing is running", async () => {
     mockApi([])
-    renderOverview()
+    const empty = renderOverview()
     expect(await screen.findByText("No runs are executing right now.")).toBeInTheDocument()
-    expect(screen.queryByTestId("in-flight-count")).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /In flight/ })).toHaveTextContent(/^In flight$/)
+    empty.unmount()
     vi.restoreAllMocks()
 
     mockApi([runSummary(), runSummary({ id: 22, monitor: { id: 2, name: "login" } })])
     renderOverview()
-    const badges = await screen.findAllByTestId("in-flight-count")
-    expect(badges).not.toHaveLength(0)
-    expect(badges[0]).toHaveClass("ml-2", "rounded-[var(--radius-control)]")
+    const tab = screen.getByRole("link", { name: /In flight/ })
+    expect(await within(tab).findByText("2")).toHaveClass("ml-2", "rounded-[var(--radius-control)]")
   })
 
   it("shows a queued run waiting for a worker", async () => {
@@ -107,11 +107,12 @@ describe("In flight", () => {
     const runBar = await screen.findByRole("progressbar", { name: /run of checkout/ })
     expect(runBar).toHaveAttribute("aria-valuenow", "20000")
 
+    const elapsedMs = 3_000
     act(() => {
-      vi.advanceTimersByTime(3000)
+      vi.advanceTimersByTime(elapsedMs)
     })
 
-    expect(screen.getByRole("progressbar", { name: /run of checkout/ }).getAttribute("aria-valuenow")).toBe("23000")
+    expect(screen.getByRole("progressbar", { name: /run of checkout/ }).getAttribute("aria-valuenow")).toBe(String(20_000 + elapsedMs))
   })
 
   it("marks a run that has outlived its deadline", async () => {
@@ -127,11 +128,13 @@ describe("In flight", () => {
   describe("live over Action Cable", () => {
     it("subscribes to the monitors channel while mounted and unsubscribes on leaving", async () => {
       mockApi()
-      renderOverview()
+      const view = renderOverview()
       await screen.findByRole("table", { name: "Runs in flight" })
 
-      expect(cable.state.params).toEqual({ channel: "MonitorsChannel" })
+      expect(cable.state.params).toMatchObject({ channel: "MonitorsChannel" })
       expect(cable.state.unsubscribed).toBe(false)
+      view.unmount()
+      expect(cable.state.unsubscribed).toBe(true)
     })
 
     it("moves the current step as each step result is recorded", async () => {
@@ -158,7 +161,7 @@ describe("In flight", () => {
       mockApi()
       renderOverview()
       const table = await screen.findByRole("table", { name: "Runs in flight" })
-      expect(within(table).getAllByRole("row")).toHaveLength(2)
+      expect(within(table).getAllByRole("link").map((link) => link.textContent)).toEqual(["checkout"])
 
       push({
         type: "run",
@@ -187,7 +190,7 @@ describe("In flight", () => {
       push({ type: "other" } as unknown as MonitorRunEvent)
       await act(async () => {})
 
-      expect(within(table).getAllByRole("row")).toHaveLength(2)
+      expect(within(table).getAllByRole("link").map((link) => link.textContent)).toEqual(["checkout"])
     })
   })
 })

@@ -21,8 +21,23 @@ RSpec.describe "Monitor incidents model conformance", :monitors do
   outcome_of = { "a" => "assertion_failed", "b" => "timeout" }.freeze
 
   it "covers every sequence of up to three events and the longer ones" do
-    expect(cases.size).to eq(1 + 5 + 25 + 125 + 7)
-    expect(cases.flat_map { |example| example.fetch("events") }.uniq).to match_array(%w[pass flake confirm_a confirm_b ignored])
+    sequences = cases.map { |example| example.fetch("events") }
+    events = %w[pass flake confirm_a confirm_b ignored]
+    (0..3).each do |length|
+      expect(events.repeated_permutation(length).to_a - sequences).to be_empty
+    end
+
+    # Keep the longer regression scenarios even when the oracle adds others.
+    required = [
+      %w[confirm_a pass pass confirm_a],
+      %w[confirm_a pass flake pass],
+      %w[confirm_a confirm_b pass pass pass],
+      %w[confirm_a pass ignored pass],
+      %w[confirm_a confirm_a pass pass],
+      %w[confirm_a pass confirm_a pass pass],
+      %w[confirm_a pass pass confirm_a confirm_a pass pass]
+    ]
+    expect(required - sequences).to be_empty
   end
 
   def drive(monitor, event)
