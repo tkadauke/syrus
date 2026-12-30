@@ -178,3 +178,49 @@ it("loads audience decisions for the current viewer instead of trusting a cached
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
   expect(String(fetch.mock.calls[0][0])).toContain("/incident_decisions/21")
 })
+
+it("identifies the incident behind each otherwise identical expansion before approval", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    const id = String(url).endsWith("/21") ? 7 : 8
+    return jsonResponse({
+      decision: {
+        id: id + 14,
+        action: "expand_audience",
+        source: { display_id: `INC-${id}`, title: id === 7 ? "Checkout" : "Builds", web_path: `/incidents/INC-${id}` },
+        proposal: { repository: "team/app", before: 2, after: 5, new_readers: 3 },
+        requester: { actor_kind: "agent", user_id: 4, created_at: "2026-01-01T12:00:00Z" },
+        evidence: "Trace",
+        rationale: "Shared dependency",
+        can_decide: true,
+        decision: null
+      }
+    })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        {[21, 22].map((id) => (
+          <div key={id}>
+            {participants.renderExpanded({ toolName: participants.toolName, resultBody: "", resultError: false, parsedResult: { request_id: id } })}
+          </div>
+        ))}
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole("link", { name: "INC-7 · Checkout" })).toHaveAttribute("href", "/incidents/INC-7")
+  expect(await screen.findByRole("link", { name: "INC-8 · Builds" })).toHaveAttribute("href", "/incidents/INC-8")
+  expect(screen.getAllByRole("button", { name: "Accept" })).toHaveLength(2)
+})
+
+it("withholds approval when the server omits the source incident", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ decision: { action: "expand_audience", can_decide: true } }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        {participants.renderExpanded({ toolName: participants.toolName, resultBody: "", resultError: false, parsedResult: { request_id: 21 } })}
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Incidents unavailable.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+})

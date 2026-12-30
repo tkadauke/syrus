@@ -1,4 +1,7 @@
 {
+  "updates": "Subscription updates",
+  "leadChanged": "Lead changed",
+  "requested": "Requested",
   "title": "Incidents",
   "L1": "Critical",
   "L2": "Major",
