@@ -124,6 +124,18 @@ describe("PermissionRequestCard smart actions", () => {
     expect(visible.textContent).not.toMatch(/SECRET_ARGUMENT|777|mail\.send|\{|—/)
   })
 
+  it("keeps grant-only requests free of invocation and custom execution controls", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter><PermissionRequestCard request={{ ...request, grant_only: true }} /></MemoryRouter>
+      </QueryClientProvider>
+    )
+    expect(screen.queryByRole("button", { name: "Allow once" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Deny" })).toBeVisible()
+    fireEvent.change(screen.getByLabelText("Remember this decision"), { target: { value: "job:resource" } })
+    expect(screen.queryByRole("button", { name: "Customize" })).toBeNull()
+  })
+
   it("omits optional context that is not available", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

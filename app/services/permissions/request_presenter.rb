@@ -1,14 +1,17 @@
 module Permissions
   class RequestPresenter
-    def initialize(request, current_user: nil, summary: false)
+    def initialize(request, current_user: nil, summary: false, descriptors: nil)
       @request = request
       @current_user = current_user
       @summary = summary
+      @descriptors = descriptors
     end
 
     def as_json
       {
         id: request.id, state: request.state,
+        grant_only: request.action == PermissionRequest::ACTION,
+        executable: request.payload["tool_name"].present?,
         actionable: request.user_id == @current_user&.id && request.actionable? && request.pending?,
         purpose: request.purpose, requested_by: request.requested_by,
         runtime_role: request.runtime_role, created_at: request.created_at,
@@ -25,7 +28,7 @@ module Permissions
 
     attr_reader :request
 
-    def presentation = @presentation ||= RequestPresentation.new(request, current_user: @current_user)
+    def presentation = @presentation ||= RequestPresentation.new(request, current_user: @current_user, descriptors: @descriptors)
 
     def item_json(item)
       {
