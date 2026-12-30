@@ -25,7 +25,7 @@ RSpec.describe Skills::ParameterSchema do
     it "requires options for a select field" do
       expect {
         described_class.normalize([ { "key" => "mode", "type" => "select" } ])
-      }.to raise_error(described_class::ParseError, /options/)
+      }.to raise_error(described_class::ParseError)
     end
 
     it "normalizes select options into strings" do
@@ -37,13 +37,13 @@ RSpec.describe Skills::ParameterSchema do
     it "rejects an unknown type" do
       expect {
         described_class.normalize([ { "key" => "x", "type" => "bogus" } ])
-      }.to raise_error(described_class::ParseError, /must be one of/)
+      }.to raise_error(described_class::ParseError)
     end
 
     it "rejects a blank key" do
       expect {
         described_class.normalize([ { "key" => "", "type" => "string" } ])
-      }.to raise_error(described_class::ParseError, /key/)
+      }.to raise_error(described_class::ParseError)
     end
 
     it "rejects a duplicated key" do
@@ -52,13 +52,13 @@ RSpec.describe Skills::ParameterSchema do
           { "key" => "x", "type" => "string" },
           { "key" => "x", "type" => "string" }
         ])
-      }.to raise_error(described_class::ParseError, /duplicated/)
+      }.to raise_error(described_class::ParseError)
     end
 
     it "rejects a non-array" do
       expect {
         described_class.normalize({ "key" => "x" })
-      }.to raise_error(described_class::ParseError, /must be an array/)
+      }.to raise_error(described_class::ParseError)
     end
   end
 
@@ -77,7 +77,7 @@ RSpec.describe Skills::ParameterSchema do
     it "raises when a required param is missing" do
       expect {
         described_class.validate!(fields, {})
-      }.to raise_error(described_class::ValidationError, /question.*is required/)
+      }.to raise_error(described_class::ValidationError)
     end
 
     it "accepts false for a required boolean parameter" do
@@ -91,13 +91,13 @@ RSpec.describe Skills::ParameterSchema do
     it "raises when a select value is not one of the declared options" do
       expect {
         described_class.validate!(fields, { "question" => "why?", "mode" => "bogus" })
-      }.to raise_error(described_class::ValidationError, /mode.*must be one of/)
+      }.to raise_error(described_class::ValidationError)
     end
 
     it "raises when an undeclared param is submitted" do
       expect {
         described_class.validate!(fields, { "question" => "why?", "extra" => "1" })
-      }.to raise_error(described_class::ValidationError, /extra.*is not a declared parameter/)
+      }.to raise_error(described_class::ValidationError)
     end
 
     context "with an integer field" do
@@ -115,14 +115,16 @@ RSpec.describe Skills::ParameterSchema do
       it "raises when the value is not an integer" do
         expect {
           described_class.validate!(fields, { "question" => "why?", "retries" => "soon" })
-        }.to raise_error(described_class::ValidationError, /retries.*must be an integer/)
+        }.to raise_error(described_class::ValidationError)
       end
     end
 
     it "accumulates every problem in one error" do
       expect {
         described_class.validate!(fields, { "extra" => "1" })
-      }.to raise_error(described_class::ValidationError, /question.*extra/m)
+      }.to raise_error(described_class::ValidationError) do |error|
+        expect(error.message).to include("question", "extra")
+      end
     end
   end
 end

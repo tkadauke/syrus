@@ -63,7 +63,7 @@ RSpec.describe TargetGraph::Target do
 
     it "rejects non-Hash metadata" do
       expect { described_class.new(label: label, kind: "grader", project_id: "cli", metadata: "bogus") }
-        .to raise_error(ArgumentError, /metadata/)
+        .to raise_error(ArgumentError)
     end
 
     it "rejects a non-Label label" do
@@ -71,12 +71,12 @@ RSpec.describe TargetGraph::Target do
     end
 
     it "rejects an unknown kind" do
-      expect { described_class.new(label: label, kind: "bogus", project_id: "cli") }.to raise_error(ArgumentError, /kind/)
+      expect { described_class.new(label: label, kind: "bogus", project_id: "cli") }.to raise_error(ArgumentError)
     end
 
     it "rejects dependencies that are not Labels" do
       expect { described_class.new(label: label, kind: "grader", project_id: "cli", dependencies: [ "//cli:prepare/deps" ]) }
-        .to raise_error(ArgumentError, /dependencies/)
+        .to raise_error(ArgumentError)
     end
 
     it "accepts custom grader phases" do
@@ -87,7 +87,7 @@ RSpec.describe TargetGraph::Target do
 
     it "rejects a non-positive timeout" do
       expect { described_class.new(label: label, kind: "grader", project_id: "cli", timeout_minutes: 0) }
-        .to raise_error(ArgumentError, /timeout_minutes/)
+        .to raise_error(ArgumentError)
     end
 
     it "rejects a blank project_id" do

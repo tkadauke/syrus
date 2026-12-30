@@ -5,7 +5,7 @@ RSpec.describe Admin::PluginHostSurfaceAudit do
     result = Admin::PluginHostSurfaceInventory::Result.new(
       constant: "Syrus::Host::Job", tier: "public", plugins: { "fixture_plugin" => 1 }, count: 1
     )
-    inventory = instance_double(Admin::PluginHostSurfaceInventory, results: [ result ])
+    inventory = Struct.new(:results).new([ result ])
 
     expect(described_class.new(inventory:).findings).to eq([])
   end
@@ -14,20 +14,18 @@ RSpec.describe Admin::PluginHostSurfaceAudit do
     result = Admin::PluginHostSurfaceInventory::Result.new(
       constant: "InternalService", tier: "internal", plugins: { "fixture_plugin" => 1 }, count: 1
     )
-    inventory = instance_double(Admin::PluginHostSurfaceInventory, results: [ result ])
+    inventory = Struct.new(:results).new([ result ])
 
-    expect(described_class.new(inventory:).findings).to eq([
-      "InternalService is referenced by fixture_plugin but is internal; add a facade under Syrus::Host with an API contract, or stop using it"
-    ])
+    expect(described_class.new(inventory:).findings.sole).to include("InternalService", "fixture_plugin", "Syrus::Host")
   end
 
   it "accepts an explicitly allowlisted internal reference" do
     result = Admin::PluginHostSurfaceInventory::Result.new(
       constant: "ExceptionalService", tier: "internal", plugins: { "fixture_plugin" => 1 }, count: 1
     )
-    inventory = instance_double(Admin::PluginHostSurfaceInventory, results: [ result ])
-    surface = instance_double(Syrus::PluginHostSurface, allowed_internal?: true)
+    inventory = Struct.new(:results).new([ result ])
+    stub_const("Syrus::PluginHostSurface::INTENTIONAL_INTERNAL_REFERENCES", { result.constant => "fixture" })
 
-    expect(described_class.new(inventory:, surface:).findings).to eq([])
+    expect(described_class.new(inventory:).findings).to eq([])
   end
 end

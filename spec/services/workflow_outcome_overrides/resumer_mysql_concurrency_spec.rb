@@ -38,60 +38,60 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer, "MySQL review supersession con
     supersession_locked = Queue.new
     release_supersession = Queue.new
     claim_started = Queue.new
-    results = Queue.new
-    allow_any_instance_of(WorkflowOutcomeOverrides::Resumers::Review)
-      .to receive(:locked_loop_segment).and_wrap_original do |original|
-        segment = original.call
+    initial_attempt = run.execution_attempt
+    allow(ReviewEvidence::ArtifactUpdate).to receive(:call!).and_wrap_original do |original, **args, &block|
+      if args[:workflow] == workflow && args[:artifact_key] == "adversarial_review_iterations"
         supersession_locked << true
-        release_supersession.pop
-        segment
+        await_signal(release_supersession, "release of review supersession")
       end
+      original.call(**args, &block)
+    end
+    allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
+      claim_started << true if record == run && record.queued?
+      original.call(record)
+    end
 
     supersession = Thread.new do
       ActiveRecord::Base.connection_pool.with_connection do
-        result = described_class.call(override: WorkflowOutcomeOverride.find(override.id))
-        results << [ :supersession, result.id ]
+        described_class.call(override: WorkflowOutcomeOverride.find(override.id))
       end
-    rescue StandardError => error
-      results << [ :error, error ]
+    ensure
+      supersession_locked.close
     end
-    supersession_locked.pop
+    await_signal(supersession_locked, "review supersession to lock the repair")
 
     claimant = Thread.new do
       ActiveRecord::Base.connection_pool.with_connection do
-        claimed_run = Run.find(run.id)
-        executor = RunJob.new
-        executor.queue_name = "runs"
-        executor.instance_variable_set(:@run, claimed_run)
-        executor.instance_variable_set(:@step, claimed_run.step)
-        executor.instance_variable_set(:@workflow, claimed_run.workflow)
-        executor.instance_variable_set(:@job, claimed_run.job)
-        claim_started << true
-        results << [ :claim, executor.send(:acquire_run_execution!) ]
+        RunJob.new.tap { |executor| executor.queue_name = "runs" }.perform(run.id)
       end
-    rescue StandardError => error
-      results << [ :error, error ]
+    ensure
+      claim_started.close
     end
-    claim_started.pop
-    expect(claimant.join(0.2)).to be_nil
+    await_signal(claim_started, "repair claimant to attempt the lock")
 
+    # Probe from a third connection while supersession holds the repair.
+    # A slow claimant alone cannot make this assertion pass.
+    unlocked = Run.transaction { Run.lock("FOR UPDATE SKIP LOCKED").find_by(id: run.id) }
+    expect(unlocked).to be_nil, "the repair run must stay locked until supersession commits"
     release_supersession << true
-    [ supersession, claimant ].each { |thread| thread.join(10) || raise("review supersession concurrency timed out") }
-    outcomes = 2.times.map { results.pop }.to_h
-    raise outcomes.fetch(:error) if outcomes.key?(:error)
+    expect(supersession.join(60)&.value).to eq(override), "review supersession did not finish"
+    expect(claimant.join(60)).to be_present, "repair claimant did not finish"
 
-    expect(outcomes).to include(supersession: override.id, claim: false)
+    expect(run.reload.execution_attempt).to eq(initial_attempt)
     expect(override.reload).to be_consumed
     expect(repair.reload).to be_skipped
     expect(run.reload).to be_cancelled
     expect(continuation.reload.runs.count).to eq(1)
   ensure
     release_supersession << true if supersession&.alive?
-    supersession&.join
-    claimant&.join
+    [ supersession, claimant ].compact.each { |thread| thread.kill unless thread.join(60) }
   end
 
   private
+
+  def await_signal(queue, participant)
+    queue.pop(timeout: 60) || raise("Did not observe #{participant}")
+  end
 
   def record_review_override(workflow:, step:, vote:, reviewed_sha:)
     identity = WorkflowOutcomeOverrides::ReviewVerdict.gate_identity(

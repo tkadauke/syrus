@@ -79,7 +79,9 @@ RSpec.describe Admin::PluginDisableGuard, :reset_plugin_registry do
 
       expect(blockers).to include(have_attributes(kind: "active_workflows", count: 1))
       expect { described_class.ensure_disableable!(manifest_for("ruby")) }
-        .to raise_error(described_class::Blocked, /Active workflows use Available/)
+        .to raise_error(described_class::Blocked) do |error|
+          expect(error.blockers).to include(have_attributes(kind: "active_workflows", label: include("Available"), count: 1))
+        end
     end
   end
 
@@ -105,7 +107,9 @@ RSpec.describe Admin::PluginDisableGuard, :reset_plugin_registry do
       register("host", provides: { repository_content_provider: content_provider("Host", serves: ->(_) { true }) })
 
       expect { described_class.ensure_disableable!(manifest_for("host")) }
-        .to raise_error(described_class::Blocked, /Repositories read their files only through Host/)
+        .to raise_error(described_class::Blocked) do |error|
+          expect(error.blockers).to include(have_attributes(kind: "configured_repositories", label: include("Host"), count: 1))
+        end
     end
 
     it "allows disabling it while another enabled provider serves the same repositories" do

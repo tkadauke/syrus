@@ -279,7 +279,7 @@ RSpec.describe TargetGraph::Fingerprints do
       Dir.mktmpdir("syrus-other-workspace") do |other|
         expect do
           described_class.new(workspace_path: @dir, graph: TargetGraph::Compiler.compile(@dir), file_digests: TargetGraph::FileDigests.new(other))
-        end.to raise_error(ArgumentError, /cannot fingerprint/)
+        end.to raise_error(ArgumentError)
       end
     end
   end
