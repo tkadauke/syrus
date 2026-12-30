@@ -8,7 +8,8 @@ models:
       Compare the break_glass_effects fixture against the registered tools,
       Job event and column inventories and sampled AASM events. Exercise
       registered calls and count journal rows for scoped, foreign, shared,
-      unauthorized, unconfirmed and stale-value inputs.
+      unauthorized, unconfirmed and stale-value inputs. Replay each admitted
+      transition and compare persisted subject columns except updated_at and entity_revision.
       The oracle abstracts ownership lookups, caller authority and persistence
       into guard inputs. Queue delivery and cascading callbacks are excluded.
   mirrors:
@@ -35,7 +36,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: execute
-    sha: e50b1743186fe534
+    sha: 4788342f79247a5f
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: holder
@@ -172,3 +173,7 @@ models:
     owner: Run
     method: enqueue_run_job
     sha: a1a8a5abfbe22773
+  - path: app/services/break_glass/state_tools.rb
+    owner: Base
+    method: apply_and_snapshot!
+    sha: c130489abbb2787c

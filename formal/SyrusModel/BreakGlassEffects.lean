@@ -3,8 +3,9 @@ namespace SyrusModel.BreakGlass
 /-!
 # State tools
 
-BreakGlassCompletion models replay separately, assuming complete snapshots of
-approval metadata and of owner, intent and lock fields for retirement and cancellation.
+BreakGlassCompletion proves restoration of the changed subject columns from
+two locked reads. It assumes complete owner, intent and lock snapshots for
+retirement and cancellation. Multiple saves within an event share one entry.
 
 Model one transaction at the locked decision point. The input owners are
 distinct Job IDs from subject lookup, Workflow, Runs, train and WorkUnit

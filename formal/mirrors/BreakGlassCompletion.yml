@@ -121,7 +121,7 @@ models:
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: restore_columns
-    sha: 09f713375461755d
+    sha: d3b4cdd4f1d39c74
   - path: app/services/break_glass/revert.rb
     owner: Revert
     method: self.include_targets!
@@ -139,9 +139,9 @@ models:
     method: ownership_snapshot
     sha: 8d15adcdd8a632b0
   - path: app/services/break_glass/state_tools.rb
-    owner: JobTransition
-    method: snapshot
-    sha: fdcc4bab109475f7
+    owner: Transition
+    method: apply_and_snapshot!
+    sha: e5c3f22ec318bb62
   - path: app/models/workflow.rb
     owner: Workflow
     method: latest_for_job?
@@ -158,3 +158,7 @@ models:
     owner: WorkUnit
     method: mark_terminal!
     sha: 7fb5acbfcc215144
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cleanup_workspace_after_commit!
+    sha: bdcbd58336968a8c
