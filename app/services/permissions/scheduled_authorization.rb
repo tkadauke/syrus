@@ -14,17 +14,20 @@ module Permissions
     def route
       return unless context.run? && context.job&.cron?
 
-      descriptor = descriptor_for(tool)
+      descriptor = Mcp::ActorToolResolver.workflow_descriptor(tool)
       return if descriptor.nil?
+
+      resource_scope = descriptor.resource_scope_for(arguments)
       # Essential operations are evaluated and audited, never queued or skipped.
       if descriptor.essential?
-        Management.new(context.user).authorize(descriptor:, role: context.role, resource_scope: {}, arguments:,
+        Management.new(context.user).authorize(descriptor:, role: context.role, resource_scope:, arguments:,
           context: evaluator_context.merge(user_id: context.user.id))
         return
       end
-      rules = PermissionRule.active.for_owner(context.user).for_capability(descriptor.capability).map(&:to_policy_rule)
+      capabilities = [ descriptor.capability, *descriptor.capability_aliases ]
+      rules = PermissionRule.active.for_owner(context.user).for_capability(capabilities).map(&:to_policy_rule)
       decision = Permissions::LeaseAuthorizer.call(
-        descriptor:, owner: context.user, role: context.role, resource_scope: {}, rules:,
+        descriptor:, owner: context.user, role: context.role, resource_scope:, rules:,
         context: evaluator_context, arguments:
       ).decision
       return if decision.allow?
@@ -53,15 +56,6 @@ module Permissions
 
     attr_reader :tool, :context, :arguments
 
-    def descriptor_for(value)
-      return value.capability_descriptor if value.respond_to?(:capability_descriptor)
-
-      # A scheduled Job runs workflow roles: classify the tool as the workflow
-      # surface registers it, not by whichever surface registered it first.
-      surface_entry = McpToolRegistry.entries(surface: :workflow).find { |entry| entry.tool == value }
-      (surface_entry || McpToolRegistry.entry_for(value))&.descriptor
-    end
-
     def evaluator_context
       { role: context.role, repository_id: context.repository&.id, job_id: context.job.id,
         run_id: context.run.id, subject_selector_type: "workflow_role",
@@ -80,7 +74,8 @@ module Permissions
         kind: "operation", capability_version: version(decision.invocation.capability),
         operation_version: version(decision.invocation.operation), resource_type: descriptor.resource_scope.type.to_s,
         resource_scope: decision.invocation.resource_scope || {}, normalized_arguments: descriptor.redact(arguments),
-        invocation_fingerprint: fingerprint, effects: decision.invocation.effects,
+        invocation_fingerprint: fingerprint, effects: decision.invocation.effects, risk: decision.invocation.risk,
+        classifier_confidence: decision.invocation.classification.confidence,
         policy_chain: decision.chain.map(&:to_h), decisive_rule: decision.decisive_rule&.to_h || {},
         requested_durations: descriptor.authority_durations
       }
