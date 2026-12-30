@@ -225,7 +225,10 @@ describe("landing lanes", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
     try {
       render(<LandingLanesStrip />, { wrapper: wrapper(client) })
-      for (const [slug, href] of [["EPIC-72", "/epics/7"], ["JOB-10", "/jobs/10"]]) {
+      for (const [slug, href] of [
+        ["EPIC-72", "/epics/7"],
+        ["JOB-10", "/jobs/10"]
+      ]) {
         const link = screen.getByRole("link", { name: slug })
         expect(link).toHaveAttribute("href", href)
         const copy = screen.getByRole("button", { name: "Copy " + slug + " to clipboard" })
