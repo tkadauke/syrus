@@ -31,7 +31,7 @@ module AuthorizationContinuations
 
         request.begin_authorization_resume!
         continuation = payload
-        adapter.deliver!(continuation)
+        adapter.deliver!(continuation, request:)
         request.complete_authorization_resume! if adapter.complete_on_delivery?
         status = :delivered
       end
@@ -51,7 +51,7 @@ module AuthorizationContinuations
     attr_reader :request, :outcome, :tool_result, :denial_reason
 
     def payload
-      checkpoint = request.checkpoint_payload
+      checkpoint = request.checkpoint_payload.except(RunOrigin::RESPONSE_KEY)
       return Payload.approved(checkpoint:, tool_result:) if outcome == "approved"
 
       Payload.denied(checkpoint:, reason: denial_reason)

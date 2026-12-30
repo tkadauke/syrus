@@ -10,7 +10,7 @@ An execution attempt starts the existing pending-action protocol only when all
 items are approved.
 
 The proof covers lists of any length and schedules of any length. It abstracts
-denials, unavailable items, uncovered rules, invalid requests, transaction
+denials (which deliver a refusal without issuing an invocation), unavailable items, uncovered rules, invalid requests, transaction
 failure, and invocation execution after the pending action is claimed: those
 events are no-ops in this approval-only domain, while `PendingActionOnce`
 proves the downstream effect remains at most once. The mirror manifest states
