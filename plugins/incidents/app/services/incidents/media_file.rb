@@ -17,8 +17,10 @@ module Incidents
       @type = TYPES.fetch(File.extname(name).downcase) { raise Decisions::Invalid }
       @bytes = bytes.b
       if type == "text/plain"
-        text = bytes.dup.force_encoding("UTF-8")
-        raise Decisions::Invalid unless text.valid_encoding? && !text.include?("\0")
+        raise Decisions::Invalid if @bytes.include?("\0")
+
+        text = @bytes.force_encoding("UTF-8")
+        raise Decisions::Invalid unless text.valid_encoding?
 
         @bytes = SharedText.redact(text).b
         raise Decisions::Invalid if @bytes.bytesize > LIMIT
