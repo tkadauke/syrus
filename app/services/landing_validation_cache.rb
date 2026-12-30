@@ -124,8 +124,9 @@ class LandingValidationCache
   #
   # `allow_base_move:` is for a caller that accounts for the base's own
   # changes itself (the agentic-rebase partition re-runs every grader whose
-  # scope a base-changed file reaches); it gets the source back with the base
-  # it was graded on, and must not carry anything it cannot prove unaffected.
+  # scope a base-changed file reaches), or for a clean rebase in a repository
+  # whose operator trusts clean rebases (Repository#trust_clean_rebase_grade)
+  # and so accepts that the base's changes may break the rebased tree.
   def self.carry_forward_source_for(job:, base_ref:, base_sha:, grader_fingerprint:, changed_files_fingerprint:, base_tree_sha: nil, allow_base_move: false)
     return miss("current base ref could not be determined") if base_ref.blank?
     return miss("current base SHA could not be determined") if base_sha.blank?

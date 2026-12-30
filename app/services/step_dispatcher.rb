@@ -25,9 +25,8 @@ class StepDispatcher
   # Idempotent — if the workflow's first step already has a Run,
   # this is a no-op.
   def self.start_workflow(workflow, parent_session_id: nil, prompt: nil)
-    first = workflow.first_step
+    first = startable_first_step(workflow)
     return unless first
-    return unless first.runs.none? || first.awaiting_run?
 
     if start_hold_reason(workflow) == PROVIDER_ROUTING_HOLD_REASON
       Rails.logger.info(
@@ -302,6 +301,26 @@ class StepDispatcher
   # recorded without a Step).
   def self.provider_routing_holding_step?(step)
     step.workflow.provider_routing_holds.active.where(step_id: [ step.id, nil ]).exists?
+  end
+
+  # The first Step when the Workflow has not started yet, else nil. Callers
+  # that do expensive work before start_workflow (WorkUnits::Launcher routes
+  # the provider and evaluates WorkUnit gates) ask this first, so a start that
+  # would return here does not pay for that work.
+  def self.startable_first_step(workflow)
+    first = workflow.first_step
+    return unless first
+    return unless first.runs.none? || first.awaiting_run?
+
+    first
+  end
+
+  # Whether start_workflow would stop at the Epic sibling gate without doing
+  # anything: a linear Epic's later child waits for its sibling's turn, and
+  # that block is already recorded with its recheck scheduled. Asked by the
+  # same callers as startable_first_step, before their provider routing.
+  def self.sibling_turn_wait_recorded?(workflow)
+    start_blocked_backoff_active?(workflow, EPIC_SIBLING_BLOCK_REASON) && epic_sibling_blocking?(workflow)
   end
 
   def self.provider_routing_held?(workflow)

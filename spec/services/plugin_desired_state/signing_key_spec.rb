@@ -12,6 +12,15 @@ RSpec.describe PluginDesiredState::SigningKey do
     AppSetting.current.update!(plugin_manifest_signing_key: nil)
   end
 
+  it "checks publication without creating a key and rejects malformed signatures" do
+    expect(described_class.valid_signature?("manifest", "invalid")).to be(false)
+    expect(AppSetting.current.reload.plugin_manifest_signing_key).to be_blank
+
+    key = described_class.generate!
+    expect(described_class.valid_signature?("manifest", "invalid")).to be(false)
+    expect(described_class.valid_signature?("manifest", Base64.strict_encode64(key.sign("manifest")))).to be(true)
+  end
+
   it "generates and stores a key when none exists" do
     key = described_class.generate!
 

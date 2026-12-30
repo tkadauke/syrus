@@ -22,6 +22,16 @@ module DataInvariants
       @context = context
     end
 
+    # Schedule editors and publishers must each be allowed to use their
+    # own adapter tool. This check never leases the credential payload.
+    def authorize_execution!(actor)
+      credential = ActionPolicy.new(actor).authorize_credential!(@target)
+      raise Rejected unless credential&.active?
+
+      allowed = Array(credential.allowed_tools)
+      raise Rejected unless allowed.empty? || allowed.include?(credential_tool(actor))
+    end
+
     def each_row(sql, binds: [], timeout_ms: 5_000, &block)
       run(:select, sql, binds, timeout_ms, &block)
     end
@@ -108,7 +118,12 @@ module DataInvariants
       outcome = :rejected
       raise Rejected unless block_given? && Integer === timeout_ms && timeout_ms.between?(1, 60_000)
       raise Rejected unless DataInvariants.enabled? && CredentialStore.enabled? && credential_id&.positive?
-      raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+      if context.chat? || context.surface == :api
+        action = { preview: :test, verify: :edit, scan: :run }[operation]
+        raise Rejected unless ActionPolicy.new(context).allowed?(action, target: @target)
+      else
+        raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+      end
 
       statement = Statement.compile(sql, binds) { |index| placeholder(index) }
       statement = "EXPLAIN #{statement}" if operation == :explain

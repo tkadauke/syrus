@@ -32,7 +32,7 @@ RSpec.describe Monitors::Alerts, :monitors do
   def notifications(kind) = Notification.where(kind: kind)
   def mails = enqueued_jobs.select { |job| job["job_class"] == "ActionMailer::MailDeliveryJob" }
 
-  describe "an incident that opens" do
+  describe "a confirmed failure that opens" do
     it "sends exactly one notification on each channel of the alert policy" do
       confirm_failure(monitor)
 
@@ -41,7 +41,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       expect(delivered["discord"].size).to eq(1)
       expect(mails.size).to eq(1)
       expect(delivered["telegram"].first.last).to eq("Monitor checkout has a confirmed failure at step health: assertion failed.")
-      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/monitors/incidents")
+      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/monitors/failures")
     end
 
     it "uses only the channels the alert policy chose" do
@@ -55,19 +55,19 @@ RSpec.describe Monitors::Alerts, :monitors do
       expect(notifications("monitor_incident_opened").count).to eq(1)
     end
 
-    it "does not send again when a further confirmed failure extends the incident" do
+    it "does not send again when another confirmation extends the open failure" do
       confirm_failure(monitor)
       confirm_failure(monitor)
 
-      expect(Monitors::Incident.sole.failure_count).to eq(2)
+      expect(Monitors::Failure.sole.failure_count).to eq(2)
       expect(notifications("monitor_incident_opened").count).to eq(1)
       expect(delivered["telegram"].size).to eq(1)
       expect(mails.size).to eq(1)
     end
 
-    it "does not send twice for one incident however often it is asked to" do
+    it "does not send twice for one failure however often it is asked to" do
       confirm_failure(monitor)
-      incident = Monitors::Incident.sole
+      incident = Monitors::Failure.sole
 
       2.times { described_class.incident_opened(incident) }
 
@@ -75,22 +75,22 @@ RSpec.describe Monitors::Alerts, :monitors do
       expect(delivered["discord"].size).to eq(1)
     end
 
-    it "alerts again for a new incident after the earlier one closed" do
+    it "alerts again for a new failure after the earlier one closed" do
       confirm_failure(monitor)
       2.times { finish_run(monitor, "passed") }
       confirm_failure(monitor)
 
-      expect(Monitors::Incident.count).to eq(2)
+      expect(Monitors::Failure.count).to eq(2)
       expect(notifications("monitor_incident_opened").count).to eq(2)
       expect(delivered["telegram"].size).to eq(2)
     end
 
-    it "still opens the incident when sending fails" do
+    it "still opens the failure when sending fails" do
       allow(Syrus::Host::NotificationService).to receive(:create_for).and_raise("boom")
 
       confirm_failure(monitor)
 
-      expect(Monitors::Incident.sole).to be_open
+      expect(Monitors::Failure.sole).to be_open
     end
 
     it "keeps trying the other channels when one fails" do
@@ -108,7 +108,7 @@ RSpec.describe Monitors::Alerts, :monitors do
     it "is sent for a flake" do
       finish_repeat(finish_run(monitor, "assertion_failed"), "passed")
 
-      expect(Monitors::Incident.count).to eq(0)
+      expect(Monitors::Failure.count).to eq(0)
       expect(Notification.count).to eq(0)
       expect(delivered).to be_empty
       expect(mails).to be_empty
@@ -146,12 +146,22 @@ RSpec.describe Monitors::Alerts, :monitors do
       run = finish_with_teardown(outcome: "script_error")
 
       expect(run.state).to eq("passed")
+      expect(Monitors::Failure.count).to eq(0)
       expect(notifications("monitor_teardown_failed").count).to eq(1)
-      expect(notifications("monitor_teardown_failed").sole.target_path).to eq("/admin/monitors/runs/#{run.id}")
+      expect(notifications("monitor_teardown_failed").sole.target_path).to eq("/monitors/runs/#{run.id}")
       expect(delivered["telegram"].size).to eq(1)
       expect(delivered["discord"].size).to eq(1)
       expect(mails.size).to eq(1)
       expect(notifications("monitor_incident_opened")).to be_empty
+    end
+
+    it "keeps teardown alerts enabled when the saved opening alert preference is off" do
+      admin.update!(notification_preferences: { "monitor_incident_opened" => false })
+      confirm_failure(monitor)
+      finish_with_teardown(outcome: "script_error")
+
+      expect(Notification.pluck(:kind)).to eq([ "monitor_teardown_failed" ])
+      expect(delivered["telegram"].size).to eq(1)
     end
 
     it "sends nothing when every teardown step passed" do

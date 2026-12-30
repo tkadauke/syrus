@@ -77,7 +77,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
     expect(payload[:job]).to include(id: job.id, repository_slug: repository.slug, issue_number: 123, pr_number: 9, branch_name: "syrus/issue-123", agent_provider: "claude")
     expect(payload[:job]).to include(commits_behind_base: nil)
     expect(payload[:job][:dependencies]).to contain_exactly(
-      include(id: upstream.id, issue_title: "Survey the aqueduct"),
+      include(id: upstream.id, issue_title: "Survey the aqueduct", work_status: include(outcome: "neutral")),
       include(pending: true, unresolved_ref: "#{repository.owner}/#{repository.name}#456", source: "parsed")
     )
     expect(payload[:workflow_count]).to eq(1)

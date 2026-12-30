@@ -24,7 +24,8 @@ module CredentialStore
 
     def self.managed_credentials(plugin_name)
       prefix = "#{plugin_name}."
-      Credential.where("credential_type >= ? AND credential_type < ?", prefix, "#{plugin_name}/")
+      candidates = Credential.where("credential_type >= ? AND credential_type < ?", prefix, "#{plugin_name}/")
+      Syrus::Host::DatabaseProfiles.excluding_referenced_credentials(candidates)
     end
     private_class_method :managed_credentials
 

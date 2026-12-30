@@ -206,7 +206,7 @@ describe("toolResultPresentation", () => {
       })
     )
 
-    expect(result).toMatchObject({ kind: "text", summary: "JOB-4048 (running)" })
+    expect(result).toMatchObject({ kind: "text", summary: "JOB-4048 (Running)" })
   })
 
   it("normalizes differently shaped search_syrus_docs envelopes and tool names before card dispatch", () => {

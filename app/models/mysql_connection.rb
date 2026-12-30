@@ -1,16 +1,15 @@
-class MysqlConnection < ApplicationRecord
+class MysqlConnection < DatabaseProfile
+  self.ignored_columns = []
+
+  default_scope -> { column_names.include?("engine") ? where(engine: "mysql") : all }, all_queries: true
+  validates :engine, inclusion: { in: %w[mysql] }
+
   ADMIN_SURFACE = :admin
 
   attribute :credentials, :json
-  attribute :agentic_access_enabled, :boolean, default: false
   encrypts :credentials
 
   after_initialize :seed_credentials
-
-  validates :label, presence: true
-  validates :host, presence: true
-  validates :username, presence: true
-  validates :port, presence: true, numericality: { only_integer: true, greater_than: 0, less_than: 65_536 }
 
   def password
     credentials.to_h["password"]

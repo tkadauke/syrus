@@ -278,12 +278,12 @@ RSpec.describe ChatTurnJob, :ci_only do
     relation = instance_double(ActiveRecord::Relation, find: chat)
     allow(ChatSession).to receive(:includes).and_return(relation)
     allow(chat).to receive(:deleted?).and_return(false)
-    allow(chat).to receive(:begin_turn_for!).with(message).and_return(false)
+    allow(chat).to receive(:begin_turn_for!).with(message, job_id: anything).and_return(false)
 
     described_class.perform_now(chat.id, message.id)
 
     expect(ChatWorkspace).not_to have_received(:ensure_root!)
-    expect(chat).to have_received(:begin_turn_for!).with(message)
+    expect(chat).to have_received(:begin_turn_for!).with(message, job_id: anything)
   end
 
   describe "turn exclusivity" do
@@ -371,6 +371,58 @@ RSpec.describe ChatTurnJob, :ci_only do
 
     it "runs at most one agent when two queue executions deliver the same turn" do
       run_exclusivity_case(user_message)
+    end
+
+    # Regression: a retry of a crashed turn runs the same message as a new
+    # ChatTurnJob while the chat still records that turn. Its own queue
+    # execution counted as the turn still being live, so every retry exited
+    # without running an agent and the auto-retry backed off until it gave up.
+    it "runs the agent for a retry of a crashed turn the chat still records" do
+      message = user_message
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      expect(chat.begin_turn_for!(message)).to be(true)
+      retry_job = described_class.new(chat.id, message.id)
+      queue_job = SolidQueue::Job.create!(
+        class_name: "ChatTurnJob", queue_name: "chat", priority: 0, active_job_id: retry_job.job_id,
+        arguments: { "job_id" => retry_job.job_id, "arguments" => [ chat.id, message.id ] },
+        created_at: Time.current, updated_at: Time.current
+      )
+      SolidQueue::ReadyExecution.create!(job: queue_job, queue_name: "chat", priority: 0, created_at: Time.current)
+      invoked = 0
+      ChatTurnJob.agent_runner = ->(**_) {
+        invoked += 1
+        result_fixture(session_id: "retried-turn")
+      }
+
+      retry_job.perform_now
+
+      expect(invoked).to eq(1)
+    ensure
+      clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
+      chat.destroy! if ChatSession.exists?(chat.id)
+      repository.destroy! if Repository.exists?(repository.id)
+      complete_memory_offboarding!(user) if User.exists?(user.id)
+    end
+
+    it "still refuses the turn while another queue job delivers the same message" do
+      message = user_message
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      expect(chat.begin_turn_for!(message)).to be(true)
+      other = SolidQueue::Job.create!(
+        class_name: "ChatTurnJob", queue_name: "chat", priority: 0, active_job_id: "other-delivery",
+        arguments: { "job_id" => "other-delivery", "arguments" => [ chat.id, message.id ] },
+        created_at: Time.current, updated_at: Time.current
+      )
+      SolidQueue::ReadyExecution.create!(job: other, queue_name: "chat", priority: 0, created_at: Time.current)
+
+      expect(ChatSession.find(chat.id).begin_turn_for!(message, job_id: "this-delivery")).to be(false)
+    ensure
+      clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
+      chat.destroy! if ChatSession.exists?(chat.id)
+      repository.destroy! if Repository.exists?(repository.id)
+      complete_memory_offboarding!(user) if User.exists?(user.id)
     end
 
     it "does not strand an enqueue that crosses the turn-finish idle boundary" do

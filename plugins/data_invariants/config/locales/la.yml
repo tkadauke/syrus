@@ -8,6 +8,7 @@ la:
               missing_version: "versionem regulae servatam requirit"
   api:
     data_invariants:
+      read_unavailable: "Data petita praesto non sunt."
       invalid_cursor_operation: "Elige operationem cursoris validam et probationem huic regulae versioni congruentem."
       invalid_activation: "Verifica versionem, cursorem et nexum ad basim datorum. Activatio probationem finitam prosperam requirit."
       recovery:

@@ -248,6 +248,24 @@ describe("landing queue status column", () => {
     expect(status?.className).not.toContain("bg-danger-surface")
   })
 
+  it("explains a wait for multiple prerequisite branches", () => {
+    mockDesktopMediaQuery(false)
+    renderTable([jobItem({ id: 1, state: "queued", blocked_reason: { key: "waiting_for_combined_branch" } })])
+    expect(screen.getByRole("article", { name: "Job 1" })).toHaveTextContent("Waiting for a branch that includes all prerequisite changes")
+  })
+
+  it("renders the implementation and upstream Epic waits with copyable identifiers", () => {
+    mockDesktopMediaQuery(false)
+    renderTable([
+      jobItem({ id: 1, state: "queued", blocked_reason: { key: "waiting_for_implementation", params: { slug: "JOB-42" } } }),
+      jobItem({ id: 2, state: "queued", blocked_reason: { key: "waiting_on_epic", params: { slug: "EPIC-7" } } })
+    ])
+    expect(screen.getByRole("article", { name: "Job 1" })).toHaveTextContent("Waiting for JOB-42 to finish implementation")
+    expect(screen.getByRole("article", { name: "Job 2" })).toHaveTextContent("Waiting for EPIC-7 to complete")
+    expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Copy EPIC-7 to clipboard" })).toBeInTheDocument()
+  })
+
   it("renders slug params in landing queue waits as copyable buttons", async () => {
     renderTable([
       jobItem({

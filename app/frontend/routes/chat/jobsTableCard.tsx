@@ -1,8 +1,9 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import { isPlainObject, type ToolCardContext } from "@app/pluginToolCards"
 import { DataTable } from "../../components/ui"
 import { Table, TBody, Td, THead } from "./adminToolCard"
 import { MarkdownPreview } from "./toolCardMarkdown"
-import { EmptyState, EntityReference, StatePill } from "./toolCardUi"
+import { EmptyState, EntityReference } from "./toolCardUi"
 import { useT } from "../../hooks/useT"
 import i18n from "../../i18n"
 
@@ -17,7 +18,7 @@ export type JobRow = {
   key: string
   jobId: string
   title: string
-  state: string
+  status: ToolStatus
   repositorySlug: string | null
   prNumber: string | null
   priority: string | null
@@ -41,21 +42,22 @@ function displayValue(value: unknown): string | null {
 export function parseJobRow(value: unknown): JobRow | null {
   if (!isPlainObject(value)) return null
   const id = displayValue(value.id)
-  const state = displayValue(value.state)
+  const state = recordedState(value)
   if (!id || !state) return null
+  const status = toolStatus("job", value)
 
   return {
     key: id,
     jobId: `JOB-${id}`,
     title: displayValue(value.issue_title) || `JOB-${id}`,
-    state,
+    status,
     repositorySlug: displayValue(value.repository_slug),
     prNumber: displayValue(value.pr_number),
     priority: displayValue(value.priority),
     kind: displayValue(value.kind),
     issueNumber: displayValue(value.issue_number),
     branchName: displayValue(value.branch_name),
-    closureReason: displayValue(value.closure_reason),
+    closureReason: status.key === "restricted" ? null : displayValue(value.closure_reason),
     agentProvider: displayValue(value.agent_provider),
     jobProviderSetting: displayValue(value.job_provider_setting),
     goalId: isPlainObject(value.goal_provenance) ? displayValue(value.goal_provenance.chat_goal_id) : null,
@@ -140,7 +142,7 @@ export function JobsTable({ rows, emptyMessage }: { rows: JobRow[]; emptyMessage
               <MarkdownPreview maxLines={3} text={row.title} />
             </Td>
             <Td wrap>
-              <StatePill state={row.state} />
+              <ToolStatusPill status={row.status} />
               {row.closureReason ? <div className="mt-1 text-text-muted">{row.closureReason}</div> : null}
             </Td>
             <Td wrap>

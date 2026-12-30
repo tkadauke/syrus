@@ -35,6 +35,7 @@ export type ToolPresentationEntry = {
   displayLabel: string
   progressLabel: string
   argumentSummary: (input?: Record<string, unknown>) => string
+  runningPreview?: (input: Record<string, unknown>) => string
   renderer: ToolCardRenderer | null
   examples: ToolPresentationExample[]
 }
@@ -70,7 +71,12 @@ export function isReadOnlyToolName(name: string): boolean {
 
 function builtin(
   toolName: string,
-  options: { aliases?: string[]; readOnly: boolean; examples?: ToolPresentationExample[] } = { readOnly: false }
+  options: {
+    aliases?: string[]
+    readOnly: boolean
+    examples?: ToolPresentationExample[]
+    runningPreview?: ToolPresentationEntry["runningPreview"]
+  } = { readOnly: false }
 ): ToolPresentationEntry {
   return {
     toolName,
@@ -86,6 +92,7 @@ function builtin(
     displayLabel: toolLabel(toolName),
     progressLabel: simpleToolProgressLabel(toolName),
     argumentSummary: (input = {}) => toolDetail(toolName, input),
+    runningPreview: options.runningPreview,
     renderer: null,
     examples: options.examples ?? []
   }
@@ -207,7 +214,12 @@ const WEB_SEARCH_EXAMPLES: ToolPresentationExample[] = [
 // given transcript happened to carry.
 function providerBuiltinEntries(): ToolPresentationEntry[] {
   return [
-    builtin("Bash", { aliases: ["bash", "command_execution"], readOnly: false, examples: BASH_EXAMPLES }),
+    builtin("Bash", {
+      aliases: ["bash", "command_execution"],
+      readOnly: false,
+      examples: BASH_EXAMPLES,
+      runningPreview: ({ command }) => (typeof command === "string" ? command : "")
+    }),
     builtin("Read", { readOnly: true, examples: READ_EXAMPLES }),
     builtin("Edit", { readOnly: false }),
     builtin("MultiEdit", { readOnly: false }),

@@ -49,6 +49,60 @@ formatters:
       - "plugins/*/cli/**/*.go"
       - "plugins/*/container/**/*.go"
 
+# Checked-in files derived from the code. Each runs only when this
+# iteration's diff touches its sources, and commits its output when that
+# differs from what is committed. Spec drift checks keep each one honest; a
+# merge train or landing runs these too, since combining several branches
+# makes outputs that were current on each branch go stale together.
+#
+# Not listed: bin/generate-theme-css renders seeded database rows, so in a
+# fresh workspace it would erase the themes, and bin/generate-eslint-baseline
+# is a ratchet that must only shrink by hand.
+generated:
+  # The CLI catalog runs `go run ./catalog` through ProcessRunner, which
+  # records the subprocess, so it needs the test schema.
+  - command: RAILS_ENV=test bin/rails db:test:prepare && RAILS_ENV=test bin/surface-catalogs
+    sources:
+      - "app/**/*.rb"
+      - "lib/**/*.rb"
+      - "config/**/*.rb"
+      - "plugins/**/*.rb"
+      - "plugins/**/*.yml"
+      - "cli/**/*.go"
+      - "cli/go.mod"
+    generates:
+      - "website/src/content/docs/generated/user-api-catalog.md"
+      - "website/src/content/docs/generated/cli-catalog.md"
+      - "docs/engineering/architecture/admin_api_catalog.md"
+      - "config/syrus_docs/mcp_tool_catalog.md"
+      - "docs/engineering/conventions/plugins/family-catalog.md"
+  - command: bin/generate-plugin-docs
+    sources:
+      - "lib/**/*.rb"
+      - "plugins/**/*.rb"
+      - "plugins/**/*.yml"
+    generates:
+      - "docs/engineering/conventions/plugins/host-api.md"
+      - "docs/engineering/conventions/plugins/plugin-spec.md"
+      - "docs/engineering/conventions/plugins/families/*.md"
+  - command: RAILS_ENV=test bin/metrics-catalog
+    sources:
+      - "app/**/*.rb"
+      - "lib/**/*.rb"
+    generates:
+      - "docs/metrics-catalog.md"
+  - command: bin/generate-brand-tokens
+    sources:
+      - "config/design_tokens/*.json"
+      - "lib/design_tokens/**/*.rb"
+    generates:
+      - "desktop/src/styles/brand-tokens.generated.css"
+  - command: bin/generate-formal-imports --write
+    sources:
+      - "formal/SyrusModel/**/*.lean"
+    generates:
+      - "formal/SyrusModel.lean"
+
 targets:
   - name: website-deploy-workflow
     kind: default

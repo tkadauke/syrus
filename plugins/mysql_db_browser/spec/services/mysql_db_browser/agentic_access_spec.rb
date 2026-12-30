@@ -7,7 +7,8 @@ RSpec.describe MysqlDbBrowser::AgenticAccess do
   let(:repository) { Factories.repository(user: owner) }
 
   def context(user:, surface: :chat, allowed_repository_ids: [])
-    McpToolContext.new(surface: surface, role: nil, user: user, allowed_repository_ids: allowed_repository_ids)
+    role = surface == :chat ? AgentRole::CHAT_PLANNER : AgentRole::WORKFLOW_IMPLEMENT
+    McpToolContext.new(surface:, role:, user:, allowed_repository_ids:)
   end
 
   def scoped_connection(scope_type:, scope_id:, user: owner)

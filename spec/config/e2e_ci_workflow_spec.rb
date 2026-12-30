@@ -26,6 +26,7 @@ RSpec.describe "e2e CI workflow" do
     config = File.read(File.join(repo_root, "playwright.config.ts"), encoding: "UTF-8")
 
     expect(config).to include("expect: { timeout: 15_000 }")
+    expect(config).to match(/testDir: path\.join\(pluginsDir, entry\.name, "e2e"\),[^}]*timeout: 90_000/)
   end
 
   it "exists and parses as a single e2e job" do

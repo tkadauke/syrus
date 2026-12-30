@@ -235,7 +235,7 @@ issue as well as its member PR and records the integration PR or landed commit
 in a comment. The integration PR also carries `Closes #…` directives as a
 GitHub-native fallback. Members without positive landing evidence are left open.
 
-Immediately before merging, Syrus reads the base branch head again and compares it with the base the landing graders validated. A landing always grades the tree it merges, so a moved base never merges on the old grade. Without `trust_clean_rebase_grade`, Syrus defers and the next landing attempt grades again. With it, Syrus rebases the PR onto the new base; if the rebase is clean and the new base is the graded base commit or has the same tree, the grade still holds and the merge goes ahead. Otherwise the landing grade loop (graders, repaired by `landing_fix`) runs on the rebased head, the result is pushed, and a fresh `auto_merge` merges it. A base that keeps moving repeats this up to three times, then the landing defers and grades from the start on its next attempt. If the base cannot be read (a GitHub error or an empty answer), or no validated base was recorded for the landing, Syrus defers too, keeping the approval, and re-checks shortly; it never merges onto a base it could not confirm.
+Immediately before merging, Syrus reads the base branch head again and compares it with the base the landing graders validated. A landing always grades the tree it merges, so a moved base never merges on the old grade. Without `trust_clean_rebase_grade`, Syrus defers and the next landing attempt grades again. With it, Syrus rebases the PR onto the new base; if the rebase is clean and the grader configuration and changed files are unchanged, the grade still holds and the merge goes ahead. Otherwise the landing grade loop (graders, repaired by `landing_fix`) runs on the rebased head, the result is pushed, and a fresh `auto_merge` merges it. A base that keeps moving repeats this up to three times, then the landing defers and grades from the start on its next attempt. If the base cannot be read (a GitHub error or an empty answer), or no validated base was recorded for the landing, Syrus defers too, keeping the approval, and re-checks shortly; it never merges onto a base it could not confirm.
 
 ### Transient failures
 
@@ -259,7 +259,7 @@ If the base moves after the graders ran, `external_pr_merge` handles it like `au
 
 ## Landing concurrency
 
-The repository setting `landing_concurrency` (an integer from 1 to 5, default 1; edit it in the repository form or through the repository API, next to `trust_clean_rebase_grade`) is how many landing units may validate at once. A landing unit is a solo landing, a job bundle, or an Epic merge train. Only the final merge is serialized, behind a per-repository merge lock, so whichever unit is ready first merges first and the others rebase onto the moved base through the usual base-moved handling, which grades the rebased tree before it merges. A job bundle or Epic merge train that sees the base move while it is repairing a failed grade does not regrade its now-stale tree first: it goes straight to that base-moved handling, so its next grade is of the rebased tree.
+The repository setting `landing_concurrency` (an integer from 1 to 5, default 1; edit it in the repository form or through the repository API, next to `trust_clean_rebase_grade`) is how many landing units may validate at once. A landing unit is a solo landing, a job bundle, or an Epic merge train. Only the final merge is serialized, behind a per-repository merge lock, so whichever unit is ready first merges first and the others rebase onto the moved base through the usual base-moved handling, which grades the rebased tree before it merges unless the repository trusts clean rebases and the rebase was clean. A job bundle or Epic merge train that sees the base move while it is repairing a failed grade does not regrade its now-stale tree first: it goes straight to that base-moved handling, so its next grade is of the rebased tree.
 
 Each concurrent unit holds one landing lane. Lane 1 uses the lock key `landing:repository:<id>`, exactly as before; further lanes use `landing:repository:<id>:lane:<k>`, and a non-default landing branch adds the usual `:branch:<name>` suffix. The queue treats a landing as in progress only when every lane is occupied, and dispatches the next unit into the first free lane. Queue order, bundling, Epic merge trains, and the urgent and fix-main slot releases keep their rules and apply per lane. A Job is never in two landing units at once, and a unit's members never overlap another active unit's members. A failing unit holds only its own lane through its repair loop while the others keep landing.
 
@@ -284,20 +284,22 @@ The flag is off by default and gates only this observability UI and payload. Dis
 
 ## trust_clean_rebase_grade
 
-When `trust_clean_rebase_grade` is enabled (off by default), a clean `rebase`
-workflow can carry forward a prior green landing validation to the new head,
-but only when the base it lands on is the base that validation graded (same
-base commit, or the same base tree). A rebase onto a base that moved since the
-grade produces a merged tree no grader has seen, so its graders run again.
+When `trust_clean_rebase_grade` is enabled (off by default), a clean
+(conflict-free) rebase carries a prior green landing validation to the new
+head, including onto a base that moved since the grade. The operator accepts
+that the base's own changes can break the rebased tree without a conflict. The
+grade carries only while the required grader configuration and the changed-file
+set are unchanged; otherwise the graders run again.
 
-A merge train never carries a grade onto a moved base: a base-moved merge-train
-rebase always runs the grade loop again before
-`merge_train_land_after_rebase`, so the exact tree that lands has been graded.
-A solo landing follows the same rule: when the base moved before
-`auto_merge` and its clean rebase cannot carry the grade, the grade loop runs on
-the rebased head before a fresh `auto_merge` merges it (see
-[push and auto_merge](#push-and-auto_merge)), and `external_pr_merge` defers so
-its next attempt grades the rebased head.
+This applies to every landing path: a clean `rebase` workflow, a base-moved
+merge-train rebase (which then goes straight to
+`merge_train_land_after_rebase`), and the clean rebase `auto_merge` makes when
+the base moved after its grade. Without the setting, a base-moved merge-train
+rebase always runs the grade loop again, so the exact tree that lands has been
+graded, and a solo landing grades the rebased head before a fresh `auto_merge`
+merges it (see [push and auto_merge](#push-and-auto_merge)).
+`external_pr_merge` defers when its grade does not carry, so its next attempt
+grades the rebased head.
 
 Carried validation retires the skipped grade loop so later landing steps do not
 wait on work that will never run.
@@ -330,7 +332,7 @@ applied speculatively.
 
 A successful required-grader validation may be reused only for the same candidate head and tree, base ref, required grader plan, and changed-file set. Non-speculative reuse also requires the same base commit. Entries older than seven days are rejected.
 
-With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase when the base commit (or base tree), base ref, required grader plan, and changed-file set still match. A base that moved since the validation always re-grades. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
+With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase, including onto a moved base, when the base ref, required grader plan, and changed-file set still match. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
 
 ## Dependency gating
 

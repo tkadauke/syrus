@@ -38,3 +38,7 @@ models:
     owner: LifecyclePropagation
     method: cancelled!
     sha: fa9aba46c06f4a57
+  - path: lib/syrus/lock_order.rb
+    owner: Checker
+    method: observe
+    sha: 0ebfc4366e73c7db

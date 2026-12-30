@@ -1,16 +1,17 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import i18n from "@app/i18n"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { DataTable } from "../../../components/ui"
 import { stripEpicMarker } from "../../../lib/stripEpicMarker"
 import { Table, TBody, Td, THead } from "../adminToolCard"
 import { MarkdownPreview } from "../toolCardMarkdown"
-import { EmptyState, EntityReference, StatePill } from "../toolCardUi"
+import { EmptyState, EntityReference } from "../toolCardUi"
 
 type EpicRow = {
   key: string
   title: string
   description: string | null
-  state: string
+  status: ToolStatus
   repositorySlug: string | null
   childJobCount: number | null
   openJobCount: number | null
@@ -34,13 +35,13 @@ function numberValue(value: unknown): number | null {
 function parseEpicRow(value: unknown): EpicRow | null {
   if (!isPlainObject(value)) return null
   const id = displayValue(value.id)
-  const state = displayValue(value.state)
+  const state = recordedState(value)
   if (!id || !state) return null
   return {
     key: id,
     title: displayValue(value.title) || `EPIC-${id}`,
     description: stripEpicMarker(displayValue(value.description)),
-    state,
+    status: toolStatus("epic", value),
     repositorySlug: displayValue(value.repository_slug),
     childJobCount: numberValue(value.child_job_count),
     openJobCount: numberValue(value.open_job_count),
@@ -87,8 +88,8 @@ function collapsedSummary(context: ToolCardContext) {
 }
 
 function progressLabel(row: EpicRow) {
-  if (row.childJobCount == null) return "—"
-  return i18n.t("chat:tool_card_list_epics_progress", { done: row.childJobCount - (row.openJobCount ?? 0), count: row.childJobCount })
+  if (row.childJobCount == null || row.openJobCount == null) return "—"
+  return i18n.t("chat:tool_card_list_epics_progress", { closed: row.childJobCount - row.openJobCount, count: row.childJobCount })
 }
 
 function createdLabel(value: string | null) {
@@ -121,7 +122,7 @@ function EpicsTable({ rows }: { rows: EpicRow[] }) {
               ) : null}
             </Td>
             <Td>
-              <StatePill state={row.state} />
+              <ToolStatusPill status={row.status} />
             </Td>
             <Td>{row.repositorySlug ? <EntityReference kind="repository" slug={row.repositorySlug} /> : "—"}</Td>
             <Td>{progressLabel(row)}</Td>
@@ -165,7 +166,7 @@ export const examples: ToolCardExample[] = [
           id: 12,
           title: i18n.t("chat:tool_card_list_epics_example_first_title"),
           description: i18n.t("chat:tool_card_list_epics_example_first_description"),
-          state: "open",
+          state: "in_progress",
           repository_slug: "acme/widget-app",
           child_job_count: 5,
           open_job_count: 2,

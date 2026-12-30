@@ -10,7 +10,9 @@ the runtime operation id and, for leased input, the exact active agent lease
 current when its call was admitted. At settlement the Ruby reloads the
 authoritative session: terminal state wins, then a changed operation
 generation, then a changed/ended lease. Only equal identities on a nonterminal
-session are usable.
+session are usable. For a workflow screenshot this guards both returning the
+image to the reviewer and committing it as evidence. A provider error can
+still prevent the commit after settlement.
 
 Proved over every session state and optional pair of operation and lease ids: a
 result is usable exactly when its generation and lease are still current and

@@ -83,6 +83,32 @@ module RuntimeRelay
 
     def select_worker(requirement, prefer: nil) = WorkerSelector.select(requirement, prefer: prefer)
 
+    # A provider that declares `worker_requirements` runs its resource on a
+    # remote worker through the runtime relay. Pick a connected daemon whose
+    # worker satisfies the requirement (keeping the session's current worker
+    # when it still qualifies), record the owner on the session, and hand it
+    # to the provider as config[:relay_worker_key].
+    def assign_relay_worker!(runtime_session, provider_class, repository, config)
+      requirement = provider_class.worker_requirements(repository, config)
+      return config if requirement.blank?
+
+      daemon = select_worker(requirement, prefer: runtime_session.relay_worker_key)
+      unless daemon
+        raise RuntimeSessionProviders::ConfigurationError,
+          "no connected runtime relay worker satisfies #{requirement.to_json} for #{provider_class.provider_key}; " \
+          "start the relay daemon on a matching worker (rake runtime_relay:daemon)"
+      end
+
+      # The startup Operation keeps its own bookkeeping in metadata; merge into
+      # the fresh row so a stale in-memory copy cannot overwrite it (which
+      # would read as the operation being superseded).
+      with_worker_resource_lock(daemon.worker_key) do
+        runtime_session.reload
+        runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
+      end
+      config.merge(relay_worker_key: daemon.worker_key)
+    end
+
     def register_handler(handler_key, handler) = HandlerRegistry.register(handler_key, handler)
 
     # Why a session's relay is unusable, or nil when it is reachable. Used by

@@ -28,7 +28,9 @@ import { ProviderAvailabilityWarning, ProviderFailoverNotice } from "../componen
 import { OnboardingEmptyState, useSetupStatus } from "../components/OnboardingEmptyState"
 import { RepositoryPageShell } from "../components/RepositoryPageShell"
 import { usePageGutterRestoreClassName } from "../components/ui/Page"
-import { StatusPill as StateStatusPill, TonePill, type PillTone } from "../components/StatusPill"
+import { WorkStatusPill } from "../components/WorkStatus"
+import { resolveJobStatus } from "../lib/workStatus"
+import { TonePill, type PillTone } from "../components/StatusPill"
 import { PreviewPanel } from "../components/PreviewPanel"
 import { useDismissiblePopup } from "../lib/useDismissiblePopup"
 import {
@@ -1142,7 +1144,7 @@ function buildRecentJobsColumns({
       cellClassName: "align-top",
       renderCell: (job) => (
         <>
-          <StateStatusPill state={job.state} />
+          <WorkStatusPill status={resolveJobStatus(job)} />
           {job.priority !== "medium" ? (
             <span className="ml-1">
               <TonePill tone="gray">{job.priority}</TonePill>

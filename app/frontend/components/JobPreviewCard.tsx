@@ -16,7 +16,7 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
   const cachedJob = useEntitySelector<JobRecord & { deployment_stages?: JobDetailPayload["deployment_stages"] }, JobPreviewFields | null>(
     "jobs",
     id,
-    (entity) => entity ? previewFields(entity.fields) : null,
+    (entity) => (entity ? previewFields(entity.fields) : null),
     shallowPreviewEqual
   )
   const hasPreviewFields = entityHasFields("jobs", id, PREVIEW_JOB_FIELDS)
@@ -25,7 +25,7 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
     queryFn: async ({ signal }) => normalizeJobDetailPayload(await fetchJobDetail(String(id), "", { signal }), "job_preview"),
     initialData: hasPreviewFields && cachedJob ? previewInitialData(id, cachedJob) : undefined,
     initialDataUpdatedAt: hasPreviewFields && cachedJob ? Date.now() : undefined,
-    staleTime: 30_000,
+    staleTime: 30_000
   })
 
   const job = cachedJob ?? (data ? previewFields({ ...data.job, deployment_stages: data.deployment_stages }) : null)
@@ -42,7 +42,13 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
         <CopyableSlug className="text-xs" slug={`JOB-${id}`} />
         <StatusPill state={job.state} />
         {job.state === "queued" && job.start_blocked_reason ? (
-          <StartBlockedReasonPill count={job.start_blocked_count} details={job.start_blocked_details} nextCheckAt={job.start_blocked_next_check_at} reason={job.start_blocked_reason} startBlockedAt={job.start_blocked_at} />
+          <StartBlockedReasonPill
+            count={job.start_blocked_count}
+            details={job.start_blocked_details}
+            nextCheckAt={job.start_blocked_next_check_at}
+            reason={job.start_blocked_reason}
+            startBlockedAt={job.start_blocked_at}
+          />
         ) : null}
       </div>
       {title && (
@@ -53,14 +59,8 @@ export function JobPreviewCard({ id, compact = false }: { id: number; compact?: 
           {title}
         </Link>
       )}
-      {!compact && job.deployment_stages?.length ? (
-        <DeploymentStagePipeline stages={job.deployment_stages} />
-      ) : null}
-      {!compact && body && (
-        <div className="mb-3 line-clamp-6 break-words text-xs text-gray-600 dark:text-gray-400">
-          {renderLightMarkdown(body)}
-        </div>
-      )}
+      {!compact && job.deployment_stages?.length ? <DeploymentStagePipeline stages={job.deployment_stages} /> : null}
+      {!compact && body && <div className="mb-3 line-clamp-6 break-words text-xs text-gray-600 dark:text-gray-400">{renderLightMarkdown(body)}</div>}
       {!compact && (
         <Link className="text-xs text-brand hover:underline dark:text-brand-emphasis" to={`/jobs/${id}`}>
           {t("preview_see_more")}
@@ -93,13 +93,17 @@ type JobPreviewFields = Pick<
   | "issue_title"
   | "title_pending"
   | "issue_body"
-> & {
-  deployment_stages?: JobDetailPayload["deployment_stages"]
-}
+> &
+  Partial<Pick<JobRecord, "work_status" | "closure_reason" | "summary_state">> & {
+    deployment_stages?: JobDetailPayload["deployment_stages"]
+  }
 
 function previewFields(job: Partial<JobRecord> & { deployment_stages?: JobDetailPayload["deployment_stages"] }): JobPreviewFields {
   return {
     state: job.state ?? "unknown",
+    work_status: job.work_status,
+    closure_reason: job.closure_reason,
+    summary_state: job.summary_state,
     start_blocked_reason: job.start_blocked_reason ?? null,
     start_blocked_count: job.start_blocked_count ?? null,
     start_blocked_details: job.start_blocked_details ?? null,
@@ -123,7 +127,13 @@ function shallowPreviewEqual(left: JobPreviewFields | null, right: JobPreviewFie
   if (left === right) return true
   if (!left || !right) return false
 
-  return PREVIEW_JOB_FIELDS.every((field) => left[field] === right[field]) && left.deployment_stages === right.deployment_stages
+  return (
+    left.work_status === right.work_status &&
+    left.closure_reason === right.closure_reason &&
+    left.summary_state === right.summary_state &&
+    PREVIEW_JOB_FIELDS.every((field) => left[field] === right[field]) &&
+    left.deployment_stages === right.deployment_stages
+  )
 }
 
 // Compact variant for use in graph/dependency views. Fixed width, 1-line
@@ -141,27 +151,27 @@ export const JobCompactCard = forwardRef<
   const spaceInJob = jobPart.indexOf(" ")
   const slug = spaceInJob === -1 ? jobPart : jobPart.slice(0, spaceInJob)
   const title = spaceInJob === -1 ? "" : jobPart.slice(spaceInJob + 1)
-  const interactiveProps = onClick ? {
-    "aria-label": label,
-    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-      if (event.target !== event.currentTarget) return
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault()
-        onClick()
+  const interactiveProps = onClick
+    ? {
+        "aria-label": label,
+        onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault()
+            onClick()
+          }
+        },
+        role: "link",
+        tabIndex: 0
       }
-    },
-    role: "link",
-    tabIndex: 0,
-  } : {}
+    : {}
 
   return (
     <div
       className={[
         "w-48 cursor-pointer rounded-lg border bg-white p-3 text-left shadow-sm transition-shadow hover:shadow-md dark:bg-gray-900",
-        isFocal
-          ? "border-gray-900 ring-2 ring-gray-900 dark:border-gray-100 dark:ring-gray-100"
-          : "border-gray-200 dark:border-gray-700",
-        epicId === null ? "border-l-4 border-l-gray-400 dark:border-l-gray-600" : "",
+        isFocal ? "border-gray-900 ring-2 ring-gray-900 dark:border-gray-100 dark:ring-gray-100" : "border-gray-200 dark:border-gray-700",
+        epicId === null ? "border-l-4 border-l-gray-400 dark:border-l-gray-600" : ""
       ]
         .filter(Boolean)
         .join(" ")}

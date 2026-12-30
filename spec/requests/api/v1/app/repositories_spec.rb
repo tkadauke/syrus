@@ -1111,6 +1111,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     member_payload = parse_body.fetch("jobs").find { |job| job.fetch("id") == member.id }
+    expect(member_payload.fetch("work_status")).to include("effective_state" => "landing")
     expect(member_payload.fetch("retry_state")).to include("retryable" => false)
   end
 
@@ -2377,6 +2378,19 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.keys).not_to include("jobs", "pagination", "health_history", "delivery", "syrus_yml")
+    end
+
+    it "distinguishes externally merged and cancelled Jobs without exposing closure details" do
+      sign_in_as(user)
+      %w[external_pr_merged cancelled].each_with_index do |reason, index|
+        Factories.job_record(repository: repository, issue_number: index + 1, state: "closed", closure_reason: reason)
+      end
+
+      get "/api/v1/app/repositories/#{repository.id}/jobs"
+
+      rows = parse_body.fetch("jobs").sort_by { |row| row.fetch("issue_number") }
+      expect(rows.map { |row| row.dig("work_status", "effective_state") }).to eq(%w[merged closed])
+      expect(rows.map(&:keys).flatten).not_to include("closure_reason")
     end
 
     it "paginates jobs independently" do

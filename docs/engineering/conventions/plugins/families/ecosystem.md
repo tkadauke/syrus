@@ -34,6 +34,15 @@ Use `it_behaves_like "a valid ecosystem provider"` from `syrus/plugin/test_kit`,
 - Context: `Syrus::Plugin::Context::WorkspaceContext`
 - Return shape: `String or NilClass`
 
+### `database_connections`
+
+- Composition: `first_claim`
+- Absent result: `nil`
+- Provider decline: `nil`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::DatabaseContext`
+- Return shape: `Database connection service or nil`
+
 ### `dependency_audit`
 
 - Composition: `collect`

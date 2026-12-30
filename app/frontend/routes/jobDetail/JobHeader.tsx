@@ -114,14 +114,14 @@ export function HeaderActions({
   const { t } = useT("jobs")
   const [retryDialog, setRetryDialog] = useState<HeaderAction | null>(null)
   const fromSource = retryDialog?.key === "retry_from_source"
-  const guidance = retryGuidanceConfig(payload, t)
-  const guidanceRequired = fromSource ? payload.actions.retry_from_source_action?.guidance_required === true : guidance.required
+  const guidanceRequired = fromSource && payload.actions.retry_from_source_action?.guidance_required === true
   const [placementConfirmationOpen, setPlacementConfirmationOpen] = useState(false)
   const [placementOverrideOpen, setPlacementOverrideOpen] = useState(false)
   const actions = headerActions(payload, t)
   const [primaryKey] = primaryHeaderActionKeys(payload, actions)
   const primaryAction = actions.find((action) => action.key === primaryKey)
   const overflowActions = orderOverflowHeaderActions(actions.filter((action) => action.key !== primaryKey))
+  const guidance = retryGuidanceConfig(payload, t)
   // "Give feedback" covers both giving feedback directly (canSubmitFeedbackDirectly)
   // and opening the Job in Coding Mode with that feedback (can_open_in_coding_mode)
   // -- the panel itself offers whichever of those two actions currently apply.
@@ -245,12 +245,12 @@ export function HeaderActions({
       {retryDialog ? (
         <RetryFeedbackDialog
           command={command}
-          initialFeedback={fromSource ? undefined : guidance.initialFeedback}
+          initialFeedback={fromSource ? "" : guidance.initialFeedback}
           input={retryDialog.input as RetryPostInput}
           onClose={() => setRetryDialog(null)}
           payload={payload}
           showProvider={!fromSource}
-          required={guidanceRequired}
+          required={fromSource ? guidanceRequired : guidance.required}
           description={fromSource ? t(guidanceRequired ? "retry_source_required" : "retry_source_description") : undefined}
           submitLabel={fromSource ? retryDialog.label : undefined}
         />
@@ -513,6 +513,7 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
   const actions = payload.actions
   const paths = payload.paths
   const available: HeaderAction[] = []
+  const failedStepAction = failedStepHeaderAction(payload)
 
   if (actions.can_start) available.push({ key: "start", label: t("start_run"), input: { method: "post", path: paths.app_start_path }, tone: "primary" })
   if (actions.can_release_from_backlog)
@@ -587,7 +588,6 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     })
   if (actions.can_run_visual_diff)
     available.push({ key: "run_visual_diff", label: t("run_visual_diff"), input: { method: "post", path: paths.app_visual_diff_path }, tone: "secondary" })
-  const failedStepAction = failedStepHeaderAction(payload)
   if (failedStepAction)
     available.push({
       key: "retry_failed_step",
@@ -618,7 +618,7 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     available.push({
       key: "retry_with",
       label: t("retry_with"),
-      input: { method: "post", path: actions.retry_implementation_action.path },
+      input: { method: "post", path: actions.retry_implementation_action.path, body: actions.retry_implementation_action.body },
       tone: actions.retry_failed_step_action ? "secondary" : "primary"
     })
   if (actions.can_restart)

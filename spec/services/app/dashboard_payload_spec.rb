@@ -579,6 +579,20 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(item.fetch(:unsatisfied_dependency_count)).to eq(1)
     end
 
+    it "moves a released child to Queued while its stored state catches up" do
+      user.update_dashboard_kanban_lanes!(subject: :jobs, lanes: %w[queued blocked])
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      parent = Factories.job_record(repository: repo, epic: epic, state: "implemented", branch_name: "base", pr_number: 7)
+      parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+      child = Factories.job_record(repository: repo, epic: epic, state: "blocked_by_epic")
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+
+      lanes = call(subject: "job", view: "kanban", section: "rows")[:lanes].index_by { |lane| lane[:key] }
+      expect(lanes["blocked"][:total_count]).to eq(0)
+      expect(lanes["queued"][:items]).to contain_exactly(include(id: child.id, unsatisfied_dependency_count: 0))
+      expect(call(subject: "epic", view: "list", section: "rows")[:items]).to contain_exactly(include(id: epic.id, blocked_child_count: 0))
+    end
+
     it "batches dependency queries used to classify all candidate jobs" do
       user.update_dashboard_kanban_lanes!(subject: :jobs, lanes: %w[queued blocked])
       blocker = Factories.job_record(user: user, repository: repo, state: "running")
@@ -1556,6 +1570,19 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(required_keys).not_to include("landing_queue_position")
     end
 
+    it "returns the selected folder's required columns with each page of rows" do
+      queued = SmartFolder.find_builtin_by_attention("queued")
+      landing = SmartFolder.find_builtin_by_attention("landing_queue")
+      columns = lambda do |folder|
+        call(subject: "job", section: "rows", smart_folder_id: folder.id).fetch(:required_columns).pluck(:key)
+      end
+
+      expect(columns.call(queued)).to eq(%w[checkbox issue])
+      expect(columns.call(blocked_folder)).to eq(%w[checkbox blocked_reason issue])
+      expect(columns.call(landing)).to eq(%w[checkbox landing_queue_position issue])
+      expect(columns.call(queued)).to eq(%w[checkbox issue])
+    end
+
     it "does not count ordinary Epic merge-train waits as blocked" do
       repo.update!(auto_merge_enabled: true)
       epic = Factories.epic(user: user, repository: repo, state: "in_progress")
@@ -1583,13 +1610,267 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job = Factories.job_record(user: user, repository: repo, state: "running")
       job.update_columns(
         pr_mergeable: false,
-        landing_queue_blocked_reason: { key: "pr_checks_failing", params: { slug: "JOB-99" } }
+        landing_queue_blocked_reason: { key: "pr_checks_failing", params: { slug: job.slug } }
       )
 
       result = call(subject: "job", smart_folder_id: blocked_folder.id)
       item = result[:items].find { |i| i[:id] == job.id }
 
-      expect(item[:blocked_reason]).to eq({ "key" => "pr_checks_failing", "params" => { "slug" => "JOB-99" } })
+      expect(item[:blocked_reason]).to eq({ "key" => "pr_checks_failing", "params" => { "slug" => job.slug } })
+    end
+
+    def expect_blocked(expected)
+      result = call(subject: "job", smart_folder_id: blocked_folder.id)
+      expect(result[:total]).to eq(expected.size)
+      expect(result[:smart_folders].find { |folder| folder[:id] == blocked_folder.id }[:count]).to eq(expected.size)
+      expect(result[:items].to_h { |item| [ item[:id], item[:blocked_reason] ] }).to eq(expected)
+    end
+
+    def record_head(job)
+      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
+    end
+
+    it "keeps restricted direct and Epic prerequisites anonymous for other repository members" do
+      Factories.user(admin: true) # The first account is automatically promoted.
+      owner = Factories.user(admin: false)
+      member = Factories.user(admin: false)
+      shared = Factories.repository(user: owner)
+      shared.repository_memberships.create!(user: member, role: "read")
+      parent = Factories.job_record(repository: shared, state: "implemented", branch_name: nil,
+        origin: "private_tasks", origin_id: "42")
+      direct = Factories.job_record(repository: shared)
+      JobDependency.create!(job: direct, depends_on_job: parent, source: "manual")
+      epic = Factories.epic(repository: shared, state: "in_progress")
+      upstream = Factories.job_record(repository: shared, state: "running", origin: parent.origin, origin_id: parent.origin_id)
+      EpicDependency.create!(epic: epic, depends_on_job: upstream)
+      child = Factories.job_record(repository: shared, epic: epic, state: "blocked_by_epic")
+
+      # Built-ins filter to the viewer's own Jobs. Shared views use the same
+      # attention presets without the ownership chip.
+      member_blocked, member_queue = %w[blocked landing_queue].map do |preset|
+        SmartFolder.create!(user: member, subject_type: "job", kind: "user_defined", name: "Team #{preset}",
+          filter: SmartFolder.attention_preset_filter(preset))
+      end
+      dashboard = lambda do |viewer, folder|
+        params = ActionController::Parameters.new(subject: "job", scope: "team", view: "list", smart_folder_id: folder)
+        described_class.call(user: viewer, params: params)
+      end
+      rows = ->(viewer, folder) { dashboard.call(viewer, folder)[:items].index_by { |item| item[:id] } }
+      allowed = ->(viewer) { viewer == owner ? [ parent.origin_id ] : [] }
+      with_job_visibility_restriction(origin: parent.origin, visible_origin_ids: allowed) do
+        restricted = rows.call(member, member_blocked.id)
+        expect(restricted.keys).to contain_exactly(direct.id, child.id)
+        expect(restricted.values.pluck(:blocked_reason)).to all(eq({ key: "waiting_on_dependency" }))
+        expect(restricted.fetch(direct.id)[:dependencies]).to be_empty
+        expect(rows.call(member, "").fetch(direct.id)[:dependencies]).to be_empty
+
+        visible = rows.call(owner, blocked_folder.id)
+        expect(visible.fetch(direct.id)[:dependencies].sole).to include(slug: parent.slug, state: parent.state)
+        expect(visible.fetch(direct.id)[:blocked_reason]).to eq(key: "dependency_missing_branch", params: { slug: parent.slug })
+        expect(visible.fetch(child.id)[:blocked_reason]).to eq(key: "waiting_to_merge", params: { slug: upstream.slug })
+
+        cached = { "key" => "waiting_to_merge", "params" => { "slug" => parent.slug } }
+        direct.update_columns(landing_queue_blocked_reason: cached)
+        expect(rows.call(member, member_blocked.id).fetch(direct.id)[:blocked_reason]).to eq(key: "waiting_on_dependency")
+        expect(rows.call(owner, blocked_folder.id).fetch(direct.id)[:blocked_reason]).to eq(cached)
+
+        queue = SmartFolder.find_builtin_by_attention("landing_queue")
+        direct.update_columns(state: "approved", landing_queue_cached_at: Time.current,
+          landing_queue_blocker_job_ids: [ parent.id ],
+          landing_queue_dependency_edges: [ { from_job_id: parent.id, to_job_id: direct.id } ])
+        hidden = dashboard.call(member, member_queue.id)
+        expect(hidden[:items].sole[:landing_queue_blocked_reason]).to eq(key: "waiting_on_dependency")
+        expect(hidden.dig(:landing_queue, :entries).sole).to include(blocker_jobs: [], dependency_edges: [])
+        entry = dashboard.call(owner, queue.id).dig(:landing_queue, :entries).sole
+        expect(entry[:blocker_jobs].sole[:id]).to eq(parent.id)
+        expect(entry[:dependency_edges].sole["from_job_id"]).to eq(parent.id)
+      end
+    end
+
+    it "authorizes cached sibling checks and cross-repository Epic waits in both dashboard folders" do
+      Factories.user(admin: true) # Keep both viewers non-admins.
+      owner = Factories.user
+      member = Factories.user
+      shared = Factories.repository(user: owner)
+      shared.repository_memberships.create!(user: member, role: "read")
+      epic = Factories.epic(repository: shared, state: "in_progress")
+      sibling = Factories.job_record(repository: shared, epic: epic, origin: "private_tasks", origin_id: "42")
+      upstream = Factories.epic(repository: Factories.repository(user: owner), state: "in_progress")
+
+      cached = %w[ci_failure_in_progress ci_repair_no_effective_change pr_checks_failing pr_checks_pending].map do |key|
+        { "key" => key, "params" => { "slug" => sibling.slug } }
+      end
+      cached << { "key" => "waiting_epic_to_complete", "params" => { "number" => upstream.number } }
+      jobs = cached.map do |reason|
+        Factories.job_record(repository: shared, epic: epic, state: "approved", pr_mergeable: false,
+          landing_queue_cached_at: Time.current, landing_queue_blocked_reason: reason)
+      end
+      own = Factories.job_record(repository: shared, state: "approved", pr_mergeable: false, landing_queue_cached_at: Time.current)
+      own_check = { "key" => "pr_checks_pending", "params" => { "slug" => own.slug } }
+      own.update_columns(landing_queue_blocked_reason: own_check)
+
+      allowed = ->(viewer) { viewer == owner ? [ sibling.origin_id ] : [] }
+      with_job_visibility_restriction(origin: sibling.origin, visible_origin_ids: allowed) do
+        { "blocked" => :blocked_reason, "landing_queue" => :landing_queue_blocked_reason }.each do |preset, field|
+          [ member, owner ].each do |viewer|
+            folder = SmartFolder.create!(user: viewer, subject_type: "job", kind: "user_defined", name: "Team #{preset}",
+              filter: SmartFolder.attention_preset_filter(preset))
+            params = ActionController::Parameters.new(subject: "job", scope: "team", view: "list", smart_folder_id: folder.id)
+            items = described_class.call(user: viewer, params: params)[:items].index_by { |item| item[:id] }
+            expect(items.fetch(own.id)[field]).to eq(own_check)
+            reasons = jobs.map { |job| items.fetch(job.id)[field] }
+            if viewer == owner
+              expect(reasons).to eq(cached)
+            else
+              expect(reasons.first(4)).to all(eq({ key: "waiting_on_dependency" }))
+              expect(reasons.last).to eq(key: "waiting_epic_release")
+            end
+          end
+        end
+      end
+    end
+
+    it "clears a dedicated fan-in wait as soon as one approved sibling lands" do
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      child = Factories.job_record(repository: repo, epic: epic, state: "queued")
+      parents = 2.times.map do |index|
+        parent = Factories.job_record(repository: repo, epic: epic, state: "approved", branch_name: "base-#{index}", pr_number: index + 10)
+        record_head(parent)
+        Factories.legacy_job_dependency(job: child, depends_on_job: parent)
+        parent
+      end
+      workflow = child.workflows.create!(user: child.user, trigger_kind: "initial", state: "queued")
+      failure = JobStackPreparedBaseBuilder::Result.new(false, "conflict", nil, nil, [], "conflict")
+      builder = instance_double(JobStackPreparedBaseBuilder)
+      expect(builder).to receive(:call).once.and_return(failure)
+      resolver = JobStackResolver.new(child.reload, workflow: workflow, prepared_base_builder: builder)
+      resolution = resolver.resolve!(apply: false)
+      expect(resolution.reason).to eq(StepDispatcher::FAN_IN_BLOCK_REASON)
+      unit = backfill_work_unit(workflow, state: "blocked", blocked_reason: resolution.reason, blocked_details: resolution.blocker)
+      blocked_children = -> { call(subject: "epic", view: "list", section: "rows")[:items].sole[:blocked_child_count] }
+
+      expect_blocked(child.id => { key: "waiting_for_combined_branch" })
+      expect(blocked_children.call).to eq(1)
+      parents.first.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect(resolver.resolve!(apply: false)).to be_ready
+      expect_blocked({})
+      expect(blocked_children.call).to eq(0)
+      expect(unit.reload.blocked_reason).to eq(StepDispatcher::FAN_IN_BLOCK_REASON)
+    end
+
+    it "keeps a fan-in stall until one branch contains all prerequisite changes" do
+      child = Factories.job_record(repository: repo, state: "queued")
+      first, second = 2.times.map do |index|
+        parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base-#{index}", pr_number: index + 10)
+        record_head(parent)
+        JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+        parent
+      end
+      workflow = child.workflows.create!(user: child.user, trigger_kind: "initial", state: "queued")
+      resolution = JobStackResolver.new(child.reload, workflow: workflow).resolve!(apply: false)
+      expect(resolution.reason).to eq(StepDispatcher::STACK_BLOCK_REASON)
+      expect(resolution.blocker).to include("kind" => "fan_in_base_unavailable")
+      backfill_work_unit(workflow, state: "blocked", blocked_reason: resolution.reason, blocked_details: resolution.blocker)
+
+      expect_blocked(child.id => { key: "waiting_for_combined_branch" })
+      JobDependency.create!(job: second, depends_on_job: first, source: "manual")
+      expect(JobStackResolver.new(child.reload).resolve!(apply: false)).to be_ready
+      expect_blocked(second.id => { key: "waiting_to_merge", params: { slug: first.slug } })
+    end
+
+    it "tracks a group waiting for implementation through missing artifacts and release" do
+      parent = Factories.job_record(repository: repo, state: "running")
+      children = 6.times.map do |index|
+        child = Factories.job_record(repository: repo, issue_number: 100 + index)
+        JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+        child.id
+      end
+      check = lambda do |key|
+        expect_blocked(children.index_with { { key: key, params: { slug: parent.slug } } })
+      end
+
+      check.call("waiting_for_implementation")
+      parent.update_columns(state: "failed")
+      check.call("prerequisite_failed")
+      parent.update_columns(state: "implemented", branch_name: nil, pr_number: nil)
+      check.call("dependency_missing_branch")
+      parent.update_columns(branch_name: "feature")
+      check.call("dependency_missing_pr")
+      parent.update_columns(pr_number: 11)
+      check.call("dependency_missing_head")
+      record_head(parent)
+      expect_blocked({})
+    end
+
+    it "skips a usable implementation before a real blocker and requires external success for landing" do
+      parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base", pr_number: 10)
+      record_head(parent)
+      blocker = Factories.job_record(repository: repo, state: "running")
+      child = Factories.job_record(repository: repo)
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+      JobDependency.create!(job: child, depends_on_job: blocker, source: "manual")
+      expect_blocked(child.id => { key: "waiting_for_implementation", params: { slug: blocker.slug } })
+      blocker.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect_blocked({})
+      child.update_columns(state: "approved")
+      expect_blocked(child.id => { key: "waiting_to_merge", params: { slug: parent.slug } })
+      parent.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect_blocked({})
+    end
+
+    it "reports the upstream Epic before sibling waits and reads early release without anchoring" do
+      allow(Feature).to receive(:early_epic_dependency_execution_enabled?).and_return(false)
+      upstream = Factories.epic(repository: repo, state: "in_progress")
+      tail = Factories.job_record(repository: repo, epic: upstream, state: "implemented", branch_name: "tail", pr_number: 10)
+      record_head(tail)
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      root = Factories.job_record(repository: repo, epic: epic)
+      child = Factories.job_record(repository: repo, epic: epic)
+      JobDependency.create!(job: child, depends_on_job: root, source: "manual")
+      EpicDependency.create!(epic: epic, depends_on_epic: upstream)
+      wait = { key: "waiting_on_epic", params: { slug: upstream.slug } }
+      root.update_columns(dependencies_overridden_at: Time.current)
+      expect_blocked(root.id => wait, child.id => wait)
+
+      allow(Feature).to receive(:early_epic_dependency_execution_enabled?).and_return(true)
+      expect_blocked(child.id => { key: "waiting_for_implementation", params: { slug: root.slug } })
+      expect(root.reload.parent_job_id).to be_nil
+      expect(root.dependencies).to be_empty
+      root.update_columns(state: "approved")
+      child.update_columns(state: "implemented")
+      expect_blocked(root.id => wait, child.id => wait)
+      upstream.update_columns(state: "done")
+      expect_blocked({})
+      root.update_columns(state: "landing")
+      expect_blocked({})
+    end
+
+    it "paginates only genuinely blocked Jobs" do
+      stub_const("App::DashboardPayload::PER_PAGE", 2)
+      parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base", pr_number: 10)
+      record_head(parent)
+      children = 4.times.map do |index|
+        child = Factories.job_record(repository: repo, issue_number: 100 + index, state: index == 3 ? "queued" : "approved")
+        JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+        child
+      end
+      pages = [ 1, 2 ].map { |page| call(subject: "job", smart_folder_id: blocked_folder.id, page: page) }
+      expect(pages.map { |page| page[:total] }).to eq([ 3, 3 ])
+      expect(call(subject: "job", smart_folder_id: blocked_folder.id, section: "rows")).to include(total: 3, total_estimated: false)
+      expect(pages.flat_map { |page| page[:items].pluck(:id) }).to match_array(children.first(3).map(&:id))
+    end
+
+    it "keeps explicit closure, landing and pending references distinct" do
+      parent = Factories.job_record(repository: repo, state: "running")
+      closed, landed, pending = 3.times.map { Factories.job_record(repository: repo) }
+      JobDependency.create!(job: closed, depends_on_job: parent, source: "manual", satisfaction_mode: "closed")
+      JobDependency.create!(job: landed, depends_on_job: parent, source: "manual", satisfaction_mode: "landed")
+      JobDependency.create!(job: pending, source: "parsed", unresolved_owner: repo.owner, unresolved_repo: repo.name, unresolved_number: 123)
+      expect_blocked(
+        closed.id => { key: "waiting_for_closure", params: { slug: parent.slug } },
+        landed.id => { key: "waiting_for_landing", params: { slug: parent.slug } },
+        pending.id => { key: "waiting_for_resolution", params: { slug: "#{repo.owner}/#{repo.name}#123" } }
+      )
     end
 
     it "shows waiting-for-job reason for dependency-blocked jobs" do
@@ -2317,7 +2598,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       end
       active_folder_id = first[:active_smart_folder_id]
       volatile_ids = SmartFolder.builtins(:job)
-                                .select { |folder| folder.builtin_key.in?(%w[in_progress waiting_for_answer paused queued landing_queue]) }
+                                .select { |folder| folder.builtin_key.in?(%w[in_progress waiting_for_answer paused queued landing_queue blocked]) }
                                 .map(&:id)
       stable_counted_ids = SmartFolder.for_subject("job")
                                       .where("user_id IS NULL OR user_id = ?", user.id)

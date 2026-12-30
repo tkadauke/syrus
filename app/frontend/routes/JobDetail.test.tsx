@@ -467,7 +467,7 @@ describe("JobDetailView", () => {
     const metadata = screen.getByTestId("job-header-metadata")
     const metadataItems = Array.from(metadata.children)
     expect(metadataItems[0]).toHaveClass("hidden", "sm:inline-flex")
-    expect(within(metadataItems[0] as HTMLElement).getByText("running")).toBeInTheDocument()
+    expect(within(metadataItems[0] as HTMLElement).getByText("Running")).toBeInTheDocument()
     expect(metadataItems[1]).toHaveClass("hidden", "sm:inline-flex")
     expect(within(metadataItems[1] as HTMLElement).getByRole("link", { name: "acme/widgets" })).toBeInTheDocument()
     expect(metadataItems[2]).toHaveClass("hidden", "sm:inline-flex")
@@ -482,7 +482,7 @@ describe("JobDetailView", () => {
     const metadata = screen.getByTestId("job-header-metadata")
     const metadataItems = Array.from(metadata.children)
     expect(metadataItems).toHaveLength(3)
-    expect(metadataItems[0]).toHaveTextContent("running")
+    expect(metadataItems[0]).toHaveTextContent("Running")
     expect(metadataItems[1]).toHaveTextContent("acme/widgets")
     expect(metadataItems[2]).toHaveTextContent("codex")
   })
@@ -1841,9 +1841,57 @@ describe("JobDetailView", () => {
     expect(screen.getByText("Blocked on 2 dependencies:")).toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Copy JOB-401 to clipboard" })).toHaveLength(2)
     expect(screen.getAllByRole("button", { name: "Copy JOB-408 to clipboard" })).toHaveLength(2)
-    expect(screen.getAllByText("queued").length).toBeGreaterThanOrEqual(4)
+    expect(screen.getAllByText("Queued").length).toBeGreaterThanOrEqual(4)
     expect(screen.queryByText(/tkadauke\/syrus JOB-1101/)).not.toBeInTheDocument()
     expect(screen.queryByText("tkadauke/syrus #1101 (queued)")).not.toBeInTheDocument()
+  })
+
+  it("shows active repair and landing work on linked Jobs in both directions", () => {
+    const target = {
+      id: 401,
+      kind: "issue",
+      state: "failed",
+      summary_state: "failed",
+      work_status: { state: "failed", effective_state: "repairing", active_work: "repairing", outcome: null } as const,
+      repository_slug: "acme/widgets",
+      issue_number: 1,
+      issue_title: "Repair target",
+      branch_name: null,
+      pr_number: null,
+      job_path: "/jobs/401"
+    }
+    const dependency = {
+      id: 12,
+      source: "manual",
+      manual: true,
+      pending: false,
+      succeeded: false,
+      unresolved_slug: null,
+      depends_on_epic: null,
+      depends_on_job: target
+    }
+    const dependent = {
+      ...target,
+      id: 402,
+      state: "approved",
+      summary_state: "approved",
+      issue_number: 2,
+      issue_title: "Train member",
+      job_path: "/jobs/402",
+      work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null } as const
+    }
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: [dependency],
+        unsatisfied_dependencies: [dependency],
+        dependents: [{ id: 13, source: "manual", job: dependent }]
+      })
+    )
+
+    expect(screen.getAllByText("Repairing")).toHaveLength(2)
+    const landing = within(screen.getByTestId("job-dependents")).getByText("Landing")
+    expect(landing.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
   })
 
   it("hides the dependency blocked panel while the job is landing", () => {
@@ -2534,7 +2582,7 @@ describe("JobDetailView", () => {
       actions: { ...payload.actions, can_start: false, can_release_from_backlog: true }
     })
 
-    expect(screen.getAllByText("backlog").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Backlog").length).toBeGreaterThan(0)
     expect(screen.queryByRole("button", { name: "Start Run" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Release from backlog" }))
 
@@ -4419,6 +4467,7 @@ describe("FeedbackHistoryPanel", () => {
 
     expect(screen.getByRole("heading", { name: "Feedback history" })).toBeInTheDocument()
     expect(screen.getByText("Chat feedback")).toBeInTheDocument()
+    expect(screen.getByText("succeeded").closest("[data-work-tone]")).toBeNull()
     expect(screen.getByText(/Please tighten the dashboard copy/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "WF-2" })).toHaveAttribute("href", "/app-shell/workflows/2")
   })
@@ -5322,7 +5371,7 @@ describe("Job detail tour", () => {
     const header = titleLine.closest("header")
 
     expect(titleLine.textContent).toMatch(/JOB-1\s*·\s*Add origin chat link/)
-    expect(metadata.textContent).toMatch(/implemented\s*·\s*acme\/widgets\s*·\s*codex\s*·\s*CHAT-435\s*Chat/i)
+    expect(metadata.textContent).toMatch(/Awaiting review\s*·\s*acme\/widgets\s*·\s*codex\s*·\s*CHAT-435\s*Chat/i)
     expect(metadata).not.toHaveTextContent("Recurring Tasks Investigation")
     expect(within(metadata).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "/app-shell/chats/435#message-12")
     expect(within(header!).queryByText("Direct Job")).not.toBeInTheDocument()
@@ -5382,32 +5431,51 @@ describe("Job detail navigation", () => {
     expect(screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })).toBeInTheDocument()
   })
 
+  it.each([
+    ["pr_merged", "Merged", "success"],
+    ["external_pr_merged", "Merged", "success"],
+    ["cancelled", "Closed", "neutral"],
+    ["no_changes", "No change needed", "success"],
+    ["too_many_failures", "Gave up", "danger"]
+  ])("keeps %s consistent in the header, summary and jump list", (reason, label, tone) => {
+    storeJobNavigationContext(jobNavigationContext({ currentJobId: 2 }))
+    renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, state: "closed", summary_state: "closed", closure_reason: reason } }), {
+      initialEntry: "/app-shell/jobs/2?job_nav=nav-token"
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Jump to Job" }))
+    const details = screen.getByRole("heading", { name: "Details" }).closest("section")!
+    const option = screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })
+    for (const region of [screen.getByTestId("job-header-metadata"), details, option]) {
+      expect(within(region).getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
+    }
+  })
+
   it("shows each job's status under its slug in the jump list", () => {
     storeJobNavigationContext(jobNavigationContext({ currentJobId: 2 }))
 
-    renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, summary_state: "implemented" } }), {
+    renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, state: "implemented", summary_state: "implemented" } }), {
       initialEntry: "/app-shell/jobs/2?job_nav=nav-token"
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Jump to Job" }))
 
-    expect(screen.getByRole("option", { name: "1. JOB-1 — First snapshot title" })).toHaveTextContent("running")
-    expect(screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })).toHaveTextContent("implemented")
-    expect(screen.getByRole("option", { name: "3. JOB-3 — Third snapshot title" })).toHaveTextContent("queued")
+    expect(screen.getByRole("option", { name: "1. JOB-1 — First snapshot title" })).toHaveTextContent("Running")
+    expect(screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })).toHaveTextContent("Awaiting review")
+    expect(screen.getByRole("option", { name: "3. JOB-3 — Third snapshot title" })).toHaveTextContent("Queued")
   })
 
   it("overrides the current job's stale snapshot status with its live state", () => {
     storeJobNavigationContext(jobNavigationContext({ currentJobId: 2 }))
 
-    renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, summary_state: "approved" } }), {
+    renderJobDetail(jobPayload({ job: { ...baseJob(), id: 2, state: "approved", summary_state: "approved" } }), {
       initialEntry: "/app-shell/jobs/2?job_nav=nav-token"
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Jump to Job" }))
 
     const currentOption = screen.getByRole("option", { name: "2. JOB-2 — Second snapshot title" })
-    expect(currentOption).toHaveTextContent("approved")
-    expect(currentOption).not.toHaveTextContent("implemented")
+    expect(currentOption).toHaveTextContent("Approved")
+    expect(currentOption).not.toHaveTextContent("Awaiting review")
 
     expect(readJobNavigationContext("nav-token")?.items.find((item) => item.id === 2)?.state).toBe("approved")
   })

@@ -1,3 +1,4 @@
+import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
 import { useT } from "../../../hooks/useT"
@@ -9,7 +10,6 @@ type StuckItemRow = {
   key: string
   id: string | null
   title: string | null
-  state: string | null
   kind: string
   severity: string | null
   reconcilerSeverity: string | null
@@ -25,7 +25,7 @@ type StuckItemRow = {
   workflowState: string | null
   workflowTriggerKind: string | null
   jobId: string | null
-  jobState: string | null
+  jobStatus: ToolStatus | null
   jobPath: string | null
   stepKind: string | null
   lastHeartbeatAt: string | null
@@ -61,7 +61,6 @@ function parseRow(value: unknown, index: number): StuckItemRow | null {
     key: `${jobId ?? "job"}-${workflowId ?? "workflow"}-${runId ?? "run"}-${kind}-${index}`,
     id: displayValue(value.id),
     title: displayValue(value.title),
-    state: displayValue(value.state),
     kind,
     severity: displayValue(value.severity),
     reconcilerSeverity: displayValue(value.reconciler_severity),
@@ -77,7 +76,7 @@ function parseRow(value: unknown, index: number): StuckItemRow | null {
     workflowState: displayValue(value.workflow_state),
     workflowTriggerKind: displayValue(value.workflow_trigger_kind),
     jobId,
-    jobState: displayValue(value.job_state),
+    jobStatus: value.state || value.job_state ? toolStatus("job", value, value.state ?? value.job_state) : null,
     jobPath: displayValue(value.job_path),
     stepKind: displayValue(value.step_kind),
     lastHeartbeatAt: displayValue(value.last_heartbeat_at),
@@ -187,7 +186,11 @@ function StuckJobsCard({ context }: { context: ToolCardContext }) {
   return (
     <CardShell>
       <div className="pb-24 sm:pb-0">
-        {page && totalPages ? <p className="mb-1 text-xs text-text-muted">Page {page} of {totalPages}</p> : null}
+        {page && totalPages ? (
+          <p className="mb-1 text-xs text-text-muted">
+            Page {page} of {totalPages}
+          </p>
+        ) : null}
         <Table responsive="container">
           <THead columns={["job", "workflow", "run", "severity", "diagnostic", "timing", "repair_plan"].map((key) => t(`admin_stuck_jobs.${key}`))} />
           <TBody>
@@ -202,8 +205,14 @@ function StuckJobsCard({ context }: { context: ToolCardContext }) {
                       label={row.jobId ? `JOB-${row.jobId}${row.title ? ` — ${row.title}` : ""}` : row.title}
                     />
                     <LabeledValue label={t("admin_stuck_jobs.record_id")} value={row.id} mono />
-                    <LabeledValue label={t("admin_stuck_jobs.state")} value={row.state} />
-                    <LabeledValue label={t("admin_stuck_jobs.job_state")} value={row.jobState} />
+                    {row.jobStatus ? (
+                      <div>
+                        <span className="mr-1 text-2xs font-medium uppercase text-text-muted">{t("admin_stuck_jobs.job_state")}</span>
+                        <ToolStatusPill status={row.jobStatus} />
+                      </div>
+                    ) : (
+                      <LabeledValue label={t("admin_stuck_jobs.job_state")} value={null} />
+                    )}
                   </div>
                 </Td>
                 <Td wrap>

@@ -246,16 +246,28 @@ Plugins** or run `syrus plugin install PATH`. Syrus validates the package,
 checks its publisher signature and revocation status, stores the content by
 digest, and shows the declared routes, credential types, CLI commands,
 extension points, process roles, and requested public host APIs. This first
-step is staging only. The desired plugin set changes only after an explicit
+step is staging only. Installed plugins change only after an explicit
 confirmation (`--yes` provides that confirmation in scripts).
 
 The manifest is disclosure, not an in-process sandbox: installing a plugin
 does not grant its tools authority, and normal permission decisions still
 apply. Updates show additions and removals relative to the active release.
 Removal is staged and confirmed through the same flow. Older stored releases
-remain selectable, so installing a prior version provides rollback. After a
-confirmation, use **Apply changes** to synchronize the active set and restart
-the affected processes.
+remain selectable, so installing a prior version provides rollback.
+
+In **Admin → Plugins → External**, review added and removed access before
+confirming. **Discard** cancels a review. **Uninstall** starts a removal
+review. Under **Uploaded releases**, choose **Install** to reuse a saved
+package or **Delete** to permanently remove an unused copy. An **Unsigned
+local** upload has no publisher signature. Only install code you trust.
+
+If publication fails or the published list has a missing or invalid signature,
+choose **Retry publishing**. Restarting alone cannot load unpublished changes.
+Once published, **Apply changes** restarts all Syrus processes, including
+workers with active runs. If the restart request fails, correct the reported
+problem and choose **Apply changes** again. Check **Convergence** while waiting
+for restart. For degraded plugins, check load errors, dependencies and
+quarantine settings.
 
 `syrus plugin list` prints each external plugin's version, source, trust label,
 and health. `syrus plugin remove NAME` requires confirmation. The admin API can
@@ -263,6 +275,19 @@ also export and import `syrus-plugins.lock.yml`; it records name, version,
 digest, and source while the database remains canonical.
 Registry-sourced entries also record the registry name so imports preserve
 provenance when catalogs collide.
+
+If Syrus saves a plugin change but cannot publish the signed manifest, it
+retries in the background. If the revision stays at zero after installation
+or the manifest remains stale, restore storage access and run this command
+in the affected Syrus application environment.
+
+```sh
+bin/rails plugin_desired_state:publish
+```
+
+The command publishes the current selection and prints its revision. You can
+run it again safely. If the manifest and signature are already current, the
+revision stays the same. Then use **Apply changes** in **Admin → Plugins**.
 
 `syrus plugin install NAME[@VERSION]` uses a matching stored release when one
 is available, or resolves it across the enabled registry catalogs and
@@ -498,7 +523,7 @@ the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
 | Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+| Data and admin tools | Admin MySQL, DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -525,7 +550,62 @@ warning instead of presenting the recorder process's local zero as complete.
 Raw one-minute samples are retained for seven days—the longest window the
 dashboard plots—and a daily recurring task prunes older rows.
 
-MySQL DB Browser connections inherit access from their Credential Store scope:
+### DB Browser
+
+Enable Credential Store and DB Browser (`mysql_db_browser`), then open
+**Admin → DB Browser → Add**. Choose MySQL or PostgreSQL, enter a
+least-privileged account and choose a credential scope. You can paste a
+`mysql://`, `mysql2://`, `postgres://` or `postgresql://` URL for the selected
+engine. PostgreSQL uses port 5432 by default and ignores URL options.
+Enter the database and, optionally, a default schema and comma-separated
+search path. For a private CA, set `PGSSLROOTCERT` to a readable PEM trust
+bundle on the web and worker hosts. **Test** checks the draft without saving.
+For both MySQL and PostgreSQL, enter a password again when changing the
+host or port of a profile with a saved password.
+
+Run the standard Syrus migrations before adding PostgreSQL profiles. Existing
+MySQL IDs, credential references, write settings, grants and bookmarked
+table links remain valid. To verify an upgrade, open a saved MySQL link,
+test both connections and run `SELECT 1` in each Query tab. A downgrade
+cannot discard PostgreSQL profiles or new TLS and schema settings. Back up
+the database before upgrading.
+
+Syrus keeps saved database profiles when you disable or remove DB Browser. Purging the browser also preserves credentials referenced by those
+profiles and their access history. Reinstalling the browser restores access
+to the same MySQL connection IDs once you enable it. The existing MySQL tools remain MySQL-specific.
+
+In **Admin → DB Browser**, open an authorized saved PostgreSQL profile to
+browse schemas, preview and filter rows, build same-schema joins or run SQL.
+The browser qualifies table names by schema within the configured database.
+Wide rows can shorten a preview page. **Next** continues after the last
+displayed row. PostgreSQL checks the 1,000,000-byte result limit before
+shortening values for display. If the first row exceeds that limit, the read
+fails. Select fewer columns in the builder or shorten values in SQL.
+PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
+read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
+diagnostics are unavailable. Chat and workflow agents use `postgresql_read`
+with a separate `postgresql.read` grant and agent access enabled on the profile.
+
+With Credential Store enabled, integrations can list, test and read saved
+MySQL and PostgreSQL connections even when DB Browser is disabled.
+PostgreSQL requires a named database, a single allowed host and a trusted
+TLS certificate matching that host. The default schema comes first in the
+search path. A missing or inaccessible first schema fails the connection test.
+
+Agent access and browser writes remain separate opt-ins. Scheduled reads
+require their own explicit credential grant and run in a read-only transaction.
+Rotating a password takes effect on the next connection. Revoking it hides the
+profile from consumers and blocks further queries. MySQL schema grants permit
+only the requested catalog operations. Reading application rows requires a
+separate query grant. For queries rejected before execution, the audit log
+records the reason and omits the submitted SQL.
+
+Only chat planners, workflow implementers and explicitly granted coworkers
+can use agent connections. Shared read queries fail if they exceed 500 rows,
+1,000,000 bytes of column names and values, five seconds or the remaining
+lease time. Narrow the query and open a new session to retry.
+
+DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating
 user, while existing instance-scoped connections remain shared until an admin
 narrows them. Legacy embedded passwords are admin-only until migrated by
@@ -985,18 +1065,25 @@ an expiry are immediate; an approved disable with an expiry turns itself back
 on once it has passed. Refusals carry a typed reason code and a translated message.
 
 Each execution of a monitor is a **run**: `queued`, then `running`, then
-exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
-counts as a failure; a run interrupted by a lost worker or runner never does.
+exactly one of `passed`, `failed`, `cancelled` or `interrupted`. A **failed run** is
+one execution. An interrupted run never counts toward confirmation.
 
- A failed run is repeated before it counts. A repeat that passes records a
- **flake**; repeats that fail confirm the failure and open or update an incident
- for the failing step and outcome. Incidents close after consecutive passing
- runs and can be acknowledged with a reason.
+Monitors repeats a failed run up to twice. A passing repeat records a **flake**
+without sending an alert. Two failed repeats open a **Monitor Failure** for
+the failing step and outcome or update the matching open failure. Operators
+can acknowledge a failure once with a reason. Two consecutive passing runs
+close it. A confirmed failure never automatically files an Incident.
 
-Each incident that opens sends one alert, as does each failed teardown; a flake
-sends none. Alerts appear in-app and use the monitor's notification channels.
-While an open incident is unacknowledged, an alarm banner links to the incidents
-page.
+An **alert** is a notification. Each new Failure sends one opening alert.
+Further confirmations update its count without repeating the alert. The banner
+and opening alert link to **Monitor failures** (`/monitors/failures`). A failed
+teardown sends a separate alert linking to the run, even if the run passed.
+
+Older monitoring guides call an automatically opened Failure a “monitor
+incident”. An **Incident** is a separate record filed by an operator. Monitors
+works independently when Incidents is disabled. Saved links, confirmation
+cards and notification preferences still work. In notification settings,
+**Monitor failure alert** controls the opening alert separately from teardown.
 
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or
@@ -1010,9 +1097,9 @@ response, script log lines, teardown results and any screenshots or browser
 logs, with a **Run again** button.
 Opening a monitor shows its **monitor page**: the steps and assertions,
 schedule, alert policy and enabled state, run history, per-step durations,
-incidents, and saved versions with structured diffs that flag loosened checks.
+failures, and saved versions with structured diffs that flag loosened checks.
 
-The **Incidents** page lists the open, acknowledged and recently closed incidents
+The monitor failures page (`/monitors/failures`) lists open, acknowledged and recently closed failures
 of every monitor, each linked to its runs.
 
 Signed-in users also create and change monitors there. The **editor** covers
@@ -1058,7 +1145,7 @@ already in flight.
 
 A **dry run** executes a definition that has not been saved against its target
 without creating a version. It is kept as its own record and stays out of run
-history, pass rates and incidents. Saving a monitor or a changed definition
+history, pass rates and failures. Saving a monitor or a changed definition
 requires a passing dry run of exactly that definition against the same target
 within the last hour, otherwise it is refused as `dry_run_required`.
 
@@ -1089,7 +1176,7 @@ pipeline can announce a deploy instead with
 `POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
 `{"revision": "<revision>"}`, authenticated with an administrator's API token;
 it records the same deploy, and announcing the revision the target is already at
-records nothing. A failed run, an incident and the monitor page show the deploys
+records nothing. A failed run, a confirmed failure and the monitor page show the deploys
 between the last passing run and the failure.
 
 A **script** covers whatever the built-in steps and assertions do not. A
@@ -1118,10 +1205,18 @@ a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
 
+Signed-in members can acknowledge a confirmed failure. Only writers on the
+target’s linked repository can start an investigation, accept a proposal,
+or reject one. If you lose write access or the repository is unlinked,
+the proposal stays pending.
+
 Administrators can also work with monitors from chat. Twelve typed tools read
 monitors, runs and targets, dry-run a definition, create and update monitors,
-pause and resume a monitor or one step, run one now, acknowledge an incident
-and ask for an investigation (which is refused until investigations exist).
+pause and resume a monitor or one step, run one now, acknowledge a failure
+and request its one investigation. Use `failure_id` from `monitor_show` or
+`GET /api/v1/app/monitors/failures` with `monitor_acknowledge` or
+`monitor_investigate`. Existing `incidents` paths, `incident_id` arguments and
+pending confirmations still work. Conflicting IDs are refused.
 The tools use the same rules as the editor: a change is checked first, a
 change that cannot be saved or run is refused with a typed reason before any
 confirmation is offered, and one that loosens a check is held as a pending
@@ -1131,7 +1226,7 @@ version until an operator approves it, exactly as in the UI.
 
 Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
-plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
+plugin provides a rule editor and check history. Its MySQL and PostgreSQL
 adapters stream results in read-only transactions with statement timeouts.
 Publishing a version checks the declared output columns even on empty results
 and compares violation identities across two reads of one snapshot. Each read
@@ -1143,7 +1238,57 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
-In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
+Chat agents can list and read rules, checks and violation histories, and
+list links to visible Jobs. Administrators have access across rules. Other
+users need separate grants per rule for rules, checks, violations and Job
+links. Each read checks current grants and asks for approval by default.
+Large results are paginated to fit 64 KiB. Coworkers also need the matching
+capability. Tools report failure codes and cursor progress with masked evidence.
+These reads never run SQL or return credentials, raw cursor values or result rows.
+
+Chat operators can also test a draft or saved rule with
+`test_data_invariant_rule`. It returns bounded validation and EXPLAIN warnings
+without saving checks, violations, cursors or Jobs. Use
+`create_data_invariant_rule` and `update_data_invariant_rule` to test and save
+versions, `enable_data_invariant_rule` or `disable_data_invariant_rule` to
+control activation, and `run_data_invariant_rule` to queue a manual check.
+`reset_data_invariant_cursor` stages a reset or rewind for the next scan.
+
+Each durable action requires `confirm: true` and approval for the exact request.
+Approval details show the cursor operation and `confirm_same_identity` when
+supplied. They omit SQL and bind values.
+Use numeric target, rule and version IDs. Administrators have all actions.
+Other operators need separate target grants for editing, testing, activation,
+execution and cursor changes. Viewing and connection management confer no
+rule actions. Activation checks that the publisher can run scheduled checks
+with the original chat, app or admin credential access. Workers recheck access
+before execution. Disabling a rule requires activation permission and works
+even when its credential is unavailable.
+
+Open **Data Invariants** beside **Monitors** at `/data_invariants`.
+Legacy Admin links redirect after authorization. Under **Database targets**,
+administrators can register a database by Credential Store ID. Connection
+managers can rename targets and set credentials before adding rules.
+Non-admin operators need credentials scoped to them for the `api` surface.
+The session API lives under `/api/v1/app/data_invariants`.
+
+Open a target to test a SELECT, configure identity columns, pagination and
+incremental bounds, and inspect full scans and index warnings. To preserve
+every digit, use double quotes around large integers in parameters, cursor
+overlap and reconciliation intervals. For example, enter
+`"overlap":"9007199254740993"` in the cursor configuration.
+Saving a version requires edit and test access. The rule page shows the test
+plan and warnings after saving. **Rules** shows immutable versions.
+Open the latest to edit it. Changing the schedule requires edit and
+activation access. For external targets, you also need access to the target’s
+credential through the app, even if an administrator published the rule.
+For MySQL, non-admin schedule editors need `mysql_db_browser_execute_query`
+when the credential restricts which tools can use it.
+**Check history** has its own per-rule view permission.
+Each check reports its trigger, version, work, duration, truncation, deferrals
+and any failure code. Cursor values require cursor access.
+
+A new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
 and use **Test and activate**. Every activation requires a successful bounded
 test. Reset for the first scan or a change to the source, identity generation
@@ -1152,17 +1297,96 @@ interval or rewind to an earlier completed check ID. A failed scan preserves
 the last completed cursor.
 
 Disabling a rule suspends observation, scheduling and automatic Job eligibility.
-Job eligibility reflects the saved policy and rule state. Checks do not file Jobs.
+Job eligibility reflects the saved policy and rule state.
 Queued checks stop and running checks cannot commit further pages. Open
 violations, check history, versions and cursors remain intact. An invalid rule
 shows recovery instructions. Check cursor types and comparison operators
 when a column type changes. Restore missing credentials, repair the schema
 or publish corrected SQL, then test and activate again.
 
+**Job policy**
+
+Open a rule at `/data_invariants` and use **Job policy**. Policies start
+disabled, including rules with older intent settings. Administrators and
+operators with rule visibility and the target’s `manage_job_policy` grant
+can configure them. You need write access to the current and proposed
+repositories. Viewing, editing or running a check alone grants no authority
+to set a policy.
+
+**Manual** requires an active repository, an operator prompt (up to 4,096
+bytes), a requested outcome, a violation limit (1–50) and an evidence budget
+(128–16,384 JSON bytes). Choose `investigate`, `prevent_future_instances`,
+`repair_existing_instances` or `prevent_and_repair`. Templates can use
+`{{rule}}`, `{{version}}` and `{{requested_outcome}}`.
+
+**Automatic** also requires a detection count (1–10,000), minimum age
+(0–31,536,000 seconds), grouping by rule or violation, cooldown
+(1–31,536,000 seconds) and maximum active Jobs (1–100). Eligibility
+requires an enabled, valid rule and continuing authority for the operator
+who saved the policy, including the target’s `file_job` grant and permission
+to view the rule’s violations. Each retry checks these permissions again. Disabling
+the policy clears its settings.
+
+Each new link preserves the operator’s request, rendered prompt, rule
+version, violation IDs and masked evidence. Linked Jobs show the requested
+outcome. Only later observations can establish what changed.
+
+On a rule or open violation under `/data_invariants`, choose **File Job**,
+review the episode, destination, requested outcome and full instructions
+for a new Job, then confirm. Reusing a Job keeps its original instructions.
+You need the target’s `file_job` grant, access to the rule and violations,
+and write access to the active destination repository. The rule view offers
+the first eligible unlinked episode. Open a violation to select a specific one.
+In chat, call `file_data_invariant_job` with `target_id`, `rule_id` and
+`violation_id` for a preview. Show the operator the `rendered_prompt` as text
+for review. After operator approval, repeat with the
+returned `confirmation` and `confirm: true`. Changes to the policy, active
+version or rendered prompt require a fresh preview. You can retry a failed submission.
+
+Automatic filing counts completed checks of the active version and skips
+episodes with a recorded disposition. A failed filing is retried on the
+maintenance tick. Episodes in the same group share one active Job for the
+same requested outcome. The prompt includes a bounded sample. Later links
+preserve the original instructions. Automatic filing waits for the cooldown
+after completion and respects the rule’s active Job limit. A continuing
+episode alone never triggers another Job for that request.
+
+Close the rule’s open Jobs before switching destination repositories.
+Reopening a Job clears its displayed completion and recurrence. The next
+closure starts a fresh cooldown. If a Job reopens in a former destination,
+its group waits until that Job closes. Other groups can still file within
+the active Job limit. If a reopened Job and its successor are both open,
+both count toward the limit. New episodes still attach to the current
+Job for their group even when the limit is reached.
+
+Use `list_data_invariant_job_links` with an optional `rule_id` or
+`violation_id`. Both the link grant and Job visibility are required.
+Closing or merging a prevention Job can leave historical data open.
+Each link shows whether an authoritative check confirmed resolution and
+whether a new episode appeared in the group after completion. A repeated
+sighting of the same open episode is not a recurrence. Absence of a new
+episode does not prove prevention.
+
 Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
 and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
 `version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
 for activation. Include `from_check_id` for a rewind.
+
+Open **Data Invariants → Violations** at `/data_invariants/violations` to
+filter episodes by status or search by identity, episode, rule or reason.
+A filter can contain up to 32 conditions, groups and negations combined,
+including at most four negations.
+Open an episode to compare masked evidence and follow recurrences.
+Viewing violations, rules, checks and Job links requires separate access.
+Only Jobs you can see appear. With the target's `acknowledge` grant you
+can record one reasoned decision per open episode, including a waiver,
+acceptance of legacy data or a reported prevention change. A new episode
+after such a report is flagged. No decision verifies a repair.
+
+**Recheck rule** uses run permission and your database credential access.
+It requests a check of the active rule, which may cover only a subset of
+identities. Suspended observation and inconclusive checks preserve the
+last known status.
 
 Each committed page adds one occurrence per violation to the check history.
 The target, rule, identity generation and declared keys identify an episode.
@@ -1219,12 +1443,12 @@ stop if it is lost. Cancelled checks do not resume.
 
 Enabled rules run at their configured intervals with up to 30 seconds of
 jitter by default. The scheduler checks for due rules about once a minute. Scheduled
-runs use the publishing administrator’s permissions. Each target defaults to
+runs use the publishing operator’s permissions. Each target defaults to
 one running check, 20 pending checks and 60 starts per rolling minute.
 A full queue skips new work. Busy targets, rate limits, connection pool
 pressure and excessive replica lag delay checks by 30–60 seconds up to
 three times. The 15-minute timeout for abandoned queued work starts no
-earlier than scheduled delivery. You can cancel during this delay. Checks do not file Jobs.
+earlier than scheduled delivery. You can cancel during this delay.
 
 Set target `runtime_limits` to bound work. For example,
 `{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`

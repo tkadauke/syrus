@@ -1,3 +1,4 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "@app/toolCardParsing"
 import i18n from "../../../i18n"
@@ -8,7 +9,7 @@ import { stringFromInput, ToolFailureSummaryCard, toolFailureCollapsedSummary, t
 type PlanNode = {
   jobId: string
   slug: string | null
-  state: string | null
+  status: ToolStatus | null
   branchName: string | null
   currentBase: string | null
   targetBase: string | null
@@ -64,7 +65,7 @@ function parseNode(value: unknown): PlanNode | null {
   return {
     jobId,
     slug: displayValue(value.slug),
-    state: displayValue(value.state),
+    status: recordedState(value) ? toolStatus("job", value) : null,
     branchName: displayValue(value.branch_name),
     currentBase: displayValue(value.current_base),
     targetBase: displayValue(value.target_base),
@@ -144,7 +145,7 @@ function NodeHeader({ node, repositorySlug }: { node: PlanNode; repositorySlug: 
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <EntityReference id={node.jobId} kind="job" label={node.slug ? `JOB-${node.jobId} (${node.slug})` : null} slug={node.slug} touchTarget />
       {node.prNumber ? <EntityReference id={node.prNumber} kind="pull_request" prUrl={prUrl} touchTarget /> : null}
-      {node.state ? <StatePill state={node.state} /> : null}
+      {node.status && <ToolStatusPill status={node.status} />}
     </div>
   )
 }

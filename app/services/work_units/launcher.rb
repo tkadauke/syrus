@@ -107,10 +107,33 @@ module WorkUnits
       start!(workflow)
     end
 
+    def self.not_started_result(workflow, unit)
+      Result.new(
+        workflow: workflow,
+        run: nil,
+        intent: unit&.work_intent,
+        work_unit: unit,
+        status: "not_started",
+        reason: not_started_reason_for(workflow.reload),
+        gate_result: nil
+      )
+    end
+    private_class_method :not_started_result
+
     def self.start!(workflow, **options)
-      StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
       unit = workflow.work_unit
       ensure_landing_job_state!(workflow, unit)
+      # Already started, or still waiting its recorded turn behind an Epic
+      # sibling: start_workflow would return without a Run or any other
+      # effect. Skip the provider routing and WorkUnit gates in front of it.
+      # Filing and starting an Epic offers every child Workflow a start many
+      # times over, and paying routing for each offer made confirming a
+      # five-Job Epic take half a minute.
+      unless StepDispatcher.startable_first_step(workflow) && !StepDispatcher.sibling_turn_wait_recorded?(workflow)
+        return not_started_result(workflow, unit)
+      end
+
+      StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
       if unit
         gate_result = Scheduler.evaluate!(unit)
         if gate_result.blocked?

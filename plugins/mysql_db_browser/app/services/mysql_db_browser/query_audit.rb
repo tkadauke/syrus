@@ -10,7 +10,7 @@ module MysqlDbBrowser
       raise ArgumentError, "An acting user is required to audit MySQL access" unless user
 
       Syrus::Host::MysqlQueryAudit.create!(
-        mysql_connection: connection,
+        mysql_connection_id: connection.id,
         user: user,
         agent_actor_type: actor&.class&.polymorphic_name,
         agent_actor_id: actor&.id,

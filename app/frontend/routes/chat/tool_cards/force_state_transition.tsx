@@ -1,6 +1,7 @@
+import { snapshotJob, toolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { parsePendingActionResult, pendingActionCollapsedSummary, PendingActionResultCard, type PendingActionInputField } from "../pendingActionToolCard"
-import { displayValue, Row, StatePill } from "../toolCardUi"
+import { displayValue, Row } from "../toolCardUi"
 import i18n from "@app/i18n"
 
 // Core-owned tool card for force_state_transition. Reuses the shared
@@ -17,18 +18,15 @@ const inputFields: PendingActionInputField[] = [
   { key: "reason", label: () => i18n.t("chat:force_state_transition.reason"), format: "markdown" }
 ]
 
-function snapshotJobState(snapshot: unknown, jobId: unknown) {
-  if (!isPlainObject(snapshot) || !Array.isArray(snapshot.jobs)) return null
-  const expectedId = displayValue(jobId)
-  const job = snapshot.jobs.find((entry) => isPlainObject(entry) && (!expectedId || displayValue(entry.id) === expectedId))
-  return isPlainObject(job) ? displayValue(job.state) : null
-}
-
 function TransitionDetails({ context }: { context: ToolCardContext }) {
   const input = isPlainObject(context.input) ? context.input : {}
   const live = context.livePendingAction
-  const fromState = snapshotJobState(live?.before_snapshot, input.job_id)
-  const toState = snapshotJobState(live?.after_snapshot, input.job_id)
+  const pendingId = isPlainObject(context.parsedResult)
+    ? displayValue(context.parsedResult.pending_action_id ?? context.parsedResult.pending_confirmation_id)
+    : null
+  if (!live || !pendingId || displayValue(live.id) !== pendingId) return null
+  const fromState = snapshotJob(live.before_snapshot, input.job_id)
+  const toState = snapshotJob(live.after_snapshot, input.job_id)
 
   if (fromState && toState) {
     return (
@@ -36,11 +34,11 @@ function TransitionDetails({ context }: { context: ToolCardContext }) {
         label={i18n.t("chat:force_state_transition.transition")}
         value={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            <StatePill state={fromState} />
+            <ToolStatusPill status={toolStatus("job", fromState)} />
             <span aria-hidden="true" className="text-text-muted">
               →
             </span>
-            <StatePill state={toState} />
+            <ToolStatusPill status={toolStatus("job", toState)} />
           </span>
         }
       />

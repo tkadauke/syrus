@@ -4,11 +4,18 @@ module Api
       module Admin
         class MysqlConnectionsController < Syrus::Host::AppAdminController
           before_action :require_mysql_db_browser_enabled
+          rescue_from Syrus::Host::DatabaseProfiles::Unavailable do
+            head :not_found
+          end
+          rescue_from ArgumentError, ActiveRecord::RecordInvalid do
+            render_error("validation_failed", I18n.t("mysql_db_browser.invalid_profile"), status: :unprocessable_content)
+          end
 
           def index
             connections = Syrus::Host::MysqlConnection.order(:label).to_a
             credentials_by_id = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(connections)
             render json: {
+              postgresql_connections: postgresql_connections,
               mysql_connections: connections.map do |connection|
                 connection_json(connection, credential: credentials_by_id[connection.credential_store_credential_id])
               end
@@ -20,6 +27,8 @@ module Api
           end
 
           def create
+            return save_postgresql if postgresql?
+
             connection = Syrus::Host::MysqlConnection.new(connection_params)
             password = params.dig(:mysql_connection, :password).presence
 
@@ -35,81 +44,114 @@ module Api
             end
           rescue ::MysqlDbBrowser::CredentialMaterial::CredentialStoreUnavailable => e
             render_error("plugin_disabled", e.message, status: :not_found)
-          rescue ArgumentError, ActiveRecord::RecordInvalid => e
-            render_error("validation_failed", e.message, status: :unprocessable_content)
           end
 
           def update
-            connection = find_connection
-            connection.assign_attributes(connection_params)
-            password = params.dig(:mysql_connection, :password).presence
+            return save_postgresql if postgresql?
 
-            if connection.valid?
-              credential = ::MysqlDbBrowser::CredentialMaterial.credential_for(connection)
+            password = params.dig(:mysql_connection, :password).presence
+            connection = Syrus::Host::MysqlConnection.transaction do
+              record = Syrus::Host::MysqlConnection.lock.find(params[:id])
+              record.assign_attributes(connection_params)
+              server_changed = record.will_save_change_to_host? || record.will_save_change_to_port?
+              raise ArgumentError if server_changed && password.nil? && record.has_password?
+
+              next record unless record.valid?
+
+              credential = ::MysqlDbBrowser::CredentialMaterial.credential_for(record)
               scope = requested_scope(
                 default_type: credential&.scope_type || "user",
                 default_id: credential&.scope_id || Syrus::Host::Current.user.id
               )
-              Syrus::Host::MysqlConnection.transaction do
-                connection.save!
-                if password
-                  ::MysqlDbBrowser::CredentialMaterial.store!(connection, password, user: Syrus::Host::Current.user, **scope)
-                else
-                  ::MysqlDbBrowser::CredentialMaterial.sync_metadata!(connection, user: Syrus::Host::Current.user, **scope)
-                end
+              record.save!
+              if password
+                ::MysqlDbBrowser::CredentialMaterial.store!(record, password, user: Syrus::Host::Current.user, **scope)
+              else
+                ::MysqlDbBrowser::CredentialMaterial.sync_metadata!(record, user: Syrus::Host::Current.user, **scope)
               end
-              render json: { mysql_connection: connection_json(connection) }
-            else
+              record
+            end
+            if connection.errors.any?
               render_error("validation_failed", connection.errors.full_messages.to_sentence, status: :unprocessable_content)
+            else
+              render json: { mysql_connection: connection_json(connection) }
             end
           rescue ::MysqlDbBrowser::CredentialMaterial::CredentialStoreUnavailable => e
             render_error("plugin_disabled", e.message, status: :not_found)
-          rescue ArgumentError, ActiveRecord::RecordInvalid => e
-            render_error("validation_failed", e.message, status: :unprocessable_content)
           end
 
           def destroy
-            find_connection.destroy!
+            if params[:engine] == "postgresql"
+              Syrus::Host::DatabaseProfiles.delete_postgresql!(context: admin_credential_context, id: params[:id])
+            else
+              find_connection.destroy!
+            end
             head :no_content
           end
 
           def test_connection
-            result = if params[:id].present?
+            result = if postgresql?
+              ::MysqlDbBrowser::PostgresqlProfile.new(admin_credential_context).test(
+                id: params[:id], attributes: postgresql_attributes, password: params.dig(:mysql_connection, :password))
+            elsif params[:id].present?
               test_existing_connection
             else
               test_draft_connection
             end
 
-            render json: result
+            render json: result&.dig(:success) ? { success: true } : { success: false, error: I18n.t("mysql_db_browser.test_failed") }
           end
 
           private
 
+          def postgresql?
+            engine = params.dig(:mysql_connection, :engine) || "mysql"
+            raise ArgumentError unless %w[mysql postgresql].include?(engine)
+
+            engine == "postgresql"
+          end
+
+          def postgresql_attributes
+            input = params.require(:mysql_connection)
+            raise ArgumentError unless input.fetch(:tls_mode, "verify_full") == "verify_full"
+
+            attrs = input.permit(:label, :host, :port, :username, :default_database, :default_schema,
+              :agentic_access_enabled, search_path: []).to_h.symbolize_keys
+            attrs[:default_schema] = attrs[:default_schema].presence if attrs.key?(:default_schema)
+            if input.key?(:search_path)
+              path = input[:search_path]
+              raise ArgumentError unless path.nil? || (path.is_a?(Array) && path.all?(String))
+
+              attrs[:search_path] = path.presence
+            end
+            attrs
+          end
+
+          def save_postgresql
+            profile = ::MysqlDbBrowser::PostgresqlProfile.new(admin_credential_context).save(
+              id: params[:id], attributes: postgresql_attributes, password: params.dig(:mysql_connection, :password)
+            ) do |credential|
+              requested_scope(default_type: credential.scope_type || "user", default_id: credential.scope_id || Syrus::Host::Current.user.id)
+            end
+            render json: { mysql_connection: profile }, status: params[:id] ? :ok : :created
+          end
+
+          def postgresql_connections
+            service = Syrus::Host::DatabaseProfiles.connections(context: admin_credential_context, consumer: "postgresql.admin")
+            allowed = Array(service&.list).map(&:id).to_set
+            profiles = Syrus::Host::DatabaseProfiles.list(context: admin_credential_context).select { |profile| allowed.include?(profile.id) }
+            credentials = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(profiles)
+            profiles.map do |profile|
+              credential = credentials[profile.credential_store_credential_id]
+
+              ::MysqlDbBrowser::PostgresqlProfile.json(profile, credential)
+            end
+          end
+
           def test_existing_connection
             connection = find_connection
             override_password = params.dig(:mysql_connection, :password).presence
-            return test_connection_params(connection, override_password) if override_password
-
-            ::MysqlDbBrowser::CredentialMaterial.with_password(
-              connection,
-              context: admin_credential_context,
-              purpose: "test MySQL connection",
-              tool_name: ::MysqlDbBrowser::CredentialMaterial::ADMIN_TOOL_NAME
-            ) do |password, _metadata|
-              test_connection_params(connection, password)
-            end
-          rescue ::MysqlDbBrowser::CredentialMaterial::CredentialStoreUnavailable, CredentialStore::Broker::Error => e
-            { success: false, error: e.message }
-          end
-
-          def test_connection_params(connection, password)
-            ::MysqlDbBrowser::ConnectionTester.test_params(
-              host: connection.host,
-              port: connection.port,
-              username: connection.username,
-              password: password,
-              database: connection.default_database
-            )
+            ::MysqlDbBrowser::ConnectionTester.test(connection, context: admin_credential_context, override_password:)
           end
 
           def test_draft_connection
@@ -119,7 +161,7 @@ module Api
               port: attrs[:port],
               username: attrs[:username],
               password: params.dig(:mysql_connection, :password),
-              database: attrs[:default_database]
+              database: attrs[:default_database], tls_mode: params.dig(:mysql_connection, :tls_mode)
             )
           end
 
@@ -163,6 +205,8 @@ module Api
 
           def connection_json(connection, credential: ::MysqlDbBrowser::CredentialMaterial.credential_for(connection))
             {
+              engine: connection.engine,
+              tls_mode: connection.tls_mode,
               id: connection.id,
               label: connection.label,
               host: connection.host,

@@ -23,6 +23,10 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/app/admin/plugin_installer/registries api/v1/app/admin/plugin_installer#create_registry
     PATCH /api/v1/app/admin/plugin_installer/registries/:id api/v1/app/admin/plugin_installer#update_registry
     DELETE /api/v1/app/admin/plugin_installer/registries/:id api/v1/app/admin/plugin_installer#destroy_registry
+    DELETE /api/v1/app/admin/plugin_installer/changes/:id api/v1/app/admin/plugin_installer#discard
+    DELETE /api/v1/app/admin/plugin_installer/releases/:id api/v1/app/admin/plugin_installer#destroy_release
+    POST /api/v1/app/admin/plugin_installer/apply api/v1/app/admin/plugin_installer#apply
+    POST /api/v1/app/admin/plugin_installer/publish api/v1/app/admin/plugin_installer#publish
     POST /api/v1/app/admin/plugin_installer/stage api/v1/app/admin/plugin_installer#stage
     POST /api/v1/app/admin/plugin_installer/stage_remove api/v1/app/admin/plugin_installer#stage_remove
     POST /api/v1/app/admin/plugin_installer/stage_release api/v1/app/admin/plugin_installer#stage_release

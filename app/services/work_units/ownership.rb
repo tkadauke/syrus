@@ -25,6 +25,13 @@ module WorkUnits
         job_ids_for(states: "running", kinds: kinds).to_set
       end
 
+      def running_workflows_by_job_id
+        members.each_with_object({}) do |member, workflows|
+          unit = member.work_unit
+          workflows[member.job_id] ||= unit.workflow if unit.running? && unit.workflow
+        end
+      end
+
       def blocked_job_ids(kinds: nil, include_landing: false, reasons: nil)
         blocked_units(kinds: kinds, include_landing: include_landing, reasons: reasons)
           .map(&:job_id)

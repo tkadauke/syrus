@@ -22,19 +22,15 @@ module Mcp::Tools
         return Mcp::Tools.invalid("state must be one of #{Epic::STATES.join(", ")}") if state && !Epic::STATES.include?(state)
 
         scope = (chat_session.user.admin? ? Epic.all : Epic.accessible_to(chat_session.user))
-          .left_outer_joins(:jobs)
-          .select(
-            "epics.*",
-            "COUNT(jobs.id) AS child_job_count",
-            "SUM(CASE WHEN jobs.id IS NOT NULL AND jobs.state != 'closed' THEN 1 ELSE 0 END) AS open_job_count"
-          )
-          .group("epics.id")
           .order(created_at: :desc, id: :desc)
         scope = state ? scope.where(state: state) : scope.where.not(state: Epic::ARCHIVED_STATE)
 
-        Mcp::Tools.success(
-          epics: scope.limit(normalize_limit(limit)).map { |epic| epic_payload(epic) }
-        )
+        epics = scope.limit(normalize_limit(limit)).preload(:repository).to_a
+        children = epic_job_scope(chat_session.user).where(epic_id: epics.map(&:id))
+        counts = Hash.new { |hash, id| hash[id] = Hash.new(0) }
+        children.group(:epic_id, :state).count.each { |(id, state), count| counts[id][state] = count }
+
+        Mcp::Tools.success(epics: epics.map { |epic| epic_payload(epic, counts[epic.id]) })
       end
 
       private
@@ -43,15 +39,17 @@ module Mcp::Tools
         value.to_i.clamp(1, 100)
       end
 
-      def epic_payload(epic)
+      def epic_payload(epic, counts)
+        total = counts.values.sum
         {
           id: epic.id,
           repository_slug: epic.repository&.slug,
           title: epic.title.to_s,
           description: truncated_description(epic),
           state: epic.state,
-          child_job_count: epic.child_job_count.to_i,
-          open_job_count: epic.open_job_count.to_i,
+          work_status: App::WorkStatus.epic(epic.state, landing: counts["landing"].positive?),
+          child_job_count: total,
+          open_job_count: total - counts["closed"],
           created_at: epic.created_at&.iso8601
         }
       end

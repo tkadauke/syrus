@@ -211,7 +211,7 @@ structure LockHeld where
 
 def lockStep (s : LockHeld) (r : LockRequest) : LockHeld × Bool :=
   if !r.canWait then (s, false) else
-  let keys := r.rows.map (fun row => (r.model, row.id))
+  let keys := (r.rows.filter (fun row => !row.created)).map (fun row => (r.model, row.id))
   let relock := !keys.isEmpty && keys.all (fun k => s.rows.contains k)
   match s.top with
   | none => ({ top := some r.model, rows := s.rows ++ keys }, false)
@@ -280,6 +280,10 @@ def simulatedModels : List Model := [cascadeReplay, reopenedStepLiveness, approv
 #guard (lockOrderAnswer ⟨[⟨.job, [⟨1, false⟩], false⟩, ⟨.workflow, [⟨2, false⟩], false⟩,
     ⟨.job, [⟨1, false⟩], false⟩]⟩).inverts == [false, false, false]
 #guard (lockOrderAnswer ⟨[⟨.workflow, [⟨2, false⟩], false⟩, ⟨.job, [⟨1, false⟩, ⟨3, false⟩], false⟩]⟩).inverts == [false, true]
+-- A mixed batch only inverts when it adds a previously unheld committed row.
+#guard (lockOrderAnswer ⟨[⟨.job, [⟨1, false⟩], false⟩, ⟨.workflow, [⟨2, false⟩], false⟩,
+    ⟨.job, [⟨1, false⟩, ⟨3, true⟩], false⟩,
+    ⟨.job, [⟨1, false⟩, ⟨3, true⟩, ⟨4, false⟩], false⟩]⟩).inverts == [false, false, false, true]
 
 end Oracle
 end SyrusModel

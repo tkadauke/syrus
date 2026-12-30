@@ -16,6 +16,7 @@ gem "unicode-display_width", "~> 3.3"
 gem "websocket-driver", ">= 0.7"
 gem "mysql2", "~> 0.5"
 gem "pg", "~> 1.6", require: false
+gem "pg_query", "~> 6.1", require: false
 # Use Tailwind CSS [https://github.com/rails/tailwindcss-rails]
 gem "tailwindcss-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
@@ -137,7 +138,7 @@ group :development do
   gem "web-console"
 end
 
-group :production do
+group :production, :test do
   # S3-compatible object storage adapter for Active Storage. Production
   # uses an in-cluster MinIO (deployed by green_acres) as the storage
   # service for Job attachments — see config/storage.yml#minio.
