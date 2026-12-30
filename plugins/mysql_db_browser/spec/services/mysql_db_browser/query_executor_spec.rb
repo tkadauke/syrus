@@ -405,10 +405,13 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
       ]
 
       statements.each do |statement|
+        previous_id = MysqlQueryAudit.maximum(:id)
         expect {
           described_class.new(connection).execute(statement, user: user)
         }.to raise_error(described_class::WriteNotAllowed)
-        expect(MysqlQueryAudit.last).to have_attributes(success: false, read_only: false)
+        audit = MysqlQueryAudit.last
+        expect(audit&.id).not_to eq(previous_id), "Missing rejection audit for #{statement}"
+        expect(audit).to have_attributes(mysql_connection: connection, success: false, read_only: false)
       end
     end
 
