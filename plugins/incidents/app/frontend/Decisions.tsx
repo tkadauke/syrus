@@ -1,5 +1,5 @@
 import { Evidence } from "./Timeline"
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
@@ -141,9 +141,21 @@ export function DecisionCard({ row }: { row: Request }) {
   )
 }
 
-export function Decisions({ reference }: { reference?: string }) {
+export function Decisions({ reference, revealId }: { reference?: string; revealId?: number }) {
   const { t } = useT("incidents")
-  const [before, setBefore] = useState<number | null>(null)
+  const [page, setPage] = useState<{ before: number | null; revealId?: number }>({ before: null })
+  // A new request belongs on the latest page, even when browsing older decisions.
+  const before = page.revealId === revealId ? page.before : null
+  const setBefore = (cursor: number | null) => setPage({ before: cursor, revealId })
+  const revealed = useRef<number | undefined>(undefined)
+  const reveal = useCallback(
+    (card: HTMLDivElement | null) => {
+      if (!card || revealed.current === revealId) return
+      revealed.current = revealId
+      card.scrollIntoView?.({ block: "start" })
+    },
+    [revealId]
+  )
   const [history, setHistory] = useState(false)
   const params = new URLSearchParams()
   if (reference) params.set("incident_id", reference)
@@ -167,7 +179,9 @@ export function Decisions({ reference }: { reference?: string }) {
       </h2>
       {!data.decisions.length && <p>{t("noRequests")}</p>}
       {data.decisions.map((row) => (
-        <DecisionCard key={row.id} row={row} />
+        <div key={row.id} ref={row.id === revealId ? reveal : undefined} className="scroll-mt-16">
+          <DecisionCard row={row} />
+        </div>
       ))}
       <div className="flex flex-wrap gap-2">
         {!reference && (
