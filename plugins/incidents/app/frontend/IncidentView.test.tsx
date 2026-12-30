@@ -1,3 +1,4 @@
+import { highlighterCacheStatsForTest, resetHighlighterCachesForTest } from "@app/lib/highlighter"
 import { Timeline } from "./Timeline"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -293,6 +294,7 @@ it("shows the audience, links evidence, and replies to a Markdown entry as a rea
 
 it("removes current and previous text from the page and query cache after confirmed redaction", async () => {
   const client = new QueryClient()
+  resetHighlighterCachesForTest()
   const item = { entry_id: 12, version: 1, operation: "comment", user_id: 4, occurred_at: "2026-01-01T12:00:00Z" }
   let removed = false
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_, init) => {
@@ -307,8 +309,8 @@ it("removes current and previous text from the page and query cache after confir
       items: removed
         ? [{ ...item, body: null }]
         : [
-            { ...item, body: "Sensitive text" },
-            { operation: "edit", target_id: 12, previous_body: "Earlier text", user_id: 4, occurred_at: item.occurred_at }
+            { ...item, body: "```ruby\nSensitive text\n```" },
+            { operation: "edit", target_id: 12, previous_body: "```js\nEarlier text\n```", user_id: 4, occurred_at: item.occurred_at }
           ]
     })
   })
@@ -320,7 +322,8 @@ it("removes current and previous text from the page and query cache after confir
     </QueryClientProvider>
   )
   expect(await screen.findByText("Sensitive text")).toBeInTheDocument()
-  expect(screen.getByText("Earlier text")).toBeInTheDocument()
+  expect(screen.getByText("Earlier text").tagName).toBe("CODE")
+  expect(highlighterCacheStatsForTest().entries).toBe(0)
   fireEvent.click(screen.getByRole("button", { name: "Redact" }))
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "secret" } })
   fireEvent.click(screen.getAllByRole("button", { name: "Redact" })[0])
