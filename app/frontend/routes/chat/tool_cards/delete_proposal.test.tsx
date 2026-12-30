@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -95,6 +96,6 @@ describe("delete_proposal tool card", () => {
   })
 
   it("exports catalog examples for cascade, empty, and error states", () => {
-    expect(examples.map((example) => example.id)).toEqual(["cascade", "no_cascade", "unknown_slug"])
+    expectCatalogExamples(examples, ["cascade", "no_cascade", "unknown_slug"])
   })
 })

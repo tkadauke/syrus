@@ -1,3 +1,4 @@
+import { expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { toolCardContextForExample, type ToolCardContext } from "@app/pluginToolCards"
@@ -109,7 +110,7 @@ describe("emergency_land tool card", () => {
   })
 
   it("keeps its catalog examples renderable", () => {
-    expect(examples.map((example) => example.id)).toEqual(["pending_confirmation", "feature_disabled"])
+    expectCatalogExamples(examples, ["pending_confirmation", "feature_disabled"])
     for (const example of examples) {
       const view = render(<>{emergencyLandToolCard.renderExpanded(toolCardContextForExample(emergencyLandToolCard.toolName, example))}</>)
       expect(view.container).not.toBeEmptyDOMElement()

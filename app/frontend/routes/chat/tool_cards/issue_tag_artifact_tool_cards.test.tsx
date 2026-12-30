@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { exampleById, expectCardField, expectCatalogExamples } from "../../../../../spec/support/toolCardAssertions"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import i18n from "@app/i18n"
@@ -86,7 +87,7 @@ describe("issue, tag, and artifact tool cards", () => {
     }
 
     expect(listOpenIssuesToolCard.collapsedSummary?.(context("list_open_issues", { parsedResult }))).toBe("2 issues")
-    const { container } = render(
+    render(
       <>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { input: { state: "open", label: "bug", limit: 2 }, parsedResult }))}</>
     )
 
@@ -106,8 +107,8 @@ describe("issue, tag, and artifact tool cards", () => {
     expect(screen.getAllByText("open").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("#13")).toBeInTheDocument()
     expect(screen.getByText("Missing optional metadata")).toBeInTheDocument()
-    expect(container.querySelector("table")?.className).toContain("sm:table")
-    expect(container.querySelector('[data-label="Details"]')).toBeInTheDocument()
+    expect(screen.getByRole("table")).toHaveClass("sm:table")
+    expect(screen.getByRole("cell", { name: /detailed/ })).toHaveAttribute("data-label", "Details")
   })
 
   it("localizes issue filters, authors, and accessibility text in German", async () => {
@@ -128,8 +129,8 @@ describe("issue, tag, and artifact tool cards", () => {
 
       render(<>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { input: { state: "open", limit: 1 }, parsedResult }))}</>)
 
-      expect(screen.getByText("Status:").parentElement).toHaveTextContent("Status: offen")
-      expect(screen.getByText("Label:").parentElement).toHaveTextContent("Label: alle")
+      expectCardField("Status:", "offen")
+      expectCardField("Label:", "alle")
       expect(screen.getByText("Limit erreicht; möglicherweise sind weitere Issues verfügbar.")).toBeInTheDocument()
       expect(screen.getByText("von octocat")).toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Bild 1 zu Klebriger Button öffnen" })).toBeInTheDocument()
@@ -162,13 +163,13 @@ describe("issue, tag, and artifact tool cards", () => {
 
     render(<>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { parsedResult }))}</>)
 
-    expect(screen.getByText("Limit:").parentElement).toHaveTextContent("Limit: 20")
+    expectCardField("Limit:", "20")
     expect(screen.getByText("Limit reached; more issues may be available.")).toBeInTheDocument()
   })
 
   it("publishes catalog examples for details, empty, and error states", () => {
-    expect(issueExamples.map(({ id }) => id)).toEqual(["issues_with_details", "empty", "error"])
-    const detailed = issueExamples[0]
+    expectCatalogExamples(issueExamples, ["issues_with_details", "empty", "error"])
+    const detailed = exampleById(issueExamples, "issues_with_details")
 
     render(<>{listOpenIssuesToolCard.renderExpanded(context("list_open_issues", { input: detailed.input, parsedResult: detailed.parsedResult }))}</>)
 
@@ -196,14 +197,19 @@ describe("issue, tag, and artifact tool cards", () => {
     expect(listTagsToolCard.collapsedSummary?.(context("list_tags", { parsedResult }))).toBe("2 tags")
     render(<>{listTagsToolCard.renderExpanded(context("list_tags", { parsedResult }))}</>)
 
-    expect(screen.getByText("area:auth")).toBeInTheDocument()
-    expect(screen.getByText("urgent")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "JOB-7" })).toHaveAttribute("href", "/jobs/7")
-    expect(screen.getAllByRole("link", { name: "JOB-8" })).toHaveLength(2)
-    expect(screen.getByText("area:auth").closest("div.rounded")).toHaveTextContent("JOB-7JOB-8")
-    expect(screen.getByText("urgent").closest("div.rounded")).toHaveTextContent("JOB-8")
-    expect(screen.getByText("2 Jobs")).toBeInTheDocument()
-    expect(screen.getByText("1 Job")).toBeInTheDocument()
+    for (const tag of parsedResult.tags) {
+      const row = screen.getByText((_, element) => {
+        const text = element?.textContent ?? ""
+        return text.includes(tag.name) && text.includes("JOB-") && !parsedResult.tags.some((other) => other !== tag && text.includes(other.name))
+      })
+      const count = tag.job_ids.length
+      expect(within(row).getByText(tag.name)).toBeInTheDocument()
+      expect(within(row).getByText(`${count} ${count === 1 ? "Job" : "Jobs"}`)).toBeInTheDocument()
+      expect(within(row).getAllByRole("link").map((link) => link.textContent)).toEqual(tag.job_ids.map((id) => `JOB-${id}`))
+      for (const id of tag.job_ids) {
+        expect(within(row).getByRole("link", { name: `JOB-${id}` })).toHaveAttribute("href", `/jobs/${id}`)
+      }
+    }
   })
 
   it("renders localized pending and error tag-list states", () => {
@@ -239,15 +245,15 @@ describe("issue, tag, and artifact tool cards", () => {
     const createdContext = context("create_tag", { input: { name: "area:ui", color: "blue" }, parsedResult: created })
 
     expect(createTagToolCard.collapsedSummary?.(createdContext)).toBe("Created area:ui")
-    const { container } = render(<>{createTagToolCard.renderExpanded(createdContext)}</>)
+    render(<>{createTagToolCard.renderExpanded(createdContext)}</>)
     expect(screen.getByText("Create tag")).toBeInTheDocument()
     expect(screen.getAllByText("area:ui")).toHaveLength(3)
-    expect(screen.getByText("Requested name")).toBeInTheDocument()
-    expect(screen.getByText("Requested color")).toBeInTheDocument()
-    expect(screen.getByText("Created name")).toBeInTheDocument()
-    expect(screen.getByText("Created color")).toBeInTheDocument()
+    expectCardField("Requested name", "area:ui")
+    expectCardField("Requested color", "blue")
+    expectCardField("Created name", "area:ui")
+    expectCardField("Created color", "blue")
     expect(screen.queryByText("Affected Jobs")).not.toBeInTheDocument()
-    expect(container.querySelector("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
+    expect(screen.getByText("#10").closest("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
 
     expect(addJobTagToolCard.collapsedSummary?.(context("add_job_tag", { input: { job_id: 7, tag_id: 10 }, parsedResult: { success: true } }))).toBe(
       "Added tag #10 · JOB-7"
@@ -265,12 +271,12 @@ describe("issue, tag, and artifact tool cards", () => {
     })
 
     expect(addJobTagToolCard.collapsedSummary?.(addContext)).toBe("Added area:ui · JOB-7")
-    const { container } = render(<>{addJobTagToolCard.renderExpanded(addContext)}</>)
+    render(<>{addJobTagToolCard.renderExpanded(addContext)}</>)
 
     expect(screen.getByText("area:ui")).toBeInTheDocument()
     expect(screen.getByText("10")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-7" })).toHaveAttribute("href", "/jobs/7")
-    expect(container.querySelector("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
+    expect(screen.getByText("#10").closest("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
   })
 
   it("shows a clear tag id fallback and pending state without prior context", () => {
@@ -384,12 +390,12 @@ describe("issue, tag, and artifact tool cards", () => {
     })
 
     expect(removeJobTagToolCard.collapsedSummary?.(removeContext)).toBe("Removed area:ui · JOB-7")
-    const { container } = render(<>{removeJobTagToolCard.renderExpanded(removeContext)}</>)
+    render(<>{removeJobTagToolCard.renderExpanded(removeContext)}</>)
 
     expect(screen.getByText("area:ui")).toBeInTheDocument()
     expect(screen.getByText("10")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "JOB-7" })).toHaveAttribute("href", "/jobs/7")
-    expect(container.querySelector("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
+    expect(screen.getByText("#10").closest("[style]")).toHaveStyle({ backgroundColor: "#dbeafe", color: "#1d4ed8" })
   })
 
   it("renders remove-tag pending and empty-result states", () => {

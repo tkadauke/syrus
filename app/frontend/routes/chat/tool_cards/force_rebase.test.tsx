@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react"
+import { expectCatalogExamples, expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
+import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolName, normalizedToolCardParsedResult } from "../toolRendering"
@@ -73,7 +74,7 @@ describe("force_rebase tool card", () => {
     expect(screen.getByRole("link", { name: "PR #314" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/314")
     const branch = screen.getByRole("link", { name: "syrus/direct-4222" })
     expect(branch).toHaveAttribute("href", "https://github.com/tkadauke/syrus/tree/syrus/direct-4222")
-    expect(branch.querySelector("span")).toHaveClass("break-all")
+    expect(within(branch).getByText("syrus/direct-4222")).toHaveClass("break-all")
     expect(screen.getByText("successful rebase will retry landing immediately")).toBeInTheDocument()
     expect(screen.getByText("not_front_of_queue")).toBeInTheDocument()
     expect(screen.getByText(/Waiting for operator confirmation/i)).toBeInTheDocument()
@@ -192,12 +193,11 @@ describe("force_rebase tool card", () => {
     ]
     const summaries = envelopes.map((envelope) => forceRebaseToolCard.collapsedSummary?.(context({ parsedResult: normalizedToolCardParsedResult(envelope) })))
 
-    expect(summaries[0]).toContain("JOB-4222")
-    expect(summaries[1]).toContain("JOB-4222")
+    for (const summary of summaries) expect(summary).toContain("JOB-4222")
   })
 
   it("renders long markdown fields as bounded previews with Show more controls", () => {
-    const longMarkdown = `**Important** ${"downstream impact ".repeat(40)}`
+    const longMarkdown = "downstream impact ".repeat(40)
     render(
       <>
         {forceRebaseToolCard.renderExpanded(
@@ -205,17 +205,23 @@ describe("force_rebase tool card", () => {
             parsedResult: {
               pending_action_id: 77,
               state: "pending",
-              message: longMarkdown,
-              reason: longMarkdown,
-              plan: { ...plan, expected_landing_impact: longMarkdown }
+              message: `**Message** ${longMarkdown}`,
+              reason: `**Reason** ${longMarkdown}`,
+              plan: { ...plan, expected_landing_impact: `**Impact** ${longMarkdown}` }
             }
           })
         )}
       </>
     )
 
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(3)
-    expect(screen.getAllByTestId("markdown-preview-content")).toHaveLength(3)
+    for (const title of ["Message", "Reason", "Impact"]) {
+      expect(screen.getByText(title, { selector: "strong" })).toBeInTheDocument()
+    }
+    expectExpandedPreviews({
+      "Full audit reason": `Reason ${longMarkdown.trim()}`,
+      "Expected downstream workflow": `Impact ${longMarkdown.trim()}`,
+      "Force rebase message": `Message ${longMarkdown.trim()}`
+    })
   })
 
   it("uses the shared failure card for conflict or permission failures", () => {
@@ -266,7 +272,7 @@ describe("force_rebase tool card", () => {
   })
 
   it("includes catalog examples for required scenarios", () => {
-    expect(examples.map((example) => example.id)).toEqual([
+    expectCatalogExamples(examples, [
       "requested",
       "executed_live_action",
       "already_current_noop",

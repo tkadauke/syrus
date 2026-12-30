@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubClipboardWriteText } from "@app/test/app/domGlobals"
+import { restoreAppTestGlobals } from "@app/test/app/lifecycle"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
 import { normalizedToolCardParsedResult, normalizedToolName } from "../toolRendering"
 import adminVersionToolCard from "./admin_version"
@@ -46,9 +48,10 @@ const HEALTHY_PAYLOAD = {
   ]
 }
 
+afterEach(restoreAppTestGlobals)
+
 describe("admin_version tool card", () => {
   beforeEach(() => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
     script.type = "application/json"
@@ -77,7 +80,7 @@ describe("admin_version tool card", () => {
     expect(adminVersionToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("2 live instances (mixed versions — deploy in progress?)")
   })
 
-  it("renders every instance and disk field, copyable identities, commit links, and the handler marker", () => {
+  it("renders every instance and disk field, copyable identities, commit links, and the handler marker", async () => {
     render(<>{adminVersionToolCard.renderExpanded(context({ parsedResult: HEALTHY_PAYLOAD }))}</>)
 
     expect(screen.getAllByText("web-1").length).toBeGreaterThan(0)
@@ -91,11 +94,13 @@ describe("admin_version tool card", () => {
     expect(screen.getByText("handler")).toBeInTheDocument()
 
     const versionLinks = screen.getAllByRole("link", { name: "abc123" })
-    expect(versionLinks[0]).toHaveAttribute("href", "https://github.com/acme/syrus/commit/abc123")
+    for (const link of versionLinks) expect(link).toHaveAttribute("href", "https://github.com/acme/syrus/commit/abc123")
+    let copied = ""
+    stubClipboardWriteText(async (text) => { copied = text })
     fireEvent.click(screen.getAllByRole("button", { name: "Copy abc123 to clipboard" })[0])
+    await waitFor(() => expect(copied).toBe("abc123"))
     fireEvent.click(screen.getByRole("button", { name: "Copy worker-1 to clipboard" }))
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("abc123")
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("worker-1")
+    await waitFor(() => expect(copied).toBe("worker-1"))
 
     const table = screen.getByRole("table")
     expect(table).toHaveClass("block")

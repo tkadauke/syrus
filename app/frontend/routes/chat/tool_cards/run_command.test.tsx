@@ -83,7 +83,7 @@ describe("run_command tool card", () => {
     render(<>{runCommandToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     fireEvent.click(screen.getByText("stdout"))
-    const preview = screen.getByTestId("text-preview-content")
+    const preview = screen.getByRole("code")
     expect(preview).toHaveTextContent("line 201")
     expect(preview).not.toHaveTextContent("postgres://user:password@")
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))

@@ -1,3 +1,4 @@
+import { expectCardField, expectCatalogExamples, expectExpandedPreviews } from "../../../../../spec/support/toolCardAssertions"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ToolCardContext } from "@app/pluginToolCards"
@@ -36,7 +37,7 @@ describe("manual_agentic_run tool card", () => {
   it("registers under the normalized MCP tool name and supplies catalog examples", () => {
     expect(normalizedToolName("mcp__syrus-chat-sidecar__manual_agentic_run")).toBe("manual_agentic_run")
     expect(manualAgenticRunToolCard.toolName).toBe("manual_agentic_run")
-    expect(examples.map((example) => example.id)).toEqual([
+    expectCatalogExamples(examples, [
       "pending_confirmation",
       "pending_break_glass",
       "missing_reason",
@@ -50,7 +51,7 @@ describe("manual_agentic_run tool card", () => {
     const ordinary = examples.find((example) => example.id === "pending_confirmation")
     render(<>{manualAgenticRunToolCard.renderExpanded(context({ input: ordinary?.input, parsedResult: ordinary?.parsedResult }))}</>)
 
-    expect(screen.getByText("Authenticated GitHub access").parentElement).toHaveTextContent("false")
+    expectCardField("Authenticated GitHub access", "false")
     expect(screen.queryByText("Destructive operations")).not.toBeInTheDocument()
     expect(screen.queryByText(/limited to this repository/i)).not.toBeInTheDocument()
   })
@@ -59,8 +60,8 @@ describe("manual_agentic_run tool card", () => {
     const breakGlass = examples.find((example) => example.id === "pending_break_glass")
     render(<>{manualAgenticRunToolCard.renderExpanded(context({ input: breakGlass?.input, parsedResult: breakGlass?.parsedResult }))}</>)
 
-    expect(screen.getByText("Authenticated GitHub access").parentElement).toHaveTextContent("true")
-    expect(screen.getByText("Destructive operations").parentElement).toHaveTextContent("separately confirmed")
+    expectCardField("Authenticated GitHub access", "true")
+    expectCardField("Destructive operations", "separately confirmed")
     expect(screen.getByText(/limited to this repository/i)).toBeInTheDocument()
     expect(screen.getByText("Expected remote outcomes")).toBeInTheDocument()
   })
@@ -82,7 +83,10 @@ describe("manual_agentic_run tool card", () => {
     expect(screen.getByText("unavailable")).toBeInTheDocument()
     expect(screen.getByText(/limited to this repository/i)).toBeInTheDocument()
     expect(screen.getByText(/temporary workspace is deleted/i)).toHaveTextContent("get_job_diff")
-    expect(screen.getAllByRole("button", { name: "Show more" })).toHaveLength(2)
+    expectExpandedPreviews({
+      "Full instructions": "Keep the public API stable.",
+      "Full reason": "Review it carefully."
+    })
   })
 
   it.each([
