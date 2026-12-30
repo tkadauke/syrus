@@ -59,7 +59,11 @@ module ManualAgenticRun
         Lineage.lock!(@job)
         validate!
         payload = artifacts(base_result)
-        payload["break_glass_lock_keys"] = BreakGlass::Fence.take_keys!(@job) if @github_access
+        if @github_access
+          payload["break_glass_lock_keys"] = BreakGlass::Fence.take_keys!(@job)
+          previous = @job.workflows.where(trigger_kind: repair_kind).reorder(id: :desc).first
+          payload["previous_break_glass_workflow_id"] = previous.id if previous&.problem_code == BreakGlass::Completion::CODE
+        end
         workflow = WorkUnits::Launcher.instantiate(
           kind: repair_kind, job: @job, artifacts: payload, agent_provider: @agent_provider
         )
@@ -91,6 +95,10 @@ module ManualAgenticRun
         raise PendingActions::PreconditionMoot.new(I18n.t("repairs.target_changed"), reason_code: "publication_target_changed")
       end
       raise ArgumentError, "expected outcomes are required for GitHub access." if @github_access && @expected_outcomes.blank?
+      if @github_access
+        gate = Repairs::Availability.new(@job).break_glass
+        raise PendingActions::PreconditionMoot.new(gate.message, reason_code: gate.reason_code) unless gate.available?
+      end
       raise ArgumentError, "destructive operations require GitHub access." if @destructive_github_operations && !@github_access
     end
 

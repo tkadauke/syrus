@@ -28,7 +28,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: perform_unfenced
-    sha: 5031e726eaece736
+    sha: a2a474fd5d732cf7
   - path: app/services/work_definitions/built_ins.rb
     owner: Rebase
     method: lock_keys_for
@@ -36,7 +36,7 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: reserve!
-    sha: 9d894e51667890c2
+    sha: 7492e13c40899432
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.active_job_ids

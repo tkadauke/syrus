@@ -13,6 +13,14 @@ module Steps
         workflow.set_artifact!("repair_initial_head", base_sha)
       end
       run_agent(prompt: run.prompt)
+      if workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+        violations = BreakGlass::Validator.new(job.reload).violations
+        if violations.any?
+          workflow.set_artifact!("break_glass_violations", violations)
+          fail_with!(:break_glass_invalid_state, I18n.t("repairs.invalid_state", violations: violations.join(", ")),
+            evidence: { violations: })
+        end
+      end
 
       # The inherited index may already contain an unrelated change. Only
       # explicit commits belong to a snapshot repair, even on a grader retry.
