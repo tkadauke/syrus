@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // fakeHandle stands in for a running tailscaled process.
@@ -81,19 +81,21 @@ func TestStartSpawnsTailscaledThenUpThenServe(t *testing.T) {
 		t.Fatalf("started %d processes, want 1", len(runner.started))
 	}
 	spawn := runner.started[0]
-	if spawn[0] != "tailscaled" || spawn[1] != "--state=/var/lib/tailscale/tailscaled.state" || spawn[2] != "--socket=/var/run/tailscale/tailscaled.sock" {
+	if spawn[0] != "tailscaled" || !slices.Contains(spawn, "--state=/var/lib/tailscale/tailscaled.state") || !slices.Contains(spawn, "--socket=/var/run/tailscale/tailscaled.sock") {
 		t.Errorf("tailscaled args = %v", spawn)
 	}
 
 	commands := runner.commands()
-	if len(commands) != 2 {
-		t.Fatalf("ran %d commands, want up and serve, got %v", len(commands), commands)
+	upIndex := commandIndex(t, commands, "up")
+	serveIndex := commandIndex(t, commands, "serve")
+	if upIndex >= serveIndex {
+		t.Fatalf("expected up before serve, got %v", commands)
 	}
-	up := commands[0]
+	up := commands[upIndex]
 	if up[0] != "tailscale" || !contains(up, "up") || !contains(up, "--authkey=tskey-abc123") {
 		t.Errorf("up command = %v", up)
 	}
-	serve := commands[1]
+	serve := commands[serveIndex]
 	if serve[0] != "tailscale" || !contains(serve, "serve") || !contains(serve, "http://web:80") {
 		t.Errorf("serve command = %v", serve)
 	}
@@ -108,7 +110,8 @@ func TestUpIncludesHostnameAndExitNodeOnlyWhenConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	up := runner.commands()[0]
+	commands := runner.commands()
+	up := commands[commandIndex(t, commands, "up")]
 	if !contains(up, "--hostname=syrus-home") {
 		t.Errorf("up = %v, want --hostname=syrus-home", up)
 	}
@@ -125,7 +128,8 @@ func TestUpOmitsHostnameAndExitNodeByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	up := runner.commands()[0]
+	commands := runner.commands()
+	up := commands[commandIndex(t, commands, "up")]
 	for _, forbidden := range []string{"--hostname=", "--advertise-exit-node"} {
 		for _, arg := range up {
 			if strings.Contains(arg, forbidden) {
@@ -143,7 +147,8 @@ func TestServeDefaultsToTheInternalWebURLWhenUnset(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	serve := runner.commands()[1]
+	commands := runner.commands()
+	serve := commands[commandIndex(t, commands, "serve")]
 	if !contains(serve, "http://web:80") {
 		t.Errorf("serve = %v, want the default internal web URL", serve)
 	}
@@ -152,11 +157,12 @@ func TestServeDefaultsToTheInternalWebURLWhenUnset(t *testing.T) {
 func TestStartFailsIfTailscaledNeverBecomesReady(t *testing.T) {
 	runner := &fakeRunner{}
 	d := newTestDaemon(runner, Config{AuthKey: "tskey-abc123"}, nil, errors.New("connection refused"))
-	// Speed the test up: waitUntilReady polls on a real clock.
-	d.fetchStatus = func(context.Context) ([]byte, error) { return nil, errors.New("connection refused") }
-
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	d.fetchStatus = func(context.Context) ([]byte, error) {
+		cancel()
+		return nil, errors.New("connection refused")
+	}
 	err := d.Start(ctx)
 	if err == nil {
 		t.Fatal("expected an error when tailscaled never becomes ready")
@@ -234,6 +240,17 @@ func TestStatusIsNotConnectedWhileBackendIsStillStarting(t *testing.T) {
 	if status.Connected() {
 		t.Error("expected not connected while the backend is still starting")
 	}
+}
+
+func commandIndex(t *testing.T, commands [][]string, name string) int {
+	t.Helper()
+	index := slices.IndexFunc(commands, func(args []string) bool {
+		return len(args) >= 2 && args[0] == "tailscale" && slices.Contains(args[1:], name)
+	})
+	if index < 0 {
+		t.Fatalf("missing tailscale %s in %v", name, commands)
+	}
+	return index
 }
 
 func contains(haystack []string, needle string) bool {

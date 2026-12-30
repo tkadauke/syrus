@@ -18,17 +18,18 @@ RSpec.describe Telegram::Client do
       expect(result).to eq([{ "update_id" => 10 }])
     end
 
-    it "raises when the Telegram API rejects the request" do
+    it "propagates the Telegram API rejection description" do
+      description = "Rejected by Telegram"
       stub_request(:get, "https://api.telegram.org/bottest-bot-token/getUpdates")
         .with(query: hash_including("offset" => "0"))
         .to_return(
           status: 200,
-          body: JSON.generate({ "ok" => false, "description" => "Unauthorized" }),
+          body: JSON.generate({ "ok" => false, "description" => description }),
           headers: { "Content-Type" => "application/json" }
         )
 
       expect { client.get_updates(offset: 0) }
-        .to raise_error(Telegram::Client::Error, "Unauthorized")
+        .to raise_error(Telegram::Client::Error, description)
     end
 
     it "raises on network error" do
@@ -85,8 +86,9 @@ RSpec.describe Telegram::Client do
       stub_request(:post, "https://api.telegram.org/bottest-bot-token/sendMessage")
         .to_raise(Net::OpenTimeout)
 
-      expect(Rails.logger).to receive(:error).with(include("send_message"))
+      allow(Rails.logger).to receive(:error).and_call_original
       expect(client.send_message(chat_id: 42, text: "Hello")).to be_nil
+      expect(Rails.logger).to have_received(:error).with(include("send_message"))
     end
   end
 end

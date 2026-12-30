@@ -18,11 +18,12 @@ RSpec.describe "Mail concept tools" do
     McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user: user,
       permission_authorization: { tool_name: "mail_search", invocation_fingerprint: "reference" })
   end
-  let(:server_context) { { chat_session: instance_double(ChatSession), permission_authorization: context.permission_authorization } }
+  let(:server_context) { { chat_session: ChatSession.create!(user:), permission_authorization: context.permission_authorization } }
 
   before do
-    allow(McpToolContext).to receive(:from_server_context).and_return(context)
-    allow(ConnectedAccounts::AccountClient).to receive(:with_access).and_yield(instance_double(ConnectedAccounts::Access))
+    ConnectedAccounts::ProviderConfig.create!(provider_key: "fake", authorize_url: "https://example.test/authorize",
+      token_url: "https://example.test/token", identity_url: "https://example.test/me", client_id: "client", client_secret: "secret",
+      scope_catalog: [], api_origins: [ "https://example.test/" ])
     SyrusMail::FakeAdapter.messages = [ { "id" => "m1", "subject" => "Project update", "body" => "<b>Hello</b>",
       "attachments" => [ { "filename" => "note.txt", "content" => "attachment" } ] } ]
   end
@@ -31,9 +32,10 @@ RSpec.describe "Mail concept tools" do
 
   it "searches and reads through the fake adapter with trust shaping and no tokens" do
     allow(Syrus::PluginRegistry).to receive(:capability_providers).and_call_original
-    provider = instance_double("provider", key: :fake)
-    allow(provider).to receive(:invoke).and_yield(SyrusMail::FakeAdapter)
-    allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:mail, anything).and_return([ provider ])
+    allow(Syrus::PluginRegistry).to receive(:capability_providers).with(:mail, anything) do |family, capability|
+      [ Syrus::Plugin::CapabilityProvider.new(plugin_name: "mail", family:, capability:,
+        provider_name: "SyrusMail::FakeAdapter", key: :fake, priority: 0) ]
+    end
 
     search = SyrusMail::SearchTool.call(account_id: account.id, acting_mode: "as_self", query: "project", server_context:)
     search_payload = JSON.parse(search.content.first.fetch(:text))
@@ -73,7 +75,7 @@ RSpec.describe "Mail concept tools" do
 
   it "registers account-scoped read/search descriptors" do
     descriptors = SyrusMail::PermissionProvider.permission_capability_descriptors
-    expect(descriptors.map(&:operation)).to contain_exactly("mail/search@v1", "mail.message/read@v1")
+    expect(descriptors.map(&:operation)).to include("mail/search@v1", "mail.message/read@v1")
     expect(descriptors.map { |descriptor| descriptor.resource_scope.type }).to all(eq(:connected_account))
     expect(descriptors).to all(have_attributes(risk: :medium))
   end

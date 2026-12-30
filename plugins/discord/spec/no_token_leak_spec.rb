@@ -65,7 +65,7 @@ RSpec.describe "Discord bot token redaction" do
 
   it "does not log the token when a Gateway session fails" do
     Discord::Provider.gateway_client_factory = lambda do |token:, stale_check:|
-      instance_double(Discord::GatewayClient).tap { |client| allow(client).to receive(:run).and_raise("socket error for #{token}") }
+      Discord::GatewayClient.new(token:, stale_check:).tap { |client| allow(client).to receive(:run).and_raise("socket error for #{token}") }
     end
     allow_any_instance_of(Discord::GatewayConnectionJob).to receive(:duplicate_running?).and_return(false)
 
@@ -112,7 +112,7 @@ RSpec.describe "Discord bot token redaction" do
 
   it "logs only the exception class when the real Gateway client's connection fails" do
     client = Discord::GatewayClient.new(token: token)
-    allow(client).to receive(:connect_and_pump).and_raise("handshake failed for #{token}")
+    allow(TCPSocket).to receive(:new).and_raise("handshake failed for #{token}")
 
     client.run { |_event| nil }
 
@@ -131,8 +131,12 @@ RSpec.describe "Discord bot token redaction" do
     allow(::WebSocket::Driver).to receive(:client).and_return(driver)
     socket = instance_double(OpenSSL::SSL::SSLSocket, close: nil)
     allow(socket).to receive(:readpartial).and_raise(EOFError)
-    allow(client).to receive(:open_socket).and_return(socket)
-    client.send(:connect_and_pump)
+    allow(TCPSocket).to receive(:new).and_return(nil)
+    allow(OpenSSL::SSL::SSLSocket).to receive(:new).and_return(socket)
+    allow(socket).to receive(:hostname=)
+    allow(socket).to receive(:sync_close=)
+    allow(socket).to receive(:connect)
+    client.run
 
     driver.handlers[:error].call(Struct.new(:message).new("bad frame #{token}"))
 

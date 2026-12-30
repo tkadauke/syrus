@@ -1,10 +1,11 @@
 require "rails_helper"
+require_relative "../../support/google_account"
 
 RSpec.describe GoogleWorkspace::CalendarAdapter do
-  CalendarAccount = Data.define(:provider, :id) unless const_defined?(:CalendarAccount)
-  CalendarAccess = Data.define(:authorization_header) unless const_defined?(:CalendarAccess)
-  let(:account) { CalendarAccount.new(provider: "google_workspace", id: 17) }
-  let(:access) { CalendarAccess.new(authorization_header: "Bearer secret-access-token") }
+  include GoogleAccount
+
+  let(:account) { ConnectedAccounts::Account.new(provider: "google_workspace") }
+  let(:access) { ConnectedAccounts::Access.new("secret-access-token") }
   let(:arguments) do
     { "starts_at" => "2026-11-22T00:00:00Z", "ends_at" => "2026-11-25T00:00:00Z", "limit" => 10, "event_id" => "timed" }
   end
@@ -53,17 +54,21 @@ RSpec.describe GoogleWorkspace::CalendarAdapter do
     }
   end
 
-  it "marks a revoked grant as needing reauthorization through the broker" do
-    stub_request(:get, %r{www.googleapis.com/calendar/v3/}).to_return(status: 401, body: "revoked")
-    allow(ConnectedAccounts::OauthBroker).to receive(:needs_reauth!).with(account)
-    expect { described_class.get_event(context) }.to raise_error(GoogleWorkspace::CalendarProblem) { |error|
-      expect(error.code).to eq("needs_reauth")
-    }
-    expect(ConnectedAccounts::OauthBroker).to have_received(:needs_reauth!).with(account)
+  context "with a connected account" do
+    let(:account) { connected_google_account }
+
+    it "marks a revoked grant as needing reauthorization through the broker" do
+      stub_request(:get, %r{www.googleapis.com/calendar/v3/}).to_return(status: 401, body: "revoked")
+
+      expect { described_class.get_event(context) }.to raise_error(GoogleWorkspace::CalendarProblem) { |error|
+        expect(error.code).to eq("needs_reauth")
+      }
+      expect(account.reload).to be_needs_reauth
+    end
   end
 
   it "declines accounts from other providers" do
-    other = CalendarAccount.new(provider: "other", id: 18)
+    other = ConnectedAccounts::Account.new(provider: "other")
     expect(described_class.list_events(PersonalCalendar::Context.new(account: other, access:, arguments:))).to be_nil
   end
 end

@@ -1,6 +1,9 @@
 require "rails_helper"
+require_relative "../support/linear_api"
 
 RSpec.describe "PollInputSourceJob with Linear source" do
+  include LinearApi
+
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:source) do
@@ -29,7 +32,7 @@ RSpec.describe "PollInputSourceJob with Linear source" do
   end
 
   it "creates a Job end-to-end via PollInputSourceJob" do
-    allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+    stub_linear_issues([ linear_issue ])
 
     expect { PollInputSourceJob.perform_now(source.id) }.to change(Job, :count).by(1)
 
@@ -42,30 +45,32 @@ RSpec.describe "PollInputSourceJob with Linear source" do
 
   it "does not create a Job for a cancelled issue" do
     cancelled = linear_issue(state_type: "cancelled")
-    allow_any_instance_of(LinearClient).to receive(:issues).and_return([ cancelled ])
+    stub_linear_issues([ cancelled ])
 
     expect { PollInputSourceJob.perform_now(source.id) }.not_to change(Job, :count)
   end
 
   it "skips when polling is disabled unless forced" do
     source.update!(polling_enabled: false)
-    allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+    stub_linear_issues([ linear_issue ])
 
     expect { PollInputSourceJob.perform_now(source.id) }.not_to change(Job, :count)
   end
 
   it "skips when the source provider plugin is disabled unless forced" do
     PluginRecord.find_by!(name: "linear_source").update!(enabled: false)
-    allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+    stub_linear_issues([ linear_issue ])
 
     expect { PollInputSourceJob.perform_now(source.id) }.not_to change(Job, :count)
   end
 
   it "calls poll! on a disabled source when force: true (bypasses job guard; poll! still checks polling_enabled)" do
     source.update!(polling_enabled: false)
+    allow(InputSource).to receive(:find_by).and_call_original
     allow(InputSource).to receive(:find_by).with(id: source.id).and_return(source)
 
-    expect(source).to receive(:poll!)
+    allow(source).to receive(:poll!).and_call_original
     PollInputSourceJob.perform_now(source.id, force: true)
+    expect(source).to have_received(:poll!)
   end
 end

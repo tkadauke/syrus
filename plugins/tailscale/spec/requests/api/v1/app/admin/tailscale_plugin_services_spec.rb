@@ -10,6 +10,8 @@ require "rails_helper"
 # "Privileged" badge) is covered end to end for the operator flows described
 # in plugins/tailscale/docs/syrus_docs/tailscale.md.
 RSpec.describe "API: admin plugin services for Tailscale", type: :request do
+  before { allow(Syrus::Host::PluginSettings).to receive(:get).and_call_original }
+
   let(:admin) { Factories.user(admin: true) }
   let(:manager) { "http://plugin-runtime:8080" }
   let(:managed_configuration) do

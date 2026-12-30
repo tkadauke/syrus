@@ -54,10 +54,10 @@ describe("ConnectedAccountsSettings", () => {
   })
 
   it("persists the read-only toggle", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/connected_accounts/accounts" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
           accounts: [
             {
               id: 7,
@@ -65,7 +65,7 @@ describe("ConnectedAccountsSettings", () => {
               display_label: "person@example.com",
               status: "connected",
               granted_scopes: ["mail.read"],
-              read_only: false,
+              read_only: submissions.length > 0,
               acting_modes: ["as_self"],
               last_used_at: null,
               reauthorize_url: "/reauthorize",
@@ -74,33 +74,42 @@ describe("ConnectedAccountsSettings", () => {
           ],
           providers: []
         })
-      )
-      .mockResolvedValueOnce(jsonResponse({ account: { id: 7, read_only: true } }))
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+      }
+      if (url === "/api/v1/app/connected_accounts/accounts/7" && init?.method === "PATCH") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { id: 7, read_only: true } })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     fireEvent.click(await screen.findByRole("checkbox", { name: "accounts.read_only" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { read_only: true } })
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "accounts.read_only" })).toBeChecked())
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toEqual({ account: { read_only: true } })
   })
 
   it("shows provider capabilities and persists the per-user memory selection", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/connected_accounts/accounts" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
           accounts: [],
           providers: [],
-          selected_memory_store: "agent_memory",
+          selected_memory_store: submissions.length ? "cognitum" : "agent_memory",
           memory_stores: [
             { key: "agent_memory", display_name: "Agent Memory", capabilities: ["prompt_context", "selective_deletion"] },
             { key: "cognitum", display_name: "Cognitum", capabilities: ["prompt_context", "chat_context_lines", "chat_instructions"] }
           ]
         })
-      )
-      .mockResolvedValueOnce(jsonResponse({ selected_memory_store: "cognition" }))
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [], selected_memory_store: "cognition", memory_stores: [] }))
+      }
+      if (url === "/api/v1/app/connected_accounts/memory_store" && init?.method === "PATCH") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ selected_memory_store: "cognitum" })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
 
@@ -109,21 +118,21 @@ describe("ConnectedAccountsSettings", () => {
     expect(screen.getAllByText("memory.unsupported")).toHaveLength(2)
     fireEvent.click(screen.getByRole("radio", { name: "Cognitum" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/app/connected_accounts/memory_store")
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ memory_store: { provider: "cognitum" } })
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Cognitum" })).toBeChecked())
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toEqual({ memory_store: { provider: "cognitum" } })
   })
 
   it("submits personal tokens without rendering their values", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/connected_accounts/accounts" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
           accounts: [
             {
               id: 9,
               provider: "memory",
-              display_label: "My memory",
+              display_label: submissions.length ? "Work memory" : "My memory",
               status: "connected",
               granted_scopes: ["memory.write"],
               read_only: false,
@@ -135,32 +144,37 @@ describe("ConnectedAccountsSettings", () => {
           ],
           providers: [{ key: "memory", display_name: "Memory", scopes: ["memory.write"], supports_read_only: false, authorization_kind: "personal_token" }]
         })
-      )
-      .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+      }
+      if (url === "/api/v1/app/connected_accounts/personal_tokens" && init?.method === "POST") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { id: 9 } })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     fireEvent.change(await screen.findByRole("textbox", { name: "accounts.personal_token.label" }), { target: { value: "Work memory" } })
     fireEvent.change(screen.getByLabelText("accounts.personal_token.token"), { target: { value: "new-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect Memory" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+    expect(await screen.findByRole("heading", { name: "Work memory" })).toBeInTheDocument()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toEqual({
       account: { provider: "memory", token: "new-secret", display_label: "Work memory" }
     })
     expect(screen.queryByDisplayValue("new-secret")).not.toBeInTheDocument()
   })
 
   it("rotates a personal token through the owner account endpoint", async () => {
-    const fetchMock = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const submissions: unknown[] = []
+    vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/v1/app/connected_accounts/accounts" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
           accounts: [
             {
               id: 9,
               provider: "memory",
-              display_label: "My memory",
+              display_label: submissions.length ? "Rotated memory" : "My memory",
               status: "connected",
               granted_scopes: ["memory.write"],
               read_only: false,
@@ -172,17 +186,21 @@ describe("ConnectedAccountsSettings", () => {
           ],
           providers: []
         })
-      )
-      .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
-      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+      }
+      if (url === "/api/v1/app/connected_accounts/accounts/9/personal_token" && init?.method === "PATCH") {
+        submissions.push(JSON.parse(String(init.body)))
+        return jsonResponse({ account: { id: 9 } })
+      }
+      throw new Error(`Unexpected request ${url}`)
+    })
 
     renderPage()
     fireEvent.change(await screen.findByLabelText("accounts.personal_token.rotate_label"), { target: { value: "rotated-secret" } })
     fireEvent.click(screen.getByRole("button", { name: "accounts.personal_token.rotate" }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/app/connected_accounts/accounts/9/personal_token")
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { token: "rotated-secret" } })
+    expect(await screen.findByRole("heading", { name: "Rotated memory" })).toBeInTheDocument()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toEqual({ account: { token: "rotated-secret" } })
     expect(screen.queryByDisplayValue("rotated-secret")).not.toBeInTheDocument()
   })
 

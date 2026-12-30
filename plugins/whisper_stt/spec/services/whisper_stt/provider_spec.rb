@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe WhisperStt::Provider do
+  before { allow(PluginRuntime::Services).to receive(:endpoint_for).and_call_original }
+
   let(:endpoint) { "http://whisper-stt:8080" }
 
   def audio_file(content = "webm-bytes")

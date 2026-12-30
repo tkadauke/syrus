@@ -6,7 +6,10 @@ RSpec.describe Tailscale::StatusPayload do
   end
 
   def stub_auth_key_present(present)
-    settings = instance_double(Syrus::Host::PluginSettings, present?: present)
+    settings = Syrus::Host::PluginSettings.for("tailscale")
+    allow(settings).to receive(:present?).and_call_original
+    allow(settings).to receive(:present?).with(:auth_key).and_return(present)
+    allow(Syrus::Host::PluginSettings).to receive(:for).and_call_original
     allow(Syrus::Host::PluginSettings).to receive(:for).with("tailscale").and_return(settings)
   end
 

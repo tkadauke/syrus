@@ -48,15 +48,20 @@ RSpec.describe "Telegram Delivery model conformance" do
 
   it "covers every interleaving of two deliveries and samples texts on both sides of the limit" do
     expect(fixture.mode).to eq("sampled")
-    expect(inbound.size).to eq(6)
-    expect(inbound.map { |c| c["events"].map { |e| [ e["event"], e["delivery"] ] } }.uniq.size).to eq(6)
-    inbound.each do |example|
-      [ 0, 1 ].each do |delivery|
-        expect(example["events"].select { |e| e["delivery"] == delivery }.map { |e| e["event"] }).to eq(%w[claim create])
+    orders = [ 0, 0, 1, 1 ].permutation.to_a.uniq
+    coverage = inbound.map do |c|
+      events = c.fetch("events")
+      [ 0, 1 ].each do |id|
+        expect(events.select { |e| e.fetch("delivery") == id }.map { |e| e.fetch("event") }).to eq(%w[claim create])
       end
+      events.map { |e| e.fetch("delivery") }
     end
-    expect(outbound.size).to eq(131)
-    expect(outbound.map { |c| c.fetch("max") }.uniq).to eq([ Telegram::PlatformAdapter::TELEGRAM_MAX_CHARS ])
+    expect(coverage).to match_array(orders)
+    limit = Telegram::PlatformAdapter::TELEGRAM_MAX_CHARS
+    expect(outbound).to all(include("max" => limit))
+    texts = outbound.map { |c| text_of.call(c.fetch("text")) }
+    expect(texts).to include("", "a" * limit, "a" * (limit + 1))
+    expect(texts).to include(satisfy { |text| text.start_with?("\n") && text.length > limit })
     sent_counts = outbound.map { |c| c.fetch("sent").size }
     expect(sent_counts.count(0)).to be > 2
     expect(sent_counts.count(1)).to be > 20

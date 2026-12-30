@@ -11,9 +11,14 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
     ConnectedAccounts::Account.create!(provider: "fake", display_label: "person@example.com", granted_scopes: [ "fake.read" ], status: "connected",
       read_only: true, scope_ceiling: [ "fake.read" ], acting_modes: [ "as_self" ], owner_user: user, credential_store_credential: credential)
   end
-  let(:declaration) { instance_double(ConnectedAccounts::ProviderDeclaration) }
+  let(:declaration) { SimpleDelegator.new(ConnectedAccounts::ProviderRegistry.fetch("fake")) }
 
-  before { allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_return(declaration) }
+  before do
+    PluginRecord.find_by!(name: "connected_accounts").update!(enabled: true)
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).and_call_original
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_return(declaration)
+    allow(declaration).to receive(:call).and_call_original
+  end
 
   it "refreshes under the credential broker and records its dedicated audit action" do
     allow(declaration).to receive(:call).with("refresh", anything).and_return(access_token: "new-secret", expires_in: 3600)
@@ -30,9 +35,11 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
   end
 
   it "lets transient failures reach Active Job's bounded retry policy" do
-    allow(declaration).to receive(:call).with("refresh", anything)
-      .and_raise(ConnectedAccounts::Provider::TransientError, "try later with old-secret")
-    expect { described_class.call(account) }.to raise_error(ConnectedAccounts::Provider::TransientError, "try later with old-secret")
+    failure = ConnectedAccounts::Provider::TransientError.new("try later with old-secret")
+    allow(declaration).to receive(:call).with("refresh", anything).and_raise(failure)
+    expect { described_class.call(account) }.to raise_error(ConnectedAccounts::Provider::TransientError) { |error|
+      expect(error).to equal(failure)
+    }
     expect(account.reload.status).to eq("connected")
     expect(account.last_error).to include("try later")
     expect(account.last_error).not_to include("old-secret")
@@ -64,11 +71,11 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
 
   it "validates a non-expiring provider token without trying to refresh it" do
     credential.update!(payload: { access_token: "static-secret" }.to_json, safe_metadata: { "refreshable" => false })
-    expect(declaration).not_to receive(:call).with("refresh", anything)
-    expect(declaration).to receive(:call).with("validate", anything).and_return(healthy: true)
 
     described_class.call(account)
 
+    expect(credential.reload.access_events.where(action: "refresh")).not_to exist
+    expect(declaration).to have_received(:call).with("validate", have_attributes(access_token: "static-secret"))
     expect(account.reload).to be_connected
     expect(account.last_success_at).to be_present
     expect(account.last_error).to be_nil

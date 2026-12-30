@@ -3,17 +3,17 @@ require "rails_helper"
 RSpec.describe AlertmanagerInvestigations::Poller do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "infra", default_branch: "main") }
-  let(:configuration) do
-    instance_double(
-      AlertmanagerInvestigations::Configuration,
-      host_label: "instance",
-      rate_limit_window: 30.minutes,
-      max_jobs_per_tick: 5,
-      max_open_jobs_per_repository: 10,
-      runbook_allowed?: true
-    )
+  before do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("ALERTMANAGER_URL").and_return(nil)
   end
-  let(:client) { instance_double(AlertmanagerInvestigations::Client, firing_alerts: alerts) }
+
+  let(:configuration) do
+    record = PluginRecord.new(config: { "settings" => { "allowed_runbooks" => "acme/infra:runbooks", "base_url" => "https://alerts.example.test" } })
+    AlertmanagerInvestigations::Configuration.new(record: record)
+  end
+  let(:client) { AlertmanagerInvestigations::Client.new(configuration:) }
+  let(:alerts_endpoint) { %r{https://alerts.example.test/api/v2/alerts\?} }
   let(:runbook_url) { "https://github.com/acme/infra/blob/main/runbooks/disk.md" }
   let(:alert_payload) do
     {
@@ -26,6 +26,7 @@ RSpec.describe AlertmanagerInvestigations::Poller do
   let(:alerts) { [ alert_payload ] }
 
   before do
+    stub_request(:get, alerts_endpoint).to_return { { body: alerts.to_json } }
     PluginRecord.find_or_create_by!(name: "alertmanager_investigations").update!(enabled: true)
     stub_repository_content(repository, files: {
       "runbooks/disk.md" => "---\nautonomous-investigation: true\n---\nCheck the node and collect disk state."
@@ -100,14 +101,14 @@ RSpec.describe AlertmanagerInvestigations::Poller do
       original.call(**kwargs)
     end
 
-    expect(Rails.logger).to receive(:warn)
-      .with("[AlertmanagerInvestigations] alert abc123 failed: RuntimeError: broken runbook")
+    allow(Rails.logger).to receive(:warn).and_call_original
 
     expect {
       described_class.new(client: client, configuration: configuration).call
     }.to change(Job.where(investigation: true), :count).by(1)
       .and change(AlertmanagerInvestigations::Investigation, :count).by(2)
 
+    expect(Rails.logger).to have_received(:warn).with(include("abc123", "RuntimeError", "broken runbook"))
     expect(AlertmanagerInvestigations::Investigation.find_by!(fingerprint: "abc123").resolution_status).to eq("failed")
     expect(AlertmanagerInvestigations::Investigation.find_by!(fingerprint: "def456").resolution_status).to eq("created")
   end
@@ -139,7 +140,8 @@ RSpec.describe AlertmanagerInvestigations::Poller do
     lock_held = false
     record = PluginRecord.find_by!(name: "alertmanager_investigations")
     original_with_lock = record.method(:with_lock)
-    allow(PluginRecord).to receive(:find_or_create_by!).and_return(record)
+    allow(PluginRecord).to receive(:find_or_create_by!).and_call_original
+    allow(PluginRecord).to receive(:find_or_create_by!).with(name: "alertmanager_investigations").and_return(record)
     allow(record).to receive(:with_lock) do |&block|
       original_with_lock.call do
         lock_held = true
@@ -148,12 +150,12 @@ RSpec.describe AlertmanagerInvestigations::Poller do
         lock_held = false
       end
     end
-    allow(AlertmanagerInvestigations::RunbookResolver).to receive(:call).and_wrap_original do |original, url|
+    allow(AlertmanagerInvestigations::RunbookResolver).to receive(:call).and_wrap_original do |original, url, **options|
       expect(lock_held).to be(false)
-      original.call(url)
+      original.call(url, **options)
     end
 
-    described_class.new(client: client, configuration: configuration).call
+    expect { described_class.new(client: client, configuration: configuration).call }.to change(Job, :count).by(1)
   end
 
   it "rolls back the Job when recording its investigation fails" do
@@ -211,11 +213,11 @@ RSpec.describe AlertmanagerInvestigations::Poller do
   end
 
   it "propagates client failures for the poll callback to handle" do
-    allow(client).to receive(:firing_alerts).and_raise(AlertmanagerInvestigations::Client::Error, "unavailable")
+    stub_request(:get, alerts_endpoint).to_return(status: 503)
 
     expect {
       described_class.new(client: client, configuration: configuration).call
-    }.to raise_error(AlertmanagerInvestigations::Client::Error, "unavailable")
+    }.to raise_error(AlertmanagerInvestigations::Client::Error)
   end
 
   it "creates nothing for a second firing inside the rate-limit window" do

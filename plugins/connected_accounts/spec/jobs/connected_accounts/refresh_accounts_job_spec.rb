@@ -36,16 +36,14 @@ RSpec.describe ConnectedAccounts::RefreshAccountsJob do
     cooling_down.update!(last_error_at: 30.minutes.ago, last_error: "provider unavailable")
     due_again.update!(last_error_at: 2.hours.ago, last_error: "provider unavailable")
 
-    queued_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs
-    previously_enqueued = queued_jobs.length
-    described_class.perform_now
-    account_ids = queued_jobs.drop(previously_enqueued).map { |job| job.fetch(:args).first }
-
-    expect(account_ids).to contain_exactly(due_again.id)
+    expect {
+      expect { described_class.perform_now }.to have_enqueued_job(described_class).with(due_again.id)
+    }.not_to have_enqueued_job(described_class).with(cooling_down.id)
   end
 
   it "runs maintenance for one account and lets transient failures use the job retry policy" do
     account = create_account("retry@example.com")
+    allow(ConnectedAccounts::TokenMaintenance).to receive(:call).and_call_original
     allow(ConnectedAccounts::TokenMaintenance).to receive(:call).with(account).and_raise(ConnectedAccounts::Provider::TransientError, "try later")
 
     expect { described_class.perform_now(account.id) }.to have_enqueued_job(described_class).with(account.id)
