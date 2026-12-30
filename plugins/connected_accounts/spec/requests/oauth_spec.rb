@@ -15,6 +15,7 @@ RSpec.describe "Connected accounts OAuth", type: :request do
   def start_authorization
     get "/api/v1/app/connected_accounts/connect/generic_oauth2", params: { scopes: "profile,email,calendar.write", read_only: true }
 
+    expect(response).to be_redirect
     uri = URI(response.location)
     expect([ uri.scheme, uri.host, uri.path ]).to eq(%w[https oauth.example /authorize])
     Rack::Utils.parse_query(uri.query)
