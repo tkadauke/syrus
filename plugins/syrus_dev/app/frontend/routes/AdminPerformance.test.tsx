@@ -7,7 +7,7 @@ import { jsonResponse } from "@app/testSupport"
 import { AdminPerformance } from "./AdminPerformance"
 
 describe("AdminPerformance", () => {
-  it("truncates long metadata in the slow phases table and exposes full value via title", async () => {
+  it("exposes full slow phase metadata via title", async () => {
     const longMetadata = { extension_point: "agent_provider", provider: "AgentProviders::Claude", op: "invoke_one_shot", extra: "x".repeat(80) }
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
@@ -34,21 +34,19 @@ describe("AdminPerformance", () => {
 
     const fullJson = JSON.stringify(longMetadata)
     const metadataDiv = await screen.findByTitle(fullJson)
-    expect(metadataDiv).toHaveClass("truncate")
+    expect(metadataDiv).toHaveTextContent(fullJson)
   })
 
   it("renders performance summaries and recent events", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(performancePayload())))
+    const fetchSpy = mockPerformanceApi()
 
     renderRoute(<AdminPerformance />)
 
     expect(await screen.findByRole("heading", { name: "Performance" })).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/app/admin/performance?revision_scope=current&since=1h",
-      expect.objectContaining({
-        credentials: "same-origin"
-      })
-    )
+    const request = fetchSpy.mock.calls.find(([path]) => new URL(String(path), window.location.origin).pathname === "/api/v1/app/admin/performance")
+    expect(request?.[1]?.credentials).toBe("same-origin")
+    const params = new URL(String(request?.[0]), window.location.origin).searchParams
+    expect(Object.fromEntries(params)).toMatchObject({ revision_scope: "current", since: "1h" })
 
     await waitFor(() => expect(screen.queryByText("Loading performance logs...")).not.toBeInTheDocument())
     const summary = await screen.findByRole("region", { name: "Performance summary" })
@@ -89,7 +87,7 @@ describe("AdminPerformance", () => {
     expect(await screen.findByText("slow_request")).toBeInTheDocument()
     expect(screen.getByText("246 SQL · 629ms")).toBeInTheDocument()
 
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(fetchSpy.mock.calls.map(([path]) => new URL(String(path), window.location.origin).pathname)).toContain("/api/v1/app/admin/performance/events")
   })
 
   it("puts browser traces above backend-only slow request details", async () => {
@@ -98,22 +96,12 @@ describe("AdminPerformance", () => {
     renderRoute(<AdminPerformance />)
 
     const browserTraces = await screen.findByText("Browser traces")
-    const slowRequestCells = await screen.findAllByText("GET /api/v1/app/chats/126")
-    const slowRequestTable = slowRequestCells[0].closest("section")
-    expect(slowRequestTable).not.toBeNull()
-    expect(browserTraces.compareDocumentPosition(slowRequestTable!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const slowRequest = await screen.findByRole("row", { name: /GET \/api\/v1\/app\/chats\/126/ })
+    expect(browserTraces.compareDocumentPosition(slowRequest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("opens SQL explain results in a visual modal and supports safe analyze", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse(performancePayload()))
-      .mockResolvedValueOnce(jsonResponse(explainPayload({ analyzeSafe: true })))
-      .mockResolvedValueOnce(
-        jsonResponse(
-          explainPayload({ mode: "analyze", analyzeSafe: true, rows: [{ EXPLAIN: "-> Table scan on jobs (actual time=0.1..1.2 rows=25 loops=1)" }] })
-        )
-      )
+    const fetchSpy = mockPerformanceApi()
 
     renderRoute(<AdminPerformance />)
     await screen.findByRole("heading", { name: "Performance" })
@@ -139,17 +127,14 @@ describe("AdminPerformance", () => {
       })
     )
 
+    fetchSpy.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Run EXPLAIN" }))
     expect(await screen.findByText("Table jobs")).toBeInTheDocument()
-    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    expect(fetchSpy.mock.calls.some(([path]) => path === "/api/v1/app/admin/performance/explain")).toBe(false)
   })
 
   it("shows request-level SQL fingerprints from a slow request summary", async () => {
-    const fetchSpy = vi
-      .spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse(performancePayload()))
-      .mockResolvedValueOnce(jsonResponse({ events: performancePayload().events, event_count: 3 }))
-      .mockResolvedValueOnce(jsonResponse(explainPayload({ analyzeSafe: true })))
+    const fetchSpy = mockPerformanceApi()
 
     renderRoute(<AdminPerformance />)
     await screen.findByRole("heading", { name: "Performance" })
@@ -165,7 +150,8 @@ describe("AdminPerformance", () => {
     expect(within(dialog).getByText("SELECT 1 AS one FROM `jobs` WHERE `jobs`.`id` = ? LIMIT ?")).toBeInTheDocument()
     expect(within(dialog).getByText("620ms")).toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Explain" }).at(-1)!)
+    const jobQuery = within(dialog).getByRole("row", { name: /Job Exists/ })
+    fireEvent.click(within(jobQuery).getByRole("button", { name: "Explain" }))
     expect(await screen.findByRole("dialog", { name: "SQL explain result" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Run EXPLAIN" }))
     await screen.findByText("Table jobs")
@@ -179,6 +165,25 @@ describe("AdminPerformance", () => {
     )
   })
 })
+
+function mockPerformanceApi() {
+  return vi.spyOn(window, "fetch").mockImplementation(async (path, init) => {
+    const { pathname } = new URL(String(path), window.location.origin)
+    if (pathname === "/api/v1/app/admin/performance/explain") {
+      const { analyze } = JSON.parse(String(init?.body))
+      return jsonResponse(
+        analyze
+          ? explainPayload({ mode: "analyze", analyzeSafe: true, rows: [{ EXPLAIN: "-> Table scan on jobs (actual time=0.1..1.2 rows=25 loops=1)" }] })
+          : explainPayload({ analyzeSafe: true })
+      )
+    }
+    if (pathname === "/api/v1/app/admin/performance/events") {
+      const { events } = performancePayload()
+      return jsonResponse({ events, event_count: events.length })
+    }
+    return jsonResponse(performancePayload())
+  })
+}
 
 function renderRoute(children: ReactNode) {
   render(

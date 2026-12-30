@@ -13,12 +13,15 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
     Feature.clear_enabled_cache!("operational_log_indexing")
     PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)
     allow(SyrusVersion).to receive(:current).and_return("current-sha")
-    allow(OperationalLogging).to receive(:enabled_for_instance?).and_return(true)
     Current.reset
+    OperationalLogging.reset_instance_configuration_cache!
     prepare_search_tables
   end
 
-  after { Current.reset }
+  after do
+    Current.reset
+    OperationalLogging.reset_instance_configuration_cache!
+  end
 
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/admin/operational_logs"
@@ -39,7 +42,6 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
   it "returns a disabled payload when operational indexing is off" do
     Feature.find_by!(slug: "operational_log_indexing").update!(enabled: false)
     Feature.clear_enabled_cache!("operational_log_indexing")
-    allow(OperationalLogging).to receive(:enabled_for_instance?).and_return(false)
     Current.reset
     sign_in_as(admin)
 
@@ -54,7 +56,6 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
   end
 
   it "reports enabled true via the real capability check when the feature is on and a Syrus repository is active" do
-    allow(OperationalLogging).to receive(:enabled_for_instance?).and_call_original
     sign_in_as(admin)
 
     get "/api/v1/app/admin/operational_logs"
@@ -108,8 +109,8 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
     expect(body["enabled"]).to eq(true)
     expect(body["revision_scope"]).to eq("current")
     expect(body.dig("pagination", "per_page")).to eq(OperationalLogIndex::MAX_LIMIT)
-    expect(body["logs"].size).to eq(1)
-    expect(body.dig("logs", 0)).to include(
+    log = body.fetch("logs").sole
+    expect(log).to include(
       "id" => matching.id,
       "level" => "error",
       "role" => "worker",
@@ -120,8 +121,8 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
       "run_id" => run.id
     )
     expect(body.to_json).not_to include("super-secret", "raw-secret")
-    expect(body.dig("logs", 0, "message")).to include("token=[REDACTED]")
-    expect(body.dig("logs", 0, "context")).to include("api_key" => "api_key=[REDACTED]")
+    expect(log.fetch("message")).to include("token=[REDACTED]")
+    expect(log.fetch("context")).to include("api_key" => "api_key=[REDACTED]")
   end
 
   it "honors canonical filter operators for indexed log fields" do

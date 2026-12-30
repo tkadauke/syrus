@@ -2,28 +2,16 @@ import { useRef } from "react"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import html2canvasModule from "html2canvas-pro"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as chatsApi from "@app/api/chats"
 import type { ToolPresentationEntry, ToolPresentationExample } from "@app/toolPresentationRegistry"
-import * as toolCardJobsApi from "../api/toolCardJobs"
+import { jsonResponse } from "@app/testSupport"
 import { buildToolCardFeedbackMetadata, buildToolCardFeedbackPrompt, ToolCardDiscussButton, type ToolCardFeedbackMetadata } from "./ToolCardDiscussDialog"
-
-const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }))
-
-vi.mock("react-router-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-router-dom")>()
-  return { ...actual, useNavigate: () => mockNavigate }
-})
 
 vi.mock("@app/api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@app/api/chats")>()
   return { ...actual, createEmptyChat: vi.fn(), sendChatMessage: vi.fn(), uploadChatAttachment: vi.fn() }
-})
-
-vi.mock("../api/toolCardJobs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/toolCardJobs")>()
-  return { ...actual, createToolCardJob: vi.fn() }
 })
 
 vi.mock("html2canvas-pro", () => ({
@@ -33,7 +21,7 @@ vi.mock("html2canvas-pro", () => ({
 const mockCreateEmptyChat = vi.mocked(chatsApi.createEmptyChat)
 const mockSendChatMessage = vi.mocked(chatsApi.sendChatMessage)
 const mockUploadChatAttachment = vi.mocked(chatsApi.uploadChatAttachment)
-const mockCreateToolCardJob = vi.mocked(toolCardJobsApi.createToolCardJob)
+const jobsPath = "/api/v1/app/admin/tool_card_jobs"
 const mockHtml2canvas = vi.mocked(html2canvasModule)
 
 const entry: ToolPresentationEntry = {
@@ -63,6 +51,7 @@ function Harness() {
   const previewRef = useRef<HTMLDivElement | null>(null)
   return (
     <>
+      <output>{useLocation().pathname}</output>
       <div ref={previewRef}>rendered preview</div>
       <ToolCardDiscussButton deepLink={deepLink} entry={entry} example={example} previewRef={previewRef} viewportPresetId="desktop" />
     </>
@@ -143,11 +132,9 @@ describe("buildToolCardFeedbackPrompt", () => {
 
 describe("ToolCardDiscussButton", () => {
   beforeEach(() => {
-    mockNavigate.mockClear()
     mockCreateEmptyChat.mockReset()
     mockSendChatMessage.mockReset()
     mockUploadChatAttachment.mockReset()
-    mockCreateToolCardJob.mockReset()
     mockHtml2canvas.mockReset()
   })
 
@@ -209,7 +196,9 @@ describe("ToolCardDiscussButton", () => {
     fireEvent.change(screen.getByLabelText("What should the assistant know?"), { target: { value: "The icon looks wrong here." } })
     fireEvent.click(screen.getByRole("button", { name: "Discuss" }))
 
-    await waitFor(() => expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("/chats/42")).toBeInTheDocument()
+    expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1)
+    expect(mockSendChatMessage.mock.calls[0][0]).toBe("/api/v1/app/chats/42/message")
     expect(mockUploadChatAttachment).toHaveBeenCalledWith(42, expect.objectContaining({ name: "list_insights-tool-card.png", type: "image/png" }))
     const [, text, attachments] = mockSendChatMessage.mock.calls[0]
     expect(text).toContain("The icon looks wrong here.")
@@ -218,7 +207,6 @@ describe("ToolCardDiscussButton", () => {
     expect(text).toContain(`"catalog_deep_link": "${deepLink}"`)
     expect(attachments).toEqual([{ id: 9, name: "list_insights-tool-card.png", mimeType: "image/png", size: 10, url: "/attachment/9" }])
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/chats/42"))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
@@ -233,7 +221,9 @@ describe("ToolCardDiscussButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Discuss" }))
 
-    await waitFor(() => expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("/chats/7")).toBeInTheDocument()
+    expect(mockCreateEmptyChat).toHaveBeenCalledTimes(1)
+    expect(mockSendChatMessage.mock.calls[0][0]).toBe("/api/v1/app/chats/7/message")
     expect(mockUploadChatAttachment).not.toHaveBeenCalled()
     expect(mockSendChatMessage.mock.calls[0][2]).toEqual([])
   })
@@ -250,16 +240,16 @@ describe("ToolCardDiscussButton", () => {
 
     await screen.findByText("Couldn't start a new chat. Please try again.")
     expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(mockNavigate).not.toHaveBeenCalled()
+    expect(screen.getByText("/admin/tool_cards")).toBeInTheDocument()
   })
 
   it("creates a job directly with the screenshot and prompt, bypassing chat, and navigates to it on success", async () => {
     mockHtml2canvas.mockResolvedValue({ toDataURL: () => "data:image/png;base64,c2NyZWVuc2hvdA==" } as unknown as HTMLCanvasElement)
-    mockCreateToolCardJob.mockResolvedValue({
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
       message: "Job created.",
       redirect_to: "/jobs/99",
       job: { id: 99, job_path: "/jobs/99" }
-    })
+    }, 201))
 
     renderHarness()
     await openDialog()
@@ -268,20 +258,21 @@ describe("ToolCardDiscussButton", () => {
     fireEvent.change(screen.getByLabelText("What should the assistant know?"), { target: { value: "The icon looks wrong here." } })
     fireEvent.click(screen.getByRole("button", { name: "Create Job" }))
 
-    await waitFor(() => expect(mockCreateToolCardJob).toHaveBeenCalledTimes(1))
-    const [input] = mockCreateToolCardJob.mock.calls[0]
+    expect(await screen.findByText("/jobs/99")).toBeInTheDocument()
+    const requests = fetchSpy.mock.calls.filter(([path, init]) => path === jobsPath && init?.method === "POST")
+    expect(requests).toHaveLength(1)
+    const input = JSON.parse(String(requests[0][1]?.body))
     expect(input.prompt).toContain("The icon looks wrong here.")
     expect(input.prompt).toContain('"selected_example_id": "two_open"')
-    expect(input.screenshot).toEqual({ name: "list_insights-tool-card.png", mimeType: "image/png", dataUrl: "data:image/png;base64,c2NyZWVuc2hvdA==" })
+    expect(input.screenshot).toEqual({ name: "list_insights-tool-card.png", mime_type: "image/png", data: "c2NyZWVuc2hvdA==" })
     expect(mockCreateEmptyChat).not.toHaveBeenCalled()
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/jobs/99"))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("shows a clear inline error when creating a job fails, without closing the dialog", async () => {
     mockHtml2canvas.mockResolvedValue({ toDataURL: () => "data:image/png;base64,c2NyZWVuc2hvdA==" } as unknown as HTMLCanvasElement)
-    mockCreateToolCardJob.mockRejectedValue(new Error("boom"))
+    vi.spyOn(window, "fetch").mockRejectedValue(new Error("boom"))
 
     renderHarness()
     await openDialog()
@@ -292,7 +283,7 @@ describe("ToolCardDiscussButton", () => {
 
     await screen.findByText("Couldn't create a job. Please try again.")
     expect(screen.getByRole("dialog")).toBeInTheDocument()
-    expect(mockNavigate).not.toHaveBeenCalled()
+    expect(screen.getByText("/admin/tool_cards")).toBeInTheDocument()
   })
 
   it("disables Create Job until the operator writes a prompt, since it dispatches an agent immediately with no review step", async () => {
@@ -302,11 +293,12 @@ describe("ToolCardDiscussButton", () => {
     await openDialog()
     await waitFor(() => expect(screen.getByRole("img", { name: "Screenshot of the List insights card" })).toBeInTheDocument())
 
+    const fetchSpy = vi.spyOn(window, "fetch")
     const createJobButton = screen.getByRole("button", { name: "Create Job" })
     expect(createJobButton).toBeDisabled()
 
     fireEvent.click(createJobButton)
-    expect(mockCreateToolCardJob).not.toHaveBeenCalled()
+    expect(fetchSpy.mock.calls.some(([path]) => path === jobsPath)).toBe(false)
 
     fireEvent.change(screen.getByLabelText("What should the assistant know?"), { target: { value: "Now there's a real prompt." } })
     expect(createJobButton).not.toBeDisabled()

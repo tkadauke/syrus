@@ -43,30 +43,25 @@ RSpec.describe SyrusDev::ReadSyrusLogsTool do
   end
 
   it "rejects non-implementation workflow roles" do
-    review_step = Step.create!(workflow: run.workflow, kind: "adversarial_review", position: 99)
-    review_run = Run.create!(job: run.job, user: run.user, step: review_step, trigger_kind: "initial")
+    review_run = Factories.job_with_run(repository:, user:, step_attrs: { kind: "adversarial_review" }).runs.sole
 
     response = described_class.call(server_context: { run_id: review_run.id })
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("not_authorized")
+    expect(payload_from(response)).to include("error" => "not_authorized")
   end
 
   it "enforces bounds and returns redacted matching logs" do
-    2.times do |index|
-      event = OperationalLogEvent.create!(
-        occurred_at: index.minutes.ago,
-        level: "error",
-        role: "worker",
-        hostname: "host-a",
-        app_revision: "sha",
-        pid: 123,
-        source: "spec",
-        request_id: "req-#{index}",
-        message: "failed token=[REDACTED] migration #{index}",
-        context: { "path" => "/jobs", "api_key" => "api_key=[REDACTED]" }
+    repository
+    now = Time.current
+    request_ids = (OperationalLogIndex::MAX_LIMIT + 1).times.map do |index|
+      request_id = "req-#{index}"
+      OperationalLogging.ingest(
+        occurred_at: now - index.seconds, level: "error", role: "worker", hostname: "host-a", source: "spec",
+        message: "failed token=secret migration #{index}",
+        context: { request_id:, path: "/jobs", api_key: "secret", detail: "api_key=secret" }
       )
-      OperationalLogIndex.upsert(event)
+      request_id
     end
 
     response = described_class.call(
@@ -82,11 +77,12 @@ RSpec.describe SyrusDev::ReadSyrusLogsTool do
     expect(response).not_to be_error
     payload = payload_from(response)
     expect(payload["enabled"]).to be(true)
-    expect(payload["count"]).to eq(2)
-    expect(payload["logs"].size).to eq(2)
+    logs = payload.fetch("logs")
+    expect(payload.fetch("count")).to eq(logs.size)
+    expect(logs.pluck("request_id")).to match_array(request_ids.first(OperationalLogIndex::MAX_LIMIT))
     expect(payload.to_json).not_to include("secret")
-    expect(payload.dig("logs", 0, "message")).to include("[REDACTED]")
-    expect(payload.dig("logs", 0, "context")).to include("path" => "/jobs", "api_key" => "api_key=[REDACTED]")
+    expect(logs.pluck("message")).to all(include("[REDACTED]"))
+    expect(logs.pluck("context")).to all(include("path" => "/jobs", "api_key" => "[REDACTED]", "detail" => "api_key=[REDACTED]"))
   end
 
   it "falls back to retained log rows when the FTS table is missing" do
@@ -120,15 +116,11 @@ RSpec.describe SyrusDev::ReadSyrusLogsTool do
   end
 
   it "allows agent insight runs to search Syrus logs" do
-    # syrus_dev gates on the core agent role, not on any particular plugin's
-    # insight workflow -- whoever owns that workflow declares the role on its
-    # own step kind, so this spec stands the role up directly.
+    # The host supplies the role even when no insight workflow plugin is installed.
     insight_run = run
-    allow(McpToolContext).to receive(:from_run).and_wrap_original do |original, *args|
-      context = original.call(*args)
-      allow(context).to receive(:role).and_return(AgentRole::AGENT_INSIGHT)
-      context
-    end
+    context = McpToolContext.new(surface: :run, role: AgentRole::AGENT_INSIGHT, user:, repository:, run:)
+    allow(Syrus::Host::ToolContext).to receive(:from_server_context).and_call_original
+    allow(Syrus::Host::ToolContext).to receive(:from_server_context).with(hash_including(run_id: run.id)).and_return(context)
     event = OperationalLogEvent.create!(
       occurred_at: 1.minute.ago,
       level: "warn",
@@ -160,13 +152,12 @@ RSpec.describe SyrusDev::ReadSyrusLogsTool do
       workspace_repo: "https://github.com/example/workspace.git"
     )
     chat = ChatSession.create!(user: owner)
-    chat_coworker = coworker
-    chat.define_singleton_method(:coworker) { chat_coworker }
+    context = { chat_session: chat, agent_actor: coworker }
 
-    expect(described_class.call(server_context: { chat_session: chat })).to be_error
+    expect(described_class.call(server_context: context)).to be_error
 
     coworker.permission_rules.update!(capability: "syrus_dev.read_diagnostics", approval_policy: "confirm", actor: coworker.owner_user)
-    expect(described_class.call(server_context: { chat_session: chat })).not_to be_error
+    expect(described_class.call(server_context: context)).not_to be_error
   end
 
   def payload_from(response)

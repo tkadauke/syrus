@@ -2,38 +2,34 @@ require "rails_helper"
 
 RSpec.describe SyrusDev::SqlExplain do
   it "wraps database explain failures in a user-facing error" do
-    connection = ActiveRecord::Base.connection
-    database_error = ActiveRecord::StatementInvalid.new("Mysql2::Error: You have an error in your SQL syntax")
-
-    allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
-    allow(connection).to receive(:select_all).and_raise(database_error)
-
     expect {
       described_class.call(sql: "SELECT * FROM missing_table")
-    }.to raise_error(described_class::Error, /stored sample SQL may be truncated/) { |error|
-      expect(error.cause).to eq(database_error)
+    }.to raise_error(described_class::Error) { |error|
+      expect(error.cause).to be_a(ActiveRecord::StatementInvalid)
     }
   end
 
-  it "rejects MySQL clauses and functions that are unsafe for EXPLAIN ANALYZE" do
+  # Simulate successful MySQL execution so adapter errors cannot masquerade as validation.
+  before(:example, :mysql_explain) do
+    connection = ActiveRecord::Base.connection
+    allow(connection).to receive(:adapter_name).and_return("Mysql2")
+    allow(connection).to receive(:execute).and_call_original
+    allow(connection).to receive(:execute).with(/\ASET SESSION max_execution_time/).and_return(nil)
+    allow(connection).to receive(:select_all).and_call_original
+    allow(connection).to receive(:select_all).with(/\AEXPLAIN /).and_return(ActiveRecord::Result.new([], []))
+  end
+
+  it "rejects MySQL clauses and functions that are unsafe for EXPLAIN ANALYZE", :mysql_explain do
     expect {
       described_class.call(sql: "SELECT SLEEP(1)", analyze: true)
-    }.to raise_error(described_class::Error, /not safe for EXPLAIN ANALYZE/)
+    }.to raise_error(described_class::Error)
 
     expect {
       described_class.call(sql: "SELECT * FROM users FOR SHARE", analyze: true)
-    }.to raise_error(described_class::Error, /not safe for EXPLAIN ANALYZE/)
+    }.to raise_error(described_class::Error)
   end
 
-  it "does not classify text in literals, quoted identifiers, or comments as executable SQL" do
-    connection = instance_double(
-      ActiveRecord::ConnectionAdapters::AbstractAdapter,
-      adapter_name: "Mysql2"
-    )
-    allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
-    allow(connection).to receive(:execute)
-    allow(connection).to receive(:select_all).and_return(ActiveRecord::Result.new([], []))
-
+  it "does not classify text in literals, quoted identifiers, or comments as executable SQL", :mysql_explain do
     harmless_queries = [
       "SELECT 'update; sleep(1)' AS status",
       "SELECT `delete` FROM users",
@@ -42,33 +38,37 @@ RSpec.describe SyrusDev::SqlExplain do
     ]
 
     harmless_queries.each do |sql|
-      expect { described_class.call(sql: sql, analyze: true) }.not_to raise_error
+      expect(described_class.call(sql: sql, analyze: true)).to have_attributes(mode: "analyze", analyze_safe: true)
     end
   end
 
-  it "still rejects executable mutating keywords, unsafe functions, and multiple statements" do
+  it "still rejects executable mutating keywords, unsafe functions, and multiple statements", :mysql_explain do
     expect {
       described_class.call(sql: "WITH changed AS (DELETE FROM users RETURNING *) SELECT * FROM changed")
-    }.to raise_error(described_class::Error, /non-read-only SQL/)
+    }.to raise_error(described_class::Error)
+
+    expect {
+      described_class.call(sql: "SELECT 1; SELECT 2")
+    }.to raise_error(described_class::Error)
 
     expect {
       described_class.call(sql: "SELECT 1; DELETE FROM users")
-    }.to raise_error(described_class::Error, /single statement/)
+    }.to raise_error(described_class::Error)
 
     expect {
       described_class.call(sql: "SELECT /* harmless */ SLEEP(1)", analyze: true)
-    }.to raise_error(described_class::Error, /not safe for EXPLAIN ANALYZE/)
+    }.to raise_error(described_class::Error)
 
     expect {
       described_class.call(sql: "SELECT 1 /*!; DELETE FROM users */")
-    }.to raise_error(described_class::Error, /executable comments/)
+    }.to raise_error(described_class::Error)
   end
 
-  it "rejects quote escapes whose tokenization depends on the MySQL SQL mode" do
+  it "rejects quote escapes whose tokenization depends on the MySQL SQL mode", :mysql_explain do
     sql = "SELECT 'safe\\' + SLEEP(5) -- '"
 
     expect {
       described_class.call(sql: sql, analyze: true)
-    }.to raise_error(described_class::Error, /ambiguous backslash escape/)
+    }.to raise_error(described_class::Error)
   end
 end

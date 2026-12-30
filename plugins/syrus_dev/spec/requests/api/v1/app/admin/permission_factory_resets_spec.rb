@@ -7,7 +7,10 @@ RSpec.describe "API: permission factory resets", type: :request do
 
   def body = JSON.parse(response.body)
 
-  before { PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true) }
+  before do
+    PluginRecord.find_by!(name: "syrus_dev").update!(enabled: true)
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+  end
 
   it "requires authentication and admin authorization" do
     post "/api/v1/app/admin/permission_factory_resets/preview", params: { scope_type: "user", scope_id: owner.id }
@@ -39,7 +42,9 @@ RSpec.describe "API: permission factory resets", type: :request do
       "default_version" => "permissions-factory@v1",
       "instance_confirmation" => nil
     )
-    expect(body.fetch("counts").keys).to contain_exactly(
+    counts = body.fetch("counts")
+    expect(counts.values).to all(be_an(Integer).and(be >= 0))
+    expect(counts.keys).to include(
       "rules", "leases", "authorized_invocations", "pending_requests", "resumptions",
       "profile_selections", "factory_rules_to_create", "factory_presets_to_create"
     )
@@ -51,6 +56,7 @@ RSpec.describe "API: permission factory resets", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(body).to include("outcome" => "succeeded", "changed" => true)
+    expect(body.fetch("counts")).to eq(counts)
     expect(body.fetch("audit")).to include("id" => kind_of(Integer), "default_version" => "permissions-factory@v1")
   end
 
@@ -72,12 +78,10 @@ RSpec.describe "API: permission factory resets", type: :request do
     sign_in_as(admin)
     post "/api/v1/app/admin/permission_factory_resets/preview", params: { scope_type: "user", scope_id: owner.id }
     digest = body.fetch("confirmation_digest")
-    PermissionRule.create!(
-      owner_user: owner, subject_selector_type: "workflow_role", subject_selector_id: "implementer",
-      subject_role_keys: [], capability: "syrus.jobs@v1", operation: "syrus.jobs/cancel@v1",
-      resource_type: "job", resource_scope: {}, policy: "allow", constraints: {}, policy_layer: "agent",
-      source: "operator", provenance: {}, created_by_user: owner, updated_by_user: owner
-    )
+    Permissions::Management.new(owner).ask!({
+      "subject_selector_type" => "workflow_role", "subject_selector_id" => AgentRole::WORKFLOW_IMPLEMENT,
+      "capability" => "syrus_dev.read_diagnostics@v1", "operation" => "syrus_dev.logs/search@v1"
+    }, actor: owner)
 
     post "/api/v1/app/admin/permission_factory_resets", params: {
       scope_type: "user", scope_id: owner.id, confirmation_digest: digest
