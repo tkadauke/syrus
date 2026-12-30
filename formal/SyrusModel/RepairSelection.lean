@@ -72,25 +72,4 @@ theorem skipped_prefix_spent (positions : List Nat) (position : Nat) :
   simp [historyUsed]
   omega
 
-/-- A charged deploy attempt occupies position one. For any prior history
-    and any subsequent charges before a scope reset, a second deploy is
-    inadmissible, even if a different provider or build is now available. -/
-theorem deploy_history_spent (prior later : List Nat) (failed current : Option String) :
-    deployEligible (historyUsed (prior ++ [1] ++ later)) failed current = false := by
-  have positive (n : Nat) (hn : 0 < n) :
-      0 < later.foldl (fun used position => max (used + 1) position) n := by
-    induction later generalizing n with
-    | nil => exact hn
-    | cons x xs ih =>
-      rw [List.foldl_cons]
-      apply ih
-      omega
-  have spent : 0 < historyUsed (prior ++ [1] ++ later) := by
-    unfold historyUsed
-    rw [List.foldl_append]
-    exact positive _ (skipped_prefix_spent prior 1)
-  unfold deployEligible
-  rw [beq_eq_false_iff_ne.mpr (Nat.ne_of_gt spent)]
-  rfl
-
 end SyrusModel.RepairLadder

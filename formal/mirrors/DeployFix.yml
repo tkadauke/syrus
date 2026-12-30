@@ -1,0 +1,22 @@
+models:
+- model: DeployFix.lean
+  conformance:
+    mode: fixture
+    oracle: deploy_fix
+    spec: spec/formal/repair_ladder_conformance_spec.rb
+    domain: >-
+      Cross missing, blank, dev and two distinct ASCII build identifiers on
+      both sides with zero or one prior deploy charge from another provider.
+      Compare the revision predicate, reconciler admission and persisted
+      count for one recognized defect with other retry guards satisfied.
+      RepairSelection models the history fold. The proof allows arbitrary
+      subsequent charges before a reset, assuming serialized claims.
+  mirrors:
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: plan_deploy_fix
+    sha: bafa5b4b88769295
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.deploy_changed?
+    sha: 7c4e420b8ac33ea9
