@@ -618,10 +618,7 @@ describe("MysqlConnections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add connection" }))
     await screen.findByText('Connection "sales" added.')
     const requests = calls.filter((call) => call.method === "POST")
-    expect(requests.map(({ url }) => url)).toEqual(expect.arrayContaining([
-      "/api/v1/app/admin/mysql_connections/test",
-      "/api/v1/app/admin/mysql_connections"
-    ]))
+    expect(requests.map(({ url }) => url)).toEqual(expect.arrayContaining(["/api/v1/app/admin/mysql_connections/test", "/api/v1/app/admin/mysql_connections"]))
     for (const request of requests) {
       expect(request.body?.mysql_connection).toMatchObject({
         engine: "postgresql",

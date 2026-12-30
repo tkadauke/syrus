@@ -30,7 +30,9 @@ describe("mysql_db_browser_list_connections tool card", () => {
   })
 
   it("registers populated, empty, and error states for catalog review", () => {
-    expect(examples.map((example) => example.id)).toEqual(expect.arrayContaining(["connections_with_access_modes", "no_agentic_connections", "connection_list_error"]))
+    expect(examples.map((example) => example.id)).toEqual(
+      expect.arrayContaining(["connections_with_access_modes", "no_agentic_connections", "connection_list_error"])
+    )
     expect(examples.find((example) => example.id === "connections_with_access_modes")?.parsedResult).toMatchObject({
       mysql_connections: expect.arrayContaining([expect.objectContaining({ allow_writes: false }), expect.objectContaining({ allow_writes: true })])
     })
