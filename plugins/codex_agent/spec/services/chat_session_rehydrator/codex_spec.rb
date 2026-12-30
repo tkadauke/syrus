@@ -544,6 +544,17 @@ RSpec.describe ChatSessionRehydrator::Codex do
       texts = rehydrated_conv.select { |e| e.kind == :assistant_text }.map { |e| e.data[:text] }
       expect(texts).to contain_exactly("I'll inspect the repo.", "Done.")
 
+      # Both transcripts use the same parser. Check each command boundary
+      # against the raw fixture so dropping either event cannot look equivalent.
+      commands = parsed_lines(fixture_jsonl).select { |line| line.dig("item", "type") == "command_execution" }
+      expect(commands.map { |line| line.fetch("type") }).to include("item.started", "item.completed")
+      command_uses = fixture_conv.select { |event| event.kind == :tool_use && event.data[:id] == "cmd-1" }
+      expect(command_uses.map(&:timestamp)).to eq(commands.map { |line| line.fetch("timestamp") })
+      expect(fixture_conv).to include(
+        have_attributes(kind: :tool_use, data: hash_including(id: "call-1")),
+        have_attributes(kind: :tool_result, data: hash_including(tool_use_id: "call-1"))
+      )
+
       %i[tool_use tool_result].each do |kind|
         expected = fixture_conv.select { |event| event.kind == kind }.map(&:data)
         expect(expected).not_to be_empty

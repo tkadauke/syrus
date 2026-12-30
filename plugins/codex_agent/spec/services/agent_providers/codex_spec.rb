@@ -104,6 +104,29 @@ RSpec.describe AgentProviders::Codex do
     described_class.new(run: run, workspace: workspace, parent_session_id: parent_session_id)
   end
 
+  # MySQL lets the same connection acquire a named lock recursively.
+  # Track outstanding acquisitions so re-entry cannot mask a missing release.
+  def simulate_refresh_lock(account, busy: false)
+    connection = ActiveRecord::Base.connection
+    lock = connection.quote(CodexAuth.refresh_lock_name(user, account))
+    depth = nil
+    allow(connection).to receive(:adapter_name).and_return("Mysql2")
+    allow(connection).to receive(:select_value).and_wrap_original do |original, sql, *args, **kwargs|
+      if sql.to_s.include?("GET_LOCK(#{lock},")
+        next 0 if busy
+
+        depth = depth.to_i + 1
+        1
+      elsif sql.to_s.include?("RELEASE_LOCK(#{lock})")
+        depth -= 1
+        1
+      else
+        original.call(sql, *args, **kwargs)
+      end
+    end
+    -> { depth }
+  end
+
   around do |ex|
     old_model = ENV.delete("SYRUS_CODEX_MODEL")
     old_runner = RunJob.agent_runner
@@ -213,14 +236,13 @@ RSpec.describe AgentProviders::Codex do
     it "writes ChatGPT auth.json and invokes Codex without CODEX_API_KEY" do
       user.update!(codex_auth_mode: "chatgpt_login",
                    codex_auth_json: Factories.codex_auth_json(access_token: "access-token"))
+      lock_depth = simulate_refresh_lock(user.default_provider_account("codex"))
       received = nil
       stub_request(:get, CodexUsageProbe::CHATGPT_USAGE_URL).to_return(status: 429)
       RunJob.agent_runner = ->(**kwargs) {
         received = kwargs
-        # Re-entering a held local refresh mutex would deadlock.
-        CodexAuth.with_refresh_lock(user: user, provider_account: user.default_provider_account("codex"), timeout: 0) do
-          expect(JSON.parse(File.read(File.join(kwargs.fetch(:codex_home), "auth.json"))).dig("tokens", "access_token")).to eq("access-token")
-        end
+        expect(lock_depth.call).to eq(0), "Codex must acquire and release the refresh lock before starting the runner"
+        expect(JSON.parse(File.read(File.join(kwargs.fetch(:codex_home), "auth.json"))).dig("tokens", "access_token")).to eq("access-token")
         File.write(File.join(kwargs.fetch(:codex_home), "auth.json"),
                    Factories.codex_auth_json(access_token: "refreshed-token"))
         AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false,
@@ -377,15 +399,7 @@ RSpec.describe AgentProviders::Codex do
         provider_key: "codex", authentication_kind: "chatgpt_login", position: 1,
         credential_payload: { "codex_auth_mode" => "chatgpt_login", "codex_auth_json" => Factories.codex_auth_json }
       )
-      # Simulate contention on this account only, including on SQLite.
-      connection = ActiveRecord::Base.connection
-      lock = connection.quote(CodexAuth.refresh_lock_name(user, routed))
-      allow(connection).to receive(:adapter_name).and_return("Mysql2")
-      allow(connection).to receive(:select_value).and_wrap_original do |original, sql, *args, **kwargs|
-        next 0 if sql.to_s.include?("GET_LOCK(#{lock},")
-
-        original.call(sql, *args, **kwargs)
-      end
+      simulate_refresh_lock(routed, busy: true)
 
       expect {
         described_class.invoke_one_shot(
