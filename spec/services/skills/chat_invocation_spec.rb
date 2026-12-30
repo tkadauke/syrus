@@ -95,7 +95,7 @@ RSpec.describe Skills::ChatInvocation do
     end
 
     it "returns an invalid_skill notice when repository content is unavailable" do
-      allow(Skills).to receive(:for).and_raise(RepositoryContent::Unavailable, "host unavailable")
+      stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("host unavailable"))
 
       result = resolve(text: "/investigate question=why?")
 

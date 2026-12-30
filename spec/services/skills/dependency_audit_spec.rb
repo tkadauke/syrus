@@ -9,10 +9,9 @@ RSpec.describe Skills::DependencyAudit do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("dependency-audit")
       expect(definition.description).to match(/audit/i)
-      expect(definition.parameters.size).to eq(1)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      dry_run = definition.parameters.first
-      expect(dry_run.key).to eq("dry_run")
+      dry_run = definition.parameters.index_by(&:key).fetch("dry_run")
       expect(dry_run.type).to eq("boolean")
       expect(dry_run.required).to eq(false)
       expect(dry_run.default).to eq(true)

@@ -46,9 +46,9 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
     review.update!(details: details.except("failure_code").merge("panel_execution" => decision))
     handler = Steps::AdversarialReview.new(run.reload)
     allow(handler).to receive(:review_config).and_return(nil)
-    allow(handler).to receive(:workspace).and_return(double(setup: true))
+    allow_any_instance_of(WorkflowWorkspace).to receive(:setup).and_return(true)
     allow(handler).to receive(:capture_review_evidence!)
-    allow(handler).to receive(:materialize_reviewer_prompt).and_return("Review this commit")
+    run.update!(prompt: "Review this commit")
     allow(handler).to receive(:run_agent).and_raise(
       Steps::Base::StepFailed.new("expired", problem_code: :provider_auth_expired)
     )
@@ -92,16 +92,32 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
       workflow.set_artifact!("adversarial_review_iterations", [ vote, aggregate ])
     end
 
-    it "reads the current implementation once across historical and current collectors" do
-      [ workflow, Workflow.create!(job:, trigger_kind: "initial", state: "running") ].each do |attempt|
+    it "keeps implementation and latest workflow reads constant as collectors accumulate" do
+      attempts = [ workflow, Workflow.create!(job:, trigger_kind: "initial", state: "running") ]
+      reads = lambda do
+        statements = []
+        track = lambda do |*, payload|
+          sql = payload[:sql]
+          statements << sql if payload[:name] != "SCHEMA" && sql.match?(/\bFROM [`"]?(workflows|steps|runs)\b/i)
+        end
+        ActiveSupport::Notifications.subscribed(track, "sql.active_record") { expect(candidate).to be_nil }
+        statements.size
+      end
+
+      attempts.each do |attempt|
+        attempt.steps.create!(kind: "review_panel_collect", position: 10, state: "succeeded",
+          details: review.details.merge("panel_id" => "older"))
+      end
+      baseline = reads.call
+      expect(baseline).to be_positive
+      attempts.each do |attempt|
         3.times do |index|
-          attempt.steps.create!(kind: "review_panel_collect", position: 10 + index, state: "succeeded",
+          attempt.steps.create!(kind: "review_panel_collect", position: 11 + index, state: "succeeded",
             details: review.details.merge("panel_id" => "older-#{index}"))
         end
       end
-      expect(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).once.and_call_original
-      expect_any_instance_of(Workflow).not_to receive(:latest_for_job?)
-      expect(candidate).to be_nil
+
+      expect(reads.call).to eq(baseline)
     end
 
     it "dispatches the grader continuation without releasing work that depends on collection" do

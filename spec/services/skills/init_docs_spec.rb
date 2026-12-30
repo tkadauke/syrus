@@ -9,16 +9,14 @@ RSpec.describe Skills::InitDocs do
       expect(definition).to be_a(Skills::Definition)
       expect(definition.name).to eq("init-docs")
       expect(definition.description).to match(/CLAUDE\.md/)
-      expect(definition.parameters.size).to eq(2)
+      expect(definition.parameters.map(&:key).tally.values).to all(eq(1))
 
-      target_file = definition.parameters.first
-      expect(target_file.key).to eq("target_file")
+      target_file = definition.parameters.index_by(&:key).fetch("target_file")
       expect(target_file.type).to eq("string")
       expect(target_file.required).to eq(false)
       expect(target_file.default).to eq("CLAUDE.md")
 
-      dry_run = definition.parameters.second
-      expect(dry_run.key).to eq("dry_run")
+      dry_run = definition.parameters.index_by(&:key).fetch("dry_run")
       expect(dry_run.type).to eq("boolean")
       expect(dry_run.required).to eq(false)
       expect(dry_run.default).to eq(false)

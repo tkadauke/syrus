@@ -33,14 +33,10 @@ RSpec.describe Metrics::ResilienceSampler do
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:user) { Factories.user }
 
-  around do |example|
-    original = Syrus::Metrics.registry
-    Syrus::Metrics.reset!
+  before do
+    allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)
     AppEvents.declare_metrics!
     described_class.declare_metrics!
-    example.run
-  ensure
-    Syrus::Metrics.instance_variable_set(:@registry, original)
   end
 
   before do
@@ -52,7 +48,7 @@ RSpec.describe Metrics::ResilienceSampler do
   # ProviderCircuitBreaker.call, which references
   # syrus_admission_decisions_total the moment a Run's owning Job goes
   # through the full WorkUnits launcher/admission path -- a metric this
-  # spec's registry reset (see `around` above) has wiped. `job_with_run`
+  # spec's registry reset (see `before` above) has wiped. `job_with_run`
   # builds the minimal Job/Workflow/Step/Run graph without that launcher
   # (see Factories#job_with_run), the same seam Metrics::LandingSampler's
   # own spec uses for exactly this reason.

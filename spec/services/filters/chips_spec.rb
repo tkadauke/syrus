@@ -882,9 +882,17 @@ RSpec.describe "Filters::Chips" do
     end
 
     it "promotion_pending: returns locally-landed jobs a promotion-enabled repository hasn't promoted yet" do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(
-        instance_double(DeliveryPolicy, promotion_enabled?: true, hotfix_sync_enabled?: false)
-      )
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+        delivery:
+          tracks:
+            default:
+              branch: develop
+            hotfix:
+              branch: main
+          promotion:
+            enabled: true
+      YAML
       landed_unpromoted = Factories.job_record(repository: repo, issue_number: 65, state: "closed", closure_reason: "pr_merged")
       landed_promoted = Factories.job_record(repository: repo, issue_number: 66, state: "closed", closure_reason: "pr_merged")
       JobPrLink.record!(job: landed_promoted, role: JobPrLink::ROLE_PROMOTION, source_ref: "develop", target_ref: "main", metadata: { "pr_state" => "open" })
@@ -894,9 +902,17 @@ RSpec.describe "Filters::Chips" do
     end
 
     it "promotion_pending: returns locally-landed jobs on a non-default track under hotfix-sync" do
-      allow(DeliveryPolicy).to receive(:for).with(repository: repo).and_return(
-        instance_double(DeliveryPolicy, promotion_enabled?: false, hotfix_sync_enabled?: true, job_delivery_track: "hotfix")
-      )
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).and_call_original
+      allow_any_instance_of(RepositoryBareClone).to receive(:read_from_default_branch).with(".syrus.yml").and_return(<<~YAML)
+        delivery:
+          tracks:
+            default:
+              branch: develop
+            hotfix:
+              branch: main
+          hotfix_sync:
+            enabled: true
+      YAML
       landed_hotfix = Factories.job_record(repository: repo, issue_number: 68, state: "closed", closure_reason: "pr_merged", delivery_track: "hotfix")
 
       expect(run(field: "attention", op: "is", value: "promotion_pending")).to contain_exactly(landed_hotfix)
