@@ -719,21 +719,28 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job_two.reload).to be_implemented
   end
 
+  def stub_review_dismissal(pr_number:, review_id:)
+    user.update!(github_token: "ghp_reviewer")
+    stub_request(:put, "https://api.github.com/repos/#{repository.slug}/pulls/#{pr_number}/reviews/#{review_id}/dismissals")
+      .with(headers: { "Authorization" => "token ghp_reviewer" }, body: hash_including("message" => /\S/))
+  end
+
   it "dismisses a propagated GitHub review with the review id captured before unapproving" do
-    job = Factories.job_record(repository: repository, state: "implemented")
+    repository.update!(approval_propagates_to_github: true)
+    author = Factories.user(github_token: "ghp_author")
+    job = Factories.job_record(repository:, user: author, owner_user: user, state: "implemented", pr_number: 17)
     job.approve!(
       via: "operator",
       by_user: user,
       evidence: { "github_review_id" => 999 }
     )
 
-    expect(Job::ApprovalPropagator)
-      .to receive(:dismiss)
-      .with(job, 999, user: user)
-      .and_return(Job::ApprovalPropagator::Result.new(message: "GitHub review dismissed.", status: :success))
+    dismissal = stub_review_dismissal(pr_number: 17, review_id: 999)
+      .to_return_json(body: { id: 999, state: "DISMISSED" })
 
     response = call_tool("unapprove_job", job_id: job.id)
 
+    expect(dismissal).to have_been_requested
     expect(payload(response)).to include(job_id: job.id, previous_state: "approved", new_state: "implemented")
     expect(job.reload.approval_evidence).to eq({})
   end
@@ -754,7 +761,6 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     )
     job.workflows.update_all(state: "succeeded")
 
-    user.update!(github_token: "ghp_reviewer")
     api = "https://api.github.com/repos/#{repository.slug}"
     stub_request(:get, "#{api}/pulls/17").to_return_json(body: {
       merged: false, state: "open", mergeable: true, mergeable_state: "clean", labels: [],
@@ -762,7 +768,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       base: { repo: { full_name: repository.slug }, ref: "main", sha: "base-sha" }
     })
     review = { id: 999, state: "APPROVED" }
-    dismissal = stub_request(:put, "#{api}/pulls/17/reviews/999/dismissals").to_return do
+    dismissal = stub_review_dismissal(pr_number: 17, review_id: review.fetch(:id)).to_return do
       review[:state] = "DISMISSED"
       { body: review.to_json, headers: { "Content-Type" => "application/json" } }
     end
