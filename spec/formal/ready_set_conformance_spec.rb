@@ -15,7 +15,7 @@ require "json"
 # skipped, as the real one does; Step states are reset before each cursor.
 RSpec.describe "ReadySet model conformance" do
   cases = FormalConformance.cases("ready_set")
-  workflows = cases.group_by { |example| example.fetch("steps") }
+  workflows = cases.group_by { |example| example.fetch("steps").pluck("kind") }
 
   it "covers every Workflow of three Step variants and every cursor" do
     variants = %w[serial parallel].flat_map do |kind|
@@ -26,22 +26,16 @@ RSpec.describe "ReadySet model conformance" do
     expect_input_coverage(cases, steps: variants.repeated_permutation(3).to_a, cursor: (0..3).to_a)
   end
 
-  workflows.each_with_index do |(steps, examples), index|
-    label = steps.map do |step|
-      queued = step.fetch("state") == "queued"
-      detail = if !queued then "" elsif step.fetch("skippable") then "/skippable" elsif step.fetch("ready") then "/ready" else "/waiting" end
-      "#{step.fetch('kind')}/#{step.fetch('state')}#{detail}"
-    end.join(", ")
-
-    it "picks the model's ready set from every cursor for [#{label}]" do
-      workflow = Workflow.create!(job: Factories.job_record(issue_number: 1000 + index), trigger_kind: "initial", state: "running")
-      records = steps.each_with_index.map do |step, position|
-        Step.create!(workflow: workflow, kind: step.fetch("kind") == "parallel" ? "grader" : "implement",
-          position: position, state: step.fetch("state"))
+  workflows.each do |kinds, examples|
+    it "picks the model's ready set for every state and cursor with #{kinds.inspect}" do
+      workflow = Workflow.create!(job: Factories.job_record, trigger_kind: "initial", state: "running")
+      records = kinds.each_with_index.map do |kind, position|
+        Step.create!(workflow:, kind: kind == "parallel" ? "grader" : "implement", position:, state: "queued")
       end
-      by_id = records.zip(steps).to_h { |record, step| [ record.id, step ] }
 
       examples.each do |example|
+        steps = example.fetch("steps")
+        by_id = records.zip(steps).to_h { |record, step| [ record.id, step ] }
         cursor = example.fetch("cursor")
         records.zip(steps).each { |record, step| record.update_columns(state: step.fetch("state")) }
         dispatcher = cursor.zero? ? StepDispatcher.new(workflow) : StepDispatcher.new(workflow, advancing_from: records.fetch(cursor - 1))
@@ -56,8 +50,8 @@ RSpec.describe "ReadySet model conformance" do
 
         picked = dispatcher.send(:distributed_ready_set).map(&:position)
 
-        expect(picked).to eq(example.fetch("ready_set")), "cursor #{cursor}: ruby #{picked}, model #{example.fetch('ready_set')}"
-        expect(skipped).to eq(example.fetch("skipped")), "cursor #{cursor}: ruby skipped #{skipped}, model #{example.fetch('skipped')}"
+        expect(picked).to eq(example.fetch("ready_set")), "#{steps.inspect} cursor #{cursor}: ruby #{picked}, model #{example.fetch('ready_set')}"
+        expect(skipped).to eq(example.fetch("skipped")), "#{steps.inspect} cursor #{cursor}: ruby skipped #{skipped}, model #{example.fetch('skipped')}"
       end
     end
   end

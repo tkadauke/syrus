@@ -95,38 +95,45 @@ RSpec.describe "WorkspaceLoss model conformance" do
       .to eq([ true, true, false, false, false ])
   end
 
-  cases.each_with_index do |example, number|
+  def check_recovery(example)
     run_classes, reconstructed, workspace_free, placements =
       example.values_at("runs", "reconstructed", "workspace_free", "placements")
+    runs = run_classes.each_with_index.map { |run_class, index| build_run(run_class, index, workspace_free) }
+    recovery = WorkflowWorkspaceRecovery.new(workflow: workflow, workspace: workspace, git: git)
+    allow(recovery).to receive(:durable_candidates).and_return(reconstructed ? [ candidate ] : [])
+    requeued = {}
+    allow(recovery).to receive(:requeue!).and_wrap_original do |original, run, **options|
+      requeued[run.id] = options.fetch(:to_reconstructed_workspace, false)
+      original.call(run, **options)
+    end
 
-    it "case #{number}: #{run_classes.inspect}, #{reconstructed ? 'rebuilt' : 'not rebuilt'}, " \
-       "#{workspace_free ? 'workspace-free' : 'workspace-bound'} -> #{placements.inspect}" do
-      runs = run_classes.each_with_index.map { |run_class, index| build_run(run_class, index, workspace_free) }
-      recovery = WorkflowWorkspaceRecovery.new(workflow: workflow, workspace: workspace, git: git)
-      allow(recovery).to receive(:durable_candidates).and_return(reconstructed ? [ candidate ] : [])
-      requeued = {}
-      allow(recovery).to receive(:requeue!).and_wrap_original do |original, run, **options|
-        requeued[run.id] = options.fetch(:to_reconstructed_workspace, false)
-        original.call(run, **options)
+    result = recovery.call
+
+    expect(recovery.no_live_run_uses_workspace?).to eq(workspace_free)
+    ruby_placements = runs.map do |run|
+      run.reload
+      if requeued.key?(run.id)
+        expect(run).to be_queued
+        requeued[run.id] ? "rebuilt" : "anywhere"
+      elsif recovery.live_execution?(run)
+        "untouched_live"
+      elsif result.retry_required?
+        "failed"
+      else
+        "lost_storage"
       end
+    end
+    expect(ruby_placements).to eq(placements)
+  end
 
-      result = recovery.call
-
-      expect(recovery.no_live_run_uses_workspace?).to eq(workspace_free)
-      ruby_placements = runs.map do |run|
-        run.reload
-        if requeued.key?(run.id)
-          expect(run).to be_queued
-          requeued[run.id] ? "rebuilt" : "anywhere"
-        elsif recovery.live_execution?(run)
-          "untouched_live"
-        elsif result.retry_required?
-          "failed"
-        else
-          "lost_storage"
+  cases.group_by { |row| row.values_at("reconstructed", "workspace_free") }.each do |(rebuilt, free), rows|
+    it "checks every Run list with reconstruction=#{rebuilt} and workspace_free=#{free}" do
+      rows.each do |row|
+        replay_from_baseline do
+          workflow.reload
+          aggregate_failures(row.fetch("runs").inspect) { check_recovery(row) }
         end
       end
-      expect(ruby_placements).to eq(placements)
     end
   end
 end
