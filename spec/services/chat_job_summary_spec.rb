@@ -203,6 +203,7 @@ RSpec.describe ChatJobSummary do
     Factories.job_record(user:, repository:, epic:, issue_number: 44, state: "closed").update_column(:closure_reason, "unknown_reason")
     hidden = Factories.job_record(user:, repository:, epic:, issue_number: 45, state: "failed")
     proposal_for(hidden)
+    allow(Job).to receive(:visible_to).and_call_original
     allow(Job).to receive(:visible_to).with(user).and_return(Job.where.not(id: hidden.id))
     expect(summary[:jobs].pluck(:id)).to eq([ active.id ])
     expect(summary.dig(:epics, epic.id)).to include(total: 3, state_counts: { "approved" => 1, "gave_up" => 1, "closed" => 1 })

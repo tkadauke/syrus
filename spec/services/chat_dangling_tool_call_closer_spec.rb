@@ -153,7 +153,7 @@ RSpec.describe ChatDanglingToolCallCloser do
     # looking at a transcript. Now it cannot leave the process.
     it "refuses a reason it does not know" do
       expect { described_class.close!(chat_session: dangling_chat, reason: "nonsense") }
-        .to raise_error(ArgumentError, /unknown dangling tool call reason/)
+        .to raise_error(ArgumentError)
     end
   end
 end

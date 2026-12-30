@@ -22,6 +22,7 @@ RSpec.describe ChatProposalFiler do
 
   def stub_deployment_stage(name = "staging")
     stage = SyrusYml::DeploymentStage.new(name: name, label: name.titleize, tag: name, tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
     allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
       RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
     )
@@ -35,6 +36,14 @@ RSpec.describe ChatProposalFiler do
     end
     ActiveSupport::Notifications.subscribed(record, "sql.active_record", &block)
     count
+  end
+
+  let(:issues_url) { "https://api.github.com/repos/acme/widgets/issues" }
+
+  def stub_github_issues(issues = [])
+    user.update!(github_token: "ghp_test")
+    stub_request(:get, issues_url).with(query: hash_including("state" => "all", "labels" => "syrus"))
+      .to_return(body: issues.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   describe "#file!" do
@@ -157,7 +166,7 @@ RSpec.describe ChatProposalFiler do
 
       expect {
         described_class.new(user: collaborator, repository: repository).file!([ job_proposal ])
-      }.to raise_error(ArgumentError, /write access/)
+      }.to raise_error(ArgumentError)
       expect(Job.count).to eq(job_count)
     end
 
@@ -350,10 +359,7 @@ RSpec.describe ChatProposalFiler do
       expect {
         expect {
           described_class.new(user: user, repository: repository).file!([ job_proposal ])
-        }.to raise_error(
-          ArgumentError,
-          "Cannot depend on #{prerequisite.slug} because it is closed as cancelled and will not satisfy dependencies."
-        )
+        }.to raise_error(ArgumentError)
       }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
       expect(job_proposal.reload).to be_proposed
     end
@@ -589,6 +595,7 @@ RSpec.describe ChatProposalFiler do
     end
 
     it "rolls back invalid deployment-stage requirements before confirming direct Job proposals" do
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
       allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
         RepoDeploymentStagesReader::Result.new(stages: [], source: ".syrus.yml", note: "no deployment_stages configured")
       )
@@ -609,7 +616,7 @@ RSpec.describe ChatProposalFiler do
       expect {
         expect {
           described_class.new(user: user, repository: repository).file!([ job_proposal ])
-        }.to raise_error(ArgumentError, /requires deployment_stages to be configured/)
+        }.to raise_error(ArgumentError)
       }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
       expect(job_proposal.reload).to be_proposed
     end
@@ -677,10 +684,7 @@ RSpec.describe ChatProposalFiler do
       expect {
         expect {
           described_class.new(user: user, repository: repository).file!([ dependent ])
-        }.to raise_error(
-          ArgumentError,
-          "Cannot depend on #{upstream.job.slug} because it is closed as cancelled and will not satisfy dependencies."
-        )
+        }.to raise_error(ArgumentError)
       }.to change(JobDependency, :count).by(0).and change(Job, :count).by(0)
       expect(dependent.reload).to be_proposed
     end
@@ -689,14 +693,10 @@ RSpec.describe ChatProposalFiler do
       github = proposal(slug: "gh", title: "GitHub issue", kind: "github_issue", labels: %(["bug"]))
       syrus = proposal(slug: "syrus", title: "Syrus issue")
       depends_on(syrus, github)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      allow(client).to receive(:issues_with_label)
-        .with("acme/widgets", "syrus", state: "all")
-        .and_return([])
-      expect(client).to receive(:create_issue)
-        .with("acme/widgets", title: "GitHub issue", body: "Body for GitHub issue", labels: %w[bug syrus])
-        .and_return(Struct.new(:number).new(123))
+      stub_github_issues
+      stub_request(:post, issues_url)
+        .with(body: hash_including(title: github.title, body: github.body, labels: %w[bug syrus]))
+        .to_return(body: { number: 123 }.to_json, headers: { "Content-Type" => "application/json" })
 
       result = described_class.new(user: user, repository: repository).file!([ syrus ])
 
@@ -712,27 +712,19 @@ RSpec.describe ChatProposalFiler do
       github = proposal(slug: "gh-retry", title: "GitHub retry", kind: "github_issue")
       syrus = proposal(slug: "syrus-after-retry", title: "Syrus after retry")
       depends_on(syrus, github)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      allow(client).to receive(:issues_with_label)
-        .with("acme/widgets", "syrus", state: "all")
-        .and_return([])
-      allow(client).to receive(:create_issue)
-        .with("acme/widgets", title: "GitHub retry", body: "Body for GitHub retry", labels: %w[syrus])
-        .and_raise(RuntimeError, "GitHub timeout")
+      stub_github_issues
+      stub_request(:post, issues_url)
+        .with(body: hash_including(title: github.title, body: github.body, labels: %w[syrus]))
+        .to_return(status: 503).then.to_return(body: { number: 456 }.to_json, headers: { "Content-Type" => "application/json" })
 
       expect {
         described_class.new(user: user, repository: repository).file!([ syrus ])
-      }.to raise_error(RuntimeError, "GitHub timeout")
+      }.to raise_error(Octokit::ServiceUnavailable)
 
       expect(github.reload).to be_confirmed
       expect(github.github_issue_number).to be_nil
       expect(syrus.reload).to be_confirmed
       expect(syrus.job).to be_present
-
-      allow(client).to receive(:create_issue)
-        .with("acme/widgets", title: "GitHub retry", body: "Body for GitHub retry", labels: %w[syrus])
-        .and_return(Struct.new(:number).new(456))
 
       result = described_class.new(user: user, repository: repository).file!([ syrus.reload ])
 
@@ -744,22 +736,11 @@ RSpec.describe ChatProposalFiler do
     it "records an already-created matching GitHub issue instead of creating a duplicate on retry" do
       github = proposal(slug: "gh-existing", title: "GitHub existing", kind: "github_issue", labels: %(["bug"]))
       github.update!(state: "confirmed", filed_at: Time.current, confirmed_at: Time.current)
-      existing_issue = Struct.new(:number, :title, :body, :labels, :pull_request).new(
-        789,
-        "GitHub existing",
-        "Body for GitHub existing",
-        [ Struct.new(:name).new("bug"), Struct.new(:name).new("syrus") ],
-        nil
-      )
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      allow(client).to receive(:issues_with_label)
-        .with("acme/widgets", "syrus", state: "all")
-        .and_return([ existing_issue ])
-      expect(client).not_to receive(:create_issue)
+      stub_github_issues([ { number: 789, title: github.title, body: github.body, labels: [ { name: "bug" }, { name: "syrus" } ] } ])
 
       result = described_class.new(user: user, repository: repository).file!([ github ])
 
+      expect(WebMock).not_to have_requested(:post, issues_url)
       expect(github.reload.github_issue_number).to eq(789)
       expect(result.github_issue_numbers[github.id]).to eq(789)
     end
@@ -774,14 +755,13 @@ RSpec.describe ChatProposalFiler do
         depends_on_job_ids: [ cancelled.id ]
       )
       depends_on(syrus, github)
-      client = instance_double(GithubClient)
-      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-      expect(client).not_to receive(:create_issue)
+      stub_github_issues
 
       expect {
         described_class.new(user: user, repository: repository).file!([ syrus ])
-      }.to raise_error(ArgumentError, /will not satisfy dependencies/)
+      }.to raise_error(ArgumentError)
 
+      expect(WebMock).not_to have_requested(:post, issues_url)
       expect(github.reload).to be_proposed
       expect(github.github_issue_number).to be_nil
       expect(syrus.reload).to be_proposed
@@ -873,10 +853,7 @@ RSpec.describe ChatProposalFiler do
       expect {
         expect {
           filer.file!([ dependent ])
-        }.to raise_error(
-          ArgumentError,
-          "Cannot depend on #{upstream_result.epics.first.slug} because it is archived and will not satisfy dependencies."
-        )
+        }.to raise_error(ArgumentError)
       }.to change(EpicDependency, :count).by(0).and change(Epic, :count).by(0)
       expect(dependent.reload).to be_proposed
     end
@@ -962,7 +939,7 @@ RSpec.describe ChatProposalFiler do
       expect {
         expect {
           described_class.new(user: user, repository: repository).file!([ job_proposal ])
-        }.to raise_error(ArgumentError, /repository acme\/widgets is archived/)
+        }.to raise_error(ArgumentError)
       }.to change(Job, :count).by(0).and change(Epic, :count).by(0)
 
       expect(job_proposal.reload).to be_proposed

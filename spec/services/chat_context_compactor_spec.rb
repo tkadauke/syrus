@@ -303,13 +303,11 @@ RSpec.describe ChatContextCompactor do
 
   it "forces the chat message cursor index on MySQL" do
     session = chat
-    compactor = described_class.new(session)
+    connection = ActiveRecord::Base.connection
+    allow(connection).to receive(:adapter_name).and_return("Mysql2")
+    allow(Feature).to receive(:chat_context_compaction_enabled?).and_return(false)
 
-    allow(ActiveRecord::Base.connection).to receive(:adapter_name).and_return("Mysql2")
-
-    expect(compactor.send(:messages_scope).to_sql).to include(
-      "FORCE INDEX (index_chat_messages_on_session_id_and_id)"
-    )
+    expect(described_class.context_messages_for(session).to_sql).to include("FORCE INDEX (index_chat_messages_on_session_id_and_id)")
   end
 
   def capture_sql

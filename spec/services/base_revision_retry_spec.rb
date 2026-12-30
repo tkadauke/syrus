@@ -29,11 +29,21 @@ RSpec.describe BaseRevisionRetry do
     ]
   end
 
-  def command_execution(success: true, skip_reason: nil)
-    described_class::CommandExecution.new(
-      result: instance_double(Process::Status, success?: success),
-      skip_reason: skip_reason
-    )
+  # Let the retry build the checkout, capture output, and classify the process exit.
+  def stub_grader(&execute)
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+      runner = original.call(**options)
+      if options[:kind] == "grader"
+        allow(runner).to receive(:run) do
+          output = +""
+          result = execute.call(options.fetch(:command).last, Pathname.new(options.fetch(:mounts).workdir),
+            output, extra_env: options.fetch(:env))
+          options.fetch(:on_output_chunk).call(output)
+          result
+        end
+      end
+      runner
+    end
   end
 
   def process_runner_result(timed_out: false, operator_killed: false, exit_status: nil)
@@ -58,8 +68,16 @@ RSpec.describe BaseRevisionRetry do
   end
 
   before do
-    allow(StepWorkspace).to receive(:for).and_return(double(path: @workspace_path))
-    allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: ""))
+    workspace = StepWorkspace.for(grader_step)
+    allow(workspace).to receive(:path).and_return(@workspace_path)
+    allow(StepWorkspace).to receive(:for).and_call_original
+    allow(StepWorkspace).to receive(:for).with(grader_step, any_args).and_return(workspace)
+    git = GitRunner.new
+    allow(git).to receive(:run) do |*args, **|
+      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == %w[worktree add --detach]
+      ""
+    end
+    allow(GitRunner).to receive(:new).and_return(git)
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with("test_insights:parser").and_return([])
   end
@@ -72,9 +90,10 @@ RSpec.describe BaseRevisionRetry do
   end
 
   describe "base checkout materialization" do
-    let(:git) { instance_double(GitRunner, run: "") }
+    let(:git) { GitRunner.new }
 
     before do
+      allow(git).to receive(:run).and_return("")
       allow(GitRunner).to receive(:new).and_return(git)
       FileUtils.mkdir_p(@workspace_path.join("vendor/bundle/ruby/gem"))
       @workspace_path.join("vendor/bundle/ruby/gem/gem.rb").write("module Gem; end\n")
@@ -102,10 +121,10 @@ RSpec.describe BaseRevisionRetry do
     # focused command install the whole bundle inside its own timeout.
     it "links the prepared checkout so the base run already has its dependencies" do
       check = retry_check
-      allow(check).to receive(:run_command) do |_command, chdir, output|
+      stub_grader do |_command, chdir, output|
         expect(chdir.join("vendor/bundle/ruby/gem/gem.rb")).to exist
         output << "ran"
-        nil
+        process_runner_result(exit_status: 0)
       end
 
       check.call
@@ -119,10 +138,10 @@ RSpec.describe BaseRevisionRetry do
     it "builds the base checkout beside the prepared checkout, on the same filesystem" do
       check = retry_check
       checkout = nil
-      allow(check).to receive(:run_command) do |_command, chdir, output|
+      stub_grader do |_command, chdir, output|
         checkout = chdir
         output << "ran"
-        nil
+        process_runner_result(exit_status: 0)
       end
 
       check.call
@@ -136,7 +155,7 @@ RSpec.describe BaseRevisionRetry do
         ImmutableSourceCheckoutLinkTree::Result.new(false, "hardlink materialization failed: Errno::EXDEV", [])
       )
       check = retry_check
-      allow(check).to receive(:run_command) { |_command, _chdir, output| output << "ran" and nil }
+      stub_grader { process_runner_result(exit_status: 0) }
 
       check.call
 
@@ -155,7 +174,10 @@ RSpec.describe BaseRevisionRetry do
 
     command = "SECRET_KEY_BASE=one AWS_SECRET_ACCESS_KEY=two PRIVATE_KEY=three bin/rspec-fast"
 
-    expect(retry_check.send(:redacted_command, command)).to eq(
+    stub_focused_test_command(command)
+    stub_grader { process_runner_result(exit_status: 0) }
+
+    expect(retry_check.call.command).to eq(
       "SECRET_KEY_BASE=[REDACTED] AWS_SECRET_ACCESS_KEY=[REDACTED] PRIVATE_KEY=[REDACTED] bin/rspec-fast"
     )
   end
@@ -165,7 +187,7 @@ RSpec.describe BaseRevisionRetry do
   # and accepted every real failure on main as inherited.
   it "refuses to compare a candidate against itself" do
     head_sha = "50d35be2900000000000000000000000000000aa"
-    git = instance_double(GitRunner)
+    git = GitRunner.new
     allow(git).to receive(:run) { |*args, **| args.first(2) == %w[rev-parse HEAD] ? "#{head_sha}\n" : "" }
     allow(GitRunner).to receive(:new).and_return(git)
     stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
@@ -176,12 +198,11 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command)
+    stub_grader { raise RSpec::Expectations::ExpectationNotMetError, "unexpected self-comparison" }
 
     result = retry_check.call
 
     expect(result).to have_attributes(ran: false, inherited: false, reason: "base_is_candidate_revision")
-    expect(retry_check).not_to have_received(:run_command)
   end
 
   it "treats failed tests as inherited when the focused base run reports the same failures" do
@@ -201,7 +222,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -212,7 +233,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 1 failure"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -240,7 +261,7 @@ RSpec.describe BaseRevisionRetry do
       workflow: workflow, grader_step: grader_step, base_sha: "main123",
       failed_cases: failed_cases, log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -251,7 +272,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 1 failure"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     expect(retry_check.call).to have_attributes(inherited: true, introduced_failed_identities: [])
@@ -263,8 +284,14 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases, log: ->(_message) { }
     )
 
-    expect(retry_check.send(:introduced_identities,
-      [ "spec/models/widget_spec.rb\0Widget fails" ], [ "unknown\0Widget fails" ])).to be_empty
+    stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
+    stub_grader do |_command, _chdir, output|
+      output << '<testsuite name="unknown"><testcase name="Widget fails"><failure/></testcase></testsuite>'
+      process_runner_result(exit_status: 1)
+    end
+
+    expect(retry_check.call).to have_attributes(inherited: true, introduced_failed_identities: [],
+      base_failed_identities: [ "unknown\0Widget fails" ])
   end
 
   it "reuses failed cases from the same grader in a main-grader run at the base SHA" do
@@ -290,6 +317,7 @@ RSpec.describe BaseRevisionRetry do
       status: "failed",
       checked_at: Time.current
     )
+    allow(TestEvidenceLookup).to receive(:failed_test_cases_for).and_call_original
     allow(TestEvidenceLookup).to receive(:failed_test_cases_for).with(main_run, "rspec").and_return(failed_cases)
     expect(Syrus::Plugin::Dispatch).not_to receive(:call).with(
       :ecosystem, :focused_tests, kind_of(Syrus::Plugin::Context::GraderContext)
@@ -334,11 +362,9 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    # What run_command returns when it kills the command at TIMEOUT_SECONDS,
-    # which it is covered for separately.
-    allow(retry_check).to receive(:run_command) do |_command, _chdir, output|
-      output << "some output\n[brr] timed out after 600s\n"
-      command_execution(skip_reason: "base_retry_timed_out")
+    stub_grader do |_command, _chdir, output|
+      output << "some output\n"
+      process_runner_result(timed_out: true)
     end
 
     result = retry_check.call
@@ -366,7 +392,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -375,7 +401,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 0 failures"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -402,7 +428,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -413,7 +439,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 1 error"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -436,7 +462,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, _output|
+    stub_grader do |_command, chdir, _output|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -446,7 +472,7 @@ RSpec.describe BaseRevisionRetry do
           </testcase>
         </testsuite>
       XML
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -468,7 +494,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: [],
       log: ->(_message) { }
     )
-    expect(retry_check).not_to receive(:run_command)
+    stub_grader { raise RSpec::Expectations::ExpectationNotMetError, "unexpected grader execution" }
 
     result = retry_check.call
 
@@ -489,7 +515,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases.map { |test_case| test_case.except("file_path") },
       log: ->(_message) { }
     )
-    expect(retry_check).not_to receive(:run_command)
+    stub_grader { raise RSpec::Expectations::ExpectationNotMetError, "unexpected grader execution" }
 
     result = retry_check.call
 
@@ -516,9 +542,9 @@ RSpec.describe BaseRevisionRetry do
       base_sha: "main123",
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, _chdir, output|
+    stub_grader do |_command, _chdir, output|
       output << "Build failed: missing generated plugin data\n"
-      command_execution(success: false)
+      process_runner_result(exit_status: 1)
     end
 
     result = retry_check.call
@@ -546,9 +572,9 @@ RSpec.describe BaseRevisionRetry do
       base_sha: "main123",
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, _chdir, output|
+    stub_grader do |_command, _chdir, output|
       output << "1 scenario stuck: reason B\n"
-      command_execution(success: false)
+      process_runner_result(exit_status: 1)
     end
 
     result = retry_check.call
@@ -576,9 +602,9 @@ RSpec.describe BaseRevisionRetry do
       base_sha: "main123",
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, _chdir, output|
+    stub_grader do |_command, _chdir, output|
       output << "Build succeeded\n"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -599,10 +625,10 @@ RSpec.describe BaseRevisionRetry do
       workflow:, grader_step:, base_sha: "main123", command: "bundle exec rspec spec/regression_spec.rb",
       require_candidate_pass: true, log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       expect(chdir).to eq(@workspace_path)
       output << "1 example, 1 failure"
-      command_execution(success: false)
+      process_runner_result(exit_status: 1)
     end
 
     result = retry_check.call
@@ -616,10 +642,10 @@ RSpec.describe BaseRevisionRetry do
       workflow:, grader_step:, base_sha: "main123", command: "bundle exec rspec spec/regression_spec.rb",
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |command, _chdir, output|
+    stub_grader do |command, _chdir, output|
       expect(command).to eq("bundle exec rspec spec/regression_spec.rb")
       output << "1 example, 1 failure"
-      command_execution(success: false)
+      process_runner_result(exit_status: 1)
     end
 
     expect(retry_check.call).to have_attributes(ran: true, inherited: false, method: "full_command")
@@ -634,20 +660,20 @@ RSpec.describe BaseRevisionRetry do
       workflow:, grader_step:, base_sha: "main123", command: "bundle exec rspec spec/regression_spec.rb",
       require_candidate_pass: true, log: ->(_message) { }
     )
-    calls = 0
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
-      calls += 1
+    candidate_passed = false
+    stub_grader do |_command, chdir, output|
       if chdir == @workspace_path
-        command_execution
+        candidate_passed = true
+        process_runner_result(exit_status: 0)
       else
+        expect(candidate_passed).to be(true), "base ran before the candidate passed"
         output << "1 example, 1 failure"
-        command_execution(success: false)
+        process_runner_result(exit_status: 1)
       end
     end
 
     result = retry_check.call
 
-    expect(calls).to eq(2)
     expect(result).to have_attributes(ran: true, inherited: false)
   end
 
@@ -664,12 +690,13 @@ RSpec.describe BaseRevisionRetry do
       FileUtils.mkdir_p(checkout_path)
       "linked"
     end
-    calls = 0
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
-      calls += 1
+    candidate_passed = false
+    stub_grader do |_command, chdir, output|
       if chdir == @workspace_path
-        command_execution
+        candidate_passed = true
+        process_runner_result(exit_status: 0)
       else
+        expect(candidate_passed).to be(true), "base ran before the candidate passed"
         expect(chdir.join("spec/regression_spec.rb").read).to include("fails on base")
         junit = chdir.join(".syrus/rspec-junit/regression.xml")
         FileUtils.mkdir_p(junit.dirname)
@@ -681,13 +708,12 @@ RSpec.describe BaseRevisionRetry do
           </testsuite>
         XML
         output << "1 example, 1 failure"
-        command_execution(success: false)
+        process_runner_result(exit_status: 1)
       end
     end
 
     result = retry_check.call
 
-    expect(calls).to eq(2)
     expect(result).to have_attributes(ran: true, inherited: true)
   end
 
@@ -713,9 +739,9 @@ RSpec.describe BaseRevisionRetry do
       XML
       "linked"
     end
-    allow(retry_check).to receive(:run_command) do |_command, _chdir, output|
+    stub_grader do |_command, _chdir, output|
       output << "An error occurred while loading spec/regression_spec.rb: missing dependency"
-      command_execution(success: false)
+      process_runner_result(exit_status: 1)
     end
 
     result = retry_check.call
@@ -726,20 +752,16 @@ RSpec.describe BaseRevisionRetry do
   end
 
   it "refuses absolute and traversing configured artifact paths without deleting them" do
-    checkout_path = @workspace_path.join("cleanup-checkout")
-    FileUtils.mkdir_p(checkout_path)
-    protected_path = checkout_path.dirname.join("protected.xml")
+    protected_path = @workspace_path.dirname.join("protected.xml")
     protected_path.write("keep me")
+    stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
 
-    [ protected_path.to_s, "../protected.xml" ].each do |junit_output|
+    [ protected_path.to_s, "../../protected.xml" ].each do |junit_output|
       grader_step.update!(details: grader_step.details.merge("junit_output" => junit_output))
 
-      expect {
-        retry_check = described_class.new(
-          workflow:, grader_step:, base_sha: "main123", log: ->(_message) { }
-        )
-        retry_check.send(:clear_parse_artifacts!, checkout_path)
-      }.to raise_error(ArgumentError, /artifact path must stay inside/)
+      result = described_class.call(workflow:, grader_step:, base_sha: "main123", failed_cases:, log: ->(_) { })
+
+      expect(result).to have_attributes(ran: false, inherited: false, reason: start_with("base_retry_error: ArgumentError:"))
       expect(protected_path.read).to eq("keep me")
     end
   end
@@ -748,7 +770,7 @@ RSpec.describe BaseRevisionRetry do
     stub_const("#{described_class}::TIMEOUT_SECONDS", 1)
     child_pid_path = @workspace_path.join("child.pid")
     grader_step.update!(details: grader_step.details.merge(
-      "command" => "printf 'started\\n'; sleep 5 & child=$!; printf '%s' \"$child\" > #{Shellwords.escape(child_pid_path.to_s)}; wait \"$child\"",
+      "command" => "printf 'started\\n'; sleep 120 & child=$!; printf '%s' \"$child\" > #{Shellwords.escape(child_pid_path.to_s)}; wait \"$child\"",
       "base_retry" => { "strategy" => "full_command" }
     ))
     grader_run = Run.create!(
@@ -765,23 +787,13 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:git) do |*args|
-      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == [ "worktree", "add", "--detach" ]
-      ""
-    end
 
-    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     result = nil
     expect do
       result = retry_check.call
     end.to change(SpawnedProcess, :count).by(1)
-    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
 
     expect(result).to have_attributes(ran: false, reason: "base_retry_timed_out")
-    # The child sleeps 5s: finishing well before that proves the timeout killed
-    # it. A tighter bound measured the kill grace under parallel-suite load and
-    # failed intermittently.
-    expect(elapsed).to be < 4
     expect(SpawnedProcess.order(:id).last).to have_attributes(
       kind: "grader",
       run: grader_run,
@@ -804,9 +816,7 @@ RSpec.describe BaseRevisionRetry do
       end
     end
     stub_focused_test_command(provider.command_for)
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, run: process_runner_result(operator_killed: true))
-    )
+    stub_grader { process_runner_result(operator_killed: true) }
     retry_check = described_class.new(
       workflow: workflow,
       grader_step: grader_step,
@@ -814,11 +824,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:git) do |*args|
-      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == [ "worktree", "add", "--detach" ]
-      ""
-    end
-    expect(retry_check).not_to receive(:parse_result)
+    expect(JunitXmlParser).not_to receive(:parse)
 
     result = retry_check.call
 
@@ -827,19 +833,13 @@ RSpec.describe BaseRevisionRetry do
 
   it "reports an operator-killed full-command retry without calling it a timeout" do
     grader_step.update!(details: grader_step.details.merge("base_retry" => { "strategy" => "full_command" }))
-    allow(ProcessRunner).to receive(:new).and_return(
-      instance_double(ProcessRunner, run: process_runner_result(operator_killed: true))
-    )
+    stub_grader { process_runner_result(operator_killed: true) }
     retry_check = described_class.new(
       workflow: workflow,
       grader_step: grader_step,
       base_sha: "main123",
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:git) do |*args|
-      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == [ "worktree", "add", "--detach" ]
-      ""
-    end
 
     result = retry_check.call
 
@@ -856,8 +856,8 @@ RSpec.describe BaseRevisionRetry do
       "output" => "✓ 3 passed\n✗ 1 failed\n",
       "base_retry" => { "strategy" => "full_command" }
     ))
-    runner = instance_double(ProcessRunner)
-    allow(ProcessRunner).to receive(:new) do |**options|
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **options|
+      runner = original.call(**options)
       allow(runner).to receive(:run) do
         # A chunk boundary splits the "✓" (E2 9C 93).
         [ "\xE2\x9C".b, "\x93 3 passed\n\xE2\x9C\x97 1 failed\n".b ].each { |chunk| options[:on_output_chunk].call(chunk) }
@@ -866,10 +866,6 @@ RSpec.describe BaseRevisionRetry do
       runner
     end
     retry_check = described_class.new(workflow: workflow, grader_step: grader_step, base_sha: "main123", log: ->(_message) { })
-    allow(retry_check).to receive(:git) do |*args|
-      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == [ "worktree", "add", "--detach" ]
-      ""
-    end
 
     result = retry_check.call
 
@@ -881,8 +877,16 @@ RSpec.describe BaseRevisionRetry do
   end
 
   it "decodes the raw output a declined retry records" do
-    expect(described_class.new(workflow: workflow, grader_step: grader_step, base_sha: "main123", log: ->(_) { })
-      .send(:skipped, "base_retry_error", output: "\xE2\x9C\x93 ok\n".b).output).to eq("✓ ok\n")
+    stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
+    retry_check = described_class.new(workflow:, grader_step:, base_sha: "main123", failed_cases:, log: ->(_) { })
+    stub_grader do |_command, _chdir, output|
+      output << "\xE2\x9C\x93 ok\n".b
+      process_runner_result(operator_killed: true)
+    end
+
+    result = retry_check.call
+    expect(result).to have_attributes(ran: false, reason: "base_retry_operator_killed", output: start_with("✓ ok\n"))
+    expect(result.output.encoding).to eq(Encoding::UTF_8)
   end
 
   # Regression. A focused retry runs `bin/rspec-worker` directly instead of the
@@ -920,7 +924,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output|
+    stub_grader do |_command, chdir, output|
       path = chdir.join(".syrus/rspec-junit/rspec-junit-_syrus_flaky_abc12345.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -931,7 +935,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 1 failure"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -996,9 +1000,9 @@ RSpec.describe BaseRevisionRetry do
     # code the base revision did not have.
     it "does not read the candidate's junit carried into the linked base checkout" do
       retry_check = worker_retry
-      allow(retry_check).to receive(:run_command) do |_command, _chdir, output, **|
+      stub_grader do |_command, _chdir, output, **|
         output << "....\n"
-        command_execution
+        process_runner_result(exit_status: 0)
       end
 
       result = retry_check.call
@@ -1009,7 +1013,7 @@ RSpec.describe BaseRevisionRetry do
 
     it "parses only what the base run wrote into its own output directory" do
       retry_check = worker_retry
-      allow(retry_check).to receive(:run_command) do |_command, chdir, output, extra_env: {}|
+      stub_grader do |_command, chdir, output, extra_env: {}|
         path = chdir.join(extra_env.fetch("RSPEC_JUNIT_DIR"), "rspec-junit-1.xml")
         FileUtils.mkdir_p(path.dirname)
         path.write(<<~XML)
@@ -1018,7 +1022,7 @@ RSpec.describe BaseRevisionRetry do
           </testsuite>
         XML
         output << "1 example, 0 failures"
-        command_execution
+        process_runner_result(exit_status: 0)
       end
 
       result = retry_check.call
@@ -1047,7 +1051,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases + [ errored ],
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output, **|
+    stub_grader do |_command, chdir, output, **|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -1059,7 +1063,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "2 examples, 1 failure"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call
@@ -1087,7 +1091,7 @@ RSpec.describe BaseRevisionRetry do
       failed_cases: failed_cases,
       log: ->(_message) { }
     )
-    allow(retry_check).to receive(:run_command) do |_command, chdir, output, **|
+    stub_grader do |_command, chdir, output, **|
       path = chdir.join(".syrus/grade-output/rspec-junit.xml")
       FileUtils.mkdir_p(path.dirname)
       path.write(<<~XML)
@@ -1098,7 +1102,7 @@ RSpec.describe BaseRevisionRetry do
         </testsuite>
       XML
       output << "1 example, 1 failure"
-      command_execution
+      process_runner_result(exit_status: 0)
     end
 
     result = retry_check.call

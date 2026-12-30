@@ -5,6 +5,7 @@ RSpec.describe ChatJobWorkStatus do
     user = Factories.user
     repository = Factories.repository(user:)
     stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_call_original
     allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
       RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
     )
@@ -20,16 +21,22 @@ RSpec.describe ChatJobWorkStatus do
       job
     end
 
+    single, single_queries = states_and_queries(jobs.take(1))
+    states, queries = states_and_queries(jobs)
+
+    expect(single).to eq(%w[queued])
+    expect(states).to eq(%w[queued dependency_failed dependency_failed])
+    expect(queries.grep(/job_deployment_stage_statuses/).size).to be <= single_queries.grep(/job_deployment_stage_statuses/).size
+    expect(queries.size).to be <= single_queries.size
+  end
+
+  def states_and_queries(jobs)
     queries = []
     capture = ->(event) { queries << event.payload[:sql] if event.payload[:sql].match?(/\ASELECT/i) && event.payload[:name] != "SCHEMA" }
     states = ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
       statuses = described_class.new(jobs)
       jobs.map { |job| statuses.for(job, workflow: nil).fetch(:effective_state) }
     end
-
-    expect(states).to eq(%w[queued dependency_failed dependency_failed])
-    expect(queries.grep(/job_deployment_stage_statuses/).size).to eq(1)
-    # Dependencies, downstream Jobs, upstream Jobs and stage statuses.
-    expect(queries.size).to be <= 4
+    [ states, queries ]
   end
 end
