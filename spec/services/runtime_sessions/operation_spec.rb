@@ -263,10 +263,18 @@ RSpec.describe RuntimeSessions::Operation do
 
     it "quarantines a late provider result after reconciliation abandoned the operation" do
       lease = lease_for(runtime_session = session)
+      started = Queue.new
       release = Queue.new
-      cleaned = Queue.new
+      cleaned = []
       operation = described_class.new(session: runtime_session, kind: :startup, lease:, active_state: "starting", timeout: 0.01)
-      operation.call(on_superseded: ->(value) { cleaned << value }) { release.pop; { pid: 3 } }
+      operation.call(on_superseded: ->(value) { cleaned << value }) do
+        started << true
+        release.pop
+        { pid: 3 }
+      end
+      # Reconciliation releases the lease, so the provider must already have passed its control check.
+      expect(started.pop(timeout: 60)).to be(true), "provider never started"
+
       # Simulate worker restart: heartbeat stale and the durable deadline elapsed.
       current = described_class.current(runtime_session.reload)
       runtime_session.update!(metadata: runtime_session.metadata.merge("runtime_operation" => current.merge(
@@ -282,7 +290,7 @@ RSpec.describe RuntimeSessions::Operation do
       expect(runtime_session.reload).to have_attributes(state: "failed")
       expect(runtime_session.metadata).not_to include("pid")
       expect(described_class.current(runtime_session)).to include("state" => "timed_out", "outcome" => "provider_gone")
-      expect(cleaned.pop).to eq({ pid: 3 })
+      expect(cleaned).to include({ pid: 3 })
     end
 
     it "renews the lifecycle lease while the provider operation heartbeats" do
