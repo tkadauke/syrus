@@ -43,6 +43,11 @@ function credentialsPayload(overrides: Record<string, unknown> = {}) {
       codex_auth_json: false,
       api_token: true
     },
+    api_tokens: [
+      { id: 7, name: "Default", created_at: "2026-12-01T10:00:00Z", last_used_at: null, revoked_at: null },
+      { id: 8, name: "CI", created_at: "2026-12-02T10:00:00Z", last_used_at: "2026-12-03T10:00:00Z", revoked_at: null },
+      { id: 9, name: "Old laptop", created_at: "2026-11-01T10:00:00Z", last_used_at: null, revoked_at: "2026-11-02T10:00:00Z" }
+    ],
     github_rate_limit: null,
     provider_availability: {},
     provider_routing_rules: [],
@@ -76,84 +81,68 @@ function renderRoute(payload = credentialsPayload(), route: ReactElement = <Cred
 describe("AccountSettings ApiTokenPanel", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("opens confirm dialog instead of window.confirm when rotating a token", async () => {
+  it("lists active tokens by name and hides revoked ones", async () => {
     renderRoute()
 
-    const rotateButton = await screen.findByRole("button", { name: "Rotate token" })
-    fireEvent.click(rotateButton)
+    expect(await screen.findByText("Default")).toBeInTheDocument()
+    expect(screen.getByText("CI")).toBeInTheDocument()
+    expect(screen.queryByText("Old laptop")).not.toBeInTheDocument()
+  })
 
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
-    expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeEnabled()
+  it("creates a token with the entered name and shows the plaintext", async () => {
+    const fetchSpy = renderRoute()
+    fetchSpy.mockImplementation((input, init) => {
+      const url = String(input)
+      if (url === "/api/v1/app/credentials/api_tokens" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token created.", new_api_token: "new-tok-123" })))
+      }
+      return Promise.resolve(jsonResponse(credentialsPayload()))
+    })
+
+    fireEvent.change(await screen.findByLabelText("API token name"), { target: { value: " Laptop " } })
+    fireEvent.click(screen.getByRole("button", { name: "Generate token" }))
+
+    expect(await screen.findByText("new-tok-123")).toBeInTheDocument()
+    const call = fetchSpy.mock.calls.find((c) => String(c[0]) === "/api/v1/app/credentials/api_tokens")
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ name: "Laptop" })
   })
 
   it("marks revoking a token as destructive in the confirmation dialog", async () => {
     renderRoute()
 
-    const revokeButton = await screen.findByRole("button", { name: "Revoke" })
-    fireEvent.click(revokeButton)
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke token CI" }))
 
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    const dialog = await screen.findByRole("dialog", { name: /CI/ })
     expect(within(dialog).getByRole("button", { name: "Confirm" })).toHaveClass("bg-danger")
   })
 
-  it("calls the rotate API when the user confirms", async () => {
+  it("revokes only the chosen token once confirmed", async () => {
     const fetchSpy = renderRoute()
     fetchSpy.mockImplementation((input, init) => {
       const url = String(input)
-      if (url === "/api/v1/app/credentials/rotate_api_token" && init?.method === "POST") {
-        return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token rotated.", new_api_token: "new-tok-123" })))
-      }
-      return Promise.resolve(jsonResponse(credentialsPayload()))
-    })
-
-    const rotateButton = await screen.findByRole("button", { name: "Rotate token" })
-    fireEvent.click(rotateButton)
-
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
-    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.anything())
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.objectContaining({ method: "POST" }))
-    })
-  })
-
-  it("calls the revoke API when the user confirms", async () => {
-    const fetchSpy = renderRoute()
-    fetchSpy.mockImplementation((input, init) => {
-      const url = String(input)
-      if (url === "/api/v1/app/credentials/revoke_api_token" && init?.method === "DELETE") {
+      if (url === "/api/v1/app/credentials/api_tokens/8" && init?.method === "DELETE") {
         return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token revoked." })))
       }
       return Promise.resolve(jsonResponse(credentialsPayload()))
     })
 
-    const revokeButton = await screen.findByRole("button", { name: "Revoke" })
-    fireEvent.click(revokeButton)
-
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
-    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.anything())
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke token CI" }))
+    const dialog = await screen.findByRole("dialog", { name: /CI/ })
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/api_tokens/8", expect.anything())
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.objectContaining({ method: "DELETE" }))
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/credentials/api_tokens/8", expect.objectContaining({ method: "DELETE" }))
     })
-  })
-
-  it("does not call the rotate API when the user cancels", async () => {
-    const fetchSpy = renderRoute()
-    fireEvent.click(await screen.findByRole("button", { name: "Rotate token" }))
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
-    await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/rotate_api_token", expect.anything())
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/api_tokens/7", expect.anything())
   })
 
   it("does not call the revoke API when the user cancels", async () => {
     const fetchSpy = renderRoute()
-    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }))
-    const dialog = await screen.findByRole("dialog", { name: /token/i })
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke token CI" }))
+    const dialog = await screen.findByRole("dialog", { name: /CI/ })
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/revoke_api_token", expect.anything())
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/credentials/api_tokens/8", expect.anything())
   })
 })
 

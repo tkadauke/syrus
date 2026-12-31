@@ -556,7 +556,7 @@ describe("CredentialsRoute (provider cards)", () => {
     renderCredentials()
 
     expect(await screen.findByText("API token")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Rotate token" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Generate token" })).toBeInTheDocument()
   })
 
   it("shows depleted Claude usage on the agent settings panel", async () => {

@@ -1032,32 +1032,65 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "rotates and revokes personal API tokens for non-admins" do
-    admin = user
+  it "lets any user create named API tokens and revoke them individually" do
+    user
     non_admin = Factories.user
-    repository = Factories.repository(user: non_admin)
-    expect(admin).to be_admin
     expect(non_admin).not_to be_admin
     sign_in_as(non_admin)
 
-    post "/api/v1/app/credentials/rotate_api_token"
+    post "/api/v1/app/credentials/api_tokens", params: { name: "CI" }
 
-    expect(response).to have_http_status(:ok)
-    token = parse_body["new_api_token"]
-    expect(token).to start_with("syrus_")
-    expect(non_admin.reload.api_token).to eq(token)
+    expect(response).to have_http_status(:created)
+    ci_token = parse_body["new_api_token"]
+    expect(ci_token).to start_with("syrus_")
     expect(parse_body.dig("credential_status", "api_token")).to be true
+    expect(parse_body["api_tokens"].map { |t| t["name"] }).to eq([ "CI" ])
+    expect(parse_body["api_tokens"].to_json).not_to include(ci_token)
 
-    get "/api/v1/app/repositories", headers: { "Authorization" => "Bearer #{token}" }
+    post "/api/v1/app/credentials/api_tokens", params: { name: "Laptop" }
+    laptop_token = parse_body["new_api_token"]
+    laptop_id = parse_body["new_api_token_id"]
+    expect(laptop_token).not_to eq(ci_token)
+
+    [ ci_token, laptop_token ].each do |token|
+      get "/api/v1/app/repositories", headers: { "Authorization" => "Bearer #{token}" }
+      expect(response).to have_http_status(:ok)
+    end
+
+    delete "/api/v1/app/credentials/api_tokens/#{laptop_id}"
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body.fetch("active_repositories").map { |repo| repo["id"] }).to include(repository.id)
+    expect(parse_body.dig("credential_status", "api_token")).to be true
+    expect(parse_body["api_tokens"].find { |t| t["id"] == laptop_id }["revoked_at"]).to be_present
 
-    delete "/api/v1/app/credentials/revoke_api_token"
-
+    reset! # drop the browser session so only the bearer token authenticates
+    get "/api/v1/app/repositories", headers: { "Authorization" => "Bearer #{laptop_token}" }
+    expect(response).to have_http_status(:unauthorized)
+    get "/api/v1/app/repositories", headers: { "Authorization" => "Bearer #{ci_token}" }
     expect(response).to have_http_status(:ok)
-    expect(non_admin.reload.api_token).to be_nil
-    expect(parse_body.dig("credential_status", "api_token")).to be false
+  end
+
+  it "names an unnamed token Default and rejects overlong names" do
+    sign_in_as(user)
+
+    post "/api/v1/app/credentials/api_tokens"
+    expect(response).to have_http_status(:created)
+    expect(parse_body["api_tokens"].last["name"]).to eq("Default")
+
+    post "/api/v1/app/credentials/api_tokens", params: { name: "x" * 101 }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("invalid_api_token")
+  end
+
+  it "does not let one user revoke another user's token" do
+    other = Factories.user
+    other_token = other.api_tokens.create!(name: "Theirs", token: ApiToken.generate_plaintext)
+    sign_in_as(user)
+
+    delete "/api/v1/app/credentials/api_tokens/#{other_token.id}"
+
+    expect(response).to have_http_status(:not_found)
+    expect(other_token.reload).to be_active
   end
 
   it "keeps personal API tokens out of admin-only endpoints for non-admins" do

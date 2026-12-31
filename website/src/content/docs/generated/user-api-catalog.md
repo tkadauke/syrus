@@ -170,8 +170,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/credentials/provider_routing_rules/explain` | `api/v1/app/provider_routing_rules#explain` |
 | core | PATCH | `/api/v1/app/credentials/provider_routing_rules/reorder` | `api/v1/app/provider_routing_rules#reorder` |
 | core | POST | `/api/v1/app/credentials/recheck_provider_availability` | `api/v1/app/credentials#recheck_provider_availability` |
-| core | DELETE | `/api/v1/app/credentials/revoke_api_token` | `api/v1/app/credentials#revoke_api_token` |
-| core | POST | `/api/v1/app/credentials/rotate_api_token` | `api/v1/app/credentials#rotate_api_token` |
+| core | DELETE | `/api/v1/app/credentials/api_tokens/:id` | `api/v1/app/credentials#revoke_api_token` |
+| core | POST | `/api/v1/app/credentials/api_tokens` | `api/v1/app/credentials#create_api_token` |
 | core | POST | `/api/v1/app/credentials/test_claude_cli` | `api/v1/app/credentials#test_claude_cli` |
 | core | POST | `/api/v1/app/credentials/test_credential` | `api/v1/app/credentials#test_credential` |
 | core | POST | `/api/v1/app/credentials/test_gemini_key` | `api/v1/app/credentials#test_gemini_key` |

@@ -87,8 +87,9 @@ module Api
           return if token.blank?
 
           @bearer_token_session ||= begin
-            if (user = User.find_by(api_token: token))
-              TokenSession.new(user: user)
+            if (api_token = ApiToken.authenticate(token))
+              api_token.touch_last_used!
+              TokenSession.new(user: api_token.user)
             elsif (context = bearer_token_invocation_context(token))
               TokenSession.new(user: context.user, invocation_context: context)
             end

@@ -277,8 +277,8 @@ RSpec.describe Admin::CapabilitySurfaceRegistry do
 
     expect(capability.decision_for(:user_api)).to be_exposed
     expect(capability.decision_for(:user_api).sources).to include(
-      include(source: "user_api", name: "POST /api/v1/app/credentials/rotate_api_token"),
-      include(source: "user_api", name: "DELETE /api/v1/app/credentials/revoke_api_token")
+      include(source: "user_api", name: "POST /api/v1/app/credentials/api_tokens"),
+      include(source: "user_api", name: "DELETE /api/v1/app/credentials/api_tokens/:id")
     )
     expect(capability.decision_for(:cli)).to be_exposed
     expect(capability.decision_for(:cli).sources).to contain_exactly(

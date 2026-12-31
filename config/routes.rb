@@ -129,11 +129,11 @@ Rails.application.routes.draw do
           post :claude_oauth_exchange
           post :codex_oauth_start
           post :codex_oauth_exchange
-          post :rotate_api_token
           post :recheck_provider_availability
           post :override_provider_availability
           post :connect_onboarding_provider
-          delete :revoke_api_token
+          post "api_tokens", action: :create_api_token
+          delete "api_tokens/:id", action: :revoke_api_token, constraints: { id: /\d+/ }
           resources :documents, only: %i[ index create destroy ], controller: "credentials/documents" do
             member { get :file }
           end

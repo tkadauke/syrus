@@ -179,7 +179,7 @@ module Admin
           has_claude_token: user.claude_oauth_token.present?,
           has_codex_token: user.codex_api_key.present? || user.codex_auth_json.present?,
           has_muse_token: user.muse_api_key.present?,
-          has_api_token: user.api_token.present?,
+          has_api_token: user.api_token?,
           agent_max_turns: user.agent_max_turns,
           github_api_blocked: user.gh_api_blocked?,
           github_api_blocked_at: user.gh_api_blocked_at,

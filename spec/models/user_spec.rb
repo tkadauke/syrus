@@ -235,8 +235,9 @@ RSpec.describe User do
     it "stores variable-length encrypted secret payloads in text columns" do
       column_types = User.columns.index_by(&:name).transform_values(&:type)
 
-      expect(column_types.values_at("claude_oauth_token", "codex_api_key", "github_token", "api_token", "muse_api_key"))
+      expect(column_types.values_at("claude_oauth_token", "codex_api_key", "github_token", "muse_api_key"))
         .to all(eq(:text))
+      expect(ApiToken.columns_hash.fetch("token").type).to eq(:text)
     end
 
     it "round-trips claude_oauth_token, codex credentials, and github_token" do

@@ -50,7 +50,9 @@ module Api
         # always encrypts to the same ciphertext, so a WHERE works.
         # ActiveSupport::SecurityUtils.secure_compare is wrapped by
         # AR's encryption layer; no separate timing-safe step needed.
-        @current_api_user = User.find_by(api_token: token)
+        api_token = ApiToken.authenticate(token)
+        api_token&.touch_last_used!
+        @current_api_user = api_token&.user
       end
 
       if @current_api_user

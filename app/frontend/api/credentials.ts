@@ -99,6 +99,7 @@ export type CredentialsOptions = {
 export type CredentialsPayload = {
   user: CredentialsUser
   credential_status: CredentialStatus
+  api_tokens?: ApiTokenSummary[]
   github_rate_limit: GithubRateLimit | null
   provider_availability: Record<string, ProviderAvailability>
   provider_accounts?: ProviderAccount[]
@@ -140,7 +141,15 @@ export type ProviderAccount = {
 
 export type CredentialsCorePayload = Omit<CredentialsPayload, "options" | "provider_routing_rules">
 
-export type CredentialsMutationPayload = Partial<Pick<CredentialsPayload, "user" | "credential_status" | "provider_availability">> & {
+export type ApiTokenSummary = {
+  id: number
+  name: string
+  created_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+}
+
+export type CredentialsMutationPayload = Partial<Pick<CredentialsPayload, "user" | "credential_status" | "provider_availability" | "api_tokens">> & {
   provider?: string
   availability?: ProviderAvailability
   message?: string
@@ -359,12 +368,12 @@ export function exchangeCodexOauth(code: string, target: ProviderAccountOauthTar
   })
 }
 
-export function rotateApiToken() {
-  return postJson<CredentialsMutationPayload>("/api/v1/app/credentials/rotate_api_token")
+export function createApiToken(name: string) {
+  return postJson<CredentialsMutationPayload>("/api/v1/app/credentials/api_tokens", { name })
 }
 
-export function revokeApiToken() {
-  return deleteJson<CredentialsMutationPayload>("/api/v1/app/credentials/revoke_api_token")
+export function revokeApiToken(id: number) {
+  return deleteJson<CredentialsMutationPayload>(`/api/v1/app/credentials/api_tokens/${id}`)
 }
 
 export function addCredentialDocuments(files: File[]) {

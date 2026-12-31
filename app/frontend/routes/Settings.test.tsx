@@ -649,16 +649,15 @@ describe("App settings routes", () => {
     })
   })
 
-  it("rotates an admin API token from the credentials route", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true)
+  it("creates a named admin API token from the credentials route", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
       const path = String(input)
       if (path === "/api/v1/app/notification_preferences") {
         return Promise.resolve(new Response(JSON.stringify(notificationPreferencesPayload()), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
-      if (path === "/api/v1/app/credentials/rotate_api_token" && init?.method === "POST") {
+      if (path === "/api/v1/app/credentials/api_tokens" && init?.method === "POST") {
         return Promise.resolve(
-          new Response(JSON.stringify(credentialsPayload({ apiToken: true, newApiToken: "syrus_newtoken", message: "API token rotated." })), {
+          new Response(JSON.stringify({ ...credentialsPayload(), new_api_token: "syrus_newtoken", message: "API token created." }), {
             status: 200,
             headers: { "Content-Type": "application/json" }
           })
@@ -678,16 +677,16 @@ describe("App settings routes", () => {
       </QueryClientProvider>
     )
 
-    expect(await screen.findByRole("button", { name: "Rotate token" })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Rotate token" }))
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }))
+    fireEvent.change(await screen.findByLabelText("API token name"), { target: { value: "CI" } })
+    fireEvent.click(screen.getByRole("button", { name: "Generate token" }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/credentials/rotate_api_token",
+        "/api/v1/app/credentials/api_tokens",
         expect.objectContaining({
           method: "POST",
-          credentials: "same-origin"
+          credentials: "same-origin",
+          body: JSON.stringify({ name: "CI" })
         })
       )
     })

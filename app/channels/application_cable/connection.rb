@@ -17,7 +17,9 @@ module ApplicationCable
       def initialize(token) = @token = token
 
       def current_for?(user, lock: false)
-        lock ? user.api_token == @token : User.where(id: user.id, api_token: @token).exists?
+        scope = ApiToken.active.where(user_id: user.id, token: @token)
+        scope = scope.lock if lock
+        scope.exists?
       end
     end
 
@@ -127,7 +129,7 @@ module ApplicationCable
         # Query authentication remains temporarily compatible with older CLI
         # releases; current clients send the token only in this header.
         elsif token = bearer_token || request.params[:api_token].presence
-          self.current_user = User.find_by(api_token: token)
+          self.current_user = ApiToken.authenticate(token)&.user
           @credential = ApiTokenCredential.new(token) if current_user
         end
 

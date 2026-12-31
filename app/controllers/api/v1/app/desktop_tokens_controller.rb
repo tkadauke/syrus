@@ -8,8 +8,9 @@ module Api
       # the CLI and every other device sharing ~/.syrus/credentials.
       class DesktopTokensController < BaseController
         def create
-          if Current.user.api_token.present?
-            render json: { api_token: Current.user.api_token, created: false }
+          existing = Current.user.api_token
+          if existing.present?
+            render json: { api_token: existing, created: false }
           else
             render json: { api_token: Current.user.generate_api_token!, created: true }, status: :created
           end

@@ -245,16 +245,25 @@ module Api
           render_error("oauth_exchange_failed", I18n.t("api.credentials.oauth_exchange_failed", error: e.message), status: :unprocessable_content)
         end
 
-        def rotate_api_token
-          new_token = Current.user.generate_api_token!
+        def create_api_token
+          name = params[:name].to_s.strip.presence || ApiToken::DEFAULT_NAME
+          api_token = Current.user.api_tokens.new(name: name, token: ApiToken.generate_plaintext)
+          unless api_token.save
+            return render_error("invalid_api_token", api_token.errors.full_messages.to_sentence, status: :unprocessable_content)
+          end
+
           render json: credential_state_payload(Current.user.reload).merge(
-            message: I18n.t("api.credentials.api_token_rotated"),
-            new_api_token: new_token
-          )
+            message: I18n.t("api.credentials.api_token_created"),
+            new_api_token: api_token.token,
+            new_api_token_id: api_token.id
+          ), status: :created
         end
 
         def revoke_api_token
-          Current.user.revoke_api_token!
+          api_token = Current.user.api_tokens.find_by(id: params[:id])
+          return render_error("not_found", I18n.t("api.credentials.api_token_not_found"), status: :not_found) unless api_token
+
+          api_token.revoke!
           render json: credential_state_payload(Current.user.reload).merge(message: I18n.t("api.credentials.api_token_revoked"))
         end
 
@@ -364,6 +373,7 @@ module Api
           {
             user: user_json(user),
             credential_status: credential_status_json(user),
+            api_tokens: api_tokens_json(user),
             provider_accounts: provider_accounts_json(user.provider_accounts.in_position_order)
           }
         end
@@ -425,6 +435,19 @@ module Api
           }
         end
 
+        # Metadata only; the plaintext is returned once, at creation.
+        def api_tokens_json(user)
+          user.api_tokens.order(:id).map do |api_token|
+            {
+              id: api_token.id,
+              name: api_token.name,
+              created_at: api_token.created_at.iso8601,
+              last_used_at: api_token.last_used_at&.iso8601,
+              revoked_at: api_token.revoked_at&.iso8601
+            }
+          end
+        end
+
         def credential_status_json(user)
           {
             github_token: user.github_token.present?,
@@ -433,7 +456,7 @@ module Api
             codex_auth_json: user.codex_auth_json.present?,
             gemini_api_key: user.gemini_api_key.present?,
             muse_api_key: user.muse_api_key.present?,
-            api_token: user.api_token.present?
+            api_token: user.api_token?
           }
         end
 

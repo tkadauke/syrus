@@ -237,10 +237,11 @@ class User < ApplicationRecord
   encrypts :gemini_api_key
   encrypts :muse_api_key
   encrypts :github_token
-  # `deterministic: true` so we can WHERE on the encrypted column
-  # for the API auth lookup. Same plaintext always encrypts to the
-  # same ciphertext under deterministic mode.
-  encrypts :api_token, deterministic: true
+  # Personal API tokens live in `api_tokens` (named and individually
+  # revocable). The legacy single-token column is no longer read or written.
+  self.ignored_columns += %w[api_token]
+  has_many :api_tokens, dependent: :destroy
+  after_save :persist_pending_default_api_token
 
   # Muse stores its credentials in a JSON document (the ai.meta.dev.credentials
   # macOS Keychain entry) carrying both the API key and an OAuth access token.
@@ -899,15 +900,41 @@ class User < ApplicationRecord
   # 32 bytes of urlsafe base64 (~43 chars).
   API_TOKEN_PREFIX = "syrus_".freeze
 
-  def generate_api_token!
-    token = API_TOKEN_PREFIX + SecureRandom.urlsafe_base64(32)
-    update!(api_token: token)
-    token
+  # Creates a named token and returns the plaintext, which the caller must
+  # show once. Does not affect the user's other tokens.
+  def generate_api_token!(name = ApiToken::DEFAULT_NAME)
+    plaintext = ApiToken.generate_plaintext
+    api_tokens.create!(name: name, token: plaintext)
+    plaintext
   end
 
+  # Revokes every active token.
   def revoke_api_token!
-    update!(api_token: nil)
+    api_tokens.active.find_each(&:revoke!)
   end
+
+  def api_token? = api_tokens.active.exists?
+
+  # Plaintext of the oldest active token, for callers (the desktop app) that
+  # reuse an existing token rather than minting another.
+  def api_token = api_tokens.active.order(:id).first&.token
+
+  # Convenience for setting the "Default" token: assigning a plaintext
+  # replaces it, assigning nil revokes every active token. Applied on save.
+  def api_token=(plaintext)
+    @pending_default_api_token = plaintext.presence || :revoke
+  end
+
+  def persist_pending_default_api_token
+    pending = @pending_default_api_token
+    return if pending.nil?
+
+    @pending_default_api_token = nil
+    api_tokens.active.where(name: ApiToken::DEFAULT_NAME).find_each(&:revoke!)
+    revoke_api_token! if pending == :revoke
+    api_tokens.create!(name: ApiToken::DEFAULT_NAME, token: pending) unless pending == :revoke
+  end
+  private :persist_pending_default_api_token
 
   def clear_credential!(credential)
     credential = credential.to_s

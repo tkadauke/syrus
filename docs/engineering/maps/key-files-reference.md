@@ -96,7 +96,7 @@ app/services/terminal_relay.rb               # terminal relay host discovery
 app/channels/terminal_channel.rb             # Action Cable bridge to terminal relays
 app/jobs/terminal_session_job.rb             # worker-side PTY and relay runner
 app/models/{job,run,workflow,step}.rb        # core models + AASM
-app/models/{repository,user}.rb             # repo + user (user has api_token, cron_templates)
+app/models/{repository,user}.rb             # repo + user (user has api_tokens, cron_templates)
 app/models/{installation,job_dependency}.rb  # GitHub App installs + Job DAG edges
 app/models/scheduled_task.rb                 # cron/one-shot task attached to a repo
 app/models/cron_template.rb                 # per-user reusable schedule+prompt template

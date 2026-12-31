@@ -318,6 +318,7 @@ associations:
   - TestInsights::TestIdentity.test_cases has_many {"class_name":"TestInsights::TestCase"}
   - TestInsights::TestRun.test_cases has_many {"class_name":"TestInsights::TestCase"}
   - Theme.users has_many {"foreign_key":"color_theme_id"}
+  - User.api_tokens has_many {}
   - User.approval_provider_delegations has_many {"foreign_key":"owner_user_id"}
   - User.chat_participants has_many {}
   - User.chat_pending_actions has_many {}
@@ -582,6 +583,7 @@ optional_attributes:
   - agent_memory_entries author(varchar) confidence(float) deleted_at(datetime(6)) expires_at(datetime(6)) last_verified_at(datetime(6)) source_type(varchar) visibility(varchar)
   - agent_question_events payload(json)
   - alertmanager_investigations alert_payload(json) resolution_error(TEXT) runbook_path(TEXT) runbook_ref(TEXT) runbook_repository(varchar)
+  - api_tokens last_used_at(datetime(6)) revoked_at(datetime(6))
   - app_settings coworker_environment_policy(json) discord_bot_token(TEXT) github_app_installation_sync_duration_ms(INTEGER) github_app_installation_sync_error_class(varchar) github_app_installation_sync_error_message(TEXT) github_app_installation_sync_records_seen(INTEGER) github_app_installation_sync_started_at(datetime(6)) github_app_installation_sync_succeeded_at(datetime(6)) github_app_private_key_pem(TEXT) github_app_registered_at(datetime(6)) github_app_slug(varchar) macos_worker_desired_release(json) plugin_manifest_signing_key(TEXT) telegram_bot_handle(varchar) telegram_bot_token(TEXT) telegram_update_offset(INTEGER) workflow_admission_control_changed_at(datetime(6))
   - approval_provider_delegations revoked_at(datetime(6))
   - authorized_invocations claimed_at(datetime(6)) executed_at(datetime(6)) invalidated_at(datetime(6)) invalidation_reason(TEXT)

@@ -32,8 +32,8 @@ import {
   fetchCredentialOptions,
   fetchAccountProviderRoutingRules,
   overrideProviderAvailability,
+  createApiToken,
   revokeApiToken,
-  rotateApiToken,
   savePartialCredentials,
   recheckProviderAvailability,
   updateCredentials,
@@ -958,12 +958,16 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
   const [newToken, setNewToken] = useState(payload.new_api_token || "")
-  const rotate = useMutation({
-    mutationFn: rotateApiToken,
+  const [name, setName] = useState("")
+  const tokens = payload.api_tokens ?? []
+  const activeTokens = tokens.filter((token) => !token.revoked_at)
+  const create = useMutation({
+    mutationFn: createApiToken,
     onSuccess: (updated) => {
       cacheCredentials(queryClient, updated)
       setNewToken(updated.new_api_token || "")
-      onNotice(updated.message || t("account_settings.api_token_rotated"))
+      setName("")
+      onNotice(updated.message || t("account_settings.api_token_created"))
     }
   })
   const revoke = useMutation({
@@ -985,41 +989,65 @@ function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onN
           <div className="text-xs font-medium uppercase text-emerald-700 dark:text-emerald-300">{t("account_settings.new_token")}</div>
           <code className="mt-1 block break-all font-mono text-sm">{newToken}</code>
         </div>
-      ) : payload.credential_status.api_token ? (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.token_is_set")}</p>
-      ) : (
-        <p className="mt-3 text-xs text-amber-600 dark:text-amber-300">{t("account_settings.no_token")}</p>
-      )}
+      ) : null}
 
-      {rotate.isError ? <PanelMessage tone="error">{errorMessage(rotate.error, t("account_settings.api_token_rotate_error"))}</PanelMessage> : null}
+      {activeTokens.length === 0 ? <p className="mt-3 text-xs text-amber-600 dark:text-amber-300">{t("account_settings.no_token")}</p> : null}
+
+      {create.isError ? <PanelMessage tone="error">{errorMessage(create.error, t("account_settings.api_token_create_error"))}</PanelMessage> : null}
       {revoke.isError ? <PanelMessage tone="error">{errorMessage(revoke.error, t("account_settings.api_token_revoke_error"))}</PanelMessage> : null}
 
-      <div className="mt-3 flex gap-2">
+      {activeTokens.length > 0 ? (
+        <ul className="mt-3 divide-y divide-border rounded border border-border">
+          {activeTokens.map((token) => (
+            <li className="flex items-center justify-between gap-3 px-3 py-2" key={token.id}>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-text-primary">{token.name}</div>
+                <div className="text-xs text-text-secondary">
+                  {t("account_settings.token_created", { date: new Date(token.created_at).toLocaleDateString() })}
+                  {" · "}
+                  {token.last_used_at
+                    ? t("account_settings.token_last_used", { date: new Date(token.last_used_at).toLocaleDateString() })
+                    : t("account_settings.token_never_used")}
+                </div>
+              </div>
+              <button
+                aria-label={t("account_settings.revoke_named", { name: token.name })}
+                className="shrink-0 rounded bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 disabled:text-red-300 dark:disabled:text-red-500"
+                disabled={revoke.isPending}
+                onClick={async () => {
+                  if (await confirm({ message: t("account_settings.revoke_confirm", { name: token.name }), destructive: true })) revoke.mutate(token.id)
+                }}
+                type="button"
+              >
+                {t("account_settings.revoke")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          create.mutate(name.trim())
+        }}
+      >
+        <Input
+          aria-label={t("account_settings.token_name_label")}
+          maxLength={100}
+          onChange={(event) => setName(event.target.value)}
+          placeholder={t("account_settings.token_name_placeholder")}
+          value={name}
+        />
         <button
           className="rounded bg-gray-200 dark:bg-gray-700 px-3 py-1.5 text-sm font-medium text-gray-800 dark:text-gray-200 hover:bg-gray-300 disabled:bg-gray-100 dark:disabled:bg-gray-800"
-          disabled={rotate.isPending}
-          onClick={async () => {
-            if (!payload.credential_status.api_token || (await confirm({ message: t("account_settings.rotate_confirm") }))) {
-              rotate.mutate()
-            }
-          }}
-          type="button"
+          disabled={create.isPending}
+          type="submit"
         >
-          {payload.credential_status.api_token ? t("account_settings.rotate_token") : t("account_settings.generate_token")}
+          {t("account_settings.generate_token")}
         </button>
-        {payload.credential_status.api_token ? (
-          <button
-            className="rounded bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 disabled:text-red-300 dark:disabled:text-red-500"
-            disabled={revoke.isPending}
-            onClick={async () => {
-              if (await confirm({ message: t("account_settings.revoke_confirm"), destructive: true })) revoke.mutate()
-            }}
-            type="button"
-          >
-            {t("account_settings.revoke")}
-          </button>
-        ) : null}
-      </div>
+      </form>
       {dialog}
     </section>
   )

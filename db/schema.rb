@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_175304) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -275,6 +275,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["host", "created_at"], name: "idx_alertmanager_investigations_host_time"
     t.index ["job_id"], name: "index_alertmanager_investigations_on_job_id"
     t.index ["repository_id"], name: "index_alertmanager_investigations_on_repository_id"
+  end
+
+  create_table "api_tokens", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "name", null: false
+    t.text "token", null: false
+    t.datetime "last_used_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["token"], name: "index_api_tokens_on_token", unique: true
+    t.index ["user_id"], name: "index_api_tokens_on_user_id"
   end
 
   create_table "app_settings", force: :cascade do |t|

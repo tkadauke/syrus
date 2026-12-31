@@ -7,8 +7,8 @@ module Filters
 
         private
 
-        def present_scope = scope.where.not(api_token: nil)
-        def missing_scope = scope.where(api_token: nil)
+        def present_scope = scope.where(id: ApiToken.active.select(:user_id))
+        def missing_scope = scope.where.not(id: ApiToken.active.select(:user_id))
       end
     end
   end

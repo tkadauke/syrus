@@ -675,7 +675,7 @@ Each user owns their own profile, credentials, agent preferences, and account pr
 | Scheduling paused | Skips scheduled task firing for that user; configured on `/settings/preferences` |
 | Recent chats group size | Number of chats shown per repository (and General) group in the chat sidebar before "Show more" appears; 1-50, defaults to 10; configured on `/settings/preferences` |
 | Desktop notifications | Per-type desktop banner toggles for implemented and failed Jobs; configured on `/settings/preferences` |
-| Admin API token | Admin-only bearer token for `/api/v1/admin/*` diagnostics, including Jobs, Runs, queue/processes, and chat transcripts; shown once on rotation from `/credentials` |
+| Admin API token | Admin-only bearer token for `/api/v1/admin/*` diagnostics, including Jobs, Runs, queue/processes, and chat transcripts; create several named tokens from `/credentials` (each shown once at creation) and revoke them individually |
 | Memories | Persistent agent context owned by the user; repository-scoped memories can be published from the Memories settings panel |
 
 ### Password reset security
