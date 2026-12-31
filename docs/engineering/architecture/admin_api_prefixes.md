@@ -83,6 +83,18 @@ administrator's API token to record a deploy of a target and start its
 after-deploy monitors. It has no in-app counterpart; the UI shows the recorded
 deploys through the page-shaped Monitors endpoints.
 
+The delivery-flow export routes are token-only operator automation for
+external dashboards that keep their own copy of Syrus' history, such as a
+sitehost schedule polling with an administrator token.
+`GET /api/v1/admin/flow_export/:dataset` (core) serves repositories, Jobs, Job
+lifecycle spans derived from state transitions, and Runs;
+`GET /api/v1/admin/test_insights/runs` (test_insights) serves test-suite runs;
+and `GET /api/v1/admin/metrics_dashboard/samples` (metrics_dashboard) serves
+recorded samples rolled up into five-minute buckets. They are read-only,
+bounded by an id or time window per request, and return compact rows in a
+declared column order with epoch-second times. Each plugin exports only its own
+tables, so the core endpoint stays free of plugin data.
+
 Provider probe creation and result lookup under
 `/api/v1/admin/provider_probes` are token-only operator automation. They start
 a provider diagnostic on a worker with the requested operating system and

@@ -681,6 +681,10 @@ Rails.application.routes.draw do
         # ?state, ?since, ?trigger_kind, ?job_id; default ordering
         # is most-recently-finished first. Pagination via ?page +
         # ?per (max 100).
+        # Read-only, id-windowed bulk export for external delivery-flow
+        # dashboards (see Admin::FlowExport).
+        get "flow_export/:dataset", to: "flow_export#show"
+
         get "runs", to: "runs#index"
         get "runs/:run_id/artifacts", to: "runs#artifacts"
 

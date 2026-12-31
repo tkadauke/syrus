@@ -766,6 +766,9 @@ la:
     user_time_zones:
       invalid_mode: "modus automatic vel manual esse debet"
     admin:
+      flow_export:
+        unknown_dataset: "Collectio exportationis fluxus ignota: %{dataset}. Collectiones notae: %{known}."
+        invalid_window: "Da after et before numeros integros, ubi after >= 0, before > after et fenestra non plus quam %{max} indices complectitur."
       provider_probes:
         invalid: "Elige provisorem agentis activum et systema operandi operarii sustentatum."
       invariants:

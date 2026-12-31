@@ -766,6 +766,9 @@ de:
     user_time_zones:
       invalid_mode: "Der Modus muss automatic oder manual sein"
     admin:
+      flow_export:
+        unknown_dataset: "Unbekannter Flow-Export-Datensatz: %{dataset}. Bekannte Datensätze: %{known}."
+        invalid_window: "Gib ganzzahlige Werte für after und before an, mit after >= 0, before > after und einem Fenster von höchstens %{max} IDs."
       provider_probes:
         invalid: "Wähle einen aktivierten Agentenanbieter und ein unterstütztes Worker-Betriebssystem."
       invariants:

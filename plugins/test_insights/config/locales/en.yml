@@ -1,0 +1,4 @@
+en:
+  test_insights:
+    export:
+      invalid_window: "Pass integer after and before with after >= 0, before > after and a window of at most %{max} ids."

@@ -1,0 +1,4 @@
+de:
+  metrics_dashboard:
+    export:
+      invalid_request: "Gib metrics (1 bis %{max_metrics} kommagetrennte Namen) sowie after und before als ganzzahlige Epoch-Sekunden an, mit after >= 0, before > after und einem Fenster von höchstens %{max_span} Sekunden."

@@ -1,0 +1,4 @@
+la:
+  test_insights:
+    export:
+      invalid_window: "Da after et before numeros integros, ubi after >= 0, before > after et fenestra non plus quam %{max} indices complectitur."
