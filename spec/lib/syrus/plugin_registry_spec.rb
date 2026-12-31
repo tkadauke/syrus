@@ -618,6 +618,28 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
 
+    # Registration and a lookup that finds a record missing both write the
+    # manifest mirror. When they disagreed, every boot's registration rewrote
+    # a record the lookup had written since, and bumped every user's
+    # dashboard chrome revision.
+    it "mirrors the same manifest onto a record from registration and from a lookup that creates it" do
+      register = lambda do
+        described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+          name: "mirror_plugin", version: "1.0.0", display_name: "Mirror", category: :tooling, nested: { key: :value },
+          provides: { agent_provider: agent_provider_class })
+      end
+      register.call
+      from_registration = PluginRecord.find_by!(name: "mirror_plugin").config.fetch("manifest")
+      PluginRecord.where(name: "mirror_plugin").delete_all
+      described_class.clear_plugin_record_cache!
+
+      described_class.all_plugins
+      record = PluginRecord.find_by!(name: "mirror_plugin")
+
+      expect(record.config.fetch("manifest")).to eq(from_registration)
+      expect { travel(1.minute) { register.call } }.not_to change { record.reload.updated_at }
+    end
+
     it "clears the cached plugin record snapshot when plugin state changes" do
       stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "toggle_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })

@@ -263,6 +263,7 @@ module Syrus
           validation_errors << e.message
         end
 
+        registered = nil
         @mutex.synchronize do
           previous = @plugins.find { |manifest| manifest.name == name }
           external = previous&.external if external.nil?
@@ -282,7 +283,7 @@ module Syrus
           validate_mcp_tool_name_uniqueness!(provides)
           validate_workspace_tab_id_uniqueness!(provides)
           validate_credential_type_name_uniqueness!(credential_types, plugin_name: name)
-          @plugins << Syrus::Plugin::Manifest.new(
+          registered = Syrus::Plugin::Manifest.new(
             name:            name,
             display_name:    display_name,
             display_name_i18n_key: display_name_i18n_key,
@@ -320,6 +321,7 @@ module Syrus
             cli_commands:    cli_commands,
             validation_errors: validation_errors
           )
+          @plugins << registered
         end
 
         begin
@@ -330,20 +332,7 @@ module Syrus
             default_enabled: default_enabled,
             disableable: disableable,
             experimental: experimental,
-            metadata: {
-              version: version,
-              display_name: display_name,
-              display_name_i18n_key: display_name_i18n_key,
-              description: description,
-              description_i18n_key: description_i18n_key,
-              long_description: long_description,
-              long_description_i18n_key: long_description_i18n_key,
-              homepage: homepage,
-              icon_url: icon_url,
-              category: category,
-              author: metadata[:author],
-              extension_points: provides.keys.map(&:to_s).sort
-            }.compact
+            metadata: record_manifest_metadata(registered)
           )
         rescue ActiveRecord::ActiveRecordError, EnablementUnavailable
           # Table/database not available (e.g. asset precompile or
@@ -991,6 +980,28 @@ module Syrus
         plugins.sort_by.with_index { |m, i| [ m.prepare_priority, i ] }
       end
 
+      # The manifest fields mirrored onto a plugin's record. Registration and a
+      # lookup that finds the record missing both write them, so both build
+      # them here: when they differed, a plugin re-registered at boot rewrote
+      # its record -- and every user's dashboard chrome revision -- whenever
+      # the lookup had written it since.
+      def record_manifest_metadata(manifest)
+        {
+          version: manifest.version,
+          display_name: manifest.display_name,
+          display_name_i18n_key: manifest.display_name_i18n_key,
+          description: manifest.description,
+          description_i18n_key: manifest.description_i18n_key,
+          long_description: manifest.long_description,
+          long_description_i18n_key: manifest.long_description_i18n_key,
+          homepage: manifest.homepage,
+          icon_url: manifest.icon_url,
+          category: manifest.category,
+          author: manifest.metadata.to_h[:author],
+          extension_points: manifest.provides.keys.map(&:to_s).sort
+        }.compact
+      end
+
       def upsert_plugin_record!(name:, default_enabled:, disableable:, experimental:, metadata:)
         record = PluginRecord.find_or_initialize_by(name: name)
         record.enabled = default_enabled && (!experimental || beta_mode_enabled?) if record.new_record?
@@ -1101,20 +1112,7 @@ module Syrus
             default_enabled: manifest.default_enabled,
             disableable: manifest.disableable,
             experimental: manifest.experimental,
-            metadata: manifest.metadata.to_h.merge(
-              version: manifest.version,
-              display_name: manifest.display_name,
-              display_name_i18n_key: manifest.display_name_i18n_key,
-              description: manifest.description,
-              description_i18n_key: manifest.description_i18n_key,
-              long_description: manifest.long_description,
-              long_description_i18n_key: manifest.long_description_i18n_key,
-              homepage: manifest.homepage,
-              icon_url: manifest.icon_url,
-              category: manifest.category,
-              author: manifest.metadata[:author],
-              extension_points: manifest.provides.keys.map(&:to_s).sort
-            ).compact
+            metadata: record_manifest_metadata(manifest)
           )
         end
         records = plugin_records_by_name.slice(*plugins.map(&:name)) if missing.any?
