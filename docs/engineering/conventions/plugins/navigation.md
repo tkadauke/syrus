@@ -175,7 +175,8 @@ IDs. An index can disappear without taking saved destinations with it.
 
 A provider with `resolveOnly: true` handles saved identities and other
 providers’ hits without participating in discovery. Core resolves Jobs,
-Epics, Chats and repositories this way even when search is disabled.
+Epics and Chats this way even when search is disabled. The context provider
+owns repository destinations for both direct and indexed matches.
 
 An index adapter can expose `.indexed_sources` and
 `.resolve_indexed(source, ids, context)`. The host checks each source

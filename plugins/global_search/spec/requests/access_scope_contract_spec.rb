@@ -72,7 +72,7 @@ RSpec.describe "Global search provider access scopes", type: :request do
       end
     end
 
-    scope = Navigation::Catalog.new(user).as_json[:scope]
+    scope = Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }
     post "/api/v1/app/navigation/search", params: { scope:, provider: "global_search.index", query: "scoped" }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("failed")).to be(false)
