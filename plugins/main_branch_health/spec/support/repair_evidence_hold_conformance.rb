@@ -18,8 +18,8 @@ module MainBranchRepairEvidenceHoldReplay
 end
 
 RSpec.shared_context "main branch repair rule approval" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user, auto_merge_enabled: true, main_branch_repair_auto_approve: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user, auto_merge_enabled: true, main_branch_repair_auto_approve: true) }
 
   def approvable_job
     Factories.job_record(
