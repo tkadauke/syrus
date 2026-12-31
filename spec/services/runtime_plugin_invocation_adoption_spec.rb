@@ -231,6 +231,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
   end
 
   it "omits a failing chat prompt injector" do
+    freeze_time # the prompt embeds the current time to the second
     provider = Class.new do
       def self.chat_prompt_section(**) = raise("prompt failed")
     end
