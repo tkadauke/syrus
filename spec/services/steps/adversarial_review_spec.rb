@@ -511,6 +511,26 @@ RSpec.describe Steps::AdversarialReview do
       handler.call
     end
 
+    it "hands the reviewed job and the paths of its diff to the provider" do
+      seen = []
+      review_criteria_provider_class.define_singleton_method(:review_criteria) do |context|
+        seen << context
+        []
+      end
+      allow(handler).to receive(:latest_agentic_changed_files).and_return([ "app/jobs/send.rb" ])
+      allow(handler).to receive(:run_agent) do
+        workflow.set_artifact!("adversarial_review_iterations", [
+          { "iteration" => review_step.iteration, "critique" => "OK.", "verdict" => "approved" }
+        ])
+      end
+
+      handler.call
+
+      expect(seen).to all(have_attributes(job: workflow.job, repository: workflow.job.repository,
+        changed_files: [ "app/jobs/send.rb" ]))
+      expect(seen).not_to be_empty
+    end
+
     it "deduplicates plugin and project criteria" do
       allow(App::AdversarialReviewProjects).to receive(:call).and_return(
         App::AdversarialReviewProjects::Result.new(projects: [
