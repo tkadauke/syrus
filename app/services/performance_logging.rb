@@ -127,6 +127,10 @@ module PerformanceLogging
   end
 
   def record_sql(payload, duration_ms)
+    # Every statement passes through here. Once this request knows logging is
+    # off, classifying the statement -- two regexes over its whole text --
+    # was the only work left, and it decided nothing.
+    return if Current.performance_logging_enabled == false
     return if suppressed? || ignored_sql?(payload)
     return unless enabled?
 
