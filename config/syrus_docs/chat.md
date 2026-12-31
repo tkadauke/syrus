@@ -847,9 +847,11 @@ The Jobs workspace's Proposed section adds selection checkboxes to these
 pending Job and Epic proposals, including a select-all control. Once anything
 is selected, operators can backlog, implement, or reject Job-only, Epic-only,
 or mixed selections. Implement starts a newly materialized Epic just like the
-Epic proposal card's Implement action. Confirmations retain dependency-safe
-ordering, and a failure is reported after the remaining selected proposals
-have been attempted.
+Epic proposal card's Implement action. Each Implement or Backlog click submits
+one batch. Syrus confirms prerequisites first, continues after failures, and
+lists each failed proposal with its reason. Successful proposals stay filed.
+Each response chat gets one acknowledgment summarizing its successful Jobs,
+Epics, and child Jobs. A busy chat receives it after its active turn.
 
 `propose_job` also accepts `investigation` for a read-only "go look into X and
 tell me what you find" request (a QA walkthrough, an audit, answering a

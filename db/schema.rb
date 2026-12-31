@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_062214) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -865,6 +865,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_051449) do
     t.index ["state", "non_actionable_at"], name: "idx_pending_actions_actionability"
     t.index ["subject_type", "subject_id"], name: "index_chat_pending_actions_on_subject"
     t.index ["user_id"], name: "index_chat_pending_actions_on_user_id"
+  end
+
+  create_table "chat_proposal_batches", force: :cascade do |t|
+    t.integer "chat_session_id", null: false
+    t.integer "user_id", null: false
+    t.string "request_key", limit: 64, null: false
+    t.boolean "route_to_backlog", null: false
+    t.json "proposal_ids", null: false
+    t.json "results", null: false
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_chat_proposal_batches_on_chat_session_id"
+    t.index ["user_id", "chat_session_id", "request_key"], name: "idx_proposal_batch_request", unique: true
+    t.index ["user_id"], name: "index_chat_proposal_batches_on_user_id"
   end
 
   create_table "chat_proposal_dependencies", force: :cascade do |t|

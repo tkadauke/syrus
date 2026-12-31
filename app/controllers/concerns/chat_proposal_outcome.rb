@@ -1,25 +1,5 @@
-# Proposal-outcome helpers extracted from Api::V1::App::ChatsController.
-#
-# After a chat proposal is confirmed or rejected, these build the operator-
-# facing notice and the agent-facing confirmation/rejection text, and
-# start a just-created Epic. They are pure controller helpers
-# (reading `params`/`Current.user`, delegating to the proposal's materialized
-# result), so they mix straight back in with no behavior change. Kept private
-# on include.
 module ChatProposalOutcome
   private
-
-  def maybe_start_confirmed_epic!(proposal, result)
-    return false unless ActiveModel::Type::Boolean.new.cast(params[:start])
-    return false unless proposal.epic_bundle?
-    return false if proposal.route_to_backlog?
-
-    epic = result.respond_to?(:epic) ? result.epic : nil
-    return false unless epic
-    return true if epic.in_progress?
-    epic.start_implementing!(actor: Current.user)
-    true
-  end
 
   def proposal_confirmed_notice(proposal, result, epic_started: false)
     record = result.respond_to?(:epic) && result.epic ? result.epic : result.jobs.first || proposal.reload.materialized_record
