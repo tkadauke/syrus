@@ -79,7 +79,7 @@ RSpec.describe SyrusCoverage::ScheduleTriggerJob do
 
     it "creates a new Job after the existing coverage-improvement Job closes" do
       described_class.perform_now(workflow.id)
-      direct_jobs.sole.close_with_reason!("no_changes")
+      direct_jobs.sole.close_with_reason!("not_needed")
 
       expect {
         described_class.perform_now(workflow.id)

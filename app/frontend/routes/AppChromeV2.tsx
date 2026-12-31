@@ -39,6 +39,8 @@ import {
 import { buildAdminNavItems, filterAdminNavItems, type AdminNavGroup, type MergedAdminNavItem } from "./appChromeV2/adminNav"
 import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./appChromeV2/sidebarNav"
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
+import { GoToLauncher } from "../components/goto/GoToLauncher"
+import { GoToTrigger } from "../components/goto/GoToTrigger"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
 import { PermissionInboxDrawer } from "../components/PermissionInboxDrawer"
 import { QuestionInboxDrawer, useOpenAgentQuestions } from "../components/QuestionInboxDrawer"
@@ -411,6 +413,12 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
       ),
     [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, sidebarNavHidden, t]
   )
+  // Go to… reads definitions before personal hiding: a hidden sidebar entry stays reachable.
+  const allSidebarNavItems = useMemo(
+    () => applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder),
+    [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, t]
+  )
+  const [goToOpen, setGoToOpen] = useState(false)
   const hiddenSidebarNavItems = useMemo(() => {
     const hiddenIds = new Set(sidebarNavHidden.filter((id) => id !== "dashboard"))
     return applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder).filter((item) =>
@@ -760,6 +768,20 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
           <ActivityProvider prefix={prefix}>
             <ApiVersionBanner />
             <GlobalShortcutsHelp />
+            {user && !inOnboarding ? (
+              <GoToLauncher
+                admin={Boolean(user.admin)}
+                featureFlags={data?.feature_flags ?? {}}
+                manifest={data?.go_to}
+                navigate={navigate}
+                onOpenChange={setGoToOpen}
+                open={goToOpen}
+                pathname={location.pathname}
+                prefix={prefix}
+                sidebarItems={allSidebarNavItems}
+                sidebarPages={sidebarPluginPages.data?.pages ?? []}
+              />
+            ) : null}
             {user ? <GlobalBugReportShortcut onOpenBugReport={openBugReport} /> : null}
             <div
               className="app-chrome flex h-[var(--syrus-app-viewport-height,100dvh)] overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-white"
@@ -881,6 +903,13 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                 onWheel={isMobileLayeredChromePage ? handleMobileLayeredChromeWheel : undefined}
                 style={mobileChatAppContentStyle}
               >
+                {user && !inOnboarding ? (
+                  <div className="sticky top-0 z-20 hidden h-0 lg:block">
+                    <div className="absolute right-4 top-3">
+                      <GoToTrigger onOpen={() => setGoToOpen(true)} />
+                    </div>
+                  </div>
+                ) : null}
                 {mobileChatHeaderAutoHideActive && mobileChatHeaderHidden ? (
                   <button
                     aria-label={t("nav:open_sidebar")}
@@ -920,6 +949,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                     </button>
                   </div>
                   <div className="flex items-center gap-1">
+                    {user && !inOnboarding ? <GoToTrigger compact onOpen={() => setGoToOpen(true)} /> : null}
                     <BugReportTriggerButton onClick={() => openBugReport()} />
                     {user ? <ConnectionStatusButton prefix={prefix} /> : null}
                     {user ? <PermissionInboxDrawer prefix={prefix} /> : null}

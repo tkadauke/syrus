@@ -209,4 +209,46 @@ describe("navigation", () => {
     controller.abort()
     expect(await result).toEqual([])
   })
+
+  it("reports the providers a query reaches and lets callers narrow them", async () => {
+    const remote = { ...books, id: "remote.index", local: false, owns: [], pattern: undefined }
+    const { client } = setup([books, remote])
+    expect(client.eligible("book", "all").map((entry) => entry.id)).toEqual(["library.books", "remote.index"])
+    expect(client.eligible("b", "all").map((entry) => entry.id)).toEqual([])
+    expect(client.eligible("book", "chats")).toEqual([])
+    expect(client.eligible("book", "all", (entry) => Boolean(entry.local)).map((entry) => entry.id)).toEqual(["library.books"])
+    install({ search: () => [row], resolve: () => [] })
+    const publish = vi.fn()
+    await client.search("book", ctx, publish, (entry) => Boolean(entry.local))
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(postJson).not.toHaveBeenCalled()
+  })
+
+  it("accepts a provider's advanced search link only inside its own routes", async () => {
+    const remote = { ...books, id: "remote.index", local: false, owns: ["entity:remote.index"], routes: ["/search", "/books/:id"], pattern: undefined }
+    const { client } = setup([remote])
+    const publish = vi.fn()
+    vi.mocked(postJson).mockResolvedValueOnce({
+      targets: [],
+      failed: false,
+      scope: "user-a",
+      advancedSearch: { url: "/search?q=book%20club", title: "All matches" }
+    })
+    await client.search("book", ctx, publish)
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ advanced: { url: "/search?q=book%20club", title: "All matches" } }))
+    for (const url of ["/admin/queue", "//evil.example/search", "/search?q=a?b", "/api/search", "javascript:alert(1)"]) {
+      publish.mockClear()
+      vi.mocked(postJson).mockResolvedValueOnce({ targets: [], failed: false, scope: "user-a", advancedSearch: { url } })
+      await client.search("book", ctx, publish)
+      expect(publish.mock.calls[0][0].advanced).toBeUndefined()
+    }
+  })
+
+  it("lets a local provider supply an advanced search link", async () => {
+    const { client } = setup()
+    install({ search: () => [row], resolve: () => [], advancedSearch: (query) => ({ url: "/books/9", title: `More ${query}` }) })
+    const publish = vi.fn()
+    await client.search("book", ctx, publish)
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ advanced: { url: "/books/9", title: "More book" } }))
+  })
 })

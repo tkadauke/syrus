@@ -5,6 +5,59 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Go to… dialog
+
+Press **G** or choose **Go to…** in the page header (or the search icon in the
+mobile header) to open a quick navigation dialog. It lists the pages you can
+use, including enabled plugins' pages and, for admins, admin pages. Pages you
+hid from the sidebar stay reachable. The sidebar **Search…** field and its
+`/` and Cmd/Ctrl+K shortcuts are unchanged.
+
+- Tabs: **All**, **Navigation**, **Epics**, **Jobs**, **Chats**, plus any tabs
+  enabled plugins add. Click a tab or press **Tab** / **Shift+Tab**; your
+  query stays.
+- **↑** and **↓** move through results, **Enter** opens the selected one, and
+  **Cmd/Ctrl+Enter** opens it in a new tab. **Esc**, the close button or a
+  click outside closes the dialog and returns focus to where you were.
+- **F6** (Shift+F6 backwards) moves focus between the search field, the
+  selected row's tools and the tabs.
+- **G** does nothing while you type, compose text with an input method, use a
+  terminal or code editor, or have another dialog open, and ignores held keys.
+  Choose **Turn off G shortcut** in the dialog footer to disable it; the
+  header button keeps working.
+
+Go to… only navigates. It does not start chats or run actions.
+
+## Go to… live results
+
+Typing filters pages on every keystroke and adds results from the sources
+that apply to the query and tab, such as Jobs, Epics, Chats and any enabled
+plugin. Results appear as each source answers, so a slow source never holds
+back pages you can already open.
+
+- A slug or number (`JOB-4812`, `job4812`, `job 4812`, `4812`) is looked up at
+  once. Other text is sent after a short pause of about 150 ms. Pressing
+  **Enter** while a lookup is still running opens its answer, never a row from
+  a previous query.
+- Names, aliases, breadcrumbs and abbreviations match (for example `lq` for
+  Landing queue, or `docs blocked` to pick the Blocked folder under Design
+  Docs). An exact identifier ranks first, then exact names and aliases,
+  breadcrumb matches, prefixes, fuzzy matches and finally text found only
+  inside content. The repository you are viewing is preferred but never hides
+  others.
+- The best match is selected until you press **↑** or **↓**. From then on your
+  selection stays on the same destination and rows already shown do not move
+  under your pointer when more results arrive.
+- Each tab shows only its own category. A Jobs smart folder is **Navigation**;
+  the Jobs inside it are **Jobs**.
+- The same destination found by several sources appears once. Content hits
+  show a short excerpt and, where supported, open at the matching message.
+- A source that is slow or failing never blocks the others. The list says
+  when results are still loading, when some could not be loaded, or when
+  search is temporarily unavailable. Pages remain usable in every case.
+- A source with its own advanced search can add a final **View all search
+  results** row.
+
 ## Go to… documents and Runs
 
 In **All**, enter part of a repository document title or filename to open

@@ -2657,6 +2657,207 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
   })
 })
 
+describe("AppChromeV2 Go to… dialog", () => {
+  afterEach(() => window.localStorage.clear())
+
+  it("mounts one dialog, opened by the visible header trigger, listing sidebar destinations", () => {
+    renderAppChrome(<LocationProbe />)
+
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    expect(within(dialog).getByRole("combobox", { name: "Search destinations" })).toHaveFocus()
+    expect(screen.getAllByRole("dialog", { name: "Go to" })).toHaveLength(1)
+    expect(within(dialog).getByRole("option", { name: /Dashboard/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole("option", { name: /Repositories/ })).toBeInTheDocument()
+  })
+
+  it("opens on g, navigates to the canonical destination and restores focus on close", () => {
+    renderAppChrome(<LocationProbe />)
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    const input = screen.getByRole("combobox", { name: "Search destinations" })
+    fireEvent.change(input, { target: { value: "repositories" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/repositories")
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+  })
+
+  it("restores focus to the trigger after Escape and keeps / out of the sidebar Search", () => {
+    renderAppChrome()
+    const trigger = screen.getByTestId("goto-trigger")
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    const tab = within(dialog).getByRole("button", { name: "All" })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: "/" })
+    expect(tab).toHaveFocus()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
+  it("leaves the sidebar Search shortcuts and field untouched", () => {
+    renderAppChrome()
+
+    expect(within(screen.getAllByRole("searchbox", { name: "Search Syrus" })[0].closest("form") as HTMLElement).queryByText("G")).not.toBeInTheDocument()
+    const search = screen.getAllByRole("searchbox", { name: "Search Syrus" })[0]
+    fireEvent.keyDown(window, { key: "/" })
+    expect(search).toHaveFocus()
+    fireEvent.keyDown(search, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+  })
+
+  it("opens from the touch trigger on a narrow viewport, wraps focus and restores it on close", () => {
+    const restoreMatchMedia = mockNarrowViewport()
+    try {
+      renderAppChrome(<LocationProbe />)
+      const touch = screen.getByTestId("goto-trigger-touch")
+      touch.focus()
+      fireEvent.click(touch)
+      const dialog = screen.getByRole("dialog", { name: "Go to" })
+      const optOut = within(dialog).getByRole("button", { name: "Turn off G shortcut" })
+      optOut.focus()
+      fireEvent.keyDown(optOut, { key: "Tab" })
+      expect(dialog).toContainElement(document.activeElement as HTMLElement)
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+      expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+      expect(touch).toHaveFocus()
+    } finally {
+      restoreMatchMedia()
+    }
+  })
+
+  it("lists admin destinations only for admins", () => {
+    const { unmount } = renderAppChrome()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "queue" } })
+    expect(screen.getAllByRole("option").some((option) => option.textContent?.includes("/admin/queue") || option.textContent?.includes("Queue"))).toBe(true)
+    unmount()
+
+    const base = bootstrapPayload()
+    renderAppChrome(<div>Dashboard</div>, { bootstrap: { ...base, current_user: { ...base.current_user!, admin: false } } })
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "queue" } })
+    const names = screen.queryAllByRole("option").map((option) => option.textContent ?? "")
+    expect(names.some((name) => /queue/i.test(name))).toBe(false)
+  })
+
+  it("keeps / and Cmd/Ctrl+K inside the dialog on a chat route without touching the composer", () => {
+    renderAppChrome(
+      <div>
+        <textarea aria-label="Chat composer" />
+      </div>,
+      { initialEntries: ["/chats/5"] }
+    )
+    const composer = screen.getByLabelText("Chat composer")
+    fireEvent.keyDown(composer, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    const tab = within(dialog).getByRole("button", { name: "All" })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: "k", ctrlKey: true })
+    fireEvent.keyDown(tab, { key: "/" })
+    expect(tab).toHaveFocus()
+    for (const search of screen.getAllByRole("searchbox", { name: "Search Syrus" })) expect(search).not.toHaveFocus()
+    expect(composer).toHaveValue("")
+  })
+
+  it("navigates sidebar destinations when no provider manifest (Global Search) is available", () => {
+    const base = bootstrapPayload()
+    expect(base.go_to ?? null).toBeNull()
+    renderAppChrome(<LocationProbe />, { bootstrap: base })
+    fireEvent.keyDown(document.body, { key: "g" })
+    const input = screen.getByRole("combobox", { name: "Search destinations" })
+    expect(screen.queryByRole("button", { name: "Epics" })).toBeInTheDocument()
+    fireEvent.change(input, { target: { value: "dashboard" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard")
+  })
+
+  describe("with live providers", () => {
+    const provider = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      plugin: id.split(".")[0],
+      categories: ["jobs"],
+      minQueryLength: 1,
+      order: 1,
+      owns: ["entity:job"],
+      routes: ["/jobs/:id"],
+      ...extra
+    })
+    const row = (n: number, title: string, extra: Record<string, unknown> = {}) => ({
+      id: `entity:job:${n}`,
+      owner: "core.jobs",
+      title,
+      url: `/jobs/${n}`,
+      category: "jobs",
+      ...extra
+    })
+    const shell = (providers: unknown[], answers: Record<string, () => Promise<unknown> | unknown>) => {
+      const base = bootstrapPayload()
+      vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (!url.includes("/api/v1/app/navigation/search")) return jsonResponse({})
+        const body = JSON.parse(String(init?.body)) as { provider: string; scope: string }
+        const answer = await answers[body.provider]?.()
+        return jsonResponse({ failed: false, scope: body.scope, targets: [], ...(answer as object) })
+      })
+      renderAppChrome(<LocationProbe />, { bootstrap: { ...base, go_to: { scope: "user-a", tabs: [], providers } } as typeof base })
+      fireEvent.keyDown(document.body, { key: "g" })
+      return screen.getByRole("combobox", { name: "Search destinations" })
+    }
+
+    it("shows fast results first, isolates a failing provider, and opens a late result's canonical URL", async () => {
+      let release!: (value: unknown) => void
+      const input = shell(
+        [
+          provider("core.jobs", { owns: ["entity:job"] }),
+          provider("slow.jobs", { owns: ["entity:slow"] }),
+          provider("broken.jobs", { owns: ["entity:broken"] })
+        ],
+        {
+          "core.jobs": () => ({ targets: [row(1, "Landing fix")] }),
+          "slow.jobs": () => new Promise((resolve) => (release = resolve)),
+          "broken.jobs": () => Promise.reject(new Error("down"))
+        }
+      )
+      fireEvent.change(input, { target: { value: "landing" } })
+      const hasRow = (text: string) => screen.queryAllByRole("option").some((option) => option.textContent?.includes(text))
+      await waitFor(() => expect(hasRow("Landing fix")).toBe(true), { timeout: 3000 })
+      expect(screen.getByTestId("goto-dialog")).toBeInTheDocument()
+      release({ targets: [{ id: "entity:slow:2", owner: "slow.jobs", title: "Landing slow", url: "/jobs/2", category: "jobs" }] })
+      await waitFor(() => expect(hasRow("Landing slow")).toBe(true), { timeout: 3000 })
+      fireEvent.keyDown(input, { key: "Enter" })
+      expect(screen.getByTestId("location")).toHaveTextContent("/jobs/")
+      expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    })
+
+    it("does not query a plugin whose provider is absent from the manifest and keeps pages searchable", async () => {
+      const input = shell([], {})
+      fireEvent.change(input, { target: { value: "dashboard" } })
+      expect(await screen.findByRole("option", { name: /Dashboard/ })).toBeInTheDocument()
+      const calls = vi.mocked(window.fetch).mock.calls.filter(([url]) => String(url).includes("/navigation/"))
+      expect(calls).toHaveLength(0)
+    })
+  })
+
+  it("keeps the G shortcut quiet after the opt-out while the trigger still works", () => {
+    window.localStorage.setItem("syrus.goto.shortcut", "off")
+    renderAppChrome()
+
+    fireEvent.keyDown(document.body, { key: "g" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("goto-trigger"))
+    expect(screen.getByRole("dialog", { name: "Go to" })).toBeInTheDocument()
+  })
+})
+
 describe("AppChromeV2 recent chats", () => {
   beforeEach(() => {
     window.localStorage.clear()

@@ -1,0 +1,105 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
+import { fetchAdminPluginPages } from "../../api/adminPluginPages"
+import type { SidebarPluginPage } from "../../api/sidebarPages"
+import { buildAdminNavItems } from "../../routes/appChromeV2/adminNav"
+import type { MergedNavItem } from "../../routes/appChromeV2/sidebarNav"
+import { safePath } from "../../navigation/catalog"
+import { NavigationClient } from "../../navigation/client"
+import { adminDefinitions, sidebarDefinitions, sidebarTargets } from "../../navigation/sidebarAdapter"
+import type { Manifest } from "../../navigation/types"
+import { GoToDialog } from "./GoToDialog"
+import { useGoToShortcut, useGoToShortcutEnabled } from "./shortcut"
+
+type Props = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  prefix: string
+  /** The router's current pathname (reactive), so a route change while open re-scopes searches. */
+  pathname: string
+  navigate: (to: string) => void
+  manifest: Manifest | null | undefined
+  /** Every authorized sidebar item, before personal ordering and hiding. */
+  sidebarItems: readonly MergedNavItem[]
+  sidebarPages: readonly SidebarPluginPage[]
+  featureFlags: Record<string, boolean>
+  admin: boolean
+}
+
+/**
+ * Mounted once in the signed-in app chrome. Owns the `g` shortcut and the
+ * dialog; destination data comes from the shared sidebar adapter and the
+ * navigation manifest, never from the dialog itself.
+ */
+export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, manifest, sidebarItems, sidebarPages, featureFlags, admin }: Props) {
+  const { t, i18n } = useTranslation(["nav", "admin"])
+  const queryClient = useQueryClient()
+  const shortcutEnabled = useGoToShortcutEnabled()
+  const adminPages = useQuery({
+    queryKey: ["admin", "plugin_pages"],
+    queryFn: fetchAdminPluginPages,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    enabled: admin && open
+  })
+
+  useGoToShortcut(() => onOpenChange(true), shortcutEnabled && !open)
+
+  const manifestRef = useRef(manifest)
+  manifestRef.current = manifest
+  // Created and disposed as a pair so a replayed effect (StrictMode) never
+  // leaves the dialog holding an already-aborted client.
+  const [client, setClient] = useState<NavigationClient | null>(null)
+  useEffect(() => {
+    const created = new NavigationClient(
+      () => manifestRef.current,
+      () => void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
+    )
+    setClient(created)
+    return () => {
+      created.dispose()
+      setClient(null)
+    }
+  }, [queryClient])
+
+  // Route context for ranking and providers, read when the dialog opens: the repository being
+  // viewed is preferred (never exclusive) and the page is the unprefixed path.
+  const { page, repositoryId } = useMemo(() => {
+    if (!open) return {}
+    const path = pathname
+    const local = prefix && path.startsWith(prefix) ? path.slice(prefix.length) || "/" : path
+    const id = /^\/repositories\/(\d+)(?:\/|$)/.exec(local)?.[1]
+    return { page: safePath(local) ? local : undefined, repositoryId: id ? Number(id) : undefined }
+  }, [open, prefix, pathname])
+
+  const targets = useMemo(() => {
+    const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string
+    const adminTranslate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: "admin" }) as string
+    const definitions = sidebarDefinitions(sidebarItems, sidebarPages, t("nav:go_to.sidebar_crumb"))
+    if (admin) {
+      const nav = buildAdminNavItems(featureFlags, adminPages.data?.pages ?? [], adminTranslate)
+      const items = [
+        ...(nav.overviewItem ? [nav.overviewItem] : []),
+        ...nav.groups.flatMap(({ group, items }) => items.map((item) => ({ ...item, groupLabel: adminTranslate(group.labelKey) }))),
+        ...nav.ungroupedExtensions
+      ]
+      definitions.push(...adminDefinitions(items, adminPages.data?.pages ?? [], t("nav:go_to.admin_crumb")))
+    }
+    return sidebarTargets(definitions, translate)
+  }, [admin, adminPages.data, featureFlags, i18n, sidebarItems, sidebarPages, t])
+
+  return (
+    <GoToDialog
+      client={client}
+      manifest={manifest}
+      navigate={navigate}
+      onClose={() => onOpenChange(false)}
+      open={open}
+      page={page}
+      prefix={prefix}
+      repositoryId={repositoryId}
+      targets={targets}
+    />
+  )
+}
