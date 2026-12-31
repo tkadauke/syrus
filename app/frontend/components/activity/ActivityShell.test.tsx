@@ -406,17 +406,7 @@ describe("Activity shell", () => {
       if (!remaining.length) return { pending_count: 0, raw_pending_count: 0, blocked_agent_count: 0 }
       return { ...after, raw_pending_count: remaining.length }
     }
-    vi.mocked(permissionApi.decidePermissionRequest).mockImplementation(async (id) => {
-      const approved = remaining.find((member) => member.id === id)!
-      remaining = remaining.filter((member) => member.id !== id)
-      return { request: { ...approved, state: "confirming" } }
-    })
-    vi.spyOn(permissionApi, "batchDecidePermissionRequests").mockImplementation(async (ids) => {
-      const denied = remaining.filter((member) => ids.includes(member.id))
-      remaining = remaining.filter((member) => !ids.includes(member.id))
-      return { requests: denied.map((member) => ({ ...member, state: "rejected" })) }
-    })
-    vi.mocked(permissionApi.fetchPermissionRequests).mockImplementation(async () => {
+    const inboxPayload = () => {
       const group = {
         members: remaining,
         origin_count: new Set(remaining.map((member) => member.origin.id)).size,
@@ -424,17 +414,29 @@ describe("Activity shell", () => {
       }
       const requests = remaining.length ? [{ ...remaining[0], group }] : []
       return { requests, summary: currentSummary(), pagination: { page: 1, per_page: 5, total: requests.length, total_pages: 1 } }
-    })
-    vi.spyOn(permissionApi, "fetchPermissionRequestCount").mockImplementation(async () => ({ summary: currentSummary() }))
-    vi.spyOn(window, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ preview: { valid: true, additional_matches: 3 } }), {
-          headers: { "Content-Type": "application/json" }
-        })
-    )
-    vi.spyOn(permissionApi, "smartDecidePermissionRequest").mockImplementation(async () => {
-      remaining = members.filter((member) => member.origin.id === 2)
-      return { request: { ...members[0], state: "confirming" }, additional_resolved: 3 }
+    }
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input).split("?")[0]
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      if (init?.method === "POST" && path === "/api/v1/app/permission_requests/batch_decide") {
+        const denied = remaining.filter((member) => body.request_ids.includes(member.id))
+        remaining = remaining.filter((member) => !body.request_ids.includes(member.id))
+        return jsonResponse({ requests: denied.map((member) => ({ ...member, state: "rejected" })) })
+      }
+      if (init?.method === "POST" && /\/permission_requests\/\d+\/items\/\d+\/smart_decision$/.test(path)) {
+        remaining = members.filter((member) => member.origin.id === 2)
+        return jsonResponse({ request: { ...members[0], state: "confirming" }, additional_resolved: 3 })
+      }
+      if (init?.method === "POST" && /\/permission_requests\/\d+\/decide$/.test(path)) {
+        const id = Number(path.split("/").at(-2))
+        const approved = remaining.find((member) => member.id === id)!
+        remaining = remaining.filter((member) => member.id !== id)
+        return jsonResponse({ request: { ...approved, state: "confirming" } })
+      }
+      if (path === "/api/v1/app/permission_requests") return jsonResponse(inboxPayload())
+      if (path === "/api/v1/app/permission_requests/count") return jsonResponse({ summary: currentSummary() })
+      if (path.includes("permission_rule")) return jsonResponse({ preview: { valid: true, additional_matches: 3 } })
+      return jsonResponse({})
     })
     const { client } = renderChrome()
     client.setQueryData(["permission_requests", "detail", 90], { request: members[0] })
