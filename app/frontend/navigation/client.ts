@@ -39,11 +39,15 @@ function validAnchor(row: Target, owner: Descriptor, query?: string) {
   return row.deepLink.startsWith(prefix) && /^[\w.-]{1,80}$/.test(row.deepLink.slice(prefix.length))
 }
 
-function authorizedRoute(url: string, routes: string[]) {
+function authorizedRoute({ url, id }: Target, owner: Descriptor) {
   if (!safePath(url)) return false
   const [path, query] = url.split("?")
   const segments = path.split("/")
-  return routes.some((template) => {
+  if (owner.indexed && !owner.local && id.startsWith("entity:") && /^\/repositories\/[1-9]\d{0,18}\/plugin\/[\w.-]+$/.test(path)) {
+    const selection = query?.match(/^[a-z][a-z0-9_]*_id=([1-9]\d{0,18})$/)
+    if (selection && id.endsWith(":" + selection[1])) return true
+  }
+  return owner.routes.some((template) => {
     if (typeof template !== "string" || template.length > 1024) return false
     const [route, literalQuery, extra] = template.split("?")
     const folder = literalQuery === "smart_folder_id=:folder_id" && /^smart_folder_id=[1-9]\d*$/.test(query ?? "")
@@ -91,7 +95,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
     row.owner === owner.id &&
     (context.category === "all" || row.category === context.category) &&
     (row.category === "all" || owner.categories.includes(row.category)) &&
-    (owner.id === "core.slugs" && !local ? validSlugPath(row.url) : authorizedRoute(row.url, owner.routes)) &&
+    (owner.id === "core.slugs" && !local ? validSlugPath(row.url) : authorizedRoute(row, owner)) &&
     validAnchor(row, owner, query)
   )
 }
@@ -192,6 +196,7 @@ export class NavigationClient {
       const query = input.query
       if (query.length > 256) return []
       for (const entry of manifest.providers) {
+        if (entry.resolveOnly) continue
         if (category !== "all" && !entry.categories.includes(category)) continue
         if (query.length < entry.minQueryLength) continue
         try {
