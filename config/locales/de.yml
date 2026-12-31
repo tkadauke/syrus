@@ -179,6 +179,15 @@ de:
         terminal_states_mutually_exclusive: "Eine Außerkraftsetzung kann nicht zugleich verbraucht und ungültig gemacht sein"
 
   services:
+    admin_navigation:
+      admin: "Administration"
+      users: "Benutzer"
+      teams: "Teams"
+      maintenance_tasks: "Wartungsaufgaben"
+      processes: "Prozesse"
+      plugins: "Plugins"
+      user: "Benutzer #%{id}"
+      process: "Prozess #%{id}"
     proposal_dependencies:
       tracking_disabled: "erfordert deployment_stages im vorgelagerten Repository"
       unknown_stage: "ist im vorgelagerten Repository nicht konfiguriert"
