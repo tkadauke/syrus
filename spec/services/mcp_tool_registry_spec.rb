@@ -101,6 +101,14 @@ RSpec.describe McpToolRegistry do
       expect(registry.entries(surface: :coworker).map(&:tool_name)).to eq(coworker.map(&:tool_name))
     end
 
+    it "builds the coworker surface from the chat surface it already holds" do
+      described_class.entries(surface: :chat)
+      described_class.reset_coworker_surface!
+      expect(described_class).not_to receive(:chat_entries)
+
+      expect(described_class.entries(surface: :coworker)).to include(have_attributes(surface: :coworker))
+    end
+
     it "builds workflow entries without building chat entries" do
       expect(registry).not_to receive(:chat_entries)
 

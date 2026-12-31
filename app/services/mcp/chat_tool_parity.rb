@@ -172,8 +172,20 @@ module Mcp
       end
 
       # Core-owned exceptions plus those participants declare over core tools.
+      # Asked once for every core entry a surface is built from, so one
+      # participant surface build coerced each participant's exceptions a
+      # hundred and fifty times over. Kept for the participant list it was
+      # worked out for; a different list -- a reset, or an explicit one --
+      # works it out again.
       def core_exceptions(participants: self.participants)
-        CORE_EXCEPTIONS + participants.flat_map { |participant| participant.exceptions.map { |value| ReviewedException.coerce(value) } }
+        cached = @core_exceptions
+        return cached.last if cached&.first.equal?(participants)
+
+        exceptions = (CORE_EXCEPTIONS + participants.flat_map do |participant|
+          participant.exceptions.map { |value| ReviewedException.coerce(value) }
+        end).freeze
+        @core_exceptions = [ participants, exceptions ]
+        exceptions
       end
 
       def exceptions(participants: self.participants)
