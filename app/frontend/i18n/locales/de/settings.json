@@ -1556,7 +1556,7 @@
     "paste_auth_json": "auth.json manuell einfügen",
     "auth_json_help": "Nach dem Einfügen eines lokalen Codex auth.json-Werts speichern.",
     "api_token_heading": "API-Token",
-    "api_token_desc": "Erstelle für jedes Gerät oder Skript ein eigenes Token. Jedes Token hat alle deine Zugriffsrechte. Kopiere neue Token sofort. Sie werden nur einmal angezeigt.",
+    "api_token_desc": "Erstelle für jedes Gerät oder Skript ein eigenes Token. Jedes Token hat alle deine Zugriffsrechte. Kopiere jedes neue Token sofort, denn du siehst es nur einmal.",
     "new_token": "Neues Token",
     "token_name": "Token-Name",
     "no_token": "Noch kein Token ausgestellt.",
