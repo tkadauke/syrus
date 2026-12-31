@@ -312,7 +312,9 @@ describe("AdminToolCards", () => {
   })
 
   it("switches the default preview to phone when the browser is resized to a phone width", ({ onTestFinished }) => {
-    onTestFinished(() => vi.unstubAllGlobals())
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
     vi.stubGlobal("innerWidth", 1280)
     renderRoute("/admin/tool_cards?tool_name=Bash")
 
