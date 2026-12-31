@@ -69,7 +69,7 @@ RSpec.describe "the deploy-images workflow" do
         expect(caller_workflow.dig("jobs", "build", "with")).not_to have_key("backend_runner")
       end
       label_users = Dir[File.join(root, ".github/workflows/*.yml")].select { |f| File.read(f).include?("syrus-deploy-images") }
-      expect(label_users.map { |f| File.basename(f) }).to eq([ "deploy-images.yml" ])
+      expect(label_users.map { |f| File.basename(f) }).to contain_exactly("deploy-images.yml", "cluster-images.yml")
     end
 
     it "skips the hosted-runner disk reclaim, which would wipe the warm Docker cache" do
@@ -97,7 +97,7 @@ RSpec.describe "the deploy-images workflow" do
     it "installs the Ruby bin/build-deploy-images needs when the runner has none" do
       names = backend_steps.map { |s| s["name"] }
       ruby = backend_steps.find { |s| s["name"] == "Ensure Ruby for bin/build-deploy-images" }
-      expect(ruby["if"]).to eq("inputs.image_set == 'deploy'")
+      expect(ruby["if"]).to eq("inputs.image_set != 'release'")
       expect(ruby["run"]).to include('Gem::Version.new("3.1")', "apt-get install", "ruby")
       expect(names.index(ruby["name"])).to be < names.index("Build + push the bin/deploy image set (native ${{ matrix.arch }})")
     end
@@ -128,12 +128,12 @@ RSpec.describe "the deploy-images workflow" do
 
   it "builds through bin/build-deploy-images and uploads the manifest bin/deploy downloads" do
     step = backend_steps.find { |s| s["id"] == "deploy-images" }
-    expect(step["if"]).to eq("inputs.image_set == 'deploy'")
+    expect(step["if"]).to eq("inputs.image_set != 'release'")
     expect(step["run"]).to include("bin/build-deploy-images", "$RUNNER_TEMP/#{Deploy::GithubImages::MANIFEST_FILE}")
     expect(File.executable?(File.join(root, "bin/build-deploy-images"))).to be(true)
 
     upload = backend_steps.find { |s| s["name"] == "Upload the deploy image manifest" }
-    expect(upload["if"]).to eq("inputs.image_set == 'deploy'")
+    expect(upload["if"]).to eq("inputs.image_set != 'release'")
     expect(upload.dig("with", "name")).to eq("${{ inputs.artifact_prefix }}-images")
     expect("#{build.dig("with", "artifact_prefix")}-images").to eq(Deploy::GithubImages::ARTIFACT)
     expect(upload.dig("with", "path")).to end_with("/#{Deploy::GithubImages::MANIFEST_FILE}")
@@ -150,7 +150,7 @@ RSpec.describe "the deploy-images workflow" do
     checkout = backend_steps.first
     expect(checkout["uses"]).to eq("actions/checkout@v7")
     expect(checkout.dig("with", "ref")).to eq("${{ inputs.ref }}")
-    expect(checkout.dig("with", "fetch-depth")).to eq("${{ inputs.image_set == 'deploy' && '0' || '1' }}")
+    expect(checkout.dig("with", "fetch-depth")).to eq("${{ inputs.image_set != 'release' && '0' || '1' }}")
   end
 
   it "skips every release-only job and step for the deploy image set" do

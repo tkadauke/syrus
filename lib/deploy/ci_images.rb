@@ -20,8 +20,21 @@ module Deploy
   # check, so a tag existing means the whole set is good. No channel tag is
   # touched: `:deployed` means "what was last deployed", and --from-github moves
   # it when it deploys (Deploy::GithubImages). `:latest` is release.yml's.
+  #
+  # Two image sets:
+  #
+  # - "deploy": bin/deploy's set -- the web image (target `app`), the worker
+  #   image (`worker-dev`) and the plugin images, tagged <sha>.
+  # - "cluster": what the homelab clusters' Flux deploys
+  #   (.github/workflows/cluster-images.yml). One image for web and workers,
+  #   the worker image under its public name syrus-backend, plus the plugin
+  #   images, all in the Config's registries (bin/build-deploy-images points
+  #   them at the home registry). Every image gets <sha> and
+  #   v<UTC landing time>-<sha>, the tag Flux image policies sort on.
   class CiImages
-    attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix, :keep_build_cache
+    IMAGE_SETS = %w[deploy cluster].freeze
+
+    attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix, :keep_build_cache, :image_set
 
     # Build cache entries a kept cache still drops: older than a week, they
     # belong to commits long since deployed.
@@ -36,7 +49,11 @@ module Deploy
     # BuildKit state outlives the run and whose disk has room for it and the
     # pulled worker image at once: the smoke check then drops only stale
     # cache instead of all of it.
-    def initialize(config:, repo:, shell:, reporter:, arch: "amd64", release_cache_prefix: nil, keep_build_cache: false)
+    def initialize(config:, repo:, shell:, reporter:, arch: "amd64", release_cache_prefix: nil, keep_build_cache: false,
+      image_set: "deploy")
+      raise ArgumentError, "unknown image set #{image_set.inspect} (#{IMAGE_SETS.join(", ")})" unless IMAGE_SETS.include?(image_set)
+
+      @image_set = image_set
       @config = config
       @repo = repo
       @shell = shell
@@ -48,6 +65,12 @@ module Deploy
 
     def platform = "linux/#{arch}"
     def sha = repo.sha
+    def cluster? = image_set == "cluster"
+
+    # The sortable tag a cluster's image policy picks the newest build by.
+    def cluster_tag = "v#{repo.committed_at_stamp}-#{sha}"
+
+    def tags = cluster? ? [ sha, cluster_tag ] : [ sha ]
 
     def images
       @images ||= Images.new(config:, repo:, shell:, reporter:)
@@ -58,24 +81,30 @@ module Deploy
     def call
       deps = ensure_worker_deps!
       digests = {}
-      digests[config.registry] = build_target!("app", config.registry)
+      digests[config.registry] = build_target!("app", config.registry) unless cluster?
       digests[config.worker_dev_registry] = build_target!(
         "worker-dev", config.worker_dev_registry, extra: [ "--build-arg", "WORKER_DEPS_IMAGE=#{deps}" ]
       )
       images.plugin_images.each { |dir, registry| digests[registry] = build_plugin!(dir, registry) }
       smoke!(digests)
 
-      digests.each { |registry, digest| tag!(registry, digest) }
+      digests.each { |registry, digest| tags.each { |tag| tag!(registry, digest, tag) } }
       manifest
+    end
+
+    def registries
+      cluster? ? [ config.worker_dev_registry, *images.plugin_registries ] : images.all_registries
     end
 
     def manifest
       {
         "schema" => GithubImages::MANIFEST_SCHEMA,
+        "image_set" => image_set,
         "commit" => repo.commit,
         "tag" => sha,
+        **(cluster? ? { "cluster_tag" => cluster_tag } : {}),
         "platform" => platform,
-        "images" => images.all_registries.to_h do |registry|
+        "images" => registries.to_h do |registry|
           digest = RegistryDigest.of(shell, "#{registry}:#{sha}")
           raise Failure.new("#{registry}:#{sha} is not in the registry after tagging") if digest.nil?
 
@@ -162,7 +191,6 @@ module Deploy
     # has to hold the pulled worker image (~12GB) on its own. A kept cache
     # (the self-hosted runner) loses only its stale entries.
     def smoke!(digests)
-      app_ref = "#{config.registry}@#{digests.fetch(config.registry)}"
       worker_ref = "#{config.worker_dev_registry}@#{digests.fetch(config.worker_dev_registry)}"
       prune = if keep_build_cache
         [ "docker", "buildx", "prune", "--force", "--filter", "until=#{KEPT_CACHE_MAX_AGE}" ]
@@ -170,24 +198,28 @@ module Deploy
         [ "docker", "buildx", "prune", "--all", "--force" ]
       end
       shell.stream_write(prune)
-      [ app_ref, worker_ref ].each do |ref|
+      # One image for web and workers in the cluster set: no second image to
+      # compare Muse against.
+      app_ref = "#{config.registry}@#{digests.fetch(config.registry)}" unless cluster?
+      [ app_ref, worker_ref ].compact.each do |ref|
         pull = shell.stream_write([ "docker", "pull", "--platform", platform, ref ])
         raise Failure.new("#{ref} could not be pulled for the smoke check") unless pull.success?
       end
 
       native = shell.docker_lib("syrus_worker_native_build_smoke", worker_ref)
       raise Failure.new("#{config.worker_dev_registry}:#{sha} cannot compile a native extension") unless native.success?
+      return if cluster?
 
       muse = shell.docker_lib("syrus_muse_runtime_smoke", app_ref, worker_ref)
       raise Failure.new("app and worker-dev images do not contain the same usable Muse runtime") unless muse.success?
     end
 
-    def tag!(registry, digest)
-      reporter.step("#{registry}:#{sha} → #{digest}")
+    def tag!(registry, digest, tag)
+      reporter.step("#{registry}:#{tag} → #{digest}")
       result = shell.stream_write([
-        "docker", "buildx", "imagetools", "create", "--tag", "#{registry}:#{sha}", "#{registry}@#{digest}"
+        "docker", "buildx", "imagetools", "create", "--tag", "#{registry}:#{tag}", "#{registry}@#{digest}"
       ])
-      raise Failure.new("#{registry}:#{sha} could not be tagged") unless result.success?
+      raise Failure.new("#{registry}:#{tag} could not be tagged") unless result.success?
     end
 
     # One mode=max cache per image and arch, written only by this build.

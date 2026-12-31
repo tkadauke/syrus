@@ -187,4 +187,67 @@ RSpec.describe Deploy::CiImages do
 
     expect(shell.commands.grep(/:latest/)).to be_empty
   end
+
+  describe "the cluster image set" do
+    let(:root) { "registry.internal.green-acres.estate/tkadauke" }
+    let(:config) do
+      Deploy::Config.new(env: {
+        "WORKER_DEV_REGISTRY" => "#{root}/syrus-backend",
+        "WORKER_DEPS_REGISTRY" => "#{root}/syrus-worker-deps",
+        "SYRUS_PLUGIN_REGISTRY_ROOT" => root
+      })
+    end
+    let(:cluster_tag) { "v20261231180438-#{sha}" }
+
+    subject(:cluster) do
+      described_class.new(config:, repo:, shell:, reporter:, image_set: "cluster",
+        release_cache_prefix: "ghcr.io/tkadauke/syrus-backend:buildcache", keep_build_cache: true)
+    end
+
+    it "builds one image for web and workers plus the plugin images, tagged <sha> and v<landing time>-<sha>" do
+      manifest = cluster.call
+
+      expect(manifest).to include("image_set" => "cluster", "tag" => sha, "cluster_tag" => cluster_tag)
+      # The fake shell names every plugin under ghcr; the backend comes from
+      # the cluster registry root.
+      expect(manifest["images"].keys).to contain_exactly(
+        "#{root}/syrus-backend", "ghcr.io/tkadauke/syrus-plugin-git-mirror"
+      )
+      manifest["images"].each do |registry, entry|
+        expect(entry["digest"]).to eq(shell.tags["#{registry}:#{sha}"])
+        expect(shell.tags["#{registry}:#{cluster_tag}"]).to eq(entry["digest"])
+      end
+      expect(shell.commands.grep(/\Asyrus_docker_buildx_image app /)).to be_empty
+      expect(shell.commands).to include(a_string_matching(
+        /\Asyrus_docker_buildx_image worker-dev #{sha} .*--build-arg WORKER_DEPS_IMAGE=#{Regexp.escape(root)}\/syrus-worker-deps:#{deps_key}/
+      ))
+    end
+
+    it "smoke-tests the worker image before tagging, with no second image to compare Muse against" do
+      cluster.call
+
+      native = index_of(/\Asyrus_worker_native_build_smoke #{Regexp.escape(root)}\/syrus-backend@/)
+      expect(native).to be < index_of(/\Adocker buildx imagetools create --tag /)
+      expect(shell.commands.grep(/syrus_muse_runtime_smoke/)).to be_empty
+    end
+
+    it "leaves no tag behind when the smoke check fails" do
+      shell.fail_smoke = true
+
+      expect { cluster.call }.to raise_error(Deploy::Failure)
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
+    end
+
+    it "never moves a channel tag" do
+      cluster.call
+
+      expect(shell.commands.grep(/:(latest|deployed|nightly)\b/)).to be_empty
+    end
+  end
+
+  it "refuses an image set it does not know" do
+    expect do
+      described_class.new(config: Deploy::Config.new(env: {}), repo:, shell:, reporter:, image_set: "release")
+    end.to raise_error(ArgumentError, /unknown image set/)
+  end
 end

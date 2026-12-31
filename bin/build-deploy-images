@@ -8,7 +8,13 @@
 #
 # Usage:
 #   bin/build-deploy-images [--arch amd64] [--release-cache-prefix REF] [--manifest PATH]
-#                           [--keep-build-cache]
+#                           [--keep-build-cache] [--image-set deploy|cluster --registry-root ROOT]
+#
+# --image-set cluster builds the homelab clusters' set instead
+# (.github/workflows/cluster-images.yml): one image for web and workers,
+# ROOT/syrus-backend, on ROOT/syrus-worker-deps, plus ROOT/syrus-plugin-*,
+# each tagged <sha> and v<UTC landing time>-<sha>. It needs --registry-root
+# and a login to that registry.
 #
 # --keep-build-cache keeps BuildKit's local cache (dropping only stale
 # entries) instead of pruning all of it before the smoke check: for the
@@ -42,6 +48,8 @@ arch = "amd64"
 release_cache_prefix = nil
 manifest_path = Deploy::GithubImages::MANIFEST_FILE
 keep_build_cache = false
+image_set = "deploy"
+registry_root = nil
 
 args = ARGV.dup
 until args.empty?
@@ -50,6 +58,8 @@ until args.empty?
   when "--release-cache-prefix" then release_cache_prefix = args.shift
   when "--manifest" then manifest_path = args.shift
   when "--keep-build-cache" then keep_build_cache = true
+  when "--image-set" then image_set = args.shift
+  when "--registry-root" then registry_root = args.shift.to_s.chomp("/")
   when "-h", "--help"
     puts File.read(__FILE__)[/^# Build.*?(?=\n\n)/m].gsub(/^# ?/, "")
     exit 0
@@ -61,7 +71,28 @@ end
 
 reporter = Deploy::Reporter.new
 shell = Deploy::Shell.new(reporter: reporter)
-config = Deploy::Config.new(env: ENV)
+env = ENV.to_h
+case image_set
+when "deploy"
+  if registry_root
+    warn "--registry-root is for --image-set cluster; the deploy set uses Deploy::Config's registries"
+    exit 2
+  end
+when "cluster"
+  if registry_root.to_s.empty?
+    warn "--image-set cluster needs --registry-root (e.g. registry.internal.green-acres.estate/tkadauke)"
+    exit 2
+  end
+  env = env.merge(
+    "WORKER_DEV_REGISTRY" => "#{registry_root}/syrus-backend",
+    "WORKER_DEPS_REGISTRY" => "#{registry_root}/syrus-worker-deps",
+    "SYRUS_PLUGIN_REGISTRY_ROOT" => registry_root
+  )
+else
+  warn "unknown --image-set #{image_set.inspect} (deploy, cluster)"
+  exit 2
+end
+config = Deploy::Config.new(env: env)
 # HEAD as an explicit revision: the tag is the fixed-length SHA
 # `bin/deploy --from-github` computes for the same commit.
 repo = Deploy::Repo.new(shell: shell, reporter: reporter, revision: "HEAD")
@@ -69,7 +100,8 @@ repo = Deploy::Repo.new(shell: shell, reporter: reporter, revision: "HEAD")
 begin
   manifest = Deploy::CiImages.new(
     config: config, repo: repo, shell: shell, reporter: reporter,
-    arch: arch, release_cache_prefix: release_cache_prefix, keep_build_cache: keep_build_cache
+    arch: arch, release_cache_prefix: release_cache_prefix, keep_build_cache: keep_build_cache,
+    image_set: image_set
   ).call
 rescue Deploy::Failure => e
   reporter.error(e.message)
@@ -81,5 +113,6 @@ File.write(manifest_path, JSON.pretty_generate(manifest) + "\n")
 if (output = ENV["GITHUB_OUTPUT"].to_s) != ""
   File.open(output, "a") { |file| file.puts("manifest=#{JSON.generate(manifest)}") }
 end
-reporter.ok("built #{manifest["images"].size} images for #{manifest["tag"]} (#{manifest["commit"]})")
-manifest["images"].each { |registry, entry| reporter.plain("   #{registry}:#{manifest["tag"]}  #{entry["digest"]}") }
+tag = manifest["cluster_tag"] || manifest["tag"]
+reporter.ok("built #{manifest["images"].size} images for #{tag} (#{manifest["commit"]})")
+manifest["images"].each { |registry, entry| reporter.plain("   #{registry}:#{tag}  #{entry["digest"]}") }

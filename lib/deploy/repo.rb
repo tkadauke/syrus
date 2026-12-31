@@ -75,6 +75,19 @@ module Deploy
       @version_description ||= nonempty(git("describe", "--tags", "--long", "--match", "v[0-9]*").out.strip.delete_prefix("v"))
     end
 
+    # The commit's committer time in UTC as YYYYMMDDHHMMSS. Commits land on
+    # main through the merge train, which stamps the landing time, so these
+    # sort in landing order -- what a cluster's image policy needs to pick the
+    # newest build (CiImages#cluster_tag).
+    def committed_at_stamp
+      @committed_at_stamp ||= begin
+        epoch = git("log", "-1", "--format=%ct", commit).out.strip
+        raise Failure.new("#{commit} has no committer time") unless epoch.match?(/\A\d+\z/)
+
+        Time.at(epoch.to_i).utc.strftime("%Y%m%d%H%M%S")
+      end
+    end
+
     # The revision whose images this build can be compared against, so an
     # unchanged plugin image is re-tagged in the registry instead of rebuilt.
     # Prefer the cluster that is actually being deployed to; deploying only

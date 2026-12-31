@@ -1,0 +1,103 @@
+# CLUSTER IMAGES: build the images the homelab clusters run, for every commit
+# on main, and push them to the home registry. Flux image automation in the
+# homelab infrastructure repo picks them up from there: staging takes every
+# build, production takes a build once staging ran it healthily. Nothing here
+# touches a cluster, and no agent or operator is in the loop.
+#
+# What it builds (bin/build-deploy-images --image-set cluster,
+# lib/deploy/ci_images.rb): ONE image for web and workers,
+# <registry_root>/syrus-backend -- the worker-dev target, the same image a
+# compose install runs, on the digest-keyed syrus-worker-deps toolchain image --
+# plus one image per container-backed plugin. Every image is tagged
+# <10-hex sha> and v<UTC landing time YYYYMMDDHHMMSS>-<sha>; the second is what
+# the clusters' image policies sort on.
+#
+# Every commit, no CI gate: every commit on main already landed through the
+# merge train with its graders green, and ci.yml's own runs on main are mostly
+# cancelled by the next push. The build's smoke check (a native-extension
+# compile in the worker image) gates the tags; the clusters gate rollouts on
+# their migration Job and on staging's health.
+#
+# The runner: the dedicated self-hosted runner deploy-images.yml also uses
+# (`syrus-deploy-images`), which mounts push credentials for the home registry
+# (the spine's "Log in to the cluster registry" step). Only pushes to main and
+# dispatches from main run here; pull requests never reach this runner.
+#
+# One concurrency group, never cancelled: a running build finishes, and while
+# it runs GitHub keeps only the newest pending run, so a burst of landings
+# builds the first and the last, not each one.
+#
+# Like deploy-images.yml, a THIN caller of the shared `_build-app.yml` spine:
+# exactly one build definition.
+name: Cluster images
+run-name: Cluster images ${{ inputs.sha || github.sha }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character SHA of a commit on main to build (empty: the branch head)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read # checkout only
+  packages: write # the spine's GHCR login (it reads the public release build cache)
+
+concurrency:
+  group: cluster-images
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # The commit to build: the pushed head, or a dispatched full sha already on
+  # main, so only reviewed source is ever built into a cluster image.
+  # ---------------------------------------------------------------------------
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, syrus-deploy-images]
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve the commit
+        id: resolve
+        env:
+          REQUESTED: ${{ inputs.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          sha="$REQUESTED"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character lowercase commit SHA, got '$sha'"; exit 1
+          fi
+          if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+            echo "::error::$sha is not a commit in this repository"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha is not on main -- only reviewed source is built into cluster images"; exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "### Cluster images for $sha" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: resolve
+    uses: ./.github/workflows/_build-app.yml
+    with:
+      image_set: cluster
+      registry_root: registry.internal.green-acres.estate/tkadauke
+      ref: ${{ needs.resolve.outputs.sha }}
+      backend_arches: '["amd64"]'
+      backend_runner: '["self-hosted","linux","x64","syrus-deploy-images"]'
+      build_apps: false
+      cache_ref_prefix: ghcr.io/tkadauke/syrus-backend:buildcache
+      push_image: true
+      run_integration_tests: false
+      artifact_prefix: cluster
+      artifact_retention_days: 30
+    # No secrets: build_apps: false means nothing is signed, and the registry
+    # credentials come from the runner.

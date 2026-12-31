@@ -47,9 +47,17 @@ on:
   workflow_call:
     inputs:
       image_set:
-        description: "Which images build-backend builds. 'release': the distribution image (syrus-backend) and its plugin-test companion, integration-tested. 'deploy': bin/deploy's image set for this commit (bin/build-deploy-images), tagged <10-hex sha>, with a manifest of the digests uploaded as <artifact_prefix>-images."
+        description: "Which images build-backend builds. 'release': the distribution image (syrus-backend) and its plugin-test companion, integration-tested. 'deploy': bin/deploy's image set for this commit (bin/build-deploy-images), tagged <10-hex sha>, with a manifest of the digests uploaded as <artifact_prefix>-images. 'cluster': the homelab clusters' set (bin/build-deploy-images --image-set cluster): one image for web and workers, <registry_root>/syrus-backend, plus the plugin images, tagged <10-hex sha> and v<UTC landing time>-<sha>, same manifest."
         type: string
         default: release
+      registry_root:
+        description: "image_set: cluster only -- the registry and namespace the cluster set is pushed to, e.g. registry.internal.green-acres.estate/tkadauke."
+        type: string
+        default: ""
+      registry_credentials_dir:
+        description: "image_set: cluster only -- a directory on the runner holding files `registry`, `username` and `password` for registry_root (the homelab image-builder runner mounts them there)."
+        type: string
+        default: /etc/image-builder/registry
       backend_arches:
         description: "JSON list of architectures build-backend builds natively, one runner each (amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm)."
         type: string
@@ -140,7 +148,7 @@ on:
         required: false
     outputs:
       deploy_manifest:
-        description: "image_set: deploy only — the JSON manifest bin/build-deploy-images wrote: commit, tag, platform, and the digest every <registry>:<tag> resolves to. Also uploaded as the <artifact_prefix>-images artifact, which is what bin/deploy --from-github reads."
+        description: "image_set: deploy and cluster — the JSON manifest bin/build-deploy-images wrote: commit, tag, platform, and the digest every <registry>:<tag> resolves to. Also uploaded as the <artifact_prefix>-images artifact, which is what bin/deploy --from-github reads."
         value: ${{ jobs.build-backend.outputs.deploy_manifest }}
 
 # A called workflow can never exceed the caller's granted permissions. Both
@@ -201,7 +209,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-          fetch-depth: ${{ inputs.image_set == 'deploy' && '0' || '1' }}
+          fetch-depth: ${{ inputs.image_set != 'release' && '0' || '1' }}
 
       # The fat image (mise ruby/node/python/go toolchain), its mode=max build
       # cache, and the integration Compose stack overflow the runner's ~14GB
@@ -256,6 +264,27 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The cluster set goes to the home registry, with the push credentials
+      # the runner's pod mounts (never a GitHub secret: they exist only on
+      # the homelab runner, and only this image set asks for them).
+      - name: Log in to the cluster registry
+        if: inputs.image_set == 'cluster'
+        env:
+          CREDENTIALS: ${{ inputs.registry_credentials_dir }}
+          REGISTRY_ROOT: ${{ inputs.registry_root }}
+        run: |
+          set -euo pipefail
+          [ -n "$REGISTRY_ROOT" ] || { echo "::error::image_set: cluster needs registry_root"; exit 1; }
+          for f in registry username password; do
+            [ -s "$CREDENTIALS/$f" ] || { echo "::error::no $CREDENTIALS/$f on this runner"; exit 1; }
+          done
+          registry="$(cat "$CREDENTIALS/registry")"
+          case "$REGISTRY_ROOT" in
+            "$registry"/*) ;;
+            *) echo "::error::registry_root $REGISTRY_ROOT is not on $registry, the registry this runner can push to"; exit 1 ;;
+          esac
+          docker login "$registry" -u "$(cat "$CREDENTIALS/username")" --password-stdin < "$CREDENTIALS/password"
 
       # Build THIS arch natively and run bin/test-docker against it. --no-push
       # builds + integration-tests, then stops — identical whether or not we
@@ -397,7 +426,7 @@ jobs:
       # ship one; the self-hosted runner image does not (its pod installs one
       # at start, and this installs it if that did not happen).
       - name: Ensure Ruby for bin/build-deploy-images
-        if: inputs.image_set == 'deploy'
+        if: inputs.image_set != 'release'
         run: |
           set -euo pipefail
           ruby_ok() { command -v ruby >/dev/null 2>&1 && ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.1") ? 0 : 1)'; }
@@ -410,19 +439,24 @@ jobs:
 
       - name: Build + push the bin/deploy image set (native ${{ matrix.arch }})
         id: deploy-images
-        if: inputs.image_set == 'deploy'
+        if: inputs.image_set != 'release'
         env:
           # The self-hosted runner sets no locale; without this Ruby reads
           # every file as US-ASCII.
           LANG: C.UTF-8
           ARCH: ${{ matrix.arch }}
           RELEASE_CACHE_PREFIX: ${{ inputs.cache_ref_prefix }}
+          IMAGE_SET: ${{ inputs.image_set }}
+          REGISTRY_ROOT: ${{ inputs.registry_root }}
           # A hosted runner's disk cannot hold the build cache and the pulled
           # worker image at once; a self-hosted runner's cache is the point.
           KEEP_BUILD_CACHE: ${{ runner.environment == 'self-hosted' }}
         run: |
           set -euo pipefail
           args=(--arch "$ARCH" --release-cache-prefix "$RELEASE_CACHE_PREFIX" --manifest "$RUNNER_TEMP/deploy-images.json")
+          if [ "$IMAGE_SET" = "cluster" ]; then
+            args+=(--image-set cluster --registry-root "$REGISTRY_ROOT")
+          fi
           if [ "$KEEP_BUILD_CACHE" = "true" ]; then
             args+=(--keep-build-cache)
           fi
@@ -431,7 +465,7 @@ jobs:
       # The record bin/deploy --from-github checks the registry against: the
       # digest every <registry>:<sha> resolved to right after this run tagged it.
       - name: Upload the deploy image manifest
-        if: inputs.image_set == 'deploy'
+        if: inputs.image_set != 'release'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.artifact_prefix }}-images
@@ -440,15 +474,15 @@ jobs:
           retention-days: ${{ inputs.artifact_retention_days }}
 
       - name: Summarize the deploy images
-        if: inputs.image_set == 'deploy'
+        if: inputs.image_set != 'release'
         run: |
           set -euo pipefail
           {
-            echo "### Deploy images $(jq -r .tag "$RUNNER_TEMP/deploy-images.json") ($(jq -r .platform "$RUNNER_TEMP/deploy-images.json"))"
+            echo "### ${{ inputs.image_set }} images $(jq -r '.cluster_tag // .tag' "$RUNNER_TEMP/deploy-images.json") ($(jq -r .platform "$RUNNER_TEMP/deploy-images.json"))"
             echo
             echo "| image | digest |"
             echo "|---|---|"
-            jq -r '.tag as $t | .images | to_entries[] | "| `\(.key):\($t)` | `\(.value.digest)` |"' "$RUNNER_TEMP/deploy-images.json"
+            jq -r '(.cluster_tag // .tag) as $t | .images | to_entries[] | "| `\(.key):\($t)` | `\(.value.digest)` |"' "$RUNNER_TEMP/deploy-images.json"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
