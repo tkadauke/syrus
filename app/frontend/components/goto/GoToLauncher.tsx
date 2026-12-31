@@ -16,6 +16,8 @@ type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   prefix: string
+  /** The router's current pathname (reactive), so a route change while open re-scopes searches. */
+  pathname: string
   navigate: (to: string) => void
   manifest: Manifest | null | undefined
   /** Every authorized sidebar item, before personal ordering and hiding. */
@@ -30,7 +32,7 @@ type Props = {
  * dialog; destination data comes from the shared sidebar adapter and the
  * navigation manifest, never from the dialog itself.
  */
-export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, sidebarItems, sidebarPages, featureFlags, admin }: Props) {
+export function GoToLauncher({ open, onOpenChange, prefix, pathname, navigate, manifest, sidebarItems, sidebarPages, featureFlags, admin }: Props) {
   const { t, i18n } = useTranslation(["nav", "admin"])
   const queryClient = useQueryClient()
   const shortcutEnabled = useGoToShortcutEnabled()
@@ -65,11 +67,11 @@ export function GoToLauncher({ open, onOpenChange, prefix, navigate, manifest, s
   // viewed is preferred (never exclusive) and the page is the unprefixed path.
   const { page, repositoryId } = useMemo(() => {
     if (!open) return {}
-    const path = window.location.pathname
+    const path = pathname
     const local = prefix && path.startsWith(prefix) ? path.slice(prefix.length) || "/" : path
     const id = /^\/repositories\/(\d+)(?:\/|$)/.exec(local)?.[1]
     return { page: safePath(local) ? local : undefined, repositoryId: id ? Number(id) : undefined }
-  }, [open, prefix])
+  }, [open, prefix, pathname])
 
   const targets = useMemo(() => {
     const translate = (key: string, options?: { defaultValue?: string }) => i18n.t(key, { ...options, ns: key.includes(":") ? undefined : "nav" }) as string

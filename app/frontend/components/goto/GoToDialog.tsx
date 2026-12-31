@@ -155,7 +155,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   const orderKey = JSON.stringify([trimmed, category, scope])
   const frozen = selection.moved || pointerInside.current
 
-  const groups = useMemo<Group[]>(() => {
+  const { groups, bestId } = useMemo<{ groups: Group[]; bestId: string | undefined }>(() => {
     const context = { category, repositoryId, limit: REMOTE_LIMIT, signal: new AbortController().signal }
     const favorites = (extensions.favorites ?? []).filter((target) => inCategory(target, category))
     const recents = (extensions.recents ?? []).filter((target) => inCategory(target, category))
@@ -163,6 +163,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     const remoteRows = live.rows.filter((target) => inCategory(target, category))
     const previous = orderRef.current.key === orderKey ? orderRef.current.ids : undefined
     let groups: Group[]
+    let bestId: string | undefined
     if (trimmed) {
       const favoriteIds = new Set(favorites.map((target) => target.id))
       const recentIds = new Set(recents.map((target) => target.id))
@@ -178,7 +179,10 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       // id found by several sources collapses into one row carrying the best match.
       const pool = mergeSources([favorites, recents, local, remoteRows], Infinity)
       // Keep on-screen rows first, then trim: a selected row must not be evicted by a stronger late arrival.
-      const ranked = stabilize(rank(pool, trimmed, context, live.trusted), previous, frozen).slice(0, TOTAL_LIMIT)
+      const byRank = rank(pool, trimmed, context, live.trusted)
+      // The best match is tracked by identity, independent of how the list is displayed while steering.
+      bestId = byRank[0]?.id
+      const ranked = stabilize(byRank, previous, frozen).slice(0, TOTAL_LIMIT)
       groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
       if (live.advanced) {
         const link = live.advanced
@@ -192,7 +196,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
         }
         groups.push({ id: "advanced", label: "", rows: [advanced] })
       }
-      return groups
+      return { groups, bestId }
     }
     const seen = new Set<string>()
     const tab = allTabs.find((entry) => entry.id === category)
@@ -200,11 +204,12 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     const shownFavorites = dedupe(favorites, seen)
     const shownRecents = dedupe(recents, seen)
     const rest = stabilize(dedupe(mergeSources([local, remoteRows], Infinity), seen), previous, frozen).slice(0, TOTAL_LIMIT)
-    return [
+    const browse = [
       { id: "favorites", label: t("nav:go_to.favorites"), rows: shownFavorites },
       { id: "recent", label: t("nav:go_to.recent"), rows: shownRecents },
       { id: "rest", label: restLabel, rows: category === "all" ? rest.filter((target) => target.category === "navigation") : rest }
     ].filter((group) => group.rows.length > 0)
+    return { groups: browse, bestId: undefined }
   }, [allTabs, category, extensions, frozen, live.advanced, live.rows, live.trusted, orderKey, repositoryId, t, tabLabel, targets, trimmed])
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
@@ -213,6 +218,12 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   if (selection.moved && selection.id) {
     const at = rows.findIndex((row) => row.id === selection.id)
     activeIndex = at >= 0 ? at : Math.min(previousIndex.current, rows.length - 1)
+  } else if (bestId) {
+    // Before any manual movement the default is the best match even when a hovered list keeps its order.
+    activeIndex = Math.max(
+      rows.findIndex((row) => row.id === bestId),
+      0
+    )
   }
   activeIndex = Math.max(activeIndex, 0)
   const activeId = rows.length ? `${listId}-row-${activeIndex}` : undefined
@@ -401,6 +412,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
         id={listId}
         onMouseEnter={() => (pointerInside.current = true)}
         onMouseLeave={() => (pointerInside.current = false)}
+        onTouchCancel={() => (pointerInside.current = false)}
+        onTouchEnd={() => (pointerInside.current = false)}
         onTouchStart={() => (pointerInside.current = true)}
         ref={listRef}
         role="listbox"

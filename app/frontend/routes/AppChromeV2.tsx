@@ -776,6 +776,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                 navigate={navigate}
                 onOpenChange={setGoToOpen}
                 open={goToOpen}
+                pathname={location.pathname}
                 prefix={prefix}
                 sidebarItems={allSidebarNavItems}
                 sidebarPages={sidebarPluginPages.data?.pages ?? []}
