@@ -99,6 +99,17 @@ RSpec.describe "Go to title providers" do
     end
   end
 
+  it "boosts only the latest repository attachment before limiting same-title Chats" do
+    other = Factories.repository(user:)
+    original = ChatSession.create!(user:, repository:, title: "Atlas", updated_at: 1.day.ago)
+    chat.chat_attachments.create!(attachable: other)
+
+    { repository => original, other => chat }.each do |current, expected|
+      hit = search(:chats, repositoryId: current.id, limit: 1).sole
+      expect(hit).to include(id: "slug:CHAT:#{expected.id}", repositoryId: current.id, repository: current.slug)
+    end
+  end
+
   it "checks participation, hiding, unhiding, deletion and repository metadata independently" do
     private_repo = Factories.repository
     session = ChatSession.create!(user: private_repo.user, repository: private_repo, title: "Atlas")

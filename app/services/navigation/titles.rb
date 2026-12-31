@@ -125,12 +125,15 @@ module Navigation
       def self.key = "chats"
       def self.type = SlugRefs::Types::Chat
 
-      # Project just one attachment per visible Chat, even in long-lived sessions.
+      # A later attachment supersedes earlier repositories for both ranking and display.
+      def self.latest_repository_id(table)
+        ChatAttachment.where(attachable_type: "Repository")
+          .where(ChatAttachment.arel_table[:chat_session_id].eq(table[:id]))
+          .order(attached_at: :desc, id: :desc).limit(1).select(:attachable_id).arel
+      end
+
       def self.columns
-        latest = ChatAttachment.where(attachable_type: "Repository")
-          .where(ChatAttachment.arel_table[:chat_session_id].eq(ChatSession.arel_table[:id]))
-          .order(attached_at: :desc, id: :desc).limit(1).select(:attachable_id)
-        [ :id, :title, :turn_in_flight, latest.arel.as("navigation_repository_id") ]
+        [ :id, :title, :turn_in_flight, latest_repository_id(ChatSession.arel_table).as("navigation_repository_id") ]
       end
 
       def self.state(row) = row.turn_in_flight ? "running" : "active"
@@ -140,7 +143,7 @@ module Navigation
       end
 
       def self.current_repository(table, id)
-        table[:id].in(ChatAttachment.where(attachable_type: "Repository", attachable_id: id).select(:chat_session_id).arel)
+        Arel::Nodes::Grouping.new(latest_repository_id(table).ast).eq(id)
       end
 
       def self.repository_ids(rows)
