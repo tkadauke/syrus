@@ -11,22 +11,35 @@ RSpec.describe Achievements::Historical::Reconciler do
   def reconcile(**opts) = described_class.call(now:, **opts)
   def unlock(key) = Achievements::Unlock.find_by(definition_key: key)
 
-  # `workflow: false` creates only the Job row, skipping the issue Job's
-  # initial Workflow/Run graph (about a second per Job). Use it in specs that
-  # create many Jobs and neither read nor modify their Workflows.
-  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", workflow: true, **cols)
-    record = workflow ? Factories.job(user:, repository: repo) : Factories.job_record(user:, repository: repo)
+  # Only failed-workflow and feedback evidence needs an initial workflow.
+  # The other reconstructors read Job rows and their recorded transitions.
+  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", workflow: false, **cols)
+    record = workflow ? Factories.job_with_run(user:, repository: repo) : Factories.job_record(user:, repository: repo)
     attrs = cols.dup
     attrs[:created_at] = created_at if created_at
     if closed_at
       attrs.merge!(state: "closed", closure_reason:, finished_at: closed_at)
     end
     record.update_columns(attrs) unless attrs.empty?
-    if closed_at
-      StateTransition.create!(subject: record, from_state: "running", to_state: "closed", source: "aasm", created_at: closed_at,
-        metadata: { "closure_reason" => closure_reason })
-    end
+    record_closing(record) if closed_at
     record
+  end
+
+  def record_closing(record)
+    StateTransition.create!(subject: record, from_state: "running", to_state: "closed", source: "aasm",
+      created_at: record.finished_at, metadata: { "closure_reason" => record.closure_reason })
+  end
+
+  # Seed model defaults once. Reconciliation reads the persisted history,
+  # so repeated creation broadcasts add no evidence to the threshold cases.
+  def hourly_landings(count, starting_at:, **cols)
+    first = job(closed_at: starting_at, **cols)
+    defaults = first.attributes.except("id")
+    Job.insert_all!((1...count).map { |i| defaults.merge("finished_at" => starting_at + i.hours) })
+    jobs = Job.where(repository: repo, id: first.id..).order(:finished_at).to_a
+    expect(jobs.size).to eq(count)
+    jobs.drop(1).each { |record| record_closing(record) }
+    jobs
   end
 
   describe "an empty installation" do
@@ -92,7 +105,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     it "recognizes Omnibus Horis with the Job that completes the twenty-fourth landing hour" do
       zone = Rails.configuration.x.server_time_zone.name
       base = Time.find_zone(zone).local(2026, 3, 1, 0, 30)
-      jobs = (0..23).map { |hour| job(closed_at: base + hour.hours) }
+      jobs = hourly_landings(24, starting_at: base)
       job(closed_at: base + 30.hours)
 
       reconcile
@@ -103,7 +116,8 @@ RSpec.describe Achievements::Historical::Reconciler do
     it "does not award Omnibus Horis when an hour is missing" do
       zone = Rails.configuration.x.server_time_zone.name
       base = Time.find_zone(zone).local(2026, 3, 1, 0, 30)
-      (0..22).each { |hour| job(closed_at: base + hour.hours) }
+      hourly_landings(23, starting_at: base)
+      job(closed_at: base + 24.hours) # A second midnight still leaves hour 23 missing.
 
       reconcile
 
@@ -128,7 +142,7 @@ RSpec.describe Achievements::Historical::Reconciler do
       dirty = Factories.epic(user: owner, repository: repo)
       clean = Factories.epic(user: owner, repository: repo)
       [ dirty, clean ].each_with_index do |epic, i|
-        10.times { job(epic_id: epic.id) }
+        10.times { job(epic_id: epic.id, workflow: true) }
         epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1 + i))
       end
       dirty_job = Job.where(epic_id: dirty.id).first
@@ -169,7 +183,7 @@ RSpec.describe Achievements::Historical::Reconciler do
       agent_epic = Factories.epic(user: owner, repository: repo)
       [ operator_epic, agent_epic ].each { |epic| 10.times { job(epic_id: epic.id) } }
       operator_epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1), origin: "operator")
-      agent_epic.update_columns(state: "done", done_at: Time.utc(2026, 4, 1), origin: "coworker")
+      agent_epic.update_columns(state: "done", done_at: Time.utc(2026, 3, 31), origin: "coworker")
 
       reconcile
 
@@ -177,7 +191,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     end
 
     it "skips Caveat Inventum with structured evidence because feedback authors are not retained" do
-      landed = job(closed_at: Time.utc(2026, 5, 1))
+      landed = job(closed_at: Time.utc(2026, 5, 1), workflow: true)
       Workflow.where(job_id: landed.id).update_all(trigger_kind: "chat_feedback", state: "succeeded")
       allow(Rails.logger).to receive(:info)
 
@@ -223,7 +237,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "credits Ianitor at the exact hundredth landed Job of a sole approver" do
       approver = Factories.user
-      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
+      jobs = hourly_landings(101, starting_at: Time.utc(2026, 5, 1))
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at - 1.hour) }
       shared = jobs.first
       JobApproval.create!(job: shared, user: owner, approved_at: shared.finished_at - 2.hours)
@@ -239,7 +253,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "does not credit approvals given after the Job closed" do
       approver = Factories.user
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
+      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1))
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at + 1.hour) }
 
       reconcile
@@ -253,7 +267,7 @@ RSpec.describe Achievements::Historical::Reconciler do
         "auto_approve_mode, pr_pileup_policy, after_run, consecutive_failure_count, created_at, updated_at) " \
         "VALUES ('cron', 'nightly', #{repo.id}, #{owner.id}, 'scheduled', 'rrule', 'UTC', 0, 'never', 'skip', 'quiet', 0, '2026-01-01', '2026-01-01')"
       )
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task_id, kind: "cron", workflow: false) }
+      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1), scheduled_task_id: task_id, kind: "cron")
 
       reconcile
 
