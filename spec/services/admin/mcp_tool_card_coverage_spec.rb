@@ -356,6 +356,33 @@ RSpec.describe Admin::McpToolCardCoverage, :reset_plugin_registry do
     expect(report.fetch(:ranked_gaps)).not_to include(include(tool_name: "covered_tool_0"))
   end
 
+  it "reports the same gaps from preloaded usage groups without reading mcp_tool_usages again" do
+    add_card("plugins/coverage_plugin/app/frontend/tool_cards/plugin_error_tool.tsx", <<~TS)
+      export default { toolName: "plugin_error_tool", renderExpanded: () => null }
+    TS
+    travel_to(Time.zone.parse("2026-09-08 12:00:00")) { create_usage("core_missing_tool", count: 12, result_bytes: 1024, server_name: "syrus-chat-sidecar") }
+    travel_to(Time.zone.parse("2026-09-08 12:05:00")) { create_usage("core_missing_tool", count: 2, server_name: "other-sidecar") }
+    travel_to(Time.zone.parse("2026-09-08 12:10:00")) { create_usage("plugin_error_tool", count: 5, errors: 3, result_bytes: 512, server_name: "plugin-sidecar") }
+    create_usage("core_error_tool", count: 4, errors: 2)
+    advertised = %w[core_missing_tool core_error_tool core_unused_tool plugin_error_tool plugin_unused_tool]
+    usages = McpToolUsage.where(surface: "chat")
+
+    from_relation = described_class.call(usages: usages, advertised_tools: advertised)
+    groups = Admin::McpToolUsageGroups.load(usages)
+    usage_reads = []
+    callback = ->(*, payload) { usage_reads << payload[:sql] if payload[:sql].to_s.match?(/\bFROM\s+["`]?mcp_tool_usages\b/i) }
+    from_groups = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.call(usage_groups: groups, advertised_tools: advertised)
+    end
+
+    expect(from_groups).to eq(from_relation)
+    expect(from_groups.fetch(:ranked_gaps)).to include(
+      include(tool_name: "core_missing_tool", calls: 14, result_bytes: 12_288, server_names: %w[other-sidecar syrus-chat-sidecar],
+              last_used_at: Time.zone.parse("2026-09-08 12:05:00").utc.iso8601)
+    )
+    expect(usage_reads).to be_empty, "preloaded usage groups were read again:\n#{usage_reads.join("\n")}"
+  end
+
   def add_card(relative_path, source)
     path = @card_dir.join(relative_path)
     FileUtils.mkdir_p(path.dirname)
