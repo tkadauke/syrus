@@ -6,18 +6,23 @@ require "rails_helper"
 # uploading. A storage outage then leaves rows pointing at files that never
 # arrived, which is how visual-review screenshots were lost in production.
 # Every upload goes through StoredUpload, which uploads before recording.
+# Image variants have the same flaw: VariantWithRecord#processed records the
+# variant and attaches its image with attach(io:) inside Rails, so variants
+# are processed through StoredVariant instead.
 RSpec.describe "uploads store their bytes before recording them" do
   RECORD_FIRST = [
     /\.attach\(\s*io:/,
     /\bcreate_and_upload!/,
     /\.attach\((?:file|upload|uploaded_file)\s*\)/,
-    /\.attach\(params\b/
+    /\.attach\(params\b/,
+    /\.variant\(.*\)\.processed\b/,
+    /\.representation\(.*\)\.processed\b/
   ].freeze
 
   it "never records an attachment or blob ahead of its upload" do
     offenders = Dir.glob(Rails.root.join("{app,lib,plugins/*/app,plugins/*/lib}/**/*.rb")).filter_map do |file|
       relative = Pathname(file).relative_path_from(Rails.root).to_s
-      next if relative == "app/services/stored_upload.rb"
+      next if %w[app/services/stored_upload.rb app/services/stored_variant.rb].include?(relative)
 
       source = File.read(file)
       RECORD_FIRST.filter_map do |pattern|
@@ -28,6 +33,6 @@ RSpec.describe "uploads store their bytes before recording them" do
       end.flatten.presence
     end.flatten
 
-    expect(offenders).to be_empty, "Upload through StoredUpload.blob! / from_upload! instead:\n#{offenders.join("\n")}"
+    expect(offenders).to be_empty, "Upload through StoredUpload.blob! / from_upload! (variants: StoredVariant.download!) instead:\n#{offenders.join("\n")}"
   end
 end

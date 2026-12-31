@@ -6017,6 +6017,25 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(response.body).to be_present
     end
 
+    # Regression: a thumbnail whose variant was recorded but whose file never
+    # reached storage could not be served again.
+    it "regenerates a thumbnail whose recorded variant is missing from storage" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+      png = Base64.strict_decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+      doc = Document.new(kind: "file", attachable: user, user: user)
+      doc.file.attach(io: StringIO.new(png), filename: "pixel.png", content_type: "image/png")
+      doc.save!
+      ChatAttachment.create!(chat_session: chat, attachable: doc, suppress_header_broadcast: true)
+      lost = doc.file.variant(resize_to_limit: [ 480, 480 ]).processed
+      ActiveStorage::Blob.service.delete(lost.key)
+
+      get "/api/v1/app/chats/#{chat.id}/media/chat_images/#{doc.id}/thumbnail"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("image/png")
+    end
+
     it "does not return the original file as a thumbnail for non-variable images" do
       sign_in_as(user)
       chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)

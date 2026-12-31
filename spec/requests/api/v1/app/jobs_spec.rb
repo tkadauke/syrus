@@ -233,6 +233,46 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(parse_body.dig("error", "code")).to eq("file_missing")
   end
 
+  # Regression: a storage stall while a thumbnail was first generated left its
+  # variant recorded with no file, and the thumbnail answered file_missing
+  # forever while the original image was intact.
+  it "regenerates a thumbnail whose recorded variant is missing from storage" do
+    workflow = job.workflows.first
+    run = workflow.runs.first
+    evidence = workflow.visual_evidences.create!(
+      run: run, step: run.step, sequence: 1, status: "submitted", captured_at: Time.current,
+      page_identity: {}, viewport: {}, content_digest: "digest"
+    )
+    image_data = Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    evidence.image.attach(io: StringIO.new(image_data), filename: "evidence.png", content_type: "image/png")
+    lost = evidence.image.variant(resize_to_limit: [ 640, 480 ]).processed
+    ActiveStorage::Blob.service.delete(lost.key)
+
+    get "/api/v1/app/jobs/#{job.id}/visual_evidence/#{evidence.stable_id}/thumbnail"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("image/png")
+    expect(response.headers["ETag"]).not_to include(lost.key)
+  end
+
+  it "answers retryable unavailable JSON when storing a new thumbnail fails" do
+    workflow = job.workflows.first
+    run = workflow.runs.first
+    evidence = workflow.visual_evidences.create!(
+      run: run, step: run.step, sequence: 1, status: "submitted", captured_at: Time.current,
+      page_identity: {}, viewport: {}, content_digest: "digest"
+    )
+    image_data = Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    evidence.image.attach(io: StringIO.new(image_data), filename: "evidence.png", content_type: "image/png")
+    allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(Aws::S3::Errors::IncompleteBody.new(nil, "short body"))
+
+    get "/api/v1/app/jobs/#{job.id}/visual_evidence/#{evidence.stable_id}/thumbnail"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(parse_body.dig("error", "code")).to eq("storage_unavailable")
+    expect(ActiveStorage::VariantRecord.where(blob_id: evidence.image.blob.id)).to be_empty
+  end
+
   it "returns retryable unavailable JSON when visual evidence storage is temporarily unreachable" do
     workflow = job.workflows.first
     run = workflow.runs.first
