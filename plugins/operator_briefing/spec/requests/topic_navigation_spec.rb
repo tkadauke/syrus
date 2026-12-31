@@ -50,7 +50,7 @@ RSpec.describe "Briefing topic navigation", type: :request do
     visible_id = "entity:operator_briefing.topic:#{visible.id}"
     context = Navigation::Dispatch::Context.new(
       user:, repository_ids: [ allowed.id ], repository_id: nil, page: nil, category: "all",
-      limit: 1, deadline: Float::INFINITY, report_failure: -> {}
+      limit: 1, deadline: Float::INFINITY, report_failure: -> { }
     )
     provider = OperatorBriefing::TopicNavigation
     expect(provider.search(query, context)).to contain_exactly(include(id: visible_id))
