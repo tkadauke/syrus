@@ -44,7 +44,9 @@ parent is deleted or you lose access.
 
 Only admins can look up admin records through Go to…. Search by user name,
 Syrus or GitHub handle, team name, maintenance task title or key, or installed
-plugin name. A bare number checks user, team and maintenance task IDs.
+plugin name. You can use a plugin’s translated name or its default name.
+A bare number checks user, team and maintenance task IDs. If a query like
+`team 42` also matches a name exactly, the ID match comes first.
 Use `process 42` for a process record ID. Saved destinations are checked
 again for access and availability. Disabling a plugin removes its own
 destinations while keeping its core management page available to admins.

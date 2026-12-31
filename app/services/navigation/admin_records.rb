@@ -19,32 +19,30 @@ module Navigation
 
       def explicit?(term) = @prefix.match?(term)
 
-      def search(term, context)
-        return [] unless context.category == "all"
-        number = term[@prefix, 1]
-        number ||= term if @columns.any? && NUMBER.match?(term)
-        if number
-          return [] unless valid_id?(number)
-          return relation(context).where(id: number).ids.map { |id| hit(id, 0) }
-        end
-        return [] if @columns.empty?
+      def by_id(term, context)
+        number = term[@prefix, 1] || (term if @columns.any?)
+        return [] unless context.category == "all" && number && valid_id?(number)
 
-        matching(term, context, @columns)
+        relation(context).where(id: number).ids.map { |id| hit(id, 0) }
       end
 
-      def matching(term, context, columns)
-        return [] unless context.category == "all"
+      def search(term, context, exact_only: false, columns: @columns)
+        return [] unless context.category == "all" && columns.any?
 
         # Rank before LIMIT so an exact handle can't be crowded out by
         # substring matches. INSTR treats wildcard characters literally.
         fields = columns.map { |column| "LOWER(#{column})" }
         exact = fields.map { |field| "#{field} = :term" }.join(" OR ")
+        scope = relation(context)
+        id = scope.arel_table[:id]
+        if exact_only
+          return scope.where(exact, term:).order(id).limit(context.limit).ids.map { |key| hit(key, 0) }
+        end
+
         positions = fields.map { |field| "INSTR(#{field}, :term)" }
         prefix = positions.map { |pos| "#{pos} = 1" }.join(" OR ")
         matches = positions.map { |pos| "#{pos} > 0" }.join(" OR ")
         rank = Arel.sql("CASE WHEN #{exact} THEN 0 WHEN #{prefix} THEN 1 ELSE 2 END", term:)
-        scope = relation(context)
-        id = scope.arel_table[:id]
         scope.where(matches, term:).order(rank, id).limit(context.limit).pluck(id, rank).map do |key, priority|
           hit(key, priority)
         end
@@ -81,15 +79,25 @@ module Navigation
         Syrus::PluginRegistry.all_plugins.select { |plugin| plugin.name.match?(/\A[a-zA-Z0-9_-]{1,80}\z/) }
       end
 
-      def self.title(plugin)
+      def self.fallback(plugin)
         plugin.display_name.presence || plugin.metadata.with_indifferent_access[:display_name].presence || plugin.name.titleize
+      end
+
+      def self.title(plugin)
+        namespace, _, key = plugin.display_name_i18n_key.to_s.partition(":")
+        return fallback(plugin) if namespace.blank? || key.blank?
+
+        label = PluginFrontendAssets.localized_string(plugin, I18n.locale, namespace, key) ||
+          I18n.t("#{namespace}.#{key}", default: nil, fallback: false)
+        label.is_a?(String) && label.present? ? label : fallback(plugin)
       end
 
       def self.identity(plugin) = Syrus::Host::Navigation.entity("core.admin.plugin", plugin.name)
 
-      def self.search(term, context)
+      def self.search(term, context, exact_only:)
         installed.filter_map do |plugin|
-          labels = [ plugin.name, title(plugin) ].map(&:downcase)
+          labels = [ plugin.name, title(plugin), fallback(plugin) ].map(&:downcase)
+          next if exact_only && !labels.include?(term)
           next unless labels.any? { |label| label.include?(term) }
           kind = if labels.include?(term)
             "exact"
@@ -146,15 +154,18 @@ module Navigation
       term = query.strip.downcase
       return [] if term.blank? || !available?(context.user) || context.cancelled?
 
-      # A qualified lookup should use just the requested primary key.
-      explicit = RECORDS.find { |source| source.explicit?(term) }
-      return explicit.search(term, context) if explicit
       return [] if term == "@"
-      return USERS.matching(term.delete_prefix("@"), context, HANDLES) if term.start_with?("@")
+      return USERS.search(term.delete_prefix("@"), context, columns: HANDLES) if term.start_with?("@")
 
-      SOURCES.flat_map do |source|
-        context.cancelled? ? [] : source.search(term, context)
+      # An identifier can also be a literal name. Reserve space for IDs first.
+      identifiers = NUMBER.match?(term) ? RECORDS : RECORDS.select { |source| source.explicit?(term) }
+      ids = identifiers.flat_map { |source| context.cancelled? ? [] : source.by_id(term, context) }
+      return ids.first(context.limit) if ids.size >= context.limit
+
+      names = SOURCES.flat_map do |source|
+        context.cancelled? ? [] : source.search(term, context, exact_only: identifiers.any?)
       end.min_by(context.limit) { |hit| rank(hit) }
+      (ids + names).uniq { |hit| hit[:id] }.first(context.limit)
     end
 
     def self.resolve(ids, context)
