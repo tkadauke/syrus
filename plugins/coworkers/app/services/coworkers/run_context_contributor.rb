@@ -32,19 +32,32 @@ module Coworkers
     end
 
     def self.reviewer_context(coworker, run)
-      authorize_reviewer!(coworker, owner_id: run.job.effective_owner_id, repository_id: run.job.repository_id)
-      { granted_capabilities: [ "code.read" ], capability_scopes: { "code.read" => [ run.job.repository_id ] }, agent_actor: coworker }
+      reviewer_attributes(coworker, run.job)
     end
 
-    # What a review prompt may quote for a reviewing coworker. It passes the same
-    # checks as the reviewer's tool context and adds only the coworker's
-    # incident scope, so evidence is embedded inline while the reviewer's tools
-    # stay read-only code access.
+    # One effective review scope, used for the reviewer's tools and for what
+    # its prompt may quote: read-only code access, plus read access to
+    # incident history in the reviewed repository only when the coworker holds
+    # `incidents.participate` there. Mutations stay unavailable because the
+    # incident tools refuse non-participant roles and the proposal grant is
+    # never added.
+    def self.reviewer_attributes(coworker, job)
+      scope = authorize_reviewer!(coworker, owner_id: job.effective_owner_id, repository_id: job.repository_id)
+      allowed = Coworkers::GrantCatalog.allowed_capabilities(coworker.permission_rules.entries)
+      granted = [ "code.read" ]
+      scopes = { "code.read" => [ job.repository_id ] }
+      incident_scope = scope["incidents.participate"]
+      if allowed.include?("incidents.participate") &&
+          (incident_scope == "all" || Array(incident_scope).map(&:to_i).include?(job.repository_id))
+        granted << "incidents.participate"
+        scopes["incidents.participate"] = [ job.repository_id ]
+      end
+      { granted_capabilities: granted, capability_scopes: scopes, agent_actor: coworker }
+    end
+
     def self.review_prompt_grants(coworker, job)
-      authorize_reviewer!(coworker, owner_id: job.effective_owner_id, repository_id: job.repository_id)
-      entries = coworker.permission_rules.entries
-      scopes = capability_scopes(entries, Coworkers::GrantCatalog.allowed_capabilities(entries))
-      { agent_actor: coworker, capability_scopes: scopes.slice("incidents.participate") }
+      attributes = reviewer_attributes(coworker, job)
+      { agent_actor: coworker, capability_scopes: attributes[:capability_scopes].slice("incidents.participate") }
     rescue Syrus::Host::ReviewerTargets::TargetUnavailable, ArgumentError
       {}
     end

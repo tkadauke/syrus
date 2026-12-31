@@ -20,10 +20,14 @@ class Coworkers::ReviewerTargetProvider
     scope = Coworkers::Coworker.where(owner_user: user, state: "active")
     return scope if repository.nil?
 
-    grant_ids = Coworkers::Grant.where(capability: "code.read")
-      .select { |grant| Array(grant.scope).map(&:to_i).include?(repository.id) }
-      .map(&:coworker_id)
-    scope.where(id: grant_ids)
+    # Authority lives in permission rules, not the legacy grant rows.
+    eligible_ids = scope.select do |coworker|
+      entries = coworker.permission_rules.entries
+      allowed = Coworkers::GrantCatalog.allowed_capabilities(entries)
+      scopes = entries.to_h { |entry| [ entry[:capability], entry[:scope] ] }
+      allowed.include?("code.read") && Array(scopes["code.read"]).map(&:to_i).include?(repository.id)
+    end.map(&:id)
+    scope.where(id: eligible_ids)
   end
 
   def self.display(coworker)
