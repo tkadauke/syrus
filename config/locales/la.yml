@@ -1241,7 +1241,7 @@ la:
       force_failed: "Opus vi defectum declaratum est."
       auto_merge_disabled: "Auto-merge pro %{slug} deactivatum est; activa id in rebus repositorii ante probationem."
       approval_forbidden: "Solus dominus operis aut alia membra repositorii approbationem addere possunt — creator operis approbare non potest nisi etiam dominus est."
-      landing_enqueued: "Fluxus descensus in ordinem positus est."
+      approval_follow_up: "Recensio GitHub et descensus mox in occulto sequentur."
       approved: "Opus probatum est."
       approval_recorded: "Approbatio relata est."
       approval_already_applied: "Job iam approbatum erat."

@@ -49,7 +49,7 @@ rebuild) do not count.
 
 ## Approval and landing
 
-Approval moves a Job into the landing queue. Ready work starts the appropriate landing workflow; blocked work remains approved with an operator-visible reason. Candidates are ordered by priority and FIFO approval time, while dependencies remain before dependents and Epic members remain one atomic unit.
+Approval moves a Job into the landing queue. The approval itself is recorded before the request returns; the GitHub review and the landing launch, including an Epic's merge train, follow in the background within seconds, so the Job shows as approved first and as landing once its landing starts. Ready work starts the appropriate landing workflow; blocked work remains approved with an operator-visible reason. Candidates are ordered by priority and FIFO approval time, while dependencies remain before dependents and Epic members remain one atomic unit.
 
 An approval belongs to the change, not to one commit. Rebases, force-pushes of the rebased branch, and CI repairs keep it, whether it was given in Syrus (an operator, a bulk approval, or an auto-approval rule) or as an approving GitHub review. A GitHub review approval is recorded from a human reviewer's approving review; it no longer needs to be a review of the PR's current head commit when the change lands. Syrus withdraws a GitHub review approval, returning the Job to `implemented`, when:
 

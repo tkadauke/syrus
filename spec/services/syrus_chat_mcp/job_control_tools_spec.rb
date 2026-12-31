@@ -83,7 +83,7 @@ RSpec.describe "Mcp::Tools job control tools" do
   it "returns an actionable chat error for retryable approval contention" do
     job = Factories.job_record(repository:, state: "implemented")
     result = Jobs::ApprovalCommand::Result.new(
-      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
+      status: :retryable, job:, approval_created: false
     )
     allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
 

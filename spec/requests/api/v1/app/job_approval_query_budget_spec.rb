@@ -1,10 +1,10 @@
 require "rails_helper"
 
-# Approving an Epic child runs Jobs::ApprovalCommand, the Epic rollup and the
-# landing enqueue, and approving the last child launches the Epic's merge
-# train. Each Job reload on the way dropped the Job's loaded Repository and
-# Epic, so later steps read them again, and a train launch read the Epic and
-# its Repository again for every member.
+# Approving an Epic child runs Jobs::ApprovalCommand and the Epic rollup;
+# approving the last child also launches the Epic's merge train, from the
+# follow-up job the approval enqueues. Each Job reload on the way dropped the
+# Job's loaded Repository and Epic, so later steps read them again, and a
+# train launch read the Epic and its Repository again for every member.
 RSpec.describe "App API Epic child approval reads", type: :request do
   let(:user) { Factories.user(admin: true) }
 
@@ -57,11 +57,22 @@ RSpec.describe "App API Epic child approval reads", type: :request do
       "approving an Epic child read its Repository #{repository_reads(metrics)} times"
   end
 
+  it "answers the last child's approval before its merge train launches" do
+    epic, children = epic_with_children(3, implemented: 1)
+
+    approve(children.first)
+
+    expect(response.parsed_body.dig("job", "state")).to eq("approved")
+    expect(MergeTrain.where(epic: epic)).not_to exist
+    expect(ApprovalFollowUpJob).to have_been_enqueued.with(children.first, user)
+  end
+
   it "reads the Epic and its Repository no more often for a longer merge train" do
     reads = [ 2, 5 ].to_h do |size|
       epic, children = epic_with_children(size, implemented: 1, repository_name: "widgets-#{size}")
+      approve(children.first)
 
-      metrics = approve(children.first)
+      metrics = capture_performance_budget { perform_enqueued_jobs(only: ApprovalFollowUpJob) }
 
       expect(MergeTrain.find_by!(epic: epic).members.pluck(:job_id)).to match_array(children.map(&:id))
       [ size, { repository: repository_reads(metrics), epic: epic_reads(metrics) } ]

@@ -1241,7 +1241,7 @@ de:
       force_failed: "Job zwangsweise als fehlgeschlagen markiert."
       auto_merge_disabled: "Auto-Merge ist für %{slug} deaktiviert; aktiviere es in den Repository-Einstellungen, bevor du genehmigst."
       approval_forbidden: "Nur der Job-Eigentümer oder andere Repository-Mitglieder können genehmigen — der Job-Ersteller kann nur genehmigen, wenn er auch Eigentümer ist."
-      landing_enqueued: "Landing-Workflow eingereiht."
+      approval_follow_up: "GitHub-Review und Landing folgen im Hintergrund."
       approved: "Job genehmigt."
       approval_recorded: "Genehmigung erfasst."
       approval_already_applied: "Der Job war bereits genehmigt."

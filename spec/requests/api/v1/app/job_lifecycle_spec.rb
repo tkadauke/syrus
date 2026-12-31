@@ -885,7 +885,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.reload).to be_approved
     expect(job.approved_via).to eq("operator")
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
     expect(parse_body.dig("job", "approved_by_user_id")).to eq(user.id)
     expect(job.job_approvals.where(user: user).count).to eq(1)
     expect(parse_body).not_to have_key("actions")
@@ -1081,10 +1081,10 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
     expect(job.approved_by_user).to eq(user)
-    expect(parse_body).to include("message" => I18n.t("api.job_lifecycle.approved"))
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
   end
 
-  it "reapproves a landing failure and immediately dispatches landing" do
+  it "reapproves a landing failure and dispatches landing right after the response" do
     repo.update!(approval_propagates_to_github: false)
     job.update!(
       state: "implemented",
@@ -1098,16 +1098,17 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.initial_run.update_columns(state: "succeeded")
     finish_work_units_for(job)
 
-    expect {
-      post app_job_path(job, "approve"), params: approval_params(job), as: :json
-    }.to change { job.reload.workflows.where(trigger_kind: "auto_merge").count }.by(1)
-      .and have_enqueued_job(RunJob)
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
+    expect(parse_body.dig("job", "state")).to eq("approved")
+    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.approval_follow_up"))
+    expect(job.reload.landing_failure_reason).to be_nil
+
+    expect { perform_enqueued_jobs(only: ApprovalFollowUpJob) }
+      .to change { job.reload.workflows.where(trigger_kind: "auto_merge").count }.by(1)
+      .and have_enqueued_job(RunJob)
     expect(job.reload).to be_landing
-    expect(job.landing_failure_reason).to be_nil
-    expect(parse_body["message"]).to include(I18n.t("api.job_lifecycle.approved"), I18n.t("api.job_lifecycle.landing_enqueued"))
-    expect(parse_body.dig("job", "state")).to eq("landing")
   end
 
   it "rejects approval when auto-merge is disabled" do

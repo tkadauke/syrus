@@ -21,7 +21,7 @@ RSpec.describe PendingActions::ApproveJob do
 
   it "turns a retryable contention receipt into an actionable pending-action failure" do
     result = Jobs::ApprovalCommand::Result.new(
-      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
+      status: :retryable, job:, approval_created: false
     )
     allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
 

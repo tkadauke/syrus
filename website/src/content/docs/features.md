@@ -3632,6 +3632,11 @@ approver _is_ the PR's own author (a true GitHub self-review, which GitHub
 always rejects from the same identity), Syrus posts the review as the GitHub
 App instead, crediting the real approving human in the review body.
 
+Approving answers as soon as the approval is recorded. The GitHub review and
+the landing launch, including an Epic's merge train, follow in the background
+within seconds: the Job shows as approved first and switches to landing when
+its landing starts.
+
 If a labeled GitHub issue was created by a Syrus user whose GitHub handle
 maps to a `product_owner` account, polling creates the Job in
 `needs_triage`. Developers and admins release those held Jobs from the
