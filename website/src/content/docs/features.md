@@ -3388,6 +3388,11 @@ live briefing for that repository and keeps older revisions browsable as
 read-only history. History content is loaded only when an archived briefing is
 selected, and wiki-style topic pages load older revisions in bounded pages.
 
+In Go to…, **All** includes Operator Briefing topic titles. Results show
+the repository and topic slug so you can tell identical titles apart. Search
+only covers repositories you belong to directly or through a team and leaves
+briefing bodies out of results.
+
 Briefing revisions render typed content blocks: narrative, small fixed-shape
 charts, image and artifact references to existing typed artifacts, and link
 cards that point back to the Jobs and Workflows behind the summary. Artifact
