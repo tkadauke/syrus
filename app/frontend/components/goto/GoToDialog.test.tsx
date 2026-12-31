@@ -284,7 +284,7 @@ describe("GoToDialog", () => {
 
   it("wraps Tab from the visible opt-out back into the dialog at narrow width", () => {
     setup()
-    const optOut = screen.getByRole("button", { name: "Turn off G shortcut" })
+    const optOut = screen.getByRole("button", { name: "Turn off Go to shortcuts" })
     expect(optOut.closest("[class*='max-[620px]:hidden']")).toBeNull()
     optOut.focus()
     fireEvent.keyDown(optOut, { key: "Tab" })
@@ -300,16 +300,16 @@ describe("GoToDialog", () => {
     // overflow-x:auto tab row to ~11px and clipped the tab labels.
     const tabs = screen.getByRole("group", { name: "Destination types" })
     const bar = screen.getByRole("combobox").parentElement as HTMLElement
-    const footer = screen.getByRole("button", { name: "Turn off G shortcut" }).parentElement as HTMLElement
+    const footer = screen.getByRole("button", { name: "Turn off Go to shortcuts" }).parentElement as HTMLElement
     for (const el of [tabs, bar, footer]) expect(el.classList.contains("shrink-0")).toBe(true)
     expect(screen.getByRole("listbox").classList.contains("shrink-0")).toBe(false)
   })
 
   it("persists the shortcut opt-out from the footer", () => {
     setup()
-    fireEvent.click(screen.getByRole("button", { name: "Turn off G shortcut" }))
+    fireEvent.click(screen.getByRole("button", { name: "Turn off Go to shortcuts" }))
     expect(goToShortcutEnabled()).toBe(false)
-    expect(screen.getByRole("button", { name: "Turn on G shortcut" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Turn on Go to shortcuts" })).toBeInTheDocument()
   })
 })
 

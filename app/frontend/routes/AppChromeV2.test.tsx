@@ -2719,7 +2719,7 @@ describe("AppChromeV2 Go to… dialog", () => {
       touch.focus()
       fireEvent.click(touch)
       const dialog = screen.getByRole("dialog", { name: "Go to" })
-      const optOut = within(dialog).getByRole("button", { name: "Turn off G shortcut" })
+      const optOut = within(dialog).getByRole("button", { name: "Turn off Go to shortcuts" })
       optOut.focus()
       fireEvent.keyDown(optOut, { key: "Tab" })
       expect(dialog).toContainElement(document.activeElement as HTMLElement)
