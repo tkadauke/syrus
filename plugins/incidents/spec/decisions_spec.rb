@@ -237,14 +237,57 @@ RSpec.describe "Incident decisions", type: :request do
     choice = disposition(link_id: link, disposition: "accepted_risk", rationale: "Restricted deployment")
     signature = request_signature(draft, choice)
     expect(signature.dig("proposal", "decision_reason")).to eq("Restricted deployment")
-    decide(signature)
+    Incidents::Responder.create!(user_id: peer.id, incident: incident)
     sign_in_as(peer)
+    get path, params: { incident_id: incident.id }
+    pending = response.parsed_body.fetch("decisions").find { |row| row["id"] == signature["id"] }
+    expect(pending["can_decide"]).to be(true)
+    expect(pending["proposal"]).to include("follow_up" => "restricted")
+    expect(pending["proposal"].keys & %w[decision_reason follow_up_job owner_user_id due_on follow_up_id review_job review_repository]).to be_empty
+    decide(pending)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(incident.decision_state).to eq("resolved")
+    decide(pending, acknowledge_restricted: true)
+    expect(response).to be_successful
     expect(reviews["suggestions"]).to be_empty
     signed = reviews.fetch("versions").find { |v| v["signed"] }
-    expect(signed["fields"]).to include("lesson" => analysis[:lesson])
+    expect(signed["fields"]).to include("lesson" => analysis[:lesson], "follow_up" => "restricted")
     expect(signed["fields"]).not_to have_key("decision_reason")
     get "#{path}/#{signature.fetch('id')}"
     expect(response.parsed_body.fetch("decision").fetch("proposal")).not_to have_key("decision_reason")
+  end
+
+  it "batches Job visibility across signed episodes in both review and decision history" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    jobs = []
+    reads = lambda do
+      [ [ review_url, "versions", "fields" ], [ path, "decisions", "proposal" ] ].map do |url, collection, fields|
+        queries = []
+        capture = ->(event) { queries << event.payload[:sql] if event.payload[:sql].match?(/FROM ["`]?jobs["`]?\s/i) }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          get url, params: { incident_id: incident.id }
+        end
+        expect(response.parsed_body.fetch(collection).filter_map { |row| row.dig(fields, "follow_up_job") }).to match_array(jobs)
+        queries.size
+      end
+    end
+    baseline = nil
+    3.times do |index|
+      if index.positive?
+        decide(propose(resolution.merge(operation: "reopen", idempotency_key: "again-#{index}", proposal: { impact: "Down" })))
+      end
+      decide(propose(resolution.merge(idempotency_key: "resolve-#{index}")))
+      job = Factories.job_record(repository: repo)
+      jobs << "JOB-#{job.id}"
+      post "/api/v1/app/incidents/#{incident.id}/work", params: {
+        target_type: "job", target_ref: job.id.to_s, relationship: "prevents"
+      }, as: :json
+      choice = disposition(link_id: response.parsed_body.fetch("id"), disposition: "no_action", rationale: "Covered")
+      decide(request_signature(draft, choice))
+      expect(response).to be_successful
+      baseline ||= reads.call
+    end
+    reads.call.zip(baseline).each { |many, one| expect(many).to be <= one }
   end
 
   it "lets an agent prepare a debrief without signing or changing planned completion" do
