@@ -1,3 +1,7 @@
+import related from "./find_related_incidents"
+import list from "./list_incidents"
+import read from "./read_incident"
+import search from "./search_incidents"
 import participants from "./manage_incident_participants"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -90,7 +94,7 @@ it("resolves each card for the signed-in viewer and shares a single reasoned dis
 
 it.each([
   { surface: "inbox", readers: 5, audience: /all 5 readers/ },
-  { surface: "chat", readers: 1, audience: /the only reader of this incident/ }
+  { surface: "chat", readers: 1, audience: /the only reader of this incident/i }
 ])("confirms only the selected evidence from the $surface", async ({ surface, readers, audience }) => {
   const row = {
     id: 12,
@@ -107,7 +111,12 @@ it.each([
   const match = { display_id: "INC-7", title: "Delayed builds", web_path: "/incidents/INC-7" }
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
-    if (String(url).endsWith("/preview")) return jsonResponse({ revision: "filing", audience: { repositories: ["team/app"], readers: 2 }, matches: [match] })
+    if (String(url).endsWith("/preview"))
+      return jsonResponse({
+        revision: "filing",
+        audience: { repositories: ["team/app"], readers: 2 },
+        matches: [{ ...match, active_report: true, state: "active", reasons: ["title"] }]
+      })
     if (String(url).endsWith("/preview_attachment")) return jsonResponse({ ...match, revision: "excerpt", readers })
     if (String(url).endsWith("/attach")) return jsonResponse({ event: { result_incident_id: 7 } })
     return jsonResponse({ decision: row, decisions: [row] })
@@ -253,4 +262,11 @@ it("approves the shared resolution in chat using the viewer's current decision r
   expect(await screen.findByText("Probes passed")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Accept" }))
   await waitFor(() => expect(fetch.mock.calls.find(([url]) => String(url).endsWith("/34/decide"))?.[1]?.body).toContain('"revision":"current"'))
+})
+
+it.each([related, list, read, search])("keeps stored $toolName excerpts out of chat cards", (card) => {
+  const context = { toolName: card.toolName, resultBody: "Restricted symptom", resultError: false, parsedResult: { snippet: "Restricted symptom" } }
+  render(<>{card.renderExpanded(context)}</>)
+  expect(screen.getByText("Incidents")).toBeVisible()
+  expect(screen.queryByText(/Restricted symptom/)).toBeNull()
 })
