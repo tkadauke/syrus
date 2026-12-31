@@ -33,6 +33,8 @@ module Incidents
              "global_search:source" => "Incidents::SearchSource"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
+    provides ecosystem: "Incidents::Ecosystem", implements: %i[prompt_context review_criteria]
+    chat_integration prompt_injectors: "Incidents::PromptSection"
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle domain_subscribers: "Incidents::FollowUpFiling", callback_providers: "Incidents::Callbacks"
