@@ -17,6 +17,7 @@ import { tabs as manifestTabs } from "../../navigation/catalog"
 import type { NavigationClient } from "../../navigation/client"
 import { mergeSources, TOTAL_LIMIT } from "../../navigation/merge"
 import { excerptWindow, highlightParts, rankTargets, safeText, type Rank } from "../../navigation/ranking"
+import { sidebarPageMatches } from "../../navigation/sidebarAdapter"
 import { standardCategories, type Category, type Manifest, type Tab, type Target } from "../../navigation/types"
 import { styles } from "./styles"
 import { GoToIcon, TONE_CLASSES, targetIcon } from "./icons"
@@ -175,13 +176,17 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   const orderKey = JSON.stringify([trimmed, category, scope])
   const frozen = selection.moved || pointerInside.current
 
+  const matches = useMemo(() => sidebarPageMatches(targets, live.rows), [targets, live.rows])
+  const canonicalId = useCallback((id: string) => matches.get(id)?.id ?? id, [matches])
+  const selectedId = selection.id && canonicalId(selection.id)
+
   const { groups, bestId } = useMemo<{ groups: Group[]; bestId: string | undefined }>(() => {
     const context = { category, repositoryId, limit: REMOTE_LIMIT, signal: new AbortController().signal }
     const favorites = (extensions.favorites ?? []).filter((target) => inCategory(target, category))
     const recents = (extensions.recents ?? []).filter((target) => inCategory(target, category))
-    const local = targets.filter((target) => inCategory(target, category))
+    const local = targets.filter((target) => inCategory(target, category)).map((target) => matches.get(target.id) ?? target)
     const remoteRows = live.rows.filter((target) => inCategory(target, category))
-    const previous = orderRef.current.key === orderKey ? orderRef.current.ids : undefined
+    const previous = orderRef.current.key === orderKey ? orderRef.current.ids.map(canonicalId) : undefined
     let groups: Group[]
     let bestId: string | undefined
     if (trimmed) {
@@ -205,8 +210,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       const ranked = capKeeping(
         stabilize(byRank, previous, frozen),
         TOTAL_LIMIT,
-        selection.moved ? (selection.id ?? undefined) : bestId,
-        new Set([selection.id, hoveredId.current].filter((id): id is string => Boolean(id)))
+        selection.moved ? (selectedId ?? undefined) : bestId,
+        new Set([selection.id, hoveredId.current].filter((id): id is string => Boolean(id)).map(canonicalId))
       )
       groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
       if (live.advanced) {
@@ -237,6 +242,9 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
     return { groups: browse, bestId: undefined }
   }, [
     allTabs,
+    canonicalId,
+    matches,
+    selectedId,
     category,
     extensions,
     frozen,
@@ -256,8 +264,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
   const found = rows.filter((row) => !row.id.startsWith("advanced:")).length
   let activeIndex = 0
-  if (selection.moved && selection.id) {
-    const at = rows.findIndex((row) => row.id === selection.id)
+  if (selection.moved && selectedId) {
+    const at = rows.findIndex((row) => row.id === selectedId)
     activeIndex = at >= 0 ? at : Math.min(previousIndex.current, rows.length - 1)
   } else if (bestId) {
     // Before any manual movement the default is the best match even when a hovered list keeps its order.

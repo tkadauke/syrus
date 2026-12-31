@@ -198,6 +198,24 @@ describe("live provider coordination", () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it("keeps one selected page when a live result replaces its sidebar identity", async () => {
+    const catalog = provider("core.pages", ["page:core.repositories"], ["/repositories"], { categories: ["navigation"] })
+    const local = nav("repositories", "Repositories", "/repositories")
+    const page = { ...local, owner: catalog.id, id: "page:core.repositories:global", description: "Browse projects" }
+    handlers[catalog.id] = () => ({ targets: [page] })
+    const onVisit = vi.fn()
+    const { input } = setup([catalog], { onVisit }, [nav("reports", "Reports", "/reports"), local])
+    type(input, "rep")
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(getRow(/Repositories/)).toHaveAttribute("aria-selected", "true")
+
+    const result = await findRow(/Browse projects/)
+    expect(rowTitles().filter((title) => title === "Repositories")).toHaveLength(1)
+    expect(result).toHaveAttribute("aria-selected", "true")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onVisit).toHaveBeenCalledWith(expect.objectContaining({ id: page.id, owner: page.owner }), true)
+  })
+
   it("collapses duplicate sources into one row that keeps the best match, safe excerpt and message anchor", async () => {
     handlers["core.jobs"] = () => ({ targets: [{ ...job(12, "Checkout bug"), matchKind: "prefix" }] })
     handlers["search.content"] = () => ({
