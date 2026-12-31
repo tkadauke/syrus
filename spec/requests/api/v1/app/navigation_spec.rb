@@ -233,6 +233,23 @@ RSpec.describe "Navigation", type: :request do
     expect(response).to have_http_status(:forbidden)
   end
 
+  it "derives query links only on declared literal routes and bounds highlight segments" do
+    source = add_provider("find", queryRoute: "/find", routes: [ "/find", "/items/:id" ]) do |ids, _|
+      ids.map.with_index { |id, i| { id:, title: id, category: "all", url: i.zero? ? "/find" : "/items/2" } }
+    end
+    source.define_singleton_method(:search) do |_, _context|
+      [
+        { id: "entity:find:1", viewAll: true, deepLink: "//bad", excerptParts: [ { text: "one", highlight: true, html: "bad" } ] },
+        { id: "entity:find:2", viewAll: true, excerptParts: [ { text: "x" * 321, highlight: true } ] }
+      ]
+    end
+    rows = request_targets(:search, provider: "core.find", query: "two & three=4")
+    expect(rows.first).to include("deepLink" => "/find?query=two+%26+three%3D4", "excerpt" => "one",
+      "excerptParts" => [ { "text" => "one", "highlight" => true } ])
+    expect(rows.last.fetch("url")).to eq("/items/2")
+    expect(rows.last.keys & %w[deepLink viewAll excerptParts]).to be_empty
+  end
+
   it "caps oversized batches and uses only the owner's declared anchor parameter" do
     source = add_provider("notes", anchorParam: "message_id") do |ids, _context|
       ids.map { |id| { id:, title: id, category: "all", url: "/items/1" } }

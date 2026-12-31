@@ -71,7 +71,21 @@ module Navigation
       end
     end
 
-    def render(row, entry, context, hit)
+    def excerpt_parts(parts)
+      return unless parts.is_a?(Array) && parts.size.between?(1, 64)
+
+      remaining = 320
+      parts.map do |part|
+        return unless part.is_a?(Hash) && [ true, false ].include?(part[:highlight])
+        value = part[:text]
+        return unless value.is_a?(String) && value.valid_encoding? && value.length.between?(1, remaining)
+
+        remaining -= value.length
+        { text: value, highlight: part[:highlight] }
+      end
+    end
+
+    def render(row, entry, context, hit, query: nil)
       return unless row.is_a?(Hash) && text(row[:title])
       return unless entry.provider == Slugs ? safe_slug_path?(row[:url]) : authorized_route?(row[:url], entry.routes)
       return unless (entry.descriptor[:categories] + [ "all" ]).include?(row[:category])
@@ -83,8 +97,15 @@ module Navigation
       if hit
         result[:matchKind] = hit[:matchKind] if %w[exact prefix fuzzy content].include?(hit[:matchKind])
         result[:excerpt] = text(hit[:excerpt])
+        if (parts = excerpt_parts(hit[:excerptParts]))
+          result[:excerptParts] = parts
+          result[:excerpt] = parts.pluck(:text).join
+        end
         anchor = hit[:anchor]
-        if !row[:url].include?("#") && anchor.is_a?(String) && Catalog::PART.match?(anchor)
+        if hit[:viewAll] == true && row[:url] == entry.descriptor[:queryRoute] && query.present?
+          result[:viewAll] = true
+          result[:deepLink] = "#{row[:url]}?#{URI.encode_www_form(query: query)}"
+        elsif !row[:url].include?("#") && anchor.is_a?(String) && Catalog::PART.match?(anchor)
           param = entry.descriptor[:anchorParam]
           separator = row[:url].include?("?") ? "&" : "?"
           result[:deepLink] = param ? "#{row[:url]}#{separator}#{param}=#{anchor}" : "#{row[:url]}##{anchor}"

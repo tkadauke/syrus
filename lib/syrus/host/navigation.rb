@@ -20,9 +20,16 @@ module Syrus
       def self.slug(prefix, id) = key("slug", prefix.to_s.upcase, id)
 
       # The index supplies identity only. Never inherit a route or label from a row.
-      def self.indexed_id(source, row)
+      def self.indexed_id(source, row, canonical_slug: nil)
         id = row.fetch(source.row_id_key)
         plugin = Syrus::PluginRegistry.plugin_name_for(source)
+        if plugin && canonical_slug.present?
+          type = Syrus::PluginRegistry.providers_for(:slug_type).find do |candidate|
+            Syrus::PluginRegistry.plugin_name_for(candidate) == plugin && candidate.claims?(canonical_slug)
+          end
+          number = type&.parse_id(canonical_slug)
+          return slug(type.prefix, number) if number
+        end
         entity([ plugin, source.search_type ].compact.join("."), id)
       end
     end
