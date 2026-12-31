@@ -16,7 +16,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: ResumeQueuedStep
     method: perform
-    sha: 482db41eccd762c4
+    sha: efe61ec1cefb1b5e
   conformance:
     mode: simulator
     oracle: reopened_step_liveness

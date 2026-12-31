@@ -54,7 +54,7 @@ models:
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.plan_jobs
-    sha: 904183a1e041da22
+    sha: d7e00e20c8b521ac
   - path: app/services/work_definitions/built_ins.rb
     owner: BreakGlassRepair
     method: lock_keys_for
@@ -123,3 +123,23 @@ models:
     owner: ReclassifyStalledIntake
     method: prepare_for_reclassification!
     sha: d2c13638d7eb9c45
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelStarvedGrader
+    method: perform
+    sha: 838a431150cf61b7
+  - path: app/services/work_engine/repair_executor.rb
+    owner: MarkCachedGraderCollectFailed
+    method: perform
+    sha: 881e7cb3f8e8c11b
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ClearStaleStartBlockAndStartWorkflow
+    method: perform
+    sha: 1e7b3255b41642bc
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ResumeDeferredPhase
+    method: perform
+    sha: c53598b919688b3f
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ContinueLoopIterationFromFailedStep
+    method: perform
+    sha: 9daf360338d2540d

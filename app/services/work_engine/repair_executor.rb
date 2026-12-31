@@ -1049,6 +1049,9 @@ module WorkEngine
           # repeated under the lineage lock (which the claim also takes);
           # cancel_without_step_cascade! writes past the AASM guard and would
           # otherwise cancel a Run whose process has just started.
+          # Dispatch can lock another queued Step before the fence commits.
+          # Take those Steps before the Run, including for distributed fanout.
+          Lineage.lock_all!([ step, *step.workflow.steps.where(state: "queued") ])
           cancelled = Step.suppress_cancel_cascade do
             Workflow.transaction do
               Lineage.lock!(run)
@@ -1069,7 +1072,7 @@ module WorkEngine
           end
           return skipped("#{run_label(run)} was claimed before it could be cancelled") unless cancelled
 
-          StepDispatcher.advance_from(step.reload)
+          StepDispatcher.advance_from(step.reload(lock: true))
           success("cancelled starved #{run_label(run)} on #{step_label(step)}; a required sibling grader already failed")
         end
       end
@@ -1184,8 +1187,8 @@ module WorkEngine
 
           with_transition_reason do
             run.agent_outcome = "grader_failure"
+            # Preserve the state change for propagation when the fence commits.
             run.fail!
-            run.save!
           end
 
           success("marked cached grader_collect #{run_label(run)} failed so retry-until can continue")
@@ -1196,6 +1199,7 @@ module WorkEngine
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
+          Lineage.lock!(step)
           return skipped("Step is #{step.state}, not cancelled") unless step.cancelled?
 
           workflow = step.workflow
@@ -1225,6 +1229,7 @@ module WorkEngine
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
+          Lineage.lock!(step)
           return skipped("Step is #{step.state}, not queued") unless step.queued?
           if step.runs.exists? && !WorkEngine::Reconciler.reopened_awaiting_run_at(step) &&
               !WorkEngine::Reconciler.barrier_held_awaiting_run_at(step)
@@ -1441,6 +1446,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is #{workflow.state}, not queued") unless workflow.queued?
           dependency_blocked = WorkUnits::StartBlock.for(workflow).blocked_for?(StepDispatcher::STACK_BLOCK_REASON)
           return skipped("Workflow is not dependency-blocked") unless dependency_blocked
@@ -1448,7 +1454,7 @@ module WorkEngine
 
           StepDispatcher.clear_start_blocked!(workflow, StepDispatcher::STACK_BLOCK_REASON)
           workflow.work_unit&.unblock! if workflow.work_unit&.blocked_reason == "stack_dependencies_not_ready"
-          launch = WorkUnits::Launcher.start!(workflow.reload)
+          launch = WorkUnits::Launcher.start!(workflow.reload(lock: true))
           run = launch.run
           run ? success("cleared stale dependency block and started #{workflow_label(workflow)} with #{run_label(run)}") : skipped(remained_blocked_message(launch))
         end
@@ -1458,6 +1464,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is #{workflow.state}, not running") unless workflow.running?
           return skipped("Workflow is not resource-admission paused") unless WorkflowAdmissionCapacityWakeup.admission_or_resource_paused?(workflow)
 
@@ -1470,11 +1477,11 @@ module WorkEngine
           before_run_ids = step.runs.pluck(:id)
           result = WorkUnits::DeferredPhaseResume.call(workflow.id, step.id)
 
-          step.reload
+          step.reload(lock: true)
           new_run = result.run || step.runs.where.not(id: before_run_ids).order(:id).last
           if new_run
             success("resumed deferred phase for #{workflow_label(workflow)} with #{run_label(new_run)}")
-          elsif result.blocked? || WorkflowAdmissionCapacityWakeup.admission_or_resource_paused?(workflow.reload)
+          elsif result.blocked? || WorkflowAdmissionCapacityWakeup.admission_or_resource_paused?(workflow.reload(lock: true))
             skipped("phase remains paused after admission recheck")
           else
             success("cleared deferred phase block for #{workflow_label(workflow)}")
@@ -1619,6 +1626,7 @@ module WorkEngine
         def perform
           step = target_step
           return skipped("Step no longer exists") unless step
+          Lineage.lock!(step)
 
           workflow = step.workflow
           return skipped("Workflow no longer exists") unless workflow
