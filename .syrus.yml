@@ -948,7 +948,7 @@ grade:
       grader on its own worker. As one grader it took 20-25 minutes against a
       25-minute timeout, and main-branch repairs timed out on it every time,
       leaving them unable to prove main healthy. Each shard runs about a third
-      of the specs; they share every setting below.
+      of the specs. The shard with the large diff captures needs extra time.
     run: E2E_ISOLATE=1 bin/test-e2e --shard=1/3
     # Rails server, Vite dev server, Playwright and Chromium together: about
     # 2.7 GB measured, declared with headroom so admission reserves it.
@@ -1013,7 +1013,9 @@ grade:
       - "db/seeds.rb"
       - "package.json"
       - "package-lock.json"
-    timeout_minutes: 25
+    # The two large diff parity tests alone took almost 15 minutes on a
+    # busy worker. Leave 20 minutes for setup and the other browser flows.
+    timeout_minutes: 35
 
   - name: e2e-3-of-3
     description: Playwright end-to-end suite, shard 3 of 3. See e2e-1-of-3.

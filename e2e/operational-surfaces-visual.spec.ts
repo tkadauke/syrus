@@ -18,7 +18,10 @@ const SURFACES = [
     name: "workflow-diagnostics",
     open: async (page: Page) => {
       await openSeededJob(page, "Inspect preview dashboard states")
-      await page.getByRole("button", { name: "Workflows" }).click()
+      await expect(page.getByRole("heading", { name: "Agent summary" })).toBeVisible()
+      const sections = page.getByRole("navigation", { name: "Job sections" })
+      await sections.getByRole("button", { name: /^Workflows \(\d+\)$/ }).click()
+      await expect(page).toHaveURL(/[?&]tab=workflows(&|$)/)
       await expect(page.getByRole("heading", { name: /^WF-/ })).toBeVisible()
       // The most recent workflow card opens by default, so its steps are already listed.
       await expect(page.getByRole("button", { name: "Show less", expanded: true }).first()).toBeVisible()
