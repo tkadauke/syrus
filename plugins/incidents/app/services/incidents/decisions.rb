@@ -25,7 +25,7 @@ module Incidents
         incident = lock_incidents(incident_id, attrs[:proposal]) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
         raise Invalid unless policy.requires_incident? == incident.present?
-        raise Invalid unless policy.proposable? || (policy.direct? && response_revision && agent)
+        raise Invalid unless policy.proposable? || (response_revision && agent && policy.revision_write?)
         raise Invalid if response_revision && !agent
         policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
@@ -63,7 +63,7 @@ module Incidents
           if policy.direct?
             record = policy.apply!(user)
             DecisionEvent.create!(**actor, decision_request: request, outcome: "recorded", terminal: true, result_incident_id: record&.id)
-            supersede!(request, actor)
+            supersede!(request, actor, policy.superseded_by_recording)
           elsif incident && policy.eligible?(user)
             supersede!(request, actor, policy.replacements(DecisionRequest.where(action: action)))
           end
@@ -89,7 +89,7 @@ module Incidents
     private_class_method :supersede!
 
     def self.invalidate_resolution!(request, actor)
-      supersede!(request, actor, DecisionRequest.where(action: "resolve"))
+      supersede!(request, actor, DecisionRequest.where(action: %w[resolve sign_off]))
     end
 
     def self.revision(request, snapshot)
