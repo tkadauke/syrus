@@ -412,7 +412,7 @@ RSpec.describe "App API unified search", type: :request do
   end
 
   it "caps candidate batches when chat matches are not accessible" do
-    inaccessible_batch = Array.new(Api::V1::App::SearchController::FTS_BATCH_SIZE) do |index|
+    inaccessible_batch = Array.new(GlobalSearch::Query::FTS_BATCH_SIZE) do |index|
       { chat_message_id: 10_000 + index, rank: index.to_f, snippet: "needle" }
     end
     search_index = double("ChatMessageSearchIndex", search_candidates: inaccessible_batch)
@@ -423,11 +423,11 @@ RSpec.describe "App API unified search", type: :request do
     expect(response).to have_http_status(:ok)
     expect(results).to be_empty
     expect(search_index).to have_received(:search_candidates)
-      .exactly(Api::V1::App::SearchController::MAX_FTS_BATCHES).times
+      .exactly(GlobalSearch::Query::MAX_FTS_BATCHES).times
   end
 
   it "caps candidate batches when indexed jobs are not accessible" do
-    inaccessible_batch = Array.new(Api::V1::App::SearchController::FTS_BATCH_SIZE) do |index|
+    inaccessible_batch = Array.new(GlobalSearch::Query::FTS_BATCH_SIZE) do |index|
       { job_id: 10_000 + index, rank: index.to_f, snippet: "needle" }
     end
     search_index = double("GlobalSearch::JobIndex", search: inaccessible_batch)
@@ -438,7 +438,7 @@ RSpec.describe "App API unified search", type: :request do
     expect(response).to have_http_status(:ok)
     expect(results).to be_empty
     expect(search_index).to have_received(:search)
-      .exactly(Api::V1::App::SearchController::MAX_FTS_BATCHES).times
+      .exactly(GlobalSearch::Query::MAX_FTS_BATCHES).times
   end
 
   it "excludes soft-deleted chat messages from chat results" do
@@ -527,7 +527,7 @@ RSpec.describe "App API unified search", type: :request do
       )
     end
     (inaccessible_jobs + [ job ]).each { |record| GlobalSearch::JobIndex.upsert(record) }
-    stub_const("Api::V1::App::SearchController::FTS_BATCH_SIZE", 3)
+    stub_const("GlobalSearch::Query::FTS_BATCH_SIZE", 3)
 
     get "/api/v1/app/search", params: { query: "needle", types: [ "job" ], limit: 1 }
 
