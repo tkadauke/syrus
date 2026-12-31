@@ -1915,6 +1915,12 @@ export type JobRunArtifactsPayload = {
   }>
 }
 
+export function fetchJobRun(jobId: string, runId: string) {
+  return getJson<{ id: number; state: string; workflow_id: number; job_id: number; job_title: string }>(
+    `/api/v1/app/jobs/${jobId}/runs/${runId}`
+  )
+}
+
 export function fetchJobDetail(id: string, search = "", options: { signal?: AbortSignal } = {}) {
   return getJson<JobDetailPayload>(`/api/v1/app/jobs/${id}${search}`, options)
 }

@@ -387,6 +387,18 @@ window is open (or it hasn't granted permission yet) — it stands down
 whenever the app window is already showing notifications itself, so you get
 exactly one native notification per event either way.
 
+## Go to… documents and Runs
+
+In **All**, enter part of a repository document title or filename to open
+that file’s read-only details. The link still works when newer uploads move
+the file to another page. In **All** or **Jobs**, enter a Run ID such as
+`RUN-123` to see its status, parent Job and Workflow. The Job link opens
+the full Job. Transcript access remains separate.
+
+These lookups work without Global Search and skip file contents and
+transcripts. Saved destinations are checked against your current access.
+If a record disappears, its link never opens a different file or Run.
+
 ## Primary Sidebar Navigation
 
 The primary sidebar nav (Dashboard, Repositories, Schedules, Team, and any

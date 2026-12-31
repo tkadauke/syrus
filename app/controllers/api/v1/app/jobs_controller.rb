@@ -371,6 +371,14 @@ module Api
           render json: ::App::JobWaterfallPayload.build(workflow: workflow, admin: Current.user&.admin? || false)
         end
 
+        def run_summary
+          job = policy_scope(Job).select(:id, :issue_title).find(params[:job_id])
+          run = job.runs.with_job_workflow.select("runs.id, runs.state, workflows.id AS parent_workflow_id")
+            .find(params[:run_id])
+          render json: { id: run.id, state: run.state, workflow_id: run.parent_workflow_id,
+            job_id: job.id, job_title: job.title }
+        end
+
         def run_artifacts
           job = find_job_by_param(:job_id)
           runs = job.runs.select(:id, :job_id, :step_id, :base_sha, :head_sha, :state, :prompt, :updated_at).includes(:step)

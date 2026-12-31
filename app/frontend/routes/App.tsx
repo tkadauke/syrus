@@ -74,6 +74,7 @@ const EnvironmentNetworkRules = lazyRoute(routeChunks.environmentNetworkRules, "
 const RuntimeImageOperations = lazyRoute(routeChunks.runtimeImageOperations, "RuntimeImageOperations")
 const EpicDetailRoute = lazyRoute(routeChunks.epicDetail, "EpicDetailRoute")
 const EpicFormRoute = lazyRoute(routeChunks.epicForm, "EpicFormRoute")
+const JobRunRoute = lazyRoute(routeChunks.jobDetail, "JobRunRoute")
 const JobDetailRoute = lazyRoute(routeChunks.jobDetail, "JobDetailRoute")
 const InstanceRoute = lazyRoute(routeChunks.instance, "default")
 const LandingLanesRoute = lazyRoute(routeChunks.landingLanes, "LandingLanesRoute")
@@ -257,6 +258,7 @@ const appRouteDefinitions: AppRouteDefinition[] = [
   },
   { path: "/repositories/:repositoryId/skills/new", element: <RepositorySkillNewRoute /> },
   { path: "/repositories/:repositoryId/cognitive_debt", element: <RepositoryCognitiveDebtRoute /> },
+  { path: "/repositories/:repositoryId/documents/:documentId", element: <RepositoryDocumentsRoute /> },
   { path: "/repositories/:repositoryId/documents", element: <RepositoryDocumentsRoute /> },
   { path: "/repositories/:repositoryId/memberships", element: <RepositoryMembershipsRedirect /> },
   { path: "/repositories/:repositoryId/target_graph", element: <RepositoryTargetGraphRoute /> },
@@ -267,6 +269,7 @@ const appRouteDefinitions: AppRouteDefinition[] = [
   { path: "/repositories", element: <RepositoriesIndex /> },
   { path: "/jobs", element: <DashboardRoute /> },
   { path: "/jobs/new", element: <DirectJobNewRoute /> },
+  { path: "/jobs/:id/runs/:runId", element: <JobRunRoute /> },
   { path: "/jobs/:id/source", element: <JobDetailRoute /> },
   { path: "/jobs/:id", element: <JobDetailRoute /> },
   { path: "/epics/new", element: <EpicFormRoute mode="new" /> },
