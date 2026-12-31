@@ -33,6 +33,15 @@ RSpec.describe WorkEngine::Simulation::Runner, :reset_plugin_registry do
     expect(result.events).to include(a_string_including("operator recovery close_no_change", job.slug))
   end
 
+  it "loads the queue schema it writes into a test database that has none" do
+    drop_solid_queue_test_tables!
+    job = Factories.job_with_run(state: "running")
+
+    described_class.call(job_ids: [ job.id ], max_ticks: 1, outcomes: { "default" => "pending" })
+
+    expect(SolidQueue::Process.where(kind: "worker")).to exist
+  end
+
   it "records runtime state from the transitioned run without reloading it" do
     ensure_solid_queue_test_tables!
     job = Factories.job_with_run(state: "running")
