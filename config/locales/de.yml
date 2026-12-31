@@ -180,6 +180,29 @@ de:
 
   services:
     navigation:
+      jobs: "Jobs"
+      epics: "Epics"
+      chats: "Chats"
+      repositories: "Repositories"
+      states:
+        active: "Aktiv"
+        archived: "Archiviert"
+        backlog: "Backlog"
+        ready: "Bereit"
+        in_progress: "In Bearbeitung"
+        done: "Erledigt"
+        needs_triage: "Triage erforderlich"
+        triaging: "In Triage"
+        blocked_by_epic: "Durch Epic blockiert"
+        queued: "In Warteschlange"
+        running: "Läuft"
+        implemented: "Umgesetzt"
+        coding: "In Entwicklung"
+        failed: "Fehlgeschlagen"
+        no_change_needed: "Keine Änderung nötig"
+        approved: "Genehmigt"
+        landing: "Wird integriert"
+        closed: "Geschlossen"
       slugs:
         job: Job
         epic: Epic
