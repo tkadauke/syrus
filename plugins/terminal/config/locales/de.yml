@@ -1,0 +1,5 @@
+de:
+  terminal:
+    navigation:
+      parent: "Terminal"
+      session: "Sitzung #%{id}"
