@@ -69,6 +69,24 @@ RSpec.describe RunHostAdmission do
     expect(described_class.call(run: run)).to be_admit
   end
 
+  # The shape of a post-implementation review held behind a grader-pegged
+  # host: admitted from the generic `runs` queue (so not on a sticky resume
+  # queue), with the workflow's storage on the pressured host. Pinning comes
+  # from the step needing that storage, not from the queue it arrived on.
+  it "does not let CPU pressure defer a post-implementation review whose workspace lives on this host" do
+    worker_sample(cpu_used_percent: 100.0, worker_storage_key: "storage-here")
+    workflow.update!(state: "running", worker_storage_key: "storage-here")
+    step = Step.create!(workflow: workflow, kind: "post_implementation_review", position: 60)
+    expect(step).to be_agentic
+    expect(step.placement_policy).to eq(Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
+    run.update!(step: step)
+
+    decision = described_class.call(run: run, queue_name: "runs")
+
+    expect(decision).to be_admit
+    expect(decision.details["sticky_resume_queue"]).to be(false)
+  end
+
   it "still defers a pinned agent step for critical memory" do
     worker_sample(cpu_used_percent: 100.0, memory_used_percent: 97.0)
     workflow.update!(state: "running")
@@ -238,6 +256,39 @@ RSpec.describe RunHostAdmission do
       expect(described_class.call(run: run)).to be_defer
     end
 
+    # Regression: a pod's `runs` and `merges` pools are separate worker
+    # processes, and each kept its own in-flight registry. Two whole-host
+    # rspec shards were admitted three seconds apart onto one 8-CPU pod, one
+    # from each process, and the pod sat at 100% CPU for half an hour.
+    describe "claims recorded by another worker process on this host" do
+      def claim_from_process(pid, cores)
+        sibling = run.step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+        path = GraderResourceGrant.inflight_path
+        state = File.exist?(path) ? JSON.parse(File.read(path)) : {}
+        state[sibling.id.to_s] = { "value" => cores, "pid" => pid }
+        File.write(path, JSON.generate(state))
+        sibling
+      end
+
+      it "books the host out for a shard another process admitted moments ago" do
+        2.times { claim_from_process(Process.ppid, 3) }
+
+        decision = described_class.call(run: run)
+
+        expect(decision).to be_defer
+        expect(decision.details["resource_guard_binding_terms"]).to eq([ "grader_cpu_booked" ])
+      end
+
+      it "drops a claim whose recording process is gone" do
+        dead_pid = Process.spawn("true")
+        Process.wait(dead_pid)
+        2.times { claim_from_process(dead_pid, 3) }
+
+        expect(described_class.call(run: run)).to be_admit
+        expect(GraderResourceGrant.inflight_claims(excluding_run_id: nil)).to eq(run.id => 3)
+      end
+    end
+
     # Regression: equal-work rspec shards ran `-n 12` and `-n 3` in one round
     # and took 3 and 17 minutes; the round waited for the 17.
     describe "declared cpu_min" do
@@ -385,6 +436,21 @@ RSpec.describe RunHostAdmission do
         "candidate_memory_reservation_source" => "declared"
       )
       expect(decision.details["memory_bookings"].map { |booking| booking["origin"] }).to eq(%w[admitted admitted])
+    end
+
+    # Regression: a pod's `runs` and `merges` pools are separate worker
+    # processes; with a per-process registry each admitted work against the
+    # same free memory.
+    it "counts memory another worker process on this host booked moments ago" do
+      path = RunMemoryBooking.inflight_path
+      state = 2.times.to_h { |i| [ sibling_shard(i).id.to_s, { "value" => 4.gigabytes, "pid" => Process.ppid } ] }
+      File.write(path, JSON.generate(state))
+
+      decision = described_class.call(run: run)
+
+      expect(decision).to be_defer
+      expect(decision.details["resource_guard_binding_terms"]).to eq([ "memory_headroom" ])
+      expect(decision.details["memory_booked_bytes"]).to eq(8.gigabytes)
     end
 
     it "books running shards whose processes have not grown into their reservation yet" do

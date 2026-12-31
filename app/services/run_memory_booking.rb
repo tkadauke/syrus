@@ -1,5 +1,3 @@
-require "monitor"
-
 # Memory a worker has promised to Runs it admitted but whose use the measured
 # working set does not show yet -- the memory counterpart of the in-flight CPU
 # booking in GraderResourceGrant.
@@ -36,9 +34,10 @@ require "monitor"
 #     matching and its booking is gone.
 #   * A Run admitted moments ago may match neither yet: a distributed grader
 #     checks out and prepares for minutes before it spawns. Those are held in a
-#     process-local registry from admission until RunJob finishes the Run,
-#     self-pruned once the Run is terminal, and lost with the process -- which
-#     takes the Run's processes with it.
+#     host-local registry shared by the host's worker processes, from admission
+#     until RunJob finishes the Run, self-pruned once the Run is terminal, and
+#     dropped with the process that recorded it -- which takes the Run's
+#     processes with it.
 class RunMemoryBooking
   Reservation = Data.define(:bytes, :source)
 
@@ -52,45 +51,32 @@ class RunMemoryBooking
   AGENT_RESERVE_ENV = "SYRUS_AGENT_RUN_MEMORY_RESERVE".freeze
   NO_RESERVATION = Reservation.new(bytes: 0, source: "none")
 
-  @inflight = {}
-  @monitor = Monitor.new
+  # Bookings admitted on this host whose Runs are not visible yet, shared by
+  # every worker process on the host (HostInflightRegistry). A per-process
+  # registry let the `runs` and `merges` pools of one pod each admit work
+  # against the same free memory.
+  INFLIGHT = HostInflightRegistry.new("syrus-memory-inflight")
 
   class << self
-    # Admission checks and records under this lock, so threads of one worker
-    # process admitting at the same moment see each other's bookings.
-    def synchronize(&) = @monitor.synchronize(&)
+    # Admission checks and records under this lock, so processes and threads
+    # of one host admitting at the same moment see each other's bookings.
+    def synchronize(&) = INFLIGHT.with_lock(&)
 
     def record!(run_id, bytes)
       return unless run_id && bytes.to_i.positive?
 
-      synchronize { @inflight[run_id] = bytes.to_i }
+      INFLIGHT.record!(run_id, bytes.to_i)
     end
 
-    def release!(run_id)
-      return unless run_id
+    def release!(run_id) = INFLIGHT.delete!(run_id)
+    def reset! = INFLIGHT.reset!
+    def inflight_path = INFLIGHT.path
 
-      synchronize { @inflight.delete(run_id) }
-    end
-
-    def reset!
-      synchronize { @inflight.clear }
-    end
-
-    # Bookings recorded by this process for Runs that are still live. A Run
-    # that reached a terminal state is dropped here, whether or not anything
-    # released it.
+    # Bookings recorded on this host for Runs that are still live. A Run that
+    # reached a terminal state, or whose recording process is gone, is
+    # dropped here, whether or not anything released it.
     def inflight_bookings(excluding_run_id: nil)
-      snapshot = synchronize { @inflight.dup }
-      snapshot.delete(excluding_run_id)
-      return {} if snapshot.empty?
-
-      live = Run.where(id: snapshot.keys).where.not(state: Run::TERMINAL_STATES).pluck(:id)
-      stale = snapshot.keys - live
-      synchronize { stale.each { |id| @inflight.delete(id) } } if stale.any?
-      snapshot.slice(*live)
-    rescue StandardError => e
-      Rails.logger.warn("[RunMemoryBooking] inflight prune failed: #{e.class}: #{e.message}")
-      snapshot.to_h
+      INFLIGHT.live_entries(excluding_run_id: excluding_run_id).transform_values(&:to_i)
     end
 
     def reservation_for(step)
@@ -117,9 +103,8 @@ class RunMemoryBooking
       nil
     end
 
-    # The host-wide booking as worker health publishes it. Runs admitted by
-    # other processes that have not started yet are not visible from here;
-    # admission itself sees its own process's.
+    # The host-wide booking as worker health publishes it, including Runs
+    # admitted by any process on this host that have not started yet.
     def snapshot(hostname:, now: Time.current)
       booking = new(hostname: hostname, active_runs: RunHostAdmission.occupying_runs(hostname: hostname, now: now))
       {

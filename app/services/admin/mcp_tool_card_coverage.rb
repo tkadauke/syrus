@@ -94,16 +94,22 @@ module Admin
     }.freeze
 
     class << self
-      def call(usages:, advertised_tools:, single_tool_name: nil, chat_session: nil, workflow_transcript_logs: nil, workflow_advertised_tools: nil)
-        new(usages: usages, advertised_tools: advertised_tools, single_tool_name: single_tool_name, chat_session: chat_session,
+      def call(advertised_tools:, usages: nil, usage_groups: nil, single_tool_name: nil, chat_session: nil, workflow_transcript_logs: nil, workflow_advertised_tools: nil)
+        new(usages: usages, usage_groups: usage_groups, advertised_tools: advertised_tools, single_tool_name: single_tool_name, chat_session: chat_session,
             workflow_transcript_logs: workflow_transcript_logs, workflow_advertised_tools: workflow_advertised_tools).as_json
       end
     end
 
-    def initialize(usages:, advertised_tools:, single_tool_name: nil, chat_session: nil, workflow_transcript_logs: nil, workflow_advertised_tools: nil)
+    # Pass either `usages`, a McpToolUsage relation this report reads once
+    # through Admin::McpToolUsageGroups, or `usage_groups` a caller already
+    # loaded, which costs no further read.
+    def initialize(advertised_tools:, usages: nil, usage_groups: nil, single_tool_name: nil, chat_session: nil, workflow_transcript_logs: nil, workflow_advertised_tools: nil)
+      raise ArgumentError, "pass usages or usage_groups" if usages.nil? && usage_groups.nil?
+
       @workflow_transcript_logs = workflow_transcript_logs
       @workflow_advertised_tools = workflow_advertised_tools&.map(&:to_s)&.uniq&.sort
       @usages = usages
+      @usage_groups = usage_groups
       @advertised_tools = advertised_tools.map(&:to_s).uniq.sort
       @single_tool_name = single_tool_name.to_s.presence
       @chat_session = chat_session
@@ -133,6 +139,14 @@ module Admin
     # excluded from gap analysis.
     WORKFLOW_SIDECAR_PREFIX = "syrus-mcp-sidecar."
     WORKFLOW_TRANSCRIPT_ROW_LIMIT = 5_000
+    # The sample reads tool rows only among the newest this-many transcript
+    # ids (at most this many rows; ids have gaps where logs were pruned). Tool
+    # rows are a few percent of job_logs, so asking for the newest
+    # 5,000 of them walked back through a quarter of a million rows of a
+    # multi-gigabyte table, seconds of cold reads per page load. Bounding the
+    # primary-key range keeps the scan's cost fixed however sparse tool rows
+    # get; the sample shrinks instead (about 2,000 tool rows in production).
+    WORKFLOW_TRANSCRIPT_SCAN_ROWS = 50_000
 
     def self.canonical_tool_name(name)
       name = name.to_s
@@ -147,6 +161,10 @@ module Admin
 
     attr_reader :usages, :advertised_tools, :single_tool_name, :chat_session
 
+    def usage_groups
+      @usage_groups ||= Admin::McpToolUsageGroups.load(usages)
+    end
+
     def workflow_transcript_tool_rows
       by_tool = Hash.new { |h, k| h[k] = { calls: 0, results: 0, unrenderable: 0 } }
       unrenderable_total = 0
@@ -154,8 +172,7 @@ module Admin
       # transcript, so unused tools without a card are not silently excluded.
       Array(@workflow_advertised_tools).each { |name| by_tool[name] }
 
-      (@workflow_transcript_logs || JobLog.none).where(kind: %w[tool_call tool_result]).order(id: :desc)
-        .limit(WORKFLOW_TRANSCRIPT_ROW_LIMIT).pluck(:kind, :tool_metadata).each do |kind, metadata|
+      workflow_transcript_sample.each do |kind, metadata|
         metadata = {} unless metadata.is_a?(Hash)
         name = metadata["tool_name"].to_s
         use_id = metadata["tool_use_id"].to_s
@@ -184,6 +201,18 @@ module Admin
       rows.sort_by { |row| [ -(row[:calls] + row[:results]), row[:tool_name].to_s ] }
     end
 
+    def workflow_transcript_sample
+      logs = @workflow_transcript_logs || JobLog.none
+      newest_id = logs.maximum(:id)
+      return [] unless newest_id
+
+      logs.where(id: (newest_id - WORKFLOW_TRANSCRIPT_SCAN_ROWS + 1)..)
+        .where(kind: %w[tool_call tool_result])
+        .reorder(id: :desc)
+        .limit(WORKFLOW_TRANSCRIPT_ROW_LIMIT)
+        .pluck(:kind, :tool_metadata)
+    end
+
     def used_tool_rows
       @used_tool_rows ||= used_rank_rows.map do |row|
         row.slice(:tool_name, :calls, :errors, :error_rate)
@@ -194,26 +223,26 @@ module Admin
       @error_tool_rows ||= if single_tool_name
         used_tool_rows.select { |row| row[:errors].positive? }
       else
-        aggregate_rows(usages, order_by: :error_rate)
+        tool_rows(usage_groups)
+          .select { |row| row[:errors].positive? }
+          .sort_by { |row| [ -(row[:errors].to_f / row[:calls]), -row[:errors], row[:tool_name] ] }
+          .first(Admin::McpToolUsagePayload::DEFAULT_CARD_GAP_LIMIT)
+          .map { |row| row.slice(:tool_name, :calls, :errors, :error_rate) }
       end
     end
 
-    def aggregate_rows(scope, order_by:)
-      grouped = scope
-        .group(:normalized_tool_name)
-        .then { |relation| order_by == :error_rate ? relation.having(Arel.sql("#{error_count_expression} > 0")) : relation }
-        .order(aggregate_order(order_by))
-        .limit(Admin::McpToolUsagePayload::DEFAULT_CARD_GAP_LIMIT)
-        .pluck(:normalized_tool_name, Arel.sql(count_expression), Arel.sql(error_count_expression))
-
-      grouped.map do |tool_name, count, errors|
-        count = count.to_i
-        errors = errors.to_i
+    def tool_rows(groups)
+      groups.rollup(:normalized_tool_name).map do |row|
+        calls = row[:calls]
+        errors = row[:errors]
         {
-          tool_name: tool_name.to_s,
-          calls: count,
+          tool_name: row[:normalized_tool_name].to_s,
+          calls: calls,
           errors: errors,
-          error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
+          error_rate: calls.positive? ? (errors.to_f / calls).round(4) : 0.0,
+          result_bytes: row[:result_bytes],
+          last_used_at: row[:last_used_at],
+          server_names: row[:server_names]
         }
       end
     end
@@ -248,72 +277,16 @@ module Admin
     end
 
     def used_rank_rows
-      @used_rank_rows ||= begin
-        grouped = gap_candidate_usages
-          .group(:normalized_tool_name)
-          .order(Arel.sql("#{count_expression} DESC, #{error_count_expression} DESC, #{result_bytes_expression} DESC, #{last_used_expression} DESC, #{McpToolUsage.quoted_table_name}.normalized_tool_name ASC"))
-          .limit(Admin::McpToolUsagePayload::DEFAULT_CARD_GAP_LIMIT)
-          .pluck(
-            :normalized_tool_name,
-            Arel.sql(count_expression),
-            Arel.sql(error_count_expression),
-            Arel.sql(result_bytes_expression),
-            Arel.sql(last_used_expression),
-            Arel.sql(server_names_expression)
-          )
-
-        grouped.map do |tool_name, count, errors, result_bytes, last_used_at, server_names|
-          count = count.to_i
-          errors = errors.to_i
-          {
-            tool_name: tool_name.to_s,
-            calls: count,
-            errors: errors,
-            error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0,
-            result_bytes: result_bytes.to_i,
-            last_used_at: last_used_at,
-            server_names: server_names.to_s.split(",").reject(&:blank?).sort
-          }
-        end
-      end
+      @used_rank_rows ||= tool_rows(gap_candidate_groups)
+        .sort_by { |row| [ -row[:calls], -row[:errors], -row[:result_bytes], -(row[:last_used_at]&.to_r || 0), row[:tool_name] ] }
+        .first(Admin::McpToolUsagePayload::DEFAULT_CARD_GAP_LIMIT)
     end
 
-    def gap_candidate_usages
-      return usages if strong_card_tool_names.empty?
+    def gap_candidate_groups
+      return usage_groups if strong_card_tool_names.empty?
 
-      usages.where.not(normalized_tool_name: strong_card_tool_names)
-    end
-
-    def aggregate_order(order_by)
-      if order_by == :error_rate
-        Arel.sql("#{error_rate_expression} DESC, #{error_count_expression} DESC, #{McpToolUsage.quoted_table_name}.normalized_tool_name ASC")
-      else
-        Arel.sql("#{count_expression} DESC, #{McpToolUsage.quoted_table_name}.normalized_tool_name ASC")
-      end
-    end
-
-    def count_expression
-      "COUNT(*)"
-    end
-
-    def error_count_expression
-      "SUM(CASE WHEN #{McpToolUsage.quoted_table_name}.error THEN 1 ELSE 0 END)"
-    end
-
-    def error_rate_expression
-      "(#{error_count_expression} * 1.0 / NULLIF(#{count_expression}, 0))"
-    end
-
-    def result_bytes_expression
-      "COALESCE(SUM(#{McpToolUsage.quoted_table_name}.result_bytes), 0)"
-    end
-
-    def last_used_expression
-      "MAX(COALESCE(#{McpToolUsage.quoted_table_name}.completed_at, #{McpToolUsage.quoted_table_name}.started_at, #{McpToolUsage.quoted_table_name}.created_at))"
-    end
-
-    def server_names_expression
-      "GROUP_CONCAT(DISTINCT #{McpToolUsage.quoted_table_name}.server_name)"
+      strong = strong_card_tool_names.to_set
+      usage_groups.reject { |group| strong.include?(group.normalized_tool_name) }
     end
 
     def missing_card_rows(rows)
@@ -335,7 +308,7 @@ module Admin
 
     def unused_advertised_tool_rows
       @unused_advertised_tool_rows ||= begin
-        used = usages.distinct.pluck(:normalized_tool_name).map(&:to_s).to_set
+        used = usage_groups.distinct(:normalized_tool_name).map(&:to_s).to_set
         (advertised_tools - used.to_a).map do |tool_name|
           owner = owners[tool_name] || Owner.new(tool_name: tool_name, owner_type: "core", owner_name: "core")
           card = cards[tool_name]

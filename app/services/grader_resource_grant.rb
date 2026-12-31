@@ -24,47 +24,27 @@ class GraderResourceGrant
 
   def self.for(...) = new(...).call
 
-  # Process-local record of grants handed out but not yet visible as a
-  # SpawnedProcess row. Several grader Runs can be claimed by one threaded
-  # Solid Queue worker before any of them spawns; without this they would each
-  # see an idle host and each claim all of it. Cross-pod concurrency needs no
-  # registry -- those claims are already SpawnedProcess rows.
-  @inflight = {}
-  @inflight_mutex = Mutex.new
+  # Grants handed out on this host but not yet visible as a SpawnedProcess
+  # row. Several grader Runs can be admitted on one host before any of them
+  # spawns; without this they would each see an idle host and each claim all
+  # of it. Shared by every worker process on the host (HostInflightRegistry);
+  # cross-pod concurrency needs no registry -- those claims are already
+  # SpawnedProcess rows.
+  INFLIGHT = HostInflightRegistry.new("syrus-grader-inflight")
 
   class << self
-    def record_inflight!(run_id, cores)
-      return unless run_id
+    def record_inflight!(run_id, cores) = INFLIGHT.record!(run_id, cores.to_i)
+    def release_inflight!(run_id) = INFLIGHT.delete!(run_id)
+    def reset_inflight! = INFLIGHT.reset!
+    def inflight_path = INFLIGHT.path
 
-      @inflight_mutex.synchronize { @inflight[run_id] = cores }
-    end
-
-    def release_inflight!(run_id)
-      @inflight_mutex.synchronize { @inflight.delete(run_id) }
-    end
-
-    def reset_inflight!
-      @inflight_mutex.synchronize { @inflight.clear }
-    end
-
-    # Self-pruning: an entry whose Run has reached a terminal state is dropped,
-    # so a crashed or killed grader cannot hold a claim forever and no explicit
-    # release is required for correctness. Queued counts as live -- a Run can
-    # still be queued when its grader builds its environment, and pruning it
-    # there would reopen the very race the registry exists to close.
     def inflight_claims(excluding_run_id:)
-      snapshot = @inflight_mutex.synchronize { @inflight.dup }
-      snapshot.delete(excluding_run_id)
-      return {} if snapshot.empty?
-
-      live = Run.where(id: snapshot.keys).where.not(state: Run::TERMINAL_STATES).pluck(:id).to_set
-      stale = snapshot.keys - live.to_a
-      @inflight_mutex.synchronize { stale.each { |id| @inflight.delete(id) } } if stale.any?
-      snapshot.slice(*live.to_a)
-    rescue StandardError => e
-      Rails.logger.warn("[GraderResourceGrant] inflight prune failed: #{e.class}: #{e.message}")
-      snapshot.to_h
+      INFLIGHT.live_entries(excluding_run_id: excluding_run_id).transform_values(&:to_i)
     end
+
+    # Held by RunHostAdmission from reading this host's CPU bookings to
+    # recording its own, across every process and thread on the host.
+    def with_admission_lock(&) = INFLIGHT.with_lock(&)
   end
 
   # `host_capacity:` and `count_inflight: false` let another host judge this

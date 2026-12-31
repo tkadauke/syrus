@@ -74,16 +74,11 @@ class RunHostAdmission
     return admit("resource_guard_not_needed") if step.kind.in?(LIGHTWEIGHT_STEP_KINDS)
     return busy("memory_pressure") if memory_pressure_exceeded?
     return busy("memory_headroom") if memory_headroom_low?
-    return busy("grader_cpu_booked") if grader_cpu_booked?
-    return busy("grader_cpu_min_unavailable") if grader_below_cpu_min?
-    if !provider_bound_candidate? && active_compute_run_count >= concurrency_target
-      return busy("concurrency_target")
-    end
-    return busy("memory_headroom") unless book_memory!
-    return admit("provider_bound_step") if provider_bound_candidate?
+    return guarded_admission unless cpu_reserving_grader_grant
 
-    book_cpu_reserving_grader!
-    admit("host_capacity_available")
+    # Read this host's CPU bookings and record our own as one step, across
+    # every worker process on the host (GraderResourceGrant.with_admission_lock).
+    GraderResourceGrant.with_admission_lock { guarded_admission }
   end
 
   # Runs that occupy `hostname` now: a process one of them spawned is still
@@ -124,6 +119,19 @@ class RunHostAdmission
   private
 
   attr_reader :run, :queue_name, :now
+
+  def guarded_admission
+    return busy("grader_cpu_booked") if grader_cpu_booked?
+    return busy("grader_cpu_min_unavailable") if grader_below_cpu_min?
+    if !provider_bound_candidate? && active_compute_run_count >= concurrency_target
+      return busy("concurrency_target")
+    end
+    return busy("memory_headroom") unless book_memory!
+    return admit("provider_bound_step") if provider_bound_candidate?
+
+    book_cpu_reserving_grader!
+    admit("host_capacity_available")
+  end
 
   # A grader that declared its cores goes where they are free. The busy
   # refusal is reroutable, so DistributedRunAdmissionRouter hands it to the

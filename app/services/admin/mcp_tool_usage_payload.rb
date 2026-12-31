@@ -13,14 +13,17 @@ module Admin
 
     def as_json
       usages = scoped_usages
+      # Every breakdown below is rolled up from this one grouped read; see
+      # Admin::McpToolUsageGroups for why they no longer query separately.
+      groups = Admin::McpToolUsageGroups.load(usages)
       advertised = McpToolUsageRecorder.advertised_tools(
         surface: surface,
         chat_session: chat_session,
         repository: repository
       )
-      totals = totals_for(usages)
-      used = used_tool_names(usages, totals)
-      aggregated_tools = aggregated_tool_rows(usages)
+      totals = groups.totals
+      used = used_tool_names(groups, totals)
+      aggregated_tools = aggregated_tool_rows(groups)
 
       {
         window: {
@@ -35,13 +38,13 @@ module Admin
         },
         top_tools: tool_rows(aggregated_tools, order_by: :calls),
         error_rates: tool_rows(aggregated_tools, order_by: :error_rate),
-        surface_breakdown: surface_rows(usages),
-        provider_breakdown: provider_rows(usages),
-        server_breakdown: server_rows(usages),
-        sidecar_mode_breakdown: sidecar_mode_rows(usages),
-        authority_breakdown: authority_rows(usages),
+        surface_breakdown: breakdown_rows(groups, :surface).sort_by { |row| row[:surface].to_s },
+        provider_breakdown: breakdown_rows(groups, :provider).sort_by { |row| [ -row[:calls], row[:provider].to_s ] },
+        server_breakdown: breakdown_rows(groups, :server_name).sort_by { |row| [ -row[:calls], row[:server_name].to_s ] },
+        sidecar_mode_breakdown: breakdown_rows(groups, :sidecar_mode).sort_by { |row| row[:sidecar_mode].to_s },
+        authority_breakdown: breakdown_rows(groups, :authority).sort_by { |row| row[:authority].to_s },
         unused_advertised_tools: (advertised - used).sort,
-        custom_card_gaps: custom_card_gaps(usages),
+        custom_card_gaps: custom_card_gaps(groups),
         recent_calls: recent_call_rows(usages),
         startup_timing: startup_timing_payload
       }
@@ -103,18 +106,10 @@ module Admin
       @include_empty_filters
     end
 
-    def totals_for(usages)
-      calls, errors = usages.pick(count_sql, error_count_sql)
-      {
-        calls: calls.to_i,
-        errors: errors.to_i
-      }
-    end
-
-    def used_tool_names(usages, totals)
+    def used_tool_names(groups, totals)
       return totals.fetch(:calls).positive? ? [ tool_name ] : [] if tool_name.present?
 
-      usages.distinct.pluck(:normalized_tool_name)
+      groups.distinct(:normalized_tool_name)
     end
 
     def surface
@@ -217,21 +212,16 @@ module Admin
       [ duration, MAX_WINDOW ].min
     end
 
-    def aggregated_tool_rows(usages)
-      usages
-        .group(:normalized_tool_name, :server_name)
-        .pluck(:normalized_tool_name, :server_name, count_sql, error_count_sql)
-        .map do |tool_name, server_name, count, errors|
-          errors = errors.to_i
-          count = count.to_i
-          {
-            tool_name: tool_name,
-            server_name: server_name,
-            calls: count,
-            errors: errors,
-            error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-          }
-        end
+    def aggregated_tool_rows(groups)
+      groups.rollup(:normalized_tool_name, :server_name).map do |row|
+        {
+          tool_name: row[:normalized_tool_name],
+          server_name: row[:server_name],
+          calls: row[:calls],
+          errors: row[:errors],
+          error_rate: error_rate(row)
+        }
+      end
     end
 
     def tool_rows(rows, order_by:)
@@ -240,98 +230,35 @@ module Admin
       end.first(limit)
     end
 
-    def surface_rows(usages)
-      usages.group(:surface)
-            .pluck(:surface, count_sql, error_count_sql)
-            .map do |surface, count, errors|
-              count = count.to_i
-              errors = errors.to_i
-              {
-                surface: surface,
-                calls: count,
-                errors: errors,
-                error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-              }
-            end
-            .sort_by { |row| row[:surface].to_s }
+    # One call/error row per value of `dimension`, keyed by that dimension.
+    #
+    # The sidecar mode breakdown puts stdio (transcript-derived) and
+    # persistent (PersistentMcpDaemon dispatch boundary) call/error volumes
+    # side by side, so tool consolidation work can tell whether the
+    # persistent daemon path is actually taking traffic and whether it fails
+    # more or less often than stdio. `sidecar_mode` is nil on rows recorded
+    # before this column existed; those are grouped separately rather than
+    # folded into "stdio" so historical gaps stay visible instead of silently
+    # misattributed.
+    def breakdown_rows(groups, dimension)
+      groups.rollup(dimension).map do |row|
+        {
+          dimension => row[dimension],
+          calls: row[:calls],
+          errors: row[:errors],
+          error_rate: error_rate(row)
+        }
+      end
     end
 
-    def provider_rows(usages)
-      usages.group(:provider)
-            .pluck(:provider, count_sql, error_count_sql)
-            .map do |provider, count, errors|
-              count = count.to_i
-              errors = errors.to_i
-              {
-                provider: provider,
-                calls: count,
-                errors: errors,
-                error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-              }
-            end
-            .sort_by { |row| [ -row[:calls], row[:provider].to_s ] }
+    def error_rate(row)
+      row[:calls].positive? ? (row[:errors].to_f / row[:calls]).round(4) : 0.0
     end
 
-    def server_rows(usages)
-      usages.group(:server_name)
-            .pluck(:server_name, count_sql, error_count_sql)
-            .map do |server_name, count, errors|
-              count = count.to_i
-              errors = errors.to_i
-              {
-                server_name: server_name,
-                calls: count,
-                errors: errors,
-                error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-              }
-            end
-            .sort_by { |row| [ -row[:calls], row[:server_name].to_s ] }
-    end
-
-    # Stdio (transcript-derived) vs. persistent (PersistentMcpDaemon dispatch
-    # boundary) call/error volumes side by side, so tool
-    # consolidation work can tell whether the persistent daemon path is
-    # actually taking traffic and whether it fails more or less often than
-    # stdio. `sidecar_mode` is nil on rows recorded before this column
-    # existed; those are grouped separately rather than folded into "stdio"
-    # so historical gaps stay visible instead of silently misattributed.
-    def sidecar_mode_rows(usages)
-      usages.group(:sidecar_mode)
-            .pluck(:sidecar_mode, count_sql, error_count_sql)
-            .map do |sidecar_mode, count, errors|
-              count = count.to_i
-              errors = errors.to_i
-              {
-                sidecar_mode: sidecar_mode,
-                calls: count,
-                errors: errors,
-                error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-              }
-            end
-            .sort_by { |row| row[:sidecar_mode].to_s }
-    end
-
-    def authority_rows(usages)
-      usages.group(:authority)
-            .pluck(:authority, count_sql, error_count_sql)
-            .map do |authority, count, errors|
-              count = count.to_i
-              errors = errors.to_i
-              {
-                authority: authority,
-                calls: count,
-                errors: errors,
-                error_rate: count.positive? ? (errors.to_f / count).round(4) : 0.0
-              }
-            end
-            .sort_by { |row| row[:authority].to_s }
-    end
-
-    def custom_card_gaps(usages)
-      chat_usages = usages.where(surface: "chat")
+    def custom_card_gaps(groups)
       advertised = McpToolUsageRecorder.advertised_tools(surface: "chat", chat_session: chat_session)
       Admin::McpToolCardCoverage.call(
-        usages: chat_usages,
+        usage_groups: groups.select { |group| group.surface == "chat" },
         advertised_tools: advertised,
         single_tool_name: tool_name,
         chat_session: chat_session,
@@ -345,26 +272,6 @@ module Admin
       return 20 if value <= 0
 
       [ value, 100 ].min
-    end
-
-    def count_sql
-      Arel.sql(count_expression)
-    end
-
-    def error_count_sql
-      Arel.sql(error_count_expression)
-    end
-
-    def count_expression
-      "COUNT(*)"
-    end
-
-    def error_count_expression
-      "SUM(CASE WHEN #{McpToolUsage.quoted_table_name}.error THEN 1 ELSE 0 END)"
-    end
-
-    def error_rate_expression
-      "(#{error_count_expression} * 1.0 / NULLIF(#{count_expression}, 0))"
     end
 
     # Individual call rows for operators tracing a specific failure or
