@@ -22,6 +22,8 @@ require "rails_helper"
 # A path reopened the Step when it ends active (queued, or running once the
 # repair resumed it) having started cancelled or finished.
 RSpec.describe "StepReopen model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("step_reopen")
   # The model's `after` order.
   paths = %w[cleanup_race cleanup_repair barrier_repair tail_walk]

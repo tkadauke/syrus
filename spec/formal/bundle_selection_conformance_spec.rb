@@ -45,20 +45,21 @@ RSpec.describe "BundleSelection model conformance" do
     jobs
   end
 
-  graphs.each do |(n, edges), examples|
-    it "caps #{n} Jobs linked by #{edges.inspect} as the model does" do
+  it "caps every graph for both dependency and parent links" do
+    cap = nil
+    allow(AppSetting).to receive(:merge_train_max_size) { cap }
+    graphs.each do |(n, edges), examples|
       scope = LandingBundleAssembler::Scopes::PriorityTier.new(nil)
       mismatches = [ false, true ].flat_map do |parents|
         jobs = candidates_for(n, edges, parents:)
         examples.filter_map do |example|
           cap, members = example.values_at("cap", "members")
-          allow(AppSetting).to receive(:merge_train_max_size).and_return(cap)
           actual = scope.finalize(jobs).members.map { |job| jobs.index(job) }
           "cap #{cap}#{' (parent links)' if parents}: ruby #{actual.inspect}, model #{members.inspect}" unless actual == members
         end
       end
 
-      expect(mismatches).to be_empty, mismatches.join("\n")
+      expect(mismatches).to be_empty, -> { "#{n} Jobs linked by #{edges.inspect}: #{mismatches.join("\n")}" }
     end
   end
 end

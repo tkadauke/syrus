@@ -15,6 +15,8 @@ require "rails_helper"
 # The spec then asks the public rule every caller asks,
 # Workflows::AutoRetrySupersession.superseded? and later_job_attempt_for.
 RSpec.describe "AttemptSupersession model conformance" do
+  include_context "stable plugin enablement during replay"
+
   cases = FormalConformance.cases("attempt_supersession")
 
   let(:user) { Factories.user }
