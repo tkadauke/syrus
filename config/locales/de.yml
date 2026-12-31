@@ -1145,6 +1145,7 @@ de:
       audio_too_long: "Audio-Uploads dürfen höchstens 120 Sekunden lang sein."
 
     repository_documents:
+      unavailable: "Dieses Dokument ist nicht verfügbar."
       added: "Dokument hinzugefügt."
       removed: "Dokument entfernt."
 

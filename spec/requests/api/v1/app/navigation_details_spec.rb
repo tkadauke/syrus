@@ -59,6 +59,7 @@ RSpec.describe "Document and Run navigation", type: :request do
       other = Factories.repository(user:)
       get "/api/v1/app/repositories/#{other.id}/documents/#{document.id}"
       expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body.fetch("error")).to eq("code" => "not_found", "message" => I18n.t("api.repository_documents.unavailable"))
       document.destroy!
       expect(dispatch.resolve([ target_id ])[:targets]).to be_empty
     end
@@ -84,6 +85,7 @@ RSpec.describe "Document and Run navigation", type: :request do
       other = Factories.job_with_run(repository:, issue_number: 43)
       get "/api/v1/app/jobs/#{other.id}/runs/#{execution.id}"
       expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body.fetch("error")).to eq("code" => "not_found", "message" => I18n.t("api.jobs.errors.run_not_found"))
       get "/api/v1/app/admin/runs/#{execution.id}/transcript"
       expect(response).to have_http_status(:forbidden)
     end

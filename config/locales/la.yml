@@ -1145,6 +1145,7 @@ la:
       audio_too_long: "Fasciculi soni missi 120 secundas aut breviores esse debent."
 
     repository_documents:
+      unavailable: "Hoc documentum praesto non est."
       added: "Documentum additum est."
       removed: "Documentum remotum est."
 
