@@ -103,13 +103,23 @@ export type GoToDialogProps = {
   navigate: (to: string) => void
 }
 
-/** Trims to the cap but never evicts the best-ranked row, even when a hovered list appended it past the cap. */
-function capKeeping(rows: Target[], limit: number, keepId?: string): Target[] {
+/**
+ * Trims to the cap but never evicts the best-ranked row, even when a hovered list appended it past the cap.
+ * Making room replaces the last row that is neither selected nor under the pointer, in place, so the
+ * destination a stationary pointer or the selection rests on never changes.
+ */
+function capKeeping(rows: Target[], limit: number, keepId?: string, protectedIds: ReadonlySet<string> = new Set()): Target[] {
   if (rows.length <= limit) return rows
   const head = rows.slice(0, limit)
   const keep = keepId ? rows.find((row) => row.id === keepId) : undefined
   if (!keep || head.includes(keep)) return head
-  return [...head.slice(0, limit - 1), keep]
+  for (let at = head.length - 1; at >= 0; at -= 1) {
+    if (!protectedIds.has(head[at].id)) {
+      head[at] = keep
+      return head
+    }
+  }
+  return head
 }
 
 export function GoToDialog(props: GoToDialogProps) {
@@ -137,6 +147,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
   // After that the choice is held by identity and never follows the ordering.
   const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: null, moved: false })
   const pointerInside = useRef(false)
+  const hoveredId = useRef<string | null>(null)
   const queuedEnter = useRef<{ mode: GoToActivation; key: string } | null>(null)
   const orderRef = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] })
   const previousIndex = useRef(0)
@@ -191,7 +202,12 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       const byRank = rank(pool, trimmed, context, live.trusted)
       // The best match is tracked by identity, independent of how the list is displayed while steering.
       bestId = byRank[0]?.id
-      const ranked = capKeeping(stabilize(byRank, previous, frozen), TOTAL_LIMIT, selection.moved ? (selection.id ?? undefined) : bestId)
+      const ranked = capKeeping(
+        stabilize(byRank, previous, frozen),
+        TOTAL_LIMIT,
+        selection.moved ? (selection.id ?? undefined) : bestId,
+        new Set([selection.id, hoveredId.current].filter((id): id is string => Boolean(id)))
+      )
       groups = ranked.length ? [{ id: "results", label: t("nav:go_to.results"), rows: ranked }] : []
       if (live.advanced) {
         const link = live.advanced
@@ -422,9 +438,18 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
         className={styles.list}
         id={listId}
         onMouseEnter={() => (pointerInside.current = true)}
-        onMouseLeave={() => (pointerInside.current = false)}
-        onTouchCancel={() => (pointerInside.current = false)}
-        onTouchEnd={() => (pointerInside.current = false)}
+        onMouseLeave={() => {
+          pointerInside.current = false
+          hoveredId.current = null
+        }}
+        onTouchCancel={() => {
+          pointerInside.current = false
+          hoveredId.current = null
+        }}
+        onTouchEnd={() => {
+          pointerInside.current = false
+          hoveredId.current = null
+        }}
         onTouchStart={() => (pointerInside.current = true)}
         ref={listRef}
         role="listbox"
@@ -461,6 +486,8 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
                   key={target.id}
                   onClick={(event) => onRowClick(event, target)}
                   onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => (hoveredId.current = target.id)}
+                  onTouchStart={() => (hoveredId.current = target.id)}
                   role="option"
                 >
                   <span className={`${styles.iconTile} ${active ? styles.iconTileActive : TONE_CLASSES[tone]}`}>
