@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Job planned execution overrides", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "backlog", planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repository, state: "backlog", planned_execution_capabilities: ExecutionPlacementProfile.fetch("ios_xcode").capabilities, planned_execution_source: "classifier") }
 
   before { sign_in_as(user) }
 

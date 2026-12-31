@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/widget_snapshot", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "requires an authenticated app session" do
     get "/api/v1/app/widget_snapshot"

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API workflow warnings", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:job) { Factories.job_record(repository: repo, issue_number: 42) }
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "initial") }
   let(:warning) do

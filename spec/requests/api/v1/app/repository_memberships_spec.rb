@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/repositories/:repository_id/memberships", type: :request do
-  let(:owner) { Factories.user }
-  let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
 
   def parse_body
     JSON.parse(response.body)

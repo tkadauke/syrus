@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/client_metrics", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   before do
     allow(Syrus::Metrics).to receive(:registry).and_return(Syrus::Metrics::Registry.new)

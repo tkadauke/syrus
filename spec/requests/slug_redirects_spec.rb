@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Slug redirects", type: :request do
-  let!(:bootstrap_admin) { Factories.user(global_role: "admin") }
-  let(:user) { Factories.user(global_role: "user") }
-  let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:bootstrap_admin) { Factories.user(global_role: "admin") }
+  let_it_be(:user) { Factories.user(global_role: "user") }
+  let_it_be(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before { sign_in_as(user) }
 

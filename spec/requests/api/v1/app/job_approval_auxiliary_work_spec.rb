@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "Approving a job with a blocked auxiliary workflow", type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job) { Factories.job_record(user: user, repository: repo, state: "implemented", auto_merge_enabled: true) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
+  let_it_be(:job) { Factories.job_record(user: user, repository: repo, state: "implemented", auto_merge_enabled: true) }
 
   before { sign_in_as(user) }
 

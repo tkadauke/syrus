@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Chats", type: :request do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before { sign_in_as(user) }
 

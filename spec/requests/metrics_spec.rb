@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "GET /metrics", type: :request do
   # `let!` on purpose: User promotes the very first account to admin
   # (see User#first_user), so a lazily-created member would silently be one.
-  let!(:admin) { Factories.user(global_role: "admin") }
-  let(:member) { Factories.user }
+  let_it_be(:admin) { Factories.user(global_role: "admin") }
+  let_it_be(:member) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
   let(:member_token) { member.generate_api_token! }
 

@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/runs", type: :request do
-  let!(:admin)        { Factories.user }
+  let_it_be(:admin)        { Factories.user }
   let!(:admin_token)  { admin.generate_api_token! }
-  let(:non_admin)     { Factories.user }
+  let_it_be(:non_admin)     { Factories.user }
   let(:non_admin_tok) { non_admin.generate_api_token! }
 
   def auth(token = admin_token) = { "Authorization" => "Bearer #{token}" }
@@ -20,7 +20,7 @@ RSpec.describe "API: /api/v1/admin/runs", type: :request do
     ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
   end
 
-  let(:job) { Factories.job(user: admin) }
+  let_it_be(:job) { Factories.job(user: admin) }
 
   describe "auth" do
     it "401s without a token" do

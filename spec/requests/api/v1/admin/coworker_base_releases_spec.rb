@@ -4,9 +4,9 @@ require "support/coworker_base_release_helpers"
 RSpec.describe "API: /api/v1/admin/coworker_base_releases", type: :request do
   include CoworkerBaseReleaseHelpers
 
-  let!(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:auth) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
-  let(:plain_auth) { { "Authorization" => "Bearer #{Factories.user.generate_api_token!}" } }
+  let_it_be(:plain_auth) { { "Authorization" => "Bearer #{Factories.user.generate_api_token!}" } }
 
   before do
     allow(BaseRebuildDiscoveryJob).to receive(:perform_later)

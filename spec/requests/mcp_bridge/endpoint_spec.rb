@@ -5,8 +5,8 @@ require "rails_helper"
 # through the same permission gate, and its calls are recorded like any
 # other chat call.
 RSpec.describe "MCP bridge endpoint", type: :request do
-  let!(:_bootstrap_admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user }
+  let_it_be(:_bootstrap_admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user }
   let(:issued) { McpBridgeToken.issue!(user:, name: "laptop") }
   let(:token) { issued.first }
   let(:plaintext) { issued.last }

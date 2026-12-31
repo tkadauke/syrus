@@ -4,8 +4,8 @@ require "rails_helper"
 # caller of AppSetting.current in one read request re-read the singleton row --
 # 27 times for one dashboard chrome request in production.
 RSpec.describe "AppSetting reads per request", :ci_only, type: :request do
-  let(:user) { Factories.user }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
   before do
     sign_in_as(user)

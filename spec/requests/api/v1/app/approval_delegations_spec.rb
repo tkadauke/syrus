@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/approval_delegations", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
   let(:provider) do
     Class.new do
       def self.provider_key = "reviewer"
@@ -10,7 +10,7 @@ RSpec.describe "API: /api/v1/app/approval_delegations", type: :request do
       def self.default_guidance = "Be conservative."
     end
   end
-  let(:capability) { Permissions::Catalog.descriptors.first.capability }
+  let_it_be(:capability) { Permissions::Catalog.descriptors.first.capability }
   let(:params) do
     { approval_delegation: { provider_key: "reviewer", capability:, resource_type: "job", resource_scope: { job_id: [ 1 ] } } }
   end

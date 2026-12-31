@@ -3,7 +3,7 @@ require_relative "../../../../fixtures/navigation/library"
 require_relative "../../../../support/shared_examples/navigation_provider"
 
 RSpec.describe "Navigation", type: :request do
-  let(:user) { Factories.user(global_role: "admin") }
+  let_it_be(:user) { Factories.user(global_role: "admin") }
   let(:provider_id) { "library.books" }
   let(:owner_id) { provider_id }
   let(:query) { "book" }

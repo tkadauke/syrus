@@ -3,8 +3,8 @@ require "rails_helper"
 # Uses the linear_source plugin as its concrete registered input source:
 # core ships the InputSource model and API, but no source type of its own.
 RSpec.describe "API: /api/v1/app/input_sources", type: :request, requires_plugin: "linear_source" do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user: user) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user: user) }
 
   def parse_body
     JSON.parse(response.body)

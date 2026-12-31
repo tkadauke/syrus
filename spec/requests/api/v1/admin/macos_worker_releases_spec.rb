@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/macos_worker_releases", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:auth) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
-  let(:plain_auth) { { "Authorization" => "Bearer #{Factories.user(admin: false).generate_api_token!}" } }
+  let_it_be(:plain_auth) { { "Authorization" => "Bearer #{Factories.user(admin: false).generate_api_token!}" } }
   let(:artifact_bytes) { "fake worker release tarball" }
   let(:artifact_sha) { Digest::SHA256.hexdigest(artifact_bytes) }
 

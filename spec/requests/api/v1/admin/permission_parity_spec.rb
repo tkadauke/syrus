@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/permission_parity", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let!(:admin_token) { admin.generate_api_token! }
 
   it "requires an admin API token and returns the parity diagnostic payload" do

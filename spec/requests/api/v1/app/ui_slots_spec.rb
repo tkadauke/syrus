@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "App API generic UI slots", type: :request do
-  let(:viewer) { Factories.user }
-  let(:profile_user) { Factories.user }
+  let_it_be(:viewer) { Factories.user }
+  let_it_be(:profile_user) { Factories.user }
 
   before do
     sign_in_as(viewer)

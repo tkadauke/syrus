@@ -1,12 +1,12 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:non_admin) { admin; Factories.user }  # second user → not admin
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { non_admin.generate_api_token! }
 
-  let(:job) { Factories.job(user: admin) }
+  let_it_be(:job) { Factories.job(user: admin) }
 
   around do |example|
     old_runner = RunJob.agent_runner
@@ -725,11 +725,11 @@ RSpec.describe "API: /api/v1/admin/jobs/:id", :ci_only, type: :request do
   end
 
   describe "GET /api/v1/admin/jobs (compact list with filters)" do
-    let!(:repo_a) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
-    let!(:repo_b) { Factories.repository(user: admin, owner: "acme", name: "thingies") }
+    let_it_be(:repo_a) { Factories.repository(user: admin, owner: "acme", name: "widgets") }
+    let_it_be(:repo_b) { Factories.repository(user: admin, owner: "acme", name: "thingies") }
 
-    let!(:job_124) { Factories.job(user: admin, repository: repo_a, issue_number: 124, pr_number: 144) }
-    let!(:job_125) { Factories.job(user: admin, repository: repo_a, issue_number: 125, pr_number: 146) }
+    let_it_be(:job_124) { Factories.job(user: admin, repository: repo_a, issue_number: 124, pr_number: 144) }
+    let_it_be(:job_125) { Factories.job(user: admin, repository: repo_a, issue_number: 125, pr_number: 146) }
     let!(:job_b)   { Factories.job(user: admin, repository: repo_b, issue_number: 124) }  # diff repo, same issue#
 
     it "serializes and filters human and coworker proposers, including nil" do

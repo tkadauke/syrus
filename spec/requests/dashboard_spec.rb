@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Dashboard routes", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   it "serves canonical dashboard pages through the React shell" do
     sign_in_as(user)

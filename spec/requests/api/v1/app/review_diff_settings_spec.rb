@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/review_diff_settings", type: :request do
-  let(:user) { Factories.user(ui_preferences: { "review_diff_settings" => { "line_wrapping" => "scroll", "line_numbers" => false } }) }
+  let_it_be(:user) { Factories.user(ui_preferences: { "review_diff_settings" => { "line_wrapping" => "scroll", "line_numbers" => false } }) }
 
   def parse_body
     JSON.parse(response.body)

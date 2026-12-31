@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/runtime_images", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:path) { "/api/v1/app/admin/runtime_images" }
 
   it "requires an administrator" do

@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "App API users", type: :request do
-  let(:user) { Factories.user(first_name: "Marcus", last_name: "Cato") }
+  let_it_be(:user) { Factories.user(first_name: "Marcus", last_name: "Cato") }
 
   def parse_body = JSON.parse(response.body)
 

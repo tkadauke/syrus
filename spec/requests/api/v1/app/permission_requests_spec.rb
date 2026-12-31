@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
-  let(:job) { Factories.job_record(user:, repository:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+  let_it_be(:job) { Factories.job_record(user:, repository:) }
 
   before { sign_in_as(user) }
 

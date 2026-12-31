@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: provider routing hold release", type: :request do
-  let(:admin) { Factories.user(admin: true) }
+  let_it_be(:admin) { Factories.user(admin: true) }
   let(:job) { Factories.job(user: admin) }
   let(:workflow) { job.workflows.first }
   let(:rule) do

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/event_actions", type: :request do
-  let!(:admin_seed) { Factories.user(admin: true) }
-  let(:user) { Factories.user(admin: false) }
+  let_it_be(:admin_seed) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: false) }
 
   before do
     AppSetting.current.update!(report_issue_repo_slug: "operator/syrus")

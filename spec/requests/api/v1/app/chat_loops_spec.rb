@@ -3,8 +3,8 @@ require "rails_helper"
 RSpec.describe "API: chat loop commands", type: :request do
   include ActiveJob::TestHelper
 
-  let(:user) { Factories.user(claude_oauth_token: "oat-test") }
-  let(:chat) { ChatSession.create!(user: user) }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test") }
+  let_it_be(:chat) { ChatSession.create!(user: user) }
 
   before do
     sign_in_as(user)

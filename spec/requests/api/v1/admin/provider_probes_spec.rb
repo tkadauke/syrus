@@ -4,8 +4,8 @@ RSpec.describe "API: /api/v1/admin/provider_probes", type: :request do
   def auth(token) = { "Authorization" => "Bearer #{token}" }
   def parse_body = JSON.parse(response.body)
 
-  let!(:admin) { Factories.user(admin: true) }
-  let(:user) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:user) { Factories.user(admin: false) }
 
   it "requires authentication and admin access" do
     post "/api/v1/admin/provider_probes", params: { provider_probe: { provider: "codex", worker_os: "linux" } }

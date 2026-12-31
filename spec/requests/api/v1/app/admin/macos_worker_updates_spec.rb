@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user(admin: false) }
 
   def parse_body = JSON.parse(response.body)
 

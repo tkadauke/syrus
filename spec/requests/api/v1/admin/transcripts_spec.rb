@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/runs/:run_id/transcript", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:admin_token) { admin.generate_api_token! }
-  let(:job) { Factories.job(user: admin) }
+  let_it_be(:job) { Factories.job(user: admin) }
   let(:run) { job.initial_run }
 
   def auth = { "Authorization" => "Bearer #{admin_token}" }

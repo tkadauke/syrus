@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/epics", type: :request do
-  let(:admin) { Factories.user }
+  let_it_be(:admin) { Factories.user }
   let(:non_admin) { admin; Factories.user }  # second user → not admin
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { non_admin.generate_api_token! }
@@ -9,7 +9,7 @@ RSpec.describe "API: /api/v1/admin/epics", type: :request do
   def auth(token) = { "Authorization" => "Bearer #{token}" }
   def parse_body  = JSON.parse(response.body)
 
-  let(:repo)  { Factories.repository(user: admin, owner: "acme", name: "widgets") }
+  let_it_be(:repo)  { Factories.repository(user: admin, owner: "acme", name: "widgets") }
   let(:epic)  { Factories.epic(user: admin, repository: repo, title: "Launch", state: "ready") }
 
   describe "auth" do

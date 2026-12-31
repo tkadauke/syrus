@@ -4,12 +4,12 @@ require "support/request_git_remote"
 RSpec.describe "App API job child access", type: :request do
   include RequestGitRemote
 
-  let(:owner) { Factories.user }
-  let(:writer) { Factories.user }
-  let(:reader) { Factories.user }
-  let(:stranger) { Factories.user }
-  let(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(repository: repo, issue_number: 42, issue_title: "Shared job") }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:writer) { Factories.user }
+  let_it_be(:reader) { Factories.user }
+  let_it_be(:stranger) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(repository: repo, issue_number: 42, issue_title: "Shared job") }
 
   before do
     repo.repository_memberships.create!(user: writer, role: "write")

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Repository issues browser", type: :request do
-  let(:user) { Factories.user(github_handle: "ada") }
-  let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus") }
+  let_it_be(:user) { Factories.user(github_handle: "ada") }
+  let_it_be(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus") }
 
   before { sign_in_as(user) }
 

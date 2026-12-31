@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe "App API job agent_conversation", type: :request do
-  let(:owner) { Factories.user }
-  let(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job_record(user: owner, repository: repo) }
+  let_it_be(:owner) { Factories.user }
+  let_it_be(:repo) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+  let_it_be(:job) { Factories.job_record(user: owner, repository: repo) }
   let(:outsider) { Factories.user }
 
   def parse_body = JSON.parse(response.body)

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/performance", type: :request, requires_plugin: "syrus_dev" do
-  let!(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { Factories.user(admin: false) }
   let(:cache_store) { ActiveSupport::Cache::MemoryStore.new }
 
   def parse_body = JSON.parse(response.body)

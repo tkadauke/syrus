@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: provider accounts", type: :request do
-  let(:user) { Factories.user }
+  let_it_be(:user) { Factories.user }
 
   def body = JSON.parse(response.body)
 

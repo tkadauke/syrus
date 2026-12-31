@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Chat creation provider routing", type: :request do
-  let(:user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
+  let_it_be(:user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
 
   before do
     sign_in_as(user)

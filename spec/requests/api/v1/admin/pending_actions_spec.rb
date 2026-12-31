@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
-  let(:admin) { Factories.user(admin: true) }
-  let(:non_admin) { admin; Factories.user(admin: false) }
+  let_it_be(:admin) { Factories.user(admin: true) }
+  let_it_be(:non_admin) { admin; Factories.user(admin: false) }
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { non_admin.generate_api_token! }
-  let(:job) { Factories.job_with_run(user: admin) }
+  let_it_be(:job) { Factories.job_with_run(user: admin) }
 
   def auth(token) = { "Authorization" => "Bearer #{token}" }
   def parse_body = JSON.parse(response.body)
