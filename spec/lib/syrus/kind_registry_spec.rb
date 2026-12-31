@@ -86,6 +86,19 @@ RSpec.describe Syrus::KindRegistry do
       expect(Step::Kind.values).to include("prepare")
     end
 
+    it "lists a plugin's agentic step kind as agentic only while the plugin is active" do
+      register(provider(step: [ attrs.merge(kind: "plugin_agent_step", agentic: true) ]))
+
+      expect(Step::KINDS).to include("plugin_agent_step")
+      expect(Step::AGENTIC_KINDS).to include("plugin_agent_step")
+      expect(Step.new(kind: "plugin_agent_step")).to be_agentic
+
+      PluginRecord.find_or_create_by!(name: "workflow_plugin").update!(enabled: false, disableable: true)
+
+      expect(Step::AGENTIC_KINDS).not_to include("plugin_agent_step")
+      expect(Step::KINDS).not_to include("plugin_agent_step")
+    end
+
     it "keeps a derived value until the entries change" do
       registry = Problem::Kind::REGISTRY
       builds = 0

@@ -39,7 +39,14 @@ RSpec.describe "Syrus::Host work-engine record facades" do
       expect(api.members).not_to be_empty
       api.members.each do |member|
         if member.match?(/\A[A-Z]/)
-          expect(core.const_defined?(member)).to be(true), member
+          # A constant may be served on lookup (Step::AGENTIC_KINDS is read
+          # from the live kind registry), so resolving it is what counts.
+          resolves = begin
+            !core.const_get(member).nil?
+          rescue NameError
+            false
+          end
+          expect(resolves).to be(true), member
         else
           instance = core.respond_to?(:column_names) ? core.column_names.include?(member) || core.method_defined?(member) || core.reflect_on_association(member.to_sym) : core.method_defined?(member)
           expect(core.respond_to?(member) || instance).to be_truthy, "#{name}.#{member}"
