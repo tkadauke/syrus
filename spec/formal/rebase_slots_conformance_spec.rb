@@ -14,8 +14,11 @@ require "rails_helper"
 RSpec.describe "SlotCapacity rebase slot conformance" do
   cases = FormalConformance.cases("rebase_slots")
 
-  let(:user) { Factories.user }
-  let(:repositories) { Array.new(2) { Factories.repository(user:) } }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repositories) { Array.new(2) { Factories.repository(user:) } }
+  # The Job a poller is working for when it asks whether its repository is
+  # at the cap: a bare Job, holding no unit of its own.
+  let_it_be(:polled_job) { Factories.job_record(user:, repository: repositories.first) }
 
   def create_unit(unit)
     repository = repositories.fetch(unit.fetch("repo"))
@@ -29,9 +32,9 @@ RSpec.describe "SlotCapacity rebase slot conformance" do
       scope_id: repository.id, workflow:).save!(validate: false)
   end
 
-  def concurrency_reached?(poller, repository)
+  def concurrency_reached?(poller)
     job = poller.new
-    job.instance_variable_set(:@job, Factories.job_record(user:, repository:))
+    job.instance_variable_set(:@job, polled_job)
     job.send(:repo_rebase_concurrency_reached?)
   end
 
@@ -51,8 +54,8 @@ RSpec.describe "SlotCapacity rebase slot conformance" do
       units.each { |unit| create_unit(unit) }
 
       expect(RebaseWorkflowSelector.active_in_repository(repositories.first).count).to eq(count)
-      expect(concurrency_reached?(PollRebaseJob, repositories.first)).to eq(reached)
-      expect(concurrency_reached?(PollMergeStateJob, repositories.first)).to eq(reached)
+      expect(concurrency_reached?(PollRebaseJob)).to eq(reached)
+      expect(concurrency_reached?(PollMergeStateJob)).to eq(reached)
     end
   end
 end

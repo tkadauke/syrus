@@ -7,7 +7,10 @@ require "rails_helper"
 RSpec.describe "WorkflowSuccess model conformance", :ci_only do
   cases = FormalConformance.cases("workflow_success")
 
-  let(:job) { Factories.job }
+  let_it_be(:job) { Factories.job }
+  # Each case publishes from a Workflow of its own on this Job; what a case
+  # writes to the Job rolls back with the example.
+  let_it_be(:publication_job) { Factories.job }
 
   def create_steps(workflow, modeled_steps)
     modeled_steps.each_with_index do |modeled, index|
@@ -31,7 +34,6 @@ RSpec.describe "WorkflowSuccess model conformance", :ci_only do
   end
 
   def publication_missing(publication)
-    publication_job = Factories.job
     trigger_kind = publication == "preflight" ? "main_branch_repair" : "initial"
     workflow = Workflow.create!(job: publication_job, trigger_kind: trigger_kind, state: "running")
     kinds = publication == "no_kinds" ? [] : [ "pr_open" ]
