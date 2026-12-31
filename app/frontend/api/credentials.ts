@@ -228,7 +228,9 @@ export function createProviderAccount(input: { provider_key: string; label?: str
   return postJson<{ provider_account: ProviderAccount; message: string }>("/api/v1/app/provider_accounts", input)
 }
 
-export type ProviderAccountUpdate = Partial<Pick<ProviderAccount, "label" | "enabled" | "weight" | "proactive_pause_threshold" | "max_concurrent_runs" | "authentication_kind">> & {
+export type ProviderAccountUpdate = Partial<
+  Pick<ProviderAccount, "label" | "enabled" | "weight" | "proactive_pause_threshold" | "max_concurrent_runs" | "authentication_kind">
+> & {
   credentials?: Record<string, string>
 }
 
