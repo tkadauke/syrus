@@ -63,6 +63,24 @@ RSpec.describe Permissions::Catalog, :reset_plugin_registry do
       .to raise_error(ArgumentError)
   end
 
+  it "lists a descriptor two providers both register once, without comparing it with itself" do
+    provider = permission_provider
+    shared = provider.permission_capability_descriptors.first
+    twin = Class.new do
+      include Syrus::Plugin::PermissionProvider
+      define_singleton_method(:permission_capability_descriptors) { [ shared ].freeze }
+    end
+    { "permission_one" => provider, "permission_two" => twin }.each do |name, permission_provider|
+      Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name:, version: "1.0.0", provides: { permission_provider: })
+    end
+    expect_any_instance_of(Permissions::CapabilityDescriptor).not_to receive(:contract_key)
+
+    listed = described_class.descriptors.select { |descriptor| descriptor.operation == shared.operation }
+
+    expect(listed).to contain_exactly(equal(shared))
+  end
+
   def permission_provider(effects: [ :network_read ])
     Class.new do
       include Syrus::Plugin::PermissionProvider

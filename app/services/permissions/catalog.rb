@@ -9,6 +9,11 @@ module Permissions
       (existing + permission_provider_descriptors)
         .group_by { |descriptor| [ descriptor.capability, descriptor.operation ] }
         .map do |(capability, operation), registrations|
+          # One registration cannot conflict with itself, nor can a descriptor
+          # that two surfaces both list; working its contract out anyway was a
+          # fifth of what every catalog build cost.
+          next registrations.first if registrations.all? { |descriptor| descriptor.equal?(registrations.first) }
+
           contracts = registrations.map(&:contract_key).uniq
           if contracts.many?
             raise ArgumentError,
