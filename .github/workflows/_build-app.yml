@@ -475,10 +475,12 @@ jobs:
 
       - name: Summarize the deploy images
         if: inputs.image_set != 'release'
+        env:
+          IMAGE_SET: ${{ inputs.image_set }}
         run: |
           set -euo pipefail
           {
-            echo "### ${{ inputs.image_set }} images $(jq -r '.cluster_tag // .tag' "$RUNNER_TEMP/deploy-images.json") ($(jq -r .platform "$RUNNER_TEMP/deploy-images.json"))"
+            echo "### $IMAGE_SET images $(jq -r '.cluster_tag // .tag' "$RUNNER_TEMP/deploy-images.json") ($(jq -r .platform "$RUNNER_TEMP/deploy-images.json"))"
             echo
             echo "| image | digest |"
             echo "|---|---|"

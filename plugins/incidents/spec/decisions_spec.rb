@@ -154,6 +154,48 @@ RSpec.describe "Incident decisions", type: :request do
     response.parsed_body.fetch("decision")
   end
 
+  it "prefers a signed path match over a newer episode with only a keyword match" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    [ analysis, analysis.merge(lesson: "Monitor queue latency", paths: "app/metrics.rb") ].each_with_index do |fields, index|
+      if index.positive?
+        decide(propose(resolution.merge(operation: "reopen", idempotency_key: "again", proposal: { impact: "Down" })))
+      end
+      decide(propose(resolution.merge(idempotency_key: "restore-#{index}")))
+      choice = disposition(disposition: "accepted_risk", rationale: "Limited exposure")
+      decide(request_signature(draft(fields), choice))
+      expect(response).to be_successful, response.body
+    end
+
+    chat = ChatSession.create!(user: user, repository: repo)
+    result = Incidents::ChatToolSet.new.handle("find_related_incidents", { path: "app/queue.rb", query: "queue" }, { chat_session: chat })
+    match = JSON.parse(result.content.first.fetch(:text)).fetch("incidents").sole
+    expect(match).to include("signed_lesson" => analysis[:lesson], "reasons" => include("path", "signed_lesson"))
+  end
+
+  it "attributes path matches to signed lessons only after a human signs" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    decide(propose(resolution))
+    choice = disposition(disposition: "accepted_risk", rationale: "Limited exposure")
+    pending = request_signature(draft, choice)
+    chat = ChatSession.create!(user: user, repository: repo)
+    related = lambda do
+      result = Incidents::ChatToolSet.new.handle("find_related_incidents", { path: "app/queue.rb" }, { chat_session: chat })
+      JSON.parse(result.content.first.fetch(:text)).fetch("incidents")
+    end
+    expect(related.call).to be_empty
+    decide(pending)
+    %w[path search].each do |field|
+      value = field == "path" ? "app/queue.rb" : "Bound"
+      q = Filters::QueryParam.encode("and" => [ { field: field, op: "contains", value: value } ])
+      get "/api/v1/app/incidents", params: { q: q }
+      expect(response.parsed_body.fetch("incidents").sole).to include("state" => "reviewed",
+        "snippet" => analysis[:lesson], "web_path" => "#{incident.web_path}?review=1#timeline",
+        "reason" => field == "path" ? "path" : "signed_lesson")
+    end
+    expect(related.call.sole).to include("active_report" => false, "signed_lesson" => analysis[:lesson],
+      "reasons" => contain_exactly("path", "signed_lesson"), "web_path" => "#{incident.web_path}?review=1#timeline")
+  end
+
   it "binds human risk acceptance and another responder's signature to the episode and draft" do
     [ user, peer ].each { |actor| Incidents::Responder.create!(user_id: actor.id, incident: incident) }
     decide(propose(resolution))
@@ -253,6 +295,11 @@ RSpec.describe "Incident decisions", type: :request do
     signed = reviews.fetch("versions").find { |v| v["signed"] }
     expect(signed["fields"]).to include("lesson" => analysis[:lesson], "follow_up" => "restricted")
     expect(signed["fields"]).not_to have_key("decision_reason")
+    [ "saturation", "backpressure", "bursts", "app/queue.rb" ].each do |query|
+      expect(Incidents::SearchIndex.search(query, user: peer)).to include(include(incident_id: incident.id, suffix: "?review=1#timeline"))
+    end
+    body = Incidents::SearchIndex.connection.select_value("SELECT body FROM incident_fts WHERE rowid = #{incident.id}")
+    expect(body).not_to match(/Restricted deployment|private.patch|private.config/)
     get "#{path}/#{signature.fetch('id')}"
     expect(response.parsed_body.fetch("decision").fetch("proposal")).not_to have_key("decision_reason")
   end

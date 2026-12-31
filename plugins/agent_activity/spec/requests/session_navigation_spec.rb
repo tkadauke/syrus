@@ -21,7 +21,15 @@ RSpec.describe "Agent session navigation", type: :request do
     Navigation::Dispatch.new(Navigation::Catalog.new(actor), params)
   end
 
-  include_examples "a navigation provider"
+  it_behaves_like "a navigation provider" do
+    before do
+      # Create the repository and session before the catalog snapshots access
+      # and the dispatch clock starts.
+      agent
+      stub_const("Navigation::Catalog::METADATA_BUDGET", 30.0)
+      stub_const("Navigation::Catalog::PROVIDER_METADATA_LIMIT", 5.0)
+    end
+  end
 
   it "matches only explicit identifiers in All and presents localized metadata" do
     I18n.with_locale(:de) do

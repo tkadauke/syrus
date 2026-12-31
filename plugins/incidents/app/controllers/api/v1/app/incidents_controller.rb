@@ -16,6 +16,8 @@ module Api
             return render json: { incidents: rows, next_before: nil }
           end
 
+          return render_index(policy.scope) if params[:q].present?
+
           updates = ::Incidents::SubscriptionUpdates.new(Syrus::Host::Current.user, policy).recent unless params[:before].present?
           render_index(policy.scope, updates: updates)
         end
@@ -75,12 +77,33 @@ module Api
         end
 
         def render_index(scope, updates: nil)
+          user = Syrus::Host::Current.user
+          tree = Syrus::Host::Filters::QueryParam.decode(params[:q])
+          filter = ::Incidents::SearchFilter.new(tree, user: user)
+          controls = { filter: filter.to_h, filter_schema: Syrus::Host::Filters::Schema.for(subject: :incident, user: user) }
+          controls[:filter_schema].each do |chip|
+            field = chip.fetch("field")
+            chip["label"] = I18n.t("incidents.filters.#{field}") if %w[created_at updated_at].include?(field)
+          end
+          if filter.active?
+            offset = params[:offset].to_s.to_i.clamp(0, 2**31 - 1)
+            matches = filter.page(scope, offset, PER_PAGE + 1)
+            states = ::Incidents::SearchFacts.states(matches.map(&:first))
+            rows = matches.first(PER_PAGE).map do |record, match|
+              summary(record).merge(snippet: match[:snippet], web_path: match[:path] || record.web_path,
+                state: states[record.id], reason: match[:reason], signed: match[:signed])
+            end
+            return render json: controls.merge(incidents: rows, next_offset: (offset + PER_PAGE if matches.size > PER_PAGE))
+          end
+
           page = scope.canonical.order(id: :desc)
           cursor = params[:before].to_s
           page = page.where("id < ?", cursor.to_i) if cursor.match?(/\A[0-9]{1,18}\z/)
           rows = page.limit(PER_PAGE + 1).to_a
           next_before = rows[-2].id if rows.size > PER_PAGE
-          render json: { incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before, updates: updates }
+          render json: { **controls, incidents: rows.first(PER_PAGE).map { |record| summary(record) }, next_before: next_before, updates: updates }
+        rescue ArgumentError, KeyError
+          raise ActiveRecord::RecordNotFound
         end
 
         def summary(record)

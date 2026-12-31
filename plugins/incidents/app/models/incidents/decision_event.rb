@@ -3,6 +3,9 @@ module Incidents
     self.table_name = "incident_decision_events"
 
     belongs_to :decision_request
+    after_create_commit do
+      SearchIndex.refresh(decision_request.incident_id) if %w[accepted recorded attached].include?(outcome)
+    end
     after_create { Notice.decision(self) }
     validates :user_id, presence: true
     validates :outcome, inclusion: { in: %w[accepted attached recorded denied withdrawn superseded] }, if: :terminal?
@@ -11,6 +14,12 @@ module Incidents
     validate :agent_origin
     validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted attached denied].include?(outcome) }
     validates :reason, presence: true, if: -> { outcome == "denied" }
+
+    def self.latest_transitions(ids)
+      transitions = where(result_incident_id: ids, outcome: %w[accepted recorded])
+        .group(:result_incident_id).maximum(:id)
+      where(id: transitions.values).preload(:decision_request).index_by(&:result_incident_id)
+    end
 
     def agent_origin
       return unless actor_kind == "agent"

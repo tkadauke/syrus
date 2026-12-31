@@ -2,6 +2,8 @@ require "rails_helper"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Kubernetes cluster navigation", type: :request do
+  include_context "navigation metadata for functional requests"
+
   let(:user) { Factories.user(global_role: "admin") }
   let(:plugin) { PluginRecord.find_by!(name: "k8s_cluster") }
   let(:provider_id) { "k8s_cluster.clusters" }

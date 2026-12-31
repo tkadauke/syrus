@@ -18,7 +18,26 @@ module Coworkers
         criteria: review_criteria, affected_projects: coworker_review_projects.to_a).to_s
     end
 
-    def review_criteria = coworker_review_projects.criteria
+    # Plugin criteria describe shared records, so they are added only when the
+    # pinned reviewer resolves; otherwise they would fall back to the owner's access.
+    def review_criteria
+      [ *coworker_review_projects.criteria, *(plugin_review_criteria if review_agent_grants.present?) ].uniq
+    end
+
+    # Plugins see the reviewing coworker's grants, not the Job owner's access.
+    def review_agent_grants
+      target = step.details.to_h["reviewer_target"]
+      return {} if target.blank?
+
+      @review_agent_grants ||= begin
+        coworker = Syrus::Host::ReviewerTargets.resolve(
+          target, owner: job.owner_user || job.user, repository: job.repository
+        ).fetch(:record)
+        Coworkers::RunContextContributor.review_prompt_grants(coworker, job)
+      rescue Syrus::Host::ReviewerTargets::TargetUnavailable, ActiveRecord::RecordNotFound
+        {}
+      end
+    end
     def coworker_review_projects
       @coworker_review_projects ||= Coworkers::ReviewProjects.call(
         workspace_path: workspace.path,

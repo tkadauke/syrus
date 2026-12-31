@@ -21,7 +21,7 @@ module Coworkers
     def execute
       workspace.setup
       @base_sha = workspace_head
-      run.update!(prompt: prompt) if run.prompt.blank?
+      run.update!(prompt: prompt_with_guidance)
       log("invoking coworker for background run (#{workflow.slug})")
       result = run_agent(prompt: run.prompt, workload_policy: Syrus::Host::AgentRuntime.chat_workload_policy)
       run.update!(agent_summary: result.final_text.to_s.strip.presence)
@@ -132,11 +132,29 @@ module Coworkers
       raise PersistenceFailed.new(message, problem_code: :coworker_memory_persistence_failed)
     end
 
+    # Plugin guidance (for example incident history) for this coworker's grants.
+    def injected_context_text
+      collect_injected_context.map(&:to_s).map(&:strip).reject(&:empty?).join("\n\n")
+    end
+
+    # A launcher may have stored the prompt already (the first run of a workflow
+    # whose prepare step was removed), which skips `prompt` entirely. Guidance is
+    # appended to such a prompt exactly once.
+    def prompt_with_guidance
+      return prompt if run.prompt.blank?
+
+      extra = injected_context_text
+      return run.prompt if extra.blank? || run.prompt.include?(extra)
+
+      "#{run.prompt}\n\n#{extra}"
+    end
+
     def prompt
       Coworkers::PromptProtocol.wrap(<<~TEXT)
         You are running an unattended background task as a persistent coworker.
 
         #{job.issue_body.presence || job.issue_title}
+        #{injected_context_text}
 
         Work in the checked-out coworker workspace. When you report saving anything to memory, name only the exact file paths (for example `memory/diary/2026-11-23.md`) that a successful workspace write tool call created or edited. Never report directories, wildcards, or paths you did not write, and never claim a save after a workspace tool returned an error. Interactive-only tools are unavailable. Any action requiring owner confirmation must be queued for approval instead of waiting for a live response.
       TEXT

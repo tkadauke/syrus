@@ -267,12 +267,19 @@ module Steps
     end
 
     def plugin_review_criteria
-      context = Syrus::Plugin::Context::RepoContext.new(repo_path: workspace.path)
+      context = Syrus::Plugin::Context::RepoContext.new(
+        repo_path: workspace.path, repository: job.repository, job: job, changed_files: latest_agentic_changed_files,
+        **review_agent_grants
+      )
       Syrus::Plugin::Dispatch.call(:ecosystem, :review_criteria, context)
         .map(&:to_s)
         .map(&:strip)
         .reject(&:empty?)
     end
+
+    # Overridden by reviews run by a delegated agent: its `agent_actor` and
+    # `capability_scopes`, so plugins contribute only what that agent may read.
+    def review_agent_grants = {}
 
     def review_issue
       job.synthetic_issue || Struct.new(:title, :body).new(job.issue_title.to_s, job.issue_body.to_s)

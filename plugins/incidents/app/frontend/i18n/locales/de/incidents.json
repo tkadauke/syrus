@@ -1,4 +1,7 @@
 {
+  "searchHint": "Suche nach INC-Referenz oder Text und kombiniere Filter. Nutze user-ID oder coworker-ID für Einsatzkräfte und z. B. JOB-123 für verknüpfte Arbeit.",
+  "firstResults": "Erste Treffer",
+  "moreResults": "Weitere Treffer",
   "alerts": {
     "digest": "Meine überfälligen Folgeaufgaben",
     "clear": "Du hast keine überfälligen Folgeaufgaben.",
@@ -375,5 +378,16 @@
     "missing": "Unbekannt bei {{n}}",
     "months": "Nach Startmonat",
     "levels": "Nach Stufe"
+  },
+  "related": {
+    "heading": "Ähnliche Vorfälle",
+    "live": "Aktive Meldung",
+    "signed_lesson": "Bestätigte Erkenntnis",
+    "exact": "Gleiche Referenz oder gleicher Titel",
+    "title": "Ähnlicher Titel",
+    "symptom": "Ähnliche Symptome",
+    "path": "Passender Pfad",
+    "component": "Passende Komponente",
+    "work": "Gleiche verknüpfte Arbeit"
   }
 }

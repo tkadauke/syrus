@@ -32,15 +32,46 @@ module Coworkers
     end
 
     def self.reviewer_context(coworker, run)
-      raise Syrus::Host::ReviewerTargets::TargetUnavailable, "coworker reviewer is not active" unless coworker.state == "active"
-      raise ArgumentError, "coworker reviewer owner does not match the Job owner" unless coworker.owner_user_id == run.job.effective_owner_id
-      permission_entries = coworker.permission_rules.entries
-      allowed_capabilities = Coworkers::GrantCatalog.allowed_capabilities(permission_entries)
-      scope = capability_scopes(permission_entries, allowed_capabilities)
-      raise ArgumentError, "coworker reviewer is not authorized for this repository" unless Array(scope["code.read"]).map(&:to_i).include?(run.job.repository_id)
-
-      { granted_capabilities: [ "code.read" ], capability_scopes: { "code.read" => [ run.job.repository_id ] }, agent_actor: coworker }
+      reviewer_attributes(coworker, run.job)
     end
+
+    # One effective review scope, used for the reviewer's tools and for what
+    # its prompt may quote: read-only code access, plus read access to
+    # incident history in the reviewed repository only when the coworker holds
+    # `incidents.participate` there. Mutations stay unavailable because the
+    # incident tools refuse non-participant roles and the proposal grant is
+    # never added.
+    def self.reviewer_attributes(coworker, job)
+      scope, allowed = authorize_reviewer!(coworker, owner_id: job.effective_owner_id, repository_id: job.repository_id)
+      granted = [ "code.read" ]
+      scopes = { "code.read" => [ job.repository_id ] }
+      incident_scope = scope["incidents.participate"]
+      if allowed.include?("incidents.participate") &&
+          (incident_scope == "all" || Array(incident_scope).map(&:to_i).include?(job.repository_id))
+        granted << "incidents.participate"
+        scopes["incidents.participate"] = [ job.repository_id ]
+      end
+      { granted_capabilities: granted, capability_scopes: scopes, agent_actor: coworker }
+    end
+
+    def self.review_prompt_grants(coworker, job)
+      attributes = reviewer_attributes(coworker, job)
+      { agent_actor: coworker, capability_scopes: attributes[:capability_scopes].slice("incidents.participate") }
+    rescue Syrus::Host::ReviewerTargets::TargetUnavailable, ArgumentError
+      {}
+    end
+
+    def self.authorize_reviewer!(coworker, owner_id:, repository_id:)
+      raise Syrus::Host::ReviewerTargets::TargetUnavailable, "coworker reviewer is not active" unless coworker.state == "active"
+      raise ArgumentError, "coworker reviewer owner does not match the Job owner" unless coworker.owner_user_id == owner_id
+      permission_entries = coworker.permission_rules.entries
+      allowed = Coworkers::GrantCatalog.allowed_capabilities(permission_entries)
+      scope = capability_scopes(permission_entries, allowed)
+      raise ArgumentError, "coworker reviewer is not authorized for this repository" unless Array(scope["code.read"]).map(&:to_i).include?(repository_id)
+
+      [ scope, allowed ]
+    end
+    private_class_method :authorize_reviewer!
 
     def self.capability_scopes(entries, allowed)
       entries.filter_map do |entry|

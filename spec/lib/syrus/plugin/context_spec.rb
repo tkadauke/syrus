@@ -14,10 +14,18 @@ RSpec.describe "plugin capability contexts" do
     )
     job_context = Syrus::Plugin::Context::JobContext.new(repository:, job:)
 
-    expect(repo).to have_attributes(repo_path: "/repo", repository:)
+    expect(repo).to have_attributes(repo_path: "/repo", repository:, job: nil, changed_files: [])
+    reviewed = Syrus::Plugin::Context::RepoContext.new(repo_path: "/repo", job:, changed_files: [ "app.rb" ])
+    expect(reviewed).to have_attributes(job:, changed_files: [ "app.rb" ])
+    expect(reviewed.changed_files).to be_frozen
     expect(workspace).to have_attributes(workspace_path: "/work", changed_files: [ "app.rb" ], repository:)
     expect(grader).to have_attributes(name: "rspec", command: "bin/rspec", failed_cases: [ "one" ], base_retry: false)
-    expect(job_context).to have_attributes(repository:, job:)
+    expect(job_context).to have_attributes(repository:, job:, agent_actor: nil, capability_scopes: {})
+    delegated = Syrus::Plugin::Context::JobContext.new(repository:, job:, agent_actor: :maya, capability_scopes: { a: [ 1 ] })
+    expect(delegated).to have_attributes(agent_actor: :maya, capability_scopes: { "a" => [ 1 ] })
+    expect(delegated.capability_scopes).to be_frozen
+    expect(Syrus::Plugin::Context::RepoContext.new(repo_path: "/repo", agent_actor: :maya, capability_scopes: { b: "all" }))
+      .to have_attributes(agent_actor: :maya, capability_scopes: { "b" => "all" })
     expect([ repo, workspace, grader, job_context ]).to all(be_frozen)
     expect(workspace.changed_files).to be_frozen
     expect(grader.failed_cases).to be_frozen
