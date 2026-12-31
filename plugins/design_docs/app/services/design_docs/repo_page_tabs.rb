@@ -2,10 +2,12 @@ module DesignDocs
   class RepoPageTabs
     include Syrus::Host::RepoPageTab
 
-    def self.repo_page_tabs(repository:, user:)
-      return [] unless Syrus::Host::RepositoryRecord.accessible_to(user).exists?(id: repository.id)
+    def self.repo_page_tabs(repository:, user:, navigation: false)
+      # `navigation: true`: the caller already holds an accessible repository
+      # and only needs the route, so skip the access re-check and the badge.
+      return [] unless navigation || Syrus::Host::RepositoryRecord.accessible_to(user).exists?(id: repository.id)
 
-      count = DesignDoc.visible_to(user).joins(:design_doc_repositories)
+      count = navigation ? 0 : DesignDoc.visible_to(user).joins(:design_doc_repositories)
         .where(design_doc_repositories: { repository_id: repository.id })
         .count
 
