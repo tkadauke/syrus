@@ -17,7 +17,16 @@ module Incidents
     default_enabled false
     disableable true
     hosts [ :work_target ]
-    provides workspace_tabs: "Incidents::WorkspaceTabs", sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
+    optionally_depends_on [ "global_search" ]
+    surface filter_subjects: { incident: { model: "Incidents::Incident", chips: {
+      "search" => "Incidents::SearchFilter::Text",
+      "repository_id" => "Incidents::SearchFilter::RepositoryId",
+      "level" => "Incidents::SearchFilter::Level",
+      "created_at" => "Filters::Chips::CreatedAt",
+      "updated_at" => "Filters::Chips::UpdatedAt"
+    } } }
+    provides workspace_tabs: "Incidents::WorkspaceTabs", sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs",
+             "global_search:source" => "Incidents::SearchSource"
     provides navigation_provider: "Incidents::NavigationProvider"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"

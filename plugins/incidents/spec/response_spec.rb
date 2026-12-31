@@ -94,6 +94,7 @@ RSpec.describe "Incident response", type: :request do
     impact = "x" * 16_001
     change("mitigate", mitigation.merge(impact: impact))
     change("update", { summary: "Recovery confirmed" })
+    expect(Incidents::SearchIndex.search("rollback recovery", user: user)).to include(include(incident_id: incident.id))
     expect(status.dig("fields", "summary")).to eq("Recovery confirmed")
     expect(incident.reload.impact).to eq(impact)
   end

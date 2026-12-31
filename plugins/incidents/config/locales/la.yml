@@ -1,5 +1,8 @@
 la:
   incidents:
+    level: Gradus
+    indexed: "%{count} casus in indicem relati sunt."
+    search: "Historiam casuum quaere"
     notifications:
       mention: "In incidente memoratus es"
       team: "Grex respondentium mutatus est"

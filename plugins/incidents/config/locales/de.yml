@@ -1,5 +1,8 @@
 de:
   incidents:
+    level: Stufe
+    indexed: "%{count} Vorfälle indexiert."
+    search: "Vorfälle durchsuchen"
     notifications:
       mention: "Du wurdest in einem Vorfall erwähnt"
       team: "Das Einsatzteam hat sich geändert"
