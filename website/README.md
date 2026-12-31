@@ -14,6 +14,10 @@ Bundled plugin pages render their canonical product documentation directly from
 name-matching file is the introduction and the page links to every additional
 document.
 
+Document changes to the Go to… provider contract, including supported
+indexed destinations, in [Plugins](src/content/docs/plugins.md). Keep
+search behavior in the bundled search plugin’s documentation.
+
 Homepage plugin showcases are a static editorial layer. Edit the ordered
 `featuredPluginConfig` list in `lib/featured-plugins.ts`, then rebuild and
 redeploy the site. Entries use canonical catalog slugs; the build rejects
