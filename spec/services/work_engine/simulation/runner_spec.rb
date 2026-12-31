@@ -7,6 +7,10 @@ RSpec.describe WorkEngine::Simulation::Runner, :reset_plugin_registry do
     Syrus::PluginRegistry.reset!
   end
 
+  # Runner.call records simulated worker processes in Solid Queue's tables,
+  # which the test database only has when a spec has created them.
+  before { ensure_solid_queue_test_tables! }
+
   it "resolves symbolic alternate providers when the agent-provider registry is empty" do
     job = Factories.job_record(state: "failed")
     expect(User.agent_providers).to be_empty
