@@ -5,7 +5,7 @@ module Navigation
   module PluginPages
     NAMESPACE = "page:core.plugin".freeze
     Page = Data.define(:key, :plugin, :section, :label, :label_key, :path, :paths, :order, :icon, :admin,
-      :navigation, :authorize_path, :parent)
+      :navigation, :authorize_path, :parent, :group_id)
 
     # Sidebar pages first, then admin pages. Failed providers contribute nothing.
     # A sidebar and an admin page may share a plugin's id, so admin identities
@@ -46,7 +46,8 @@ module Navigation
         label: page[:label].to_s, label_key: page[:label_key].presence&.to_s, path:,
         paths: Array(page[:paths].presence || path).map(&:to_s), order: page[:order].to_i,
         icon: page[:icon].presence&.to_s, admin:, navigation: page[:navigation].is_a?(Hash) ? page[:navigation] : {},
-        authorize_path: page[:authorize_path], parent: nil)
+        authorize_path: page[:authorize_path], parent: nil,
+        group_id: page[:group_id].presence&.to_s)
     end
 
     # Children come from the validated navigation metadata, which already
@@ -59,7 +60,8 @@ module Navigation
         Page.new(key: "#{page.key}.#{child[:id]}", plugin: page.plugin, section: page.section,
           label:, label_key: child[:labelKey], path: child[:path], paths: [ child[:path] ],
           order: child[:order].to_i, icon: child[:icon].presence&.to_s, admin: page.admin,
-          navigation: child, authorize_path: page.authorize_path, parent: page.key)
+          navigation: child, authorize_path: page.authorize_path, parent: page.key,
+          group_id: page.group_id)
       end
     end
 
