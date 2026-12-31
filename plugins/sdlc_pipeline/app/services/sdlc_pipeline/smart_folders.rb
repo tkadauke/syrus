@@ -19,6 +19,8 @@ module SdlcPipeline
       scope.effect("pipeline smart folders") do
         Syrus::Host::SmartFolder.register_subject!(
           SUBJECT, builtins: BUILTINS, label: "Pipeline",
+          navigation: { global_path: nil, repository_path: path(repository_id: ":id"),
+                        plugin: "sdlc_pipeline", label_key: "sdlc_pipeline:tab_pipeline" },
           effective_filter_contract: :smart_folder_resolution,
           path: ->(repository_id: nil, **query) { path(repository_id:, **query) }
         )

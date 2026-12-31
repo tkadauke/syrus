@@ -44,7 +44,9 @@ Declare only bookmarkable, read-only app routes. Templates accept literal
 paths, literal queries and whole `:id` path segments. For example,
 `/shelves/:id/books/:id?view=full` matches two nonempty IDs and requires
 the exact query. The host drops templates with adjacent placeholders,
-embedded placeholders such as `pre:id`, or placeholders in the query.
+embedded placeholders such as `pre:id`, or arbitrary query placeholders.
+The sole dynamic query form is `?smart_folder_id=:folder_id`, which matches
+one positive decimal folder ID with no additional parameters.
 The host rejects external, API,
 encoded and traversal paths. The app shell applies its deployment prefix.
 
@@ -76,6 +78,24 @@ A lookup that times out or runs out of budget contributes no targets.
 Skip unknown, malformed, deleted or unauthorized IDs silently. Return an empty
 array for a normal miss. An exception or timeout marks the batch failed and
 other owners may still contribute.
+
+## Smart folder subjects
+
+Core discovers registered smart folders when the subject's path builder
+points to an authorized sidebar or admin page. Built-in names use the
+plugin translation key `smart_folder_<builtin key>` in the plugin namespace.
+Personal folders keep the name their owner chose.
+
+For a repository tab, supply navigation metadata on the subject registration.
+Use `global_path: nil` for a repository-only subject, or supply the index
+path of a separately registered global page. Repository scopes use the
+signed-in user's repository memberships. Only opt in for tabs with that
+access policy.
+
+```ruby
+navigation: { plugin: "library", label_key: "library:books", global_path: nil,
+              repository_path: "/repositories/:id/plugin/books" }
+```
 
 ## Categories and targets
 
