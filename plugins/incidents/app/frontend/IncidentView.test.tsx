@@ -117,7 +117,21 @@ it("preselects the repository, previews matches, edits and files only the review
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
     if (String(url).endsWith("/preview"))
-      return jsonResponse({ revision: "checked", audience: { repositories: ["team/app"], readers: 8 }, matches: [incident] })
+      return jsonResponse({
+        revision: "checked",
+        audience: { repositories: ["team/app"], readers: 8 },
+        matches: [
+          {
+            ...incident,
+            state: "active",
+            active_report: true,
+            reasons: ["symptom", "signed_lesson"],
+            snippet: "Delayed runners",
+            signed_lesson: "Check queue depth",
+            review_path: incident.web_path + "?review=1#timeline"
+          }
+        ]
+      })
     if (String(url).endsWith("/file")) return jsonResponse({ event: { result_incident_id: 7 } })
     return jsonResponse({ incidents: [], incident: { ...incident, repositories: [] } })
   })
@@ -128,6 +142,10 @@ it("preselects the repository, previews matches, edits and files only the review
   fireEvent.change(screen.getByLabelText(/Impact \*/), { target: { value: "Blocked" } })
   fireEvent.click(await screen.findByRole("button", { name: "Preview filing" }))
   expect(await screen.findByRole("link", { name: /INC-7/ })).toHaveAttribute("href", incident.web_path)
+  expect(screen.getByText("Active report · Similar symptoms")).toBeVisible()
+  expect(screen.getByText("Delayed runners")).toBeVisible()
+  expect(screen.getByRole("link", { name: "Signed lesson" })).toHaveAttribute("href", incident.web_path + "?review=1#timeline")
+  expect(screen.getByText(/Check queue depth/)).toBeVisible()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file"))).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Edit" }))
   fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Build queue stalled" } })

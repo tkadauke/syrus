@@ -1,5 +1,24 @@
 de:
   incidents:
+    filters:
+      "component": "Komponente"
+      "path": "Dateipfad"
+      "responder": "Einsatzkraft (user-ID oder coworker-ID)"
+      "work": "Verknüpfte Arbeit (z. B. JOB-123)"
+      "open_follow_up": "Offene Folgemaßnahme"
+      "repository_id": "Repository"
+      "created_at": "Erstellt"
+      "updated_at": "Aktualisiert"
+      "scheduled": "Terminiert"
+      "active": "Aktiv"
+      "mitigated": "Eingedämmt"
+      "resolved": "Behoben"
+      "reviewed": "Geprüft"
+      "completed": "Abgeschlossen"
+      "state": "Status"
+      "recurring": "Verknüpfte Wiederholung"
+      "true": "Ja"
+      "false": "Nein"
     level: Stufe
     indexed: "%{count} Vorfälle indexiert."
     search: "Vorfälle durchsuchen"

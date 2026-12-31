@@ -551,8 +551,22 @@ renames. Disabling the plugin preserves these records.
 On the Incidents page or a repository’s Incidents tab, choose **Add filter**,
 type at least two characters and select **Search for**. Try an exact reference
 such as `INC-42`, a current or previous slug, or a symptom. Put a phrase in
-double quotes to match consecutive words. Combine the search with a level,
-repository or date filter. Open a result to read the matching entry or review.
+double quotes to match consecutive words. Combine dates, level, state and repository
+with a component, path, responder (such as `user-7` or `coworker-3`), linked
+work (such as `JOB-123`), recurrence or open follow-up. Paths and components
+cover readable links and signed prevention notes. Follow the excerpt to its
+entry, work or review. **More results** keeps the same filters.
+
+During filing, the preview compares your title, impact and symptoms with
+reports in the selected repositories. It also checks a file path in the
+description and the originating work link. Open a related report to check
+for a duplicate. Signed lessons have their own review links. Only an active
+or mitigated incident can receive evidence from this preview.
+
+Chat, coworker and workflow agents can use `search_incidents`, `list_incidents`,
+`read_incident` and `find_related_incidents` alongside `read_incident_timeline`.
+These reads respect their repository scope and the current permissions on
+each linked target.
 
 Search covers shared summaries, impact, symptoms, timeline entries, comments,
 handover reasons, media captions, mitigation, causes, lessons and prevention
@@ -566,7 +580,7 @@ Choose **File incident** from Incidents or a repository’s Incidents tab.
 Record impact and any known historical times, or choose an L4 migration
 or exercise and specify its window, success criteria, abort conditions and
 rollback plan. The filing operator becomes a responder and defaults to lead.
-Preview the evidence, audience and similar active incidents before filing.
+Preview the evidence, audience and related incidents before filing.
 For a duplicate, choose a match or enter another active incident reference.
 Select the evidence to share, check
 its reader count and choose **Attach evidence**. This closes the request

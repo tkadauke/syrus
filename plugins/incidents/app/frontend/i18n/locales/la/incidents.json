@@ -1,5 +1,5 @@
 {
-  "searchHint": "Filtrum adde ut notas casuum, indicia, commentarios et recensiones quaeras.",
+  "searchHint": "Quaere per notam INC vel textum. Filtra coniunge. Utere user-ID aut coworker-ID pro respondentibus et nota ut JOB-123 pro operibus conexis.",
   "firstResults": "Prima inventa",
   "moreResults": "Plura inventa",
   "alerts": {
@@ -378,5 +378,16 @@
     "missing": "Incognita {{n}}",
     "months": "Per mensem initii",
     "levels": "Per gradum"
+  },
+  "related": {
+    "heading": "Casus cognati",
+    "live": "Relatio activa",
+    "signed_lesson": "Documentum subsignatum",
+    "exact": "Eadem nota vel idem titulus",
+    "title": "Titulus similis",
+    "symptom": "Indicia similia",
+    "path": "Via congruens",
+    "component": "Pars congruens",
+    "work": "Idem opus conexum"
   }
 }

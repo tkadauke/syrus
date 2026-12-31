@@ -17,8 +17,10 @@ module Incidents
 
     def preview
       snapshot = policy.snapshot
+      work = "#{@source[:target_type]}-#{@source[:target_ref]}" if @source
       { revision: preview_revision(Decisions.revision(draft, snapshot)), audience: policy.audience_preview(snapshot),
-        matches: self.class.matches(user, policy.repository_ids, draft.proposal.fetch("title")) }
+        matches: self.class.matches(user, policy.repository_ids, draft.proposal.fetch("title"),
+          symptoms: draft.proposal["symptoms"], impact: draft.proposal["impact"], work: work, history: true) }
     end
 
     def file!(revision:, key:, replaces_id: nil, replaces_revision: nil)
@@ -62,18 +64,16 @@ module Incidents
       end
     end
 
-    def self.matches(user, ids, title, excluding: nil)
-      links = IncidentRepository.where(repository_id: ids)
-      candidates = Policy.new(user).scope.canonical.where(id: links.select(:incident_id)).where.not(level: "L4")
+    def self.matches(user, ids, title, excluding: nil, symptoms: nil, impact: nil, work: nil, history: false)
+      delegated = Syrus::Host::Current.delegated_repository_ids
+      policy = Policy.new(user, delegated_repository_ids: delegated ? ids & delegated : ids)
+      candidates = policy.scope.where.not(level: "L4")
       candidates = candidates.where.not(id: excluding) if excluding
-      words = title.downcase.scan(/[[:alnum:]]+/).uniq
-      latest = DecisionEvent.where(outcome: "accepted").where.not(result_incident_id: nil)
-        .group(:result_incident_id).select("MAX(incident_decision_events.id)")
-      inactive = DecisionEvent.where(id: latest).joins(:decision_request)
-        .where(incident_decision_requests: { action: %w[resolve sign_off] }).select(:result_incident_id)
-      candidates.where.not(id: inactive).order(id: :desc).limit(100).to_a
-        .sort_by { |record| -(words & record.title.downcase.scan(/[[:alnum:]]+/)).size }
-        .first(5).map { |record| SharedText.fields(record.slice(:title, :level)).merge(display_id: record.display_id, web_path: record.web_path) }
+      facts = SearchFacts.new(user, policy, delegated: true)
+      query = [ title, symptoms, impact ].compact_blank.join(" ")
+      path = query.split.find { |word| word.match?(%r{\A[[:alnum:]_.-]+/[[:alnum:]_./-]+\z}) }
+      RelatedIncidents.new(facts, query: query, title: title, path: path, work: work)
+        .page(candidates, active_only: !history)
     end
   end
 end

@@ -22,6 +22,9 @@ type Summary = {
   level: "L1" | "L2" | "L3" | "L4"
   title: string
   snippet?: string
+  state?: string
+  reason?: string
+  signed?: boolean
   overdue?: number
   web_path: string
 }
@@ -74,12 +77,18 @@ function Heading({ record }: { record: Summary }) {
 }
 
 function Entry({ record }: { record: Summary }) {
+  const { t } = useT("incidents")
   return (
     <>
       <Heading record={record} />
       <Link className="mt-1 block break-words font-medium text-brand hover:underline" to={record.web_path}>
         {record.title}
       </Link>
+      {record.state && (
+        <p className="mt-1 text-xs text-text-secondary">
+          {[t(record.state), record.reason && t("related." + record.reason), record.signed && t("related.signed_lesson")].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {record.snippet && <p className="mt-1 break-words text-sm text-text-secondary">{record.snippet}</p>}
     </>
   )
