@@ -235,7 +235,23 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, repositoryId, p
       { id: "rest", label: restLabel, rows: category === "all" ? rest.filter((target) => target.category === "navigation") : rest }
     ].filter((group) => group.rows.length > 0)
     return { groups: browse, bestId: undefined }
-  }, [allTabs, category, extensions, frozen, selection.id, selection.moved, live.advanced, live.rows, live.trusted, orderKey, repositoryId, t, tabLabel, targets, trimmed])
+  }, [
+    allTabs,
+    category,
+    extensions,
+    frozen,
+    selection.id,
+    selection.moved,
+    live.advanced,
+    live.rows,
+    live.trusted,
+    orderKey,
+    repositoryId,
+    t,
+    tabLabel,
+    targets,
+    trimmed
+  ])
 
   const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
   const found = rows.filter((row) => !row.id.startsWith("advanced:")).length
