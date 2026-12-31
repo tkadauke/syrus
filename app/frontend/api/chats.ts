@@ -1932,6 +1932,30 @@ export function confirmChatProposal(path: string, options: { start?: boolean; ro
   return postJson<ChatPayload | ChatProposalMutationPayload>(path, Object.keys(body).length > 0 ? body : undefined)
 }
 
+type ProposalBatch = {
+  id: number
+  complete: boolean
+  results: { proposal_id: number; error?: string }[]
+}
+
+export async function confirmChatProposalBatch(chatId: string | number, proposalIds: number[], backlog: boolean) {
+  const path = `/api/v1/app/chats/${encodeURIComponent(String(chatId))}/proposal_batches`
+  const body = { request_key: crypto.randomUUID(), proposal_ids: proposalIds, route_to_backlog: backlog }
+  let batch: ProposalBatch | undefined
+  let failures = 0
+  while (!batch?.complete) {
+    if (batch || failures) await new Promise((resolve) => setTimeout(resolve, 500))
+    try {
+      batch = batch ? await getJson<ProposalBatch>(`${path}/${batch.id}`) : await postJson<ProposalBatch>(path, body)
+      failures = 0
+    } catch (error) {
+      // Retry ambiguous network failures with the original action key.
+      if ((error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) || ++failures > 3) throw error
+    }
+  }
+  return batch.results
+}
+
 export function rejectChatProposal(path: string) {
   return postJson<ChatPayload | ChatProposalMutationPayload>(path)
 }
