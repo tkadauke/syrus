@@ -15,8 +15,6 @@ module Syrus
   # A key not in the schema returns nil: the schema is the contract, so a typo
   # fails visibly at the call site instead of silently reading a stale value.
   class PluginSettings
-    CACHE_TTL = Rails.env.test? ? 0.seconds : 5.seconds
-
     class << self
       def for(plugin_name)
         new(plugin_name.to_s)

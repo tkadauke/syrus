@@ -210,7 +210,15 @@ module Syrus
     }.freeze
 
     RegistrationError = Class.new(StandardError)
-    PLUGIN_RECORD_CACHE_TTL = Rails.env.test? ? 0.seconds : 5.seconds
+    # How long a process may answer enablement reads from its last read of
+    # plugin_records. A commit to a PluginRecord clears this process's copy at
+    # once (PluginRecord's after_commit), so only other processes wait the TTL
+    # out. The test environment keeps the same TTL: a zero TTL there re-read
+    # the whole table on every registry lookup, dozens of times per example,
+    # and hid the staleness every other process sees in production. The spec
+    # harness clears the cache before each example instead, because rolling an
+    # example's transaction back runs no commit callback.
+    PLUGIN_RECORD_CACHE_TTL = 5.seconds
 
     # Plugin enablement could not be read. Raised instead of guessing: treating
     # installed plugins as enabled could switch on one the operator disabled

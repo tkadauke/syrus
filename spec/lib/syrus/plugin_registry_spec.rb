@@ -601,6 +601,23 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
     end
 
+    # The test environment keeps the production TTL. Under a test-only TTL of
+    # zero every lookup re-read the whole table, dozens of times per example.
+    it "answers repeated lookups from one read of plugin records with the default TTL" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "default_ttl_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
+      described_class.clear_plugin_record_cache!
+
+      reads = 0
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
+        reads += 1 if payload[:sql].to_s.match?(/\bFROM [`"]?plugin_records[`"]?/i)
+      end
+
+      3.times { expect(described_class.providers_for(:agent_provider)).to eq([ agent_provider_class ]) }
+      expect(reads).to eq(1)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
     it "clears the cached plugin record snapshot when plugin state changes" do
       stub_const("Syrus::PluginRegistry::PLUGIN_RECORD_CACHE_TTL", 60.seconds)
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "toggle_plugin", version: "1.0.0", provides: { agent_provider: agent_provider_class })
@@ -623,6 +640,9 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         allow(described_class).to receive(:enablement_retry_sleep)
         described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "plugin_a", version: "1.0.0", provides: { agent_provider: agent_provider_class })
         described_class.register(disableable: true, experimental: false, requires_syrus: nil, name: "plugin_off", version: "1.0.0", default_enabled: false, provides: { agent_provider: off_by_default })
+        # Each example's read is the first after the cache expired: a failure
+        # to read is only seen when the registry goes back to the table.
+        described_class.clear_plugin_record_cache!
       end
 
       it "uses the declared defaults when the plugin_records table does not exist yet" do
@@ -776,6 +796,8 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
         credential_type_names: [ "fallback_credential_plugin.kubeconfig" ]
       )
       allow(described_class).to receive(:enablement_retry_sleep)
+      # The read that fails is the first after the cache expired.
+      described_class.clear_plugin_record_cache!
       allow(PluginRecord).to receive(:all).and_raise(ActiveRecord::ConnectionNotEstablished)
 
       expect { described_class.credential_type_names }.to raise_error(described_class::EnablementUnavailable)

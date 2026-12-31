@@ -1,7 +1,10 @@
 class Feature < ApplicationRecord
   ENABLED_CACHE_LOADED_KEY = "__all_features_loaded__".freeze
   PROCESS_CACHE_MUTEX = Mutex.new
-  DEFAULT_PROCESS_CACHE_TTL = Rails.env.test? ? 0.seconds : 5.seconds
+  # A commit to a Feature clears this process's cache at once (after_commit
+  # below); other processes see it within the TTL. Tests keep the production
+  # TTL and clear the cache before each example (spec/support/process_caches.rb).
+  DEFAULT_PROCESS_CACHE_TTL = 5.seconds
 
   class_attribute :process_cache_ttl, default: DEFAULT_PROCESS_CACHE_TTL
 

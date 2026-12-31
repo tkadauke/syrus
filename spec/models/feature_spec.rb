@@ -62,6 +62,10 @@ RSpec.describe Feature, type: :model do
     end
 
     it "memoizes lookups in Current for the request duration" do
+      # The per-request memo, on its own: with the process cache below it off,
+      # only Current stands between the update and the next read.
+      previous_ttl = Feature.process_cache_ttl
+      Feature.process_cache_ttl = 0
       feature = Feature.create!(slug: "memoized_feature", category: "Example", name: "Memoized", enabled: true)
       Current.feature_enabled_cache = {}
 
@@ -70,6 +74,9 @@ RSpec.describe Feature, type: :model do
       expect(Feature.enabled?(:memoized_feature)).to be true
       Current.reset
       expect(Feature.enabled?(:memoized_feature)).to be false
+    ensure
+      Feature.process_cache_ttl = previous_ttl
+      Feature.clear_enabled_cache!
     end
 
     it "reuses a short process cache across Current resets" do
