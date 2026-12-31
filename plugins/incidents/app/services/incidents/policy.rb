@@ -35,20 +35,20 @@ module Incidents
     def canonical_for(incident)
       return incident unless incident.merged_into_id
 
-      # Scope both terms. UNION discards repeated edges so a cycle terminates
-      # without producing a canonical row.
-      edges = scope.select(:id, :merged_into_id)
-      first = edges.where(id: incident.id)
-      hops = edges.joins("INNER JOIN merge_chain ON merge_chain.merged_into_id = incidents.id")
       Incident.find_by_sql(<<~SQL).first
-        WITH RECURSIVE merge_chain AS (
-          #{first.to_sql}
-          UNION
-          #{hops.to_sql}
-        )
+        #{merge_chain_sql([ incident.id ])}
         SELECT incidents.* FROM incidents
         INNER JOIN merge_chain ON merge_chain.id = incidents.id
         WHERE merge_chain.merged_into_id IS NULL
+      SQL
+    end
+
+    def canonical_ids_for(ids)
+      return {} if ids.empty?
+
+      Incident.connection.select_rows(<<~SQL).to_h
+        #{merge_chain_sql(ids)}
+        SELECT source_id, id FROM merge_chain WHERE merged_into_id IS NULL
       SQL
     end
 
@@ -57,6 +57,22 @@ module Incidents
     end
 
     private
+
+    # Both terms enforce visibility. UNION stops cycles independently for
+    # each starting incident, including when several paths converge.
+    def merge_chain_sql(ids)
+      edges = scope.select(:id, :merged_into_id)
+      first = edges.where(id: ids).select("incidents.id AS source_id")
+      hops = edges.joins("INNER JOIN merge_chain ON merge_chain.merged_into_id = incidents.id")
+        .select("merge_chain.source_id")
+      <<~SQL
+        WITH RECURSIVE merge_chain AS (
+          #{first.to_sql}
+          UNION
+          #{hops.to_sql}
+        )
+      SQL
+    end
 
     def incidents_in(repos)
       links = IncidentRepository.where(repository_id: repos.select(:id))
