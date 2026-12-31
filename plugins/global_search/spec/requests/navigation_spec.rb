@@ -127,6 +127,90 @@ RSpec.describe "Global Search navigation", type: :request do
     expect(dispatch.resolve([ id ])[:targets]).to be_empty
   end
 
+  context "with indexed sidebar details and no slug or navigation provider" do
+    let(:allowed_paths) { %w[/notes/7 /notes/8 /notes/9 /notes/10] }
+    let(:paths) { Hash.new { |_, key| "/notes/#{key}" } }
+    let(:notes) { (7..10).to_h { |key| [ key, "Note #{key}" ] } }
+
+    before do
+      visible = allowed_paths
+      records = notes
+      destinations = paths
+      source = Class.new do
+        include Syrus::Host::SidebarPage
+        def self.search_type = "note"
+        def self.row_id_key = :note_key
+        def self.search_rows(**) = (7..10).map { |key| { note_key: key, rank: key } }
+      end
+      source.define_singleton_method(:sidebar_pages) do
+        [ { id: "notes.index", label: "Notes", path: "/notes", paths: [ "/notes", "/notes/:id" ],
+            component: "notes/Notes", authorize_path: ->(path) { visible.include?(path) } } ]
+      end
+      source.define_singleton_method(:result_json) do |row:, user:|
+        key = row.fetch(:note_key)
+        # Model the single-row source contract with an observable database read.
+        next unless records.key?(key) && User.uncached { User.where(id: user.id).annotate("note_visibility").exists? }
+
+        { id: key, title: records.fetch(key), path: destinations[key], snippet: "<mark>ink</mark>" }
+      end
+      Syrus::PluginRegistry.register(name: "notes", version: "1.0.0", default_enabled: true, disableable: true,
+        experimental: false, requires_syrus: nil, provides: { sidebar_page: source, "global_search:source" => source },
+        routes: [ { verb: "GET", path: "/notes/:id", controller: "spa#sidebar" } ])
+    end
+
+    it "honors page authorization and reloads saved records under current access" do
+      allowed_paths.delete("/notes/9")
+      hits = search("ink").reject { |row| row[:viewAll] }
+      expect(hits.pluck(:url)).to eq(%w[/notes/7 /notes/8 /notes/10])
+      expect(hits.first).to include(id: "entity:notes.note:7", excerpt: "ink")
+      notes[7] = "Renamed"
+      notes.delete(8)
+      allowed_paths.delete("/notes/10")
+      expect(dispatch.resolve(hits.pluck(:id))[:targets]).to contain_exactly(
+        include(id: hits.first[:id], owner: hits.first[:owner], title: "Renamed", url: "/notes/7")
+      )
+    end
+
+    it "rejects static actions and undeclared or foreign paths even when the source returns them" do
+      paths.merge!(7 => "/notes/new", 8 => "/other/8", 9 => "//example.com/9")
+      allowed_paths.concat(paths.values)
+      expect(search("ink").reject { |row| row[:viewAll] }).to contain_exactly(include(url: "/notes/10"))
+    end
+
+    it "does not reuse another discovery provider's presentation for the same identity" do
+      other = Class.new do
+        def self.navigation = { key: "other" }
+        def self.indexed_sources = []
+        def self.search(_, _context)
+          id = "entity:notes.note:7"
+          yield source, id, { title: "Stale", path: "/notes/7" } if block_given?
+          [ { id: } ]
+        end
+      end
+      source = GlobalSearch::Query.search_source_providers.find { |provider| provider.search_type == "note" }
+      other.define_singleton_method(:source) { source }
+      Syrus::PluginRegistry.register_direct(:navigation_provider, other)
+      expect(dispatch.search("core.other", "ink")[:targets]).to contain_exactly(include(title: "Note 7"))
+      notes.delete(7)
+      expect(dispatch.search("core.other", "ink")[:targets]).to be_empty
+    end
+
+    it "bounds source reads to one authorized lookup per candidate on discovery and saved resolution" do
+      sign_in_as(user)
+      scope = Navigation::Catalog.new(user).as_json[:scope]
+      ids = notes.keys.map { |key| "entity:notes.note:#{key}" }
+      [ [ "search", { provider: provider_id, query: "ink" } ], [ "resolve", { ids: } ] ].each do |action, params|
+        metrics = capture_performance_budget do
+          post "/api/v1/app/navigation/#{action}", params: params.merge(scope:), as: :json
+        end
+        expect(response).to have_http_status(:ok)
+        # Each uncached result_json needs one read. A second pass doubles that budget.
+        expect(metrics[:queries].grep(/note_visibility/).size).to be <= ids.size
+        expect(response.parsed_body.fetch("targets").pluck("id")).to include(*ids)
+      end
+    end
+  end
+
   it "uses the authorized source row key, strips active markup and stops publishing disabled sources" do
     source = Class.new do
       def self.search_type = "note"

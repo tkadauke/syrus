@@ -182,10 +182,18 @@ An index adapter can expose `.indexed_sources` and
 against the adapter’s enabled `:source` contributions and derives a
 resolve-only owner for the contributing plugin. Explicit owners take
 precedence. Rehydrate each numeric row key under the current user and
-verify the returned identity. Supported destinations include the source
-plugin’s slug routes and its visible repository tabs with one numeric
-`*_id` selection matching the record key. Disabling a contributor removes
-its fallback owner.
+verify the returned identity. During discovery, `.search` may yield
+`source, id, result` after authorizing a row. Inside `.resolve_indexed`,
+`yield(id)` retrieves that result for the same adapter and source during
+this search only. Check `block_given?` and load the record under the
+current user on a miss. Saved identities always require fresh resolution.
+
+Supported destinations include the source plugin’s slug routes, registered
+sidebar detail routes such as `/notes/:id`, and visible repository tabs
+with one numeric `*_id` selection matching the record key. Sidebar details
+must use a numeric ID or a slug in each placeholder and pass the page’s
+`authorize_path` check when present. Disabling a contributor removes its
+fallback owner.
 
 ## Frontend and lifecycle
 
