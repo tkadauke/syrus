@@ -13,34 +13,34 @@ module Navigation
     end
 
     def search(query, context)
-      text = query.strip
-      return [] if text.empty?
+      query = query.strip
+      return [] if query.empty?
 
       available = types
-      return numeric_hits(text, available.values, context) if text.match?(/\A\d+\z/)
+      return numeric_hits(query, available.values, context) if query.match?(/\A\d+\z/)
 
       # Give native syntax (including aliases) precedence over shorthand.
-      type = available.values.find { |candidate| candidate.claims?(text) }
+      type = available.values.find { |candidate| candidate.claims?(query) }
       unless type
         prefix = available.keys.sort_by(&:length).reverse.find do |key|
-          text.match?(/\A#{Regexp.escape(key)} *\d+\z/i)
+          query.match?(/\A#{Regexp.escape(key)} *\d+\z/i)
         end
         return [] unless prefix
 
         type = available.fetch(prefix)
-        text = "#{prefix}-#{text[prefix.length..].strip}"
+        query = "#{prefix}-#{query[prefix.length..].strip}"
       end
-      number = type.parse_id(text)
+      number = type.parse_id(query)
       return [] unless valid_number?(number)
 
       [ { id: Syrus::Host::Navigation.slug(type.prefix, number), matchKind: "exact" } ]
     end
 
-    def numeric_hits(text, providers, context)
+    def numeric_hits(digits, providers, context)
       candidates = providers.first(Dispatch::MAX).filter_map do |type|
         next unless context.category == "all" || category(type) == context.category
 
-        number = type.parse_id("#{type.prefix}-#{text}")
+        number = type.parse_id("#{type.prefix}-#{digits}")
         [ type, number ] if valid_number?(number)
       end
 
