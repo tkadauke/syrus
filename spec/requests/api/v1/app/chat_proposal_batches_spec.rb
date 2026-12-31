@@ -87,19 +87,66 @@ RSpec.describe "Chat proposal batches", type: :request do
     expect(chat.queued_messages).to be_empty
   end
 
+  # Active Job converts EnqueueError to false. Other adapter errors propagate.
+  [ ActiveJob::EnqueueError, SolidQueue::Job::EnqueueError ].each do |failure|
+    it "retries only the missing turn when the first idle enqueue raises #{failure}" do
+      local = proposal("local")
+      remote = new_chat
+      cards = [ local, proposal("remote", response_chat_session: remote) ]
+      failed = false
+      allow(ChatTurnJob.queue_adapter).to receive(:enqueue).and_wrap_original do |enqueue, job|
+        if job.is_a?(ChatTurnJob) && job.arguments.first == chat.id && !failed
+          failed = true
+          raise failure, "queue unavailable"
+        end
+        enqueue.call(job)
+      end
+
+      post path, params: { proposal_ids: cards.map(&:id), route_to_backlog: true, request_key: "recover" }, as: :json
+      id = response.parsed_body.fetch("id")
+      perform_enqueued_jobs(only: ChatProposalBatchJob)
+      get "#{path}/#{id}"
+      expect(response.parsed_body).to include("complete" => false)
+      expect(ChatProposalBatchJob).to have_been_enqueued
+      expect(ChatTurnJob).to have_been_enqueued.with(remote.id, remote.messages.sole.id).once
+      original = chat.messages.sole
+      expect { submit(cards, key: "recover") }.not_to change(Job, :count)
+      expect(chat.messages.reload.sole).to eq(original)
+      expect(ChatTurnJob).to have_been_enqueued.with(chat.id, original.id).once
+      expect(ChatTurnJob).to have_been_enqueued.with(remote.id, remote.messages.reload.sole.id).once
+      expect([ chat, remote ].flat_map(&:queued_messages)).to be_empty
+    end
+  end
+
   it "attributes newly cascaded prerequisites to their own chats and omits previously filed work" do
     remote = new_chat
     existing = proposal("existing")
     submit([ existing ])
     chat.reload.update!(turn_in_flight: false)
-    upstream = proposal("upstream", response_chat_session: remote, route_to_backlog: true)
-    dependent = proposal("dependent")
+    goal = chat.chat_goals.create!(prompt: "Build a foundation")
+    chat.update!(turn_in_flight: true)
+    allow(AppUserChannel).to receive(:broadcast_to).and_call_original
+    upstream = proposal("upstream", response_chat_session: remote, route_to_backlog: true, chat_goal: goal)
+    dependent = proposal("dependent", chat_goal: goal)
     ChatProposalDependency.create!(proposal: upstream, depends_on: existing)
     ChatProposalDependency.create!(proposal: dependent, depends_on: upstream)
     results = submit([ dependent ])
     expect(results.pluck("proposal_id")).to contain_exactly(upstream.id, dependent.id)
     expect(remote.messages.where(role: "system").sole.content.fetch("confirmations").pluck("proposal_id")).to eq([ upstream.id ])
-    expect(chat.messages.where(role: "system").order(:id).last.content.fetch("confirmations").pluck("proposal_id")).to eq([ dependent.id ])
+    notices = chat.queued_messages.map(&:content).select { |row| row["source"] == "proposal_notification" }
+    expect(notices.sole.fetch("confirmations").pluck("proposal_id")).to eq([ dependent.id ])
+    events = chat.scoped_events.where(source_kind: "goal_proposal_confirmed")
+    expect(events.pluck(:proposal_id)).to contain_exactly(upstream.id, dependent.id)
+    [ upstream, dependent ].each do |card|
+      job = card.reload.job
+      expect(events.find_by!(proposal: card).payload.dig("work_state", "materialized")).to eq([ "#{job.slug}:#{job.state}" ])
+      expect(AppUserChannel).to have_received(:broadcast_to).with(user, hash_including(
+        "id" => chat.id, "payload" => hash_including("action" => "update_proposal", "proposal_id" => card.id)
+      )).once
+    end
+    expect(AppUserChannel).not_to have_received(:broadcast_to).with(user, hash_including(
+      "payload" => hash_including("action" => "update_proposal", "proposal_id" => existing.id)
+    ))
   end
 
   it "keeps goal events separate from a busy batch and leaves inaccessible destinations untouched" do
