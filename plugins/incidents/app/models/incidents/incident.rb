@@ -30,9 +30,17 @@ module Incidents
     before_validation :generate_slug, on: :create
     after_save :reserve_slug, if: :saved_change_to_slug?
 
-    def notification_allowed?(user, channel, follow_up_ids)
+    def notification_allowed?(user, channel, references)
       return false unless Incidents.enabled?
       return false unless channel == :push || Preference.for(user).channels.include?(channel)
+      if references[:reminder]
+        return Reminders.new(Time.current).current?(self, user, references[:reminder])
+      end
+      if references[:digest]
+        return Reminders.new(Time.current).current_digest?(user, references[:digest], references.fetch(:items))
+      end
+
+      follow_up_ids = references.fetch(:assignments)
       return true if follow_up_ids.empty?
 
       current = Work.outstanding_for(user, Policy.new(user), self)
