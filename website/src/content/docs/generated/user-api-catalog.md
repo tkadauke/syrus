@@ -153,6 +153,9 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/credentials` | `api/v1/app/credentials#show` |
 | core | PATCH | `/api/v1/app/credentials` | `api/v1/app/credentials#update` |
 | core | PUT | `/api/v1/app/credentials` | `api/v1/app/credentials#update` |
+| core | POST | `/api/v1/app/credentials/api_tokens` | `api/v1/app/credentials#create_api_token` |
+| core | DELETE | `/api/v1/app/credentials/api_tokens/:id` | `api/v1/app/credentials#revoke_api_token` |
+| core | POST | `/api/v1/app/credentials/api_tokens/:id/rotate` | `api/v1/app/credentials#rotate_api_token` |
 | core | POST | `/api/v1/app/credentials/claude_oauth_exchange` | `api/v1/app/credentials#claude_oauth_exchange` |
 | core | POST | `/api/v1/app/credentials/claude_oauth_start` | `api/v1/app/credentials#claude_oauth_start` |
 | core | POST | `/api/v1/app/credentials/clear_credential` | `api/v1/app/credentials#clear_credential` |
