@@ -45,7 +45,10 @@ RSpec.describe Deploy::Shell do
     around do |example|
       Dir.mktmpdir do |dir|
         @kubectl = File.join(dir, "kubectl")
-        File.symlink("/bin/echo", @kubectl)
+        # A script, not a symlink to echo: multi-call binaries (busybox,
+        # uutils coreutils) dispatch on argv[0] and print nothing as "kubectl".
+        File.write(@kubectl, "#!/bin/sh\necho \"$@\"\n")
+        File.chmod(0o755, @kubectl)
         example.run
       end
     end
