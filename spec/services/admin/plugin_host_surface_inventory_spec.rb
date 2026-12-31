@@ -71,4 +71,21 @@ RSpec.describe Admin::PluginHostSurfaceInventory do
       )
     end
   end
+
+  it "parses core sources again for a later inventory only once one of them changes" do
+    Dir.mktmpdir do |directory|
+      root = Pathname.new(directory)
+      write(root, "app/models/widget.rb", "class Widget; class Gear; end; end\n")
+      expect(described_class.new(root:).core_constants).to include("Widget::Gear")
+
+      allow(Prism).to receive(:parse_file).and_call_original
+      expect(described_class.new(root:).core_constants).to include("Widget::Gear")
+      expect(Prism).not_to have_received(:parse_file)
+
+      write(root, "app/models/widget.rb", "class Widget; class Sprocket; end; end\n")
+      constants = described_class.new(root:).core_constants
+      expect(constants).to include("Widget::Sprocket")
+      expect(constants).not_to include("Widget::Gear")
+    end
+  end
 end

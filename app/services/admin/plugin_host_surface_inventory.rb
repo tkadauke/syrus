@@ -1,3 +1,4 @@
+require "digest"
 require "prism"
 
 module Admin
@@ -9,6 +10,14 @@ module Admin
 
     SOURCE_GLOBS = %w[app/**/*.rb lib/**/*.rb].freeze
     NON_RUBY_APP_ROOTS = %w[assets frontend views].freeze
+
+    # Parsing every core file was nearly all of what one inventory cost, and
+    # every plugin scan builds an inventory. What that parse yields depends
+    # only on each core file's path and content, so it is kept per root for
+    # the content it was worked out from, and worked out again when any of it
+    # changes.
+    CORE_DEFINITIONS = {}
+    CORE_DEFINITIONS_LOCK = Mutex.new
 
     class ConstantCollector < Prism::Visitor
       attr_reader :references, :definitions, :aliases, :string_references
@@ -192,14 +201,27 @@ module Admin
     end
 
     def core_constants
-      @core_constants ||= core_files.each_with_object(Set.new) do |path, constants|
-        constants.merge(parse(path).definitions)
-        path_constant = core_path_constant(path)
-        constants << path_constant if path_constant
-      end.tap { |constants| constants.merge(Syrus::Host.apis.map(&:name)) }
+      @core_constants ||= core_definitions | Syrus::Host.apis.map(&:name)
     end
 
     private
+
+    def core_definitions
+      files = core_files
+      fingerprint = Digest::SHA256.new
+      files.each { |path| fingerprint << relative(path) << "\0" << path.binread << "\0" }
+      key = [ @root.expand_path.to_s, fingerprint.hexdigest ]
+      cached = CORE_DEFINITIONS_LOCK.synchronize { CORE_DEFINITIONS[key.first] }
+      return cached.last if cached&.first == key.last
+
+      definitions = files.each_with_object(Set.new) do |path, constants|
+        constants.merge(parse(path).definitions)
+        path_constant = core_path_constant(path)
+        constants << path_constant if path_constant
+      end.freeze
+      CORE_DEFINITIONS_LOCK.synchronize { CORE_DEFINITIONS[key.first] = [ key.last, definitions ] }
+      definitions
+    end
 
     def plugin_files
       @plugin_files ||= plugin_directories.flat_map do |dir|
