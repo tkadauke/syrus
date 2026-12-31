@@ -102,7 +102,9 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
     end
     providers_for(:chat_turn_lifecycle, [ provider ])
 
-    lifecycle = ChatTurnLifecycles.for(chat_session: double, user_message: double)
+    chat = ChatSession.create!(user: Factories.user)
+    message = chat.messages.create!(role: "user", content: { "text" => "hello" })
+    lifecycle = ChatTurnLifecycles.for(chat_session: chat, user_message: message)
 
     expect(lifecycle).to be_a(ChatTurnLifecycles::Default)
     expect_failure(:chat_turn_lifecycle, :applies_to)
