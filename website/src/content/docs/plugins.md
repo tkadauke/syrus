@@ -697,8 +697,10 @@ impact or level, and decisions. Subscribers receive handovers and confirmed
 milestones. Mentions and follow-up assignments reach the people involved.
 Syrus groups changes between checks, skips your own actions and checks access
 again before sending. Queued mail and mobile alerts also check that you
-still have access to the assigned work. Removing the mail channel stops
-queued email. Open the incident to see private details.
+still have access to the assigned work. For approval requests, Syrus
+checks that the request is still pending and you can still approve it.
+Removing the mail channel stops queued email. Open the incident to see
+private details.
 
 The lead gets one reminder when an update is due. The default interval from
 filing or the latest response update is 30 minutes for L1 and 120 minutes

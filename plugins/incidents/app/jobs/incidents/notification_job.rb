@@ -23,7 +23,8 @@ module Incidents
       incidents = batch.index_by(&:id)
       links = IncidentRepository.where(incident: batch).pluck(:incident_id, :repository_id)
       repositories = links.group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
-      grants = DecisionPolicy.reader_grants(links.map(&:last).uniq)
+      records = Syrus::Host::RepositoryRecord.where(id: links.map(&:last).uniq).index_by(&:id)
+      grants = DecisionPolicy.reader_grants(records.keys)
       responders = Responder.where(incident: batch).group_by(&:incident_id)
       subscribers = Subscription.where(incident: batch).group_by(&:incident_id)
       preferences = Preference.where(user_id: grants.keys).index_by(&:user_id)
@@ -41,9 +42,10 @@ module Incidents
           end
         end
         ids.uniq.each do |uid|
-          next unless grants[uid]&.intersect?(repositories.fetch(id, []))
+          visible_ids = repositories.fetch(id, []) & grants.fetch(uid, [])
+          next if visible_ids.empty?
 
-          deliveries[uid] << [ incident, notices, team[uid], followers[uid] ]
+          deliveries[uid] << [ incident, notices, team[uid], followers[uid], visible_ids, records.fetch(visible_ids.min) ]
         end
       end
 
