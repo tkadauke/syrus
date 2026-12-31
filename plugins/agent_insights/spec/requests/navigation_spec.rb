@@ -114,7 +114,7 @@ RSpec.describe "Agent Insights navigation", type: :request do
     service = dispatch
     expect(service.resolve([ target_id ])[:targets]).to contain_exactly(include(id: target_id))
     context = Navigation::Dispatch::Context.new(user:, repository_ids: [], repository_id: nil,
-      page: nil, category: "all", limit: 10, deadline: Float::INFINITY, report_failure: -> {})
+      page: nil, category: "all", limit: 10, deadline: Float::INFINITY, report_failure: -> { })
     expect(AgentInsights::NavigationProvider.search(query, context)).to be_empty
     expect(AgentInsights::NavigationProvider.resolve([ target_id ], context)).to be_empty
 
