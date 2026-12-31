@@ -29,7 +29,7 @@ RSpec.describe "Coworker navigation", type: :request do
     sign_in_as(user)
     profile.update!(name: "Ada Lovelace")
     post "/api/v1/app/navigation/search", params: {
-      scope: Navigation::Catalog.new(user).as_json[:scope], provider: provider_id, query: "LOVE"
+      scope: Current.set(api_user: user) { Navigation::Catalog.new(user).as_json[:scope] }, provider: provider_id, query: "LOVE"
     }, as: :json
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch("targets")).to contain_exactly(

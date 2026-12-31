@@ -4,9 +4,9 @@ module Navigation
     include Syrus::Host::Navigation
 
     def self.navigation
-      { key: "records", resolveOnly: true, owns: %w[slug:JOB slug:EPIC slug:CHAT repository],
+      { key: "records", resolveOnly: true, owns: %w[slug:JOB slug:EPIC slug:CHAT],
         categories: %w[jobs epics chats], anchorParam: "message_id",
-        routes: %w[/jobs/:id /epics/:id /chats/:id /repositories/:id] }
+        routes: %w[/jobs/:id /epics/:id /chats/:id] }
     end
 
     def self.resolve(ids, context)
@@ -22,7 +22,7 @@ module Navigation
     end
 
     def resolve
-      jobs + epics + chats + repositories
+      jobs + epics + chats
     end
 
     private
@@ -49,14 +49,6 @@ module Navigation
       @user.accessible_chat_sessions.active.where(chat_participants: { hidden_at: nil })
         .where(id: @numbers["slug:CHAT"]).map do |chat|
         target("slug:CHAT:#{chat.id}", "chats", SlugRefs::Types::Chat.web_path(chat), chat.title, nil, "CHAT-#{chat.id}")
-      end
-    end
-
-    def repositories
-      return [] unless @numbers.key?("repository")
-
-      Repository.accessible_to(@user).where(id: @numbers["repository"]).map do |repo|
-        target("repository:#{repo.id}", "all", "/repositories/#{repo.id}", repo.slug, repo, nil)
       end
     end
 

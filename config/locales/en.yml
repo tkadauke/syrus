@@ -29,7 +29,6 @@
 
 en:
   navigation_records:
-    all: Repositories
     jobs: Jobs
     epics: Epics
     chats: Chats
