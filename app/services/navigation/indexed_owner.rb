@@ -9,15 +9,18 @@ module Navigation
       return [] unless host
 
       contributors = Syrus::PluginRegistry.providers_with_owner_for("#{host}:source")
-      slugs = Syrus::PluginRegistry.providers_for(:slug_type).group_by { |type| Syrus::PluginRegistry.plugin_name_for(type) }
-      # Limit metadata work to the enabled, healthy contributors above.
-      manifests = Syrus::PluginRegistry.all_plugins.index_by(&:name)
       contributors.filter_map do |plugin, source|
         next unless sources.include?(source)
         next unless Catalog::PART.match?(source.search_type.to_s)
 
-        sidebars = Syrus::PluginRegistry.manifest_providers_for(manifests.fetch(plugin), :sidebar_page)
-        new(adapter, source, plugin).entry(slugs.fetch(plugin, []), sidebars)
+        # The hosted point already checked contributor enablement and health.
+        # Unrelated declarations must not consume the adapter's metadata budget.
+        manifest = Syrus::PluginRegistry.registered_manifest(plugin)
+        next unless manifest
+
+        slugs = Syrus::PluginRegistry.manifest_providers_for(manifest, :slug_type)
+        sidebars = Syrus::PluginRegistry.manifest_providers_for(manifest, :sidebar_page)
+        new(adapter, source, plugin).entry(slugs, sidebars)
       end
     end
 
