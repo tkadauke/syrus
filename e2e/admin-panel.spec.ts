@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { execFileSync } from "node:child_process"
-import { NON_ADMIN_USER, openAccountMenu, signIn, signInAsDemo } from "./support/auth"
+import { NON_ADMIN_USER, openAccountMenu, signIn, signInAsDemo, waitForSpaBoot } from "./support/auth"
 
 test.slow()
 
@@ -79,6 +79,7 @@ test("admin surfaces are hidden and inaccessible for a non-admin user", async ({
 
   for (const path of ["/admin/queue", "/admin/stuck", "/admin/plugins", "/admin/processes"]) {
     await page.goto(path)
+    await waitForSpaBoot(page)
     await expect(page.getByText("Admin access required.")).toBeVisible()
     await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0)
   }
