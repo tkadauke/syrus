@@ -12,9 +12,9 @@ RSpec.describe Coworkers::ReviewerTargetProvider do
 
   it "resolves only active owner-local coworkers authorized for the repository" do
     authorized = coworker(name: "Maya")
-    authorized.grants.create!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ])
+    authorized.permission_rules.update!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ], actor: owner)
     paused = coworker(name: "Paused", state: "paused")
-    paused.grants.create!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ])
+    paused.permission_rules.update!(capability: "code.read", approval_policy: "auto", scope: [ repository.id ], actor: owner)
     unauthorized = coworker(name: "Outside")
 
     expect(described_class.options(user: owner, repository: repository)).to contain_exactly(
