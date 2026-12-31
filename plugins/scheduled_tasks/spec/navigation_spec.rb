@@ -78,6 +78,17 @@ RSpec.describe "Scheduled task navigation", type: :request do
     end
   end
 
+  it "matches pasted names with uppercase non-ASCII letters in both providers" do
+    task.update!(name: "Überblick")
+    template.update!(name: "Überblick")
+    expect(dispatch.search("scheduled_tasks.tasks", task.name)[:targets]).to contain_exactly(
+      include(id: task_id, matchKind: "exact"))
+    expect(dispatch.search("scheduled_tasks.templates", template.name)[:targets]).to contain_exactly(
+      include(id: template_id, matchKind: "exact"))
+    expect(dispatch.search("scheduled_tasks.tasks", "Über")[:targets]).to contain_exactly(
+      include(id: task_id, matchKind: "prefix"))
+  end
+
   it "rehydrates localized names and parent labels without prompt content or action URLs" do
     task.update!(name: "Renamed")
     I18n.with_locale(:de) do
