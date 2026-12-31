@@ -115,15 +115,16 @@ RSpec.describe Ruby::RspecGraderType do
   # on one worker while the rest of the fan-out had finished. Shards split it
   # into disjoint slices that run on different workers at once.
   describe "CI grader shards" do
-    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil, group_by: nil)
+    def sharded_steps(shards: 3, serial_paths: [ "spec/migrations/" ], serial_shard: nil, group_by: nil, exclude_paths: nil)
       described_class.grade_steps(
         config: {
           "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+          "exclude_paths" => exclude_paths,
           "parallel_rspec" => {
             "enabled" => true, "rspec_modes" => [ "ci" ], "exec_args" => "bin/rspec-worker",
             "serial_paths" => serial_paths, "shards" => shards, "serial_shard" => serial_shard, "group_by" => group_by
           }.compact
-        },
+        }.compact,
         default_failures: "strict"
       ).select { |step| step.name.start_with?("rspec-ci") }
     end
@@ -164,6 +165,24 @@ RSpec.describe Ruby::RspecGraderType do
       expect(slices.flatten).to match_array(spec_tree.keys.select { |path| path.end_with?("_spec.rb") } - [ "spec/migrations/serial_spec.rb" ])
       expect(slices.flatten.uniq.size).to eq(slices.flatten.size)
       expect(slices).to all(be_present)
+    end
+
+    # The consistency specs have a grader of their own, which runs them once
+    # per round and fails the round fast; the shards leave them to it.
+    it "runs no spec file under exclude_paths in any shard" do
+      owned = { "spec/architecture/layers_spec.rb" => 800, "spec/architecture/docs/audience_spec.rb" => 600,
+                "spec/lib/syrus/plugin_documentation_spec.rb" => 500 }
+      steps = sharded_steps(exclude_paths: [ "spec/architecture", "spec/lib/syrus/plugin_documentation_spec.rb" ])
+
+      slices = steps.map do |step|
+        _out, err, status, parallel_args = run_generated_rspec_command(step.run, parallel_status: 0) do |dir|
+          write_specs(dir, spec_tree.merge(owned))
+        end
+        expect(status).to be_success, err
+        parallel_args.split.select { |arg| arg.end_with?("_spec.rb") }
+      end
+
+      expect(slices.flatten).to match_array(spec_tree.keys.select { |path| path.end_with?("_spec.rb") } - [ "spec/migrations/serial_spec.rb" ])
     end
 
     it "balances shards by file size" do
@@ -374,6 +393,103 @@ RSpec.describe Ruby::RspecGraderType do
 
     it "rejects shards on a CI shape that cannot be split" do
       expect { sharded_steps(serial_paths: []) }.to raise_error(ArgumentError, /parallel_rspec.shards/)
+    end
+  end
+
+  describe "exclude_paths" do
+    let(:owned) { [ "spec/architecture/", "spec/lib/syrus/plugin_documentation_spec.rb" ] }
+
+    def steps_with(config)
+      described_class.grade_steps(config: { "exclude_paths" => owned }.merge(config), default_failures: "strict")
+    end
+
+    # The pattern parallel_rspec was given; it keeps only the last one.
+    def parallel_exclusion(run)
+      _out, err, status, parallel_args = run_generated_rspec_command(run, parallel_status: 0)
+      expect(status).to be_success, err
+      Regexp.new(parallel_args.split.each_cons(2).select { |flag, _| flag == "--exclude-pattern" }.last.last)
+    end
+
+    it "leaves them out of an unsharded parallel run, beside the serial paths" do
+      run = steps_with(
+        "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+        "parallel_rspec" => { "enabled" => true, "rspec_modes" => %w[full ci], "exec_args" => "bin/rspec-worker",
+                              "serial_paths" => [ "spec/migrations/" ] }
+      ).third.run
+      pattern = parallel_exclusion(run)
+
+      expect(pattern).to match("spec/architecture/layers_spec.rb")
+      expect(pattern).to match("./spec/architecture/docs/audience_spec.rb")
+      expect(pattern).to match("spec/lib/syrus/plugin_documentation_spec.rb")
+      expect(pattern).to match("spec/migrations/add_thing_spec.rb")
+      expect(pattern).not_to match("spec/architecture_rules_spec.rb")
+      expect(pattern).not_to match("spec/lib/syrus/plugin_documentation_spec.rb.orig")
+      expect(pattern).not_to match("spec/models/job_spec.rb")
+    end
+
+    it "leaves them out of a serial run" do
+      run = steps_with({}).first.run
+      exclusion = run[/--exclude-pattern "[^"]+"/]
+
+      Dir.mktmpdir("rspec-exclude-paths") do |dir|
+        %w[spec/architecture/layers_spec.rb spec/architecture/docs/audience_spec.rb spec/lib/syrus/plugin_documentation_spec.rb
+           spec/lib/syrus/plugin_manifest_spec.rb spec/models/job_spec.rb].each do |path|
+          FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+          File.write(File.join(dir, path), "RSpec.describe(#{path.inspect}) { it(\"runs\") {} }\n")
+        end
+        stdout, stderr, status = Open3.capture3({ "BUNDLE_GEMFILE" => Rails.root.join("Gemfile").to_s },
+          "bash", "-c", "bundle exec rspec --dry-run --format json #{exclusion} spec", chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(JSON.parse(stdout).fetch("examples").map { |example| example.fetch("file_path") })
+          .to contain_exactly("./spec/lib/syrus/plugin_manifest_spec.rb", "./spec/models/job_spec.rb")
+      end
+    end
+
+    it "rejects a path the suite still runs explicitly" do
+      expect {
+        steps_with("parallel_rspec" => { "enabled" => true, "rspec_modes" => [ "ci" ], "serial_paths" => [ "spec/architecture/formal/" ] })
+      }.to raise_error(ArgumentError, "exclude_paths overlaps parallel_rspec.serial_paths: spec/architecture/formal/")
+      expect { steps_with("focused_always_include" => [ "spec/architecture/" ]) }
+        .to raise_error(ArgumentError, "exclude_paths overlaps focused_always_include: spec/architecture/")
+      expect { steps_with("paths" => [ "spec/architecture/layers_spec.rb" ]) }
+        .to raise_error(ArgumentError, "exclude_paths covers the paths this grader runs: spec/architecture/layers_spec.rb")
+    end
+
+    it "rejects a pattern" do
+      expect { described_class.grade_steps(config: { "exclude_paths" => [ "spec/**/architecture" ] }, default_failures: "strict") }
+        .to raise_error(ArgumentError, /exclude_paths must name plain paths/)
+    end
+  end
+
+  # A fixed_full_path grader that runs files the CI suite leaves to it runs
+  # their CI-only examples, which the CI suite ran before.
+  describe "include_ci_tags" do
+    def fixed_step(config)
+      described_class.grade_steps(
+        config: { "name" => "rspec-consistency", "fixed_full_path" => true, "paths" => [ "spec/architecture/" ] }.merge(config),
+        default_failures: "strict"
+      ).sole
+    end
+
+    let(:ci_tags) { { "tags" => { "ci" => { "include" => [ "ci_only" ] } } } }
+
+    it "runs the CI-only examples with the rest" do
+      run = fixed_step(ci_tags.merge("include_ci_tags" => true)).run
+
+      expect(run).to include("RUN_CI_ONLY_SPECS=true bundle exec rspec")
+      expect(run).to include("--tag \\~syrus_no_such_tag spec/architecture/")
+      expect(run).not_to include("ci_only")
+    end
+
+    it "leaves the full-suite tag policy alone without it" do
+      expect(fixed_step(ci_tags).run).to include("--tag \\~ci_only")
+    end
+
+    it "requires fixed_full_path and a CI tag to include" do
+      expect { described_class.grade_steps(config: ci_tags.merge("include_ci_tags" => true), default_failures: "strict") }
+        .to raise_error(ArgumentError, "include_ci_tags requires fixed_full_path")
+      expect { fixed_step("include_ci_tags" => true) }.to raise_error(ArgumentError, "include_ci_tags requires tags.ci.include")
     end
   end
 
@@ -634,6 +750,22 @@ RSpec.describe Ruby::RspecGraderType do
         expect(status).to be_success, stderr
         expect(stdout.lines.map(&:strip)).to eq([ "spec/services/retry_spec.rb" ])
         expect(stderr).to include("not running 1 spec file(s) listed in focused_exclude", slow_spec)
+      end
+    end
+
+    it "drops spec files under exclude_paths from the selection" do
+      command = command_with("exclude_paths" => [ "spec/architecture/" ])
+
+      Dir.mktmpdir do |dir|
+        commit_change(dir, changed: {
+          "spec/architecture/layers_spec.rb" => "RSpec.describe(:layers) {}\n",
+          "spec/services/retry_spec.rb" => "RSpec.describe(:retry) {}\n"
+        })
+        stdout, stderr, status = Open3.capture3({ "SYRUS_BASE_REF" => "main" }, "ruby", "-e", focused_selector_from(command),
+          chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(stdout.lines.map(&:strip)).to eq([ "spec/services/retry_spec.rb" ])
       end
     end
 
@@ -1090,6 +1222,23 @@ RSpec.describe Ruby::RspecGraderType do
 
       expect(gate_trace).to include("RUN_CI_ONLY_SPECS=true")
       expect(gate_trace).not_to include("--tag ci_only")
+      expect(gate_trace).not_to include("--tag ~ci_only")
+    end
+
+    it "runs CI-only examples in the gate of a grader that includes them" do
+      command = described_class.grade_steps(
+        config: {
+          "fixed_full_path" => true, "paths" => [ "spec/architecture/" ], "include_ci_tags" => true,
+          "tags" => { "ci" => { "include" => [ "ci_only" ] } },
+          "parallel_rspec" => { "enabled" => true, "rspec_modes" => [ "full" ], "processes" => "2", "exec_args" => "bin/rspec-worker" }
+        },
+        default_failures: "strict"
+      ).sole.run
+
+      _exitstatus, trace = run_gate(command, previous_specs: "spec/architecture/layers_spec.rb")
+      gate_trace = trace.lines.find { |line| line.include?("previous-failures-gate.json") }
+
+      expect(gate_trace).to include("RUN_CI_ONLY_SPECS=true")
       expect(gate_trace).not_to include("--tag ~ci_only")
     end
 

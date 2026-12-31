@@ -622,6 +622,56 @@ focused review run even when the changed files select them. Use it for a slow
 spec file that another review grader already runs with a budget sized for it:
 RSpec parallelism splits work by file, so a single file that takes longer than
 `focused_timeout_minutes` would time the focused grader out on every attempt.
+A path ending in `/` excludes everything under it. The grader log names each
+excluded file, and the full RSpec graders still run them before landing. When
+every selected spec is excluded, the focused run behaves as if no spec covered
+the change: it runs only `focused_always_include` paths, or skips.
+
+```yaml
+grade:
+  - type: rspec
+    focused_exclude:
+      - spec/services/simulation/scenario_runner_spec.rb
+```
+
+Set `exclude_paths` on a `type: rspec` grader to leave spec paths to another
+grader of the same rounds. Every mode skips them: the full, focused, and CI
+runs, each CI shard, and the serial passes. Pair it with a grader that sets
+`fixed_full_path: true` and lists the same paths under `paths:`, which runs
+exactly those paths once per round in each phase it runs in. Repository-wide
+consistency specs are the case for it: they can then [fail fast](#fail_fast)
+instead of waiting inside the suite. Each entry is a plain path, a directory
+(the trailing `/` is optional) or a spec file. An entry may not overlap
+`focused_always_include` or `parallel_rspec.serial_paths`, and may not contain
+a path the grader is configured to run by name, which RSpec would run anyway.
+
+A `fixed_full_path` grader uses the full suite's tag policy, which leaves out
+CI-tag examples. Set `include_ci_tags: true` on one that also sets
+`tags.ci.include` to run its paths' CI-tag examples too, the way the combined
+CI pass does: with `RUN_CI_ONLY_SPECS=true` and no tag filter. Without it,
+CI-tag examples under paths the suite leaves out would run nowhere.
+
+```yaml
+grade:
+  - type: rspec
+    name: rspec-consistency
+    fixed_full_path: true
+    paths:
+      - spec/architecture/
+      - spec/docs/
+    tags:
+      ci:
+        include: [ci_only]
+    include_ci_tags: true
+    fail_fast: [landing]
+  - type: rspec
+    tags:
+      ci:
+        include: [ci_only]
+    exclude_paths:
+      - spec/architecture/
+      - spec/docs/
+```
 
 ### Silent and stalled graders
 
@@ -645,18 +695,6 @@ whole grader to go silent: set `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS` in the
 grader command's environment (for example `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS=600 bin/rspec`).
 An example that runs longer fails with `SyrusStallDump::ExampleTimeout`, and
 its backtrace is the line it was stuck on.
-A path ending in `/` excludes everything under it. The grader log names each
-excluded file, and the full RSpec graders still run them before landing. When
-every selected spec is excluded, the focused run behaves as if no spec covered
-the change: it runs only `focused_always_include` paths, or skips.
-
-```yaml
-grade:
-  - type: rspec
-    focused_exclude:
-      - spec/services/simulation/scenario_runner_spec.rb
-```
-
 `parallel_rspec` is opt-in because repositories differ in database setup and
 result-shard merging. A repository can ask the Ruby plugin to use
 `parallel_rspec` for selected RSpec modes (`full`, `focused`, `ci`) and, when
