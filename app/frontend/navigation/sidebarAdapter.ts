@@ -24,6 +24,17 @@ export type Translate = (key: string, options?: { defaultValue?: string }) => st
 
 const OWNER = "core.navigation"
 
+/** Sidebar IDs are temporary. Only an exact page URL can supply the catalog identity. */
+export function sidebarPageMatches(targets: readonly Target[], results: readonly Target[]) {
+  const pages = new Map(results.filter((row) => row.category === "navigation" && row.id.startsWith("page:")).map((row) => [row.url, row]))
+  const matches = new Map<string, Target>()
+  for (const target of targets) {
+    const page = pages.get(target.url)
+    if (target.owner === OWNER && page && page.id !== target.id) matches.set(target.id, page)
+  }
+  return matches
+}
+
 function identity(name: string, scope: string) {
   const clean = (value: string) => value.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 80) || "_"
   return keys.page(clean(name), clean(scope))
