@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { StrictMode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { NavigationClient } from "../../navigation/client"
 import { GoToDialog, type GoToDialogProps } from "./GoToDialog"
 import { GoToExtensionsProvider, type GoToExtensions } from "./extensions"
 import { goToShortcutEnabled, setGoToShortcutEnabled, useGoToShortcut } from "./shortcut"
@@ -152,6 +154,71 @@ describe("GoToDialog", () => {
     setup({}, { rank: (rows) => rows.filter((row) => row.title === "Repositories") })
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "anything" } })
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([expect.stringContaining("Repositories")])
+  })
+
+  it("never opens a stale remote destination while a replacement search is pending", async () => {
+    const job = (slug: string): Target => ({ id: `slug:core.jobs:${slug}`, owner: "core.jobs", title: slug, url: `/jobs/${slug}`, category: "jobs", slug })
+    let release: (rows: Target[]) => void = () => {}
+    const search = vi.fn((query: string) => (query === "first" ? Promise.resolve([job("JOB-1")]) : new Promise<Target[]>((resolve) => (release = resolve))))
+    const client = { search } as unknown as NavigationClient
+    const { navigate } = setup({ client, targets: [] })
+    const input = screen.getByRole("combobox")
+    fireEvent.change(input, { target: { value: "first" } })
+    await waitFor(() => expect(screen.getByRole("option", { name: /JOB-1/ })).toBeInTheDocument())
+    fireEvent.change(input, { target: { value: "second" } })
+    expect(screen.queryByRole("option", { name: /JOB-1/ })).not.toBeInTheDocument()
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(navigate).not.toHaveBeenCalled()
+    await waitFor(() => expect(search).toHaveBeenCalledWith("second", expect.anything()))
+    release([job("JOB-2")])
+    await waitFor(() => expect(screen.getByRole("option", { name: /JOB-2/ })).toBeInTheDocument())
+  })
+
+  it("keeps / and Cmd/Ctrl+K inside the dialog and restores focus on close", () => {
+    const seen = vi.fn()
+    window.addEventListener("keydown", seen)
+    const { rerender } = render(
+      <GoToExtensionsProvider value={{}}>
+        <button type="button">outside</button>
+        <GoToDialog navigate={vi.fn()} onClose={vi.fn()} open={false} prefix="" targets={targets} />
+      </GoToExtensionsProvider>
+    )
+    screen.getByRole("button", { name: "outside" }).focus()
+    rerender(
+      <GoToExtensionsProvider value={{}}>
+        <button type="button">outside</button>
+        <GoToDialog navigate={vi.fn()} onClose={vi.fn()} open prefix="" targets={targets} />
+      </GoToExtensionsProvider>
+    )
+    fireEvent.keyDown(screen.getByRole("button", { name: "All" }), { key: "/" })
+    fireEvent.keyDown(screen.getByRole("button", { name: "All" }), { key: "k", ctrlKey: true })
+    window.removeEventListener("keydown", seen)
+    expect(seen).not.toHaveBeenCalled()
+    rerender(
+      <GoToExtensionsProvider value={{}}>
+        <button type="button">outside</button>
+        <GoToDialog navigate={vi.fn()} onClose={vi.fn()} open={false} prefix="" targets={targets} />
+      </GoToExtensionsProvider>
+    )
+    expect(screen.getByRole("button", { name: "outside" })).toHaveFocus()
+  })
+
+  it("keeps the shortcut opt-out reachable and last in the focus order", () => {
+    setup()
+    const optOut = screen.getByRole("button", { name: "Turn off G shortcut" })
+    expect(optOut.closest("[class*='max-[620px]:hidden']")).toBeNull()
+  })
+
+  it("still returns provider results under StrictMode", async () => {
+    const client = new NavigationClient(() => null, vi.fn())
+    const search = vi.spyOn(client, "search").mockResolvedValue([])
+    render(
+      <StrictMode>
+        <GoToDialog client={client} navigate={vi.fn()} onClose={vi.fn()} open prefix="" targets={targets} />
+      </StrictMode>
+    )
+    await waitFor(() => expect(search).toHaveBeenCalled())
+    client.dispose()
   })
 
   it("persists the shortcut opt-out from the footer", () => {

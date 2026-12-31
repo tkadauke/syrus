@@ -2685,6 +2685,21 @@ describe("AppChromeV2 Go to… dialog", () => {
     expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
   })
 
+  it("restores focus to the trigger after Escape and keeps / out of the sidebar Search", () => {
+    renderAppChrome()
+    const trigger = screen.getByTestId("goto-trigger")
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole("dialog", { name: "Go to" })
+    const tab = within(dialog).getByRole("button", { name: "All" })
+    tab.focus()
+    fireEvent.keyDown(tab, { key: "/" })
+    expect(tab).toHaveFocus()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Go to" })).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+  })
+
   it("leaves the sidebar Search shortcuts and field untouched", () => {
     renderAppChrome()
 
