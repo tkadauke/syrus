@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_071035) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_181344) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -5694,6 +5694,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_071035) do
     t.index ["job_id"], name: "index_spawned_processes_on_job_id"
     t.index ["kill_requested_by_user_id"], name: "index_spawned_processes_on_kill_requested_by_user_id"
     t.index ["kind", "agent_id", "started_at", "id"], name: "idx_spawned_processes_agent_activity_recency"
+    t.index ["kind", "outcome", "agent_id", "started_at", "id"], name: "idx_spawned_processes_agent_activity_outcome"
     t.index ["kind", "workdir", "finished_at"], name: "idx_spawned_processes_kind_workdir_active"
     t.index ["kind"], name: "index_spawned_processes_on_kind"
     t.index ["outcome", "started_at"], name: "idx_spawned_processes_outcome_started"

@@ -381,6 +381,30 @@ RSpec.describe AgentActivity::SessionsQuery do
 
       expect(result).to eq(count: 1, count_capped: false)
     end
+
+    it "counts the Failed folder by each agent's latest agent process, breaking a start-time tie by id" do
+      SmartFolder.ensure_builtins_for_subject!(AgentActivity::SmartFolders::SUBJECT)
+      chats = Array.new(4) { ChatSession.create!(user: operator, repository: my_repository, mode: "coding") }
+      record_chat_process(chats[0], started_at: 4.minutes.ago, finished_at: 3.minutes.ago, outcome: "succeeded")
+      failed_last = record_chat_process(chats[0], started_at: 2.minutes.ago, finished_at: 1.minute.ago, outcome: "failed")
+      record_chat_process(chats[1], started_at: 4.minutes.ago, finished_at: 3.minutes.ago, outcome: "failed")
+      recovered = record_chat_process(chats[1], started_at: 2.minutes.ago, finished_at: 1.minute.ago, outcome: "succeeded")
+      record_chat_process(chats[2], started_at: 4.minutes.ago, finished_at: 3.minutes.ago, outcome: "failed")
+      record_chat_process(chats[2], started_at: 1.minute.ago, finished_at: nil, outcome: nil)
+      tied_at = 2.minutes.ago
+      record_chat_process(chats[3], started_at: tied_at, finished_at: 1.minute.ago, outcome: "succeeded")
+      failed_on_tie = record_chat_process(chats[3], started_at: tied_at, finished_at: 1.minute.ago, outcome: "failed")
+      folder = SmartFolder.builtins(AgentActivity::SmartFolders::SUBJECT).find_by!(name: "Failed")
+      base_scope = described_class.visible_relation(scope: :mine, user: operator)
+      status = ->(value) { AgentActivity::Filter.from_tree({ "and" => [ { "field" => "status", "op" => "is", "value" => value } ] }, user: operator) }
+
+      failed_rows = described_class.call(scope: :mine, user: operator, filter: status.call("failed"))[:rows]
+      succeeded_rows = described_class.call(scope: :mine, user: operator, filter: status.call("succeeded"))[:rows]
+
+      expect(failed_rows).to contain_exactly(failed_last, failed_on_tie)
+      expect(succeeded_rows).to contain_exactly(recovered)
+      expect(described_class.count_for_smart_folder(base_scope, folder)).to eq(failed_rows.size)
+    end
   end
 
   describe "pagination" do
@@ -481,5 +505,27 @@ RSpec.describe AgentActivity::SessionsQuery do
     # because workflow, chat, and design-doc visibility are merged through OR
     # branches. Keep this spec focused on the status-filtered process lookup
     # that SQLite can cleanly verify.
+  end
+
+  describe "latest-outcome status query plan" do
+    # Regression: the Failed folder count read each visible agent's latest
+    # process row to learn its outcome. Those rows lie scattered across the
+    # process table, and on a cold cache the count took over ten seconds.
+    # A latest-outcome status reads agent processes from indexes alone.
+    it "reads the agent processes of a Failed filter from indexes alone" do
+      chat = ChatSession.create!(user: operator, repository: my_repository, mode: "coding")
+      record_chat_process(chat, started_at: 1.minute.ago, finished_at: Time.current, outcome: "failed")
+      filter = AgentActivity::Filter.from_tree({ "and" => [ { "field" => "status", "op" => "is", "value" => "failed" } ] }, user: operator)
+      relation = filter.apply(described_class.visible_relation(scope: :mine, user: operator))
+
+      process_tables = relation.to_sql
+        .scan(/FROM\s+"?spawned_processes"?(?:\s+(?!WHERE\b)(\w+))?/i)
+        .map { |(table_alias)| table_alias || "spawned_processes" }
+        .uniq
+      process_reads = explain_details(relation).grep(/\A(?:SCAN|SEARCH) (?:#{process_tables.join("|")})\b/)
+
+      expect(process_reads).not_to be_empty
+      expect(process_reads).to all(include("COVERING INDEX"))
+    end
   end
 end

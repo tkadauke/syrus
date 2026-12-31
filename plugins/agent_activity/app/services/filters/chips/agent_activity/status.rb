@@ -19,27 +19,9 @@ module Filters
         private
 
         def predicate_for(status)
-          handlers.fetch(status, method(:latest_outcome_predicate)).call(status)
-        end
+          return ::AgentActivity::SessionsQuery.running_process_exists_sql if status == "running"
 
-        def handlers
-          {
-            "running" => method(:running_predicate),
-            "failed" => method(:failed_predicate)
-          }
-        end
-
-        def running_predicate(_status)
-          ::AgentActivity::SessionsQuery.running_process_exists_sql
-        end
-
-        def failed_predicate(_status)
-          "#{::AgentActivity::SessionsQuery.latest_process_outcome_sql} = 'failed'"
-        end
-
-        def latest_outcome_predicate(status)
-          quoted = ActiveRecord::Base.connection.quote(status)
-          "#{::AgentActivity::SessionsQuery.latest_process_outcome_sql} = #{quoted}"
+          ::AgentActivity::SessionsQuery.latest_process_outcome_sql(status)
         end
       end
     end

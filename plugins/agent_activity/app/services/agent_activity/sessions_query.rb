@@ -59,15 +59,31 @@ module AgentActivity
       )"
     end
 
-    def self.latest_process_outcome_sql
-      "(
-        SELECT latest_sp.outcome
-        FROM spawned_processes latest_sp
-        WHERE latest_sp.agent_id = agents.id
-          AND latest_sp.kind = 'agent'
-        ORDER BY latest_sp.started_at DESC, latest_sp.id DESC
-        LIMIT 1
-      )"
+    # Agents whose latest agent process ended with +outcome+. It starts from
+    # the processes with that outcome and reads them from an index alone.
+    # Reading each visible agent's latest process row instead took over ten
+    # seconds on a cold cache, since those rows lie scattered across the
+    # whole process table.
+    def self.latest_process_outcome_sql(outcome)
+      sanitize_sql([
+        "agents.id IN (
+          SELECT latest_sp.agent_id
+          FROM spawned_processes latest_sp
+          WHERE latest_sp.kind = 'agent'
+            AND latest_sp.outcome = ?
+            AND NOT EXISTS (
+              SELECT 1
+              FROM spawned_processes newer_sp
+              WHERE newer_sp.kind = 'agent'
+                AND newer_sp.agent_id = latest_sp.agent_id
+                AND (
+                  newer_sp.started_at > latest_sp.started_at
+                  OR (newer_sp.started_at = latest_sp.started_at AND newer_sp.id > latest_sp.id)
+                )
+            )
+        )",
+        outcome
+      ])
     end
 
     def self.workflow_agent_sql(visible_job_ids)
@@ -228,14 +244,7 @@ module AgentActivity
     private_class_method :single_status_filter?
 
     def self.exact_status_count(scope, status)
-      predicate = case status.to_s
-      when "running"
-        running_process_exists_sql
-      when "failed"
-        "#{latest_process_outcome_sql} = 'failed'"
-      else
-        "#{latest_process_outcome_sql} = #{ActiveRecord::Base.connection.quote(status)}"
-      end
+      predicate = status.to_s == "running" ? running_process_exists_sql : latest_process_outcome_sql(status.to_s)
 
       scope.where(predicate).except(:select, :order).count
     end
