@@ -1,4 +1,10 @@
 {
+  "smart_folder_design_docs_mine": "My docs",
+  "smart_folder_design_docs_review_requested": "Review requested",
+  "smart_folder_design_docs_open_comments": "Open comments",
+  "smart_folder_design_docs_pending_suggestions": "Pending suggestions",
+  "smart_folder_design_docs_recently_updated": "Recently updated",
+  "smart_folder_design_docs_archived": "Archived",
   "tab_design_docs": "Design Docs",
   "list_tool_filter_placeholder": "Filter design docs",
   "accept": "Accept",

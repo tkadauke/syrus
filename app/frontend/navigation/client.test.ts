@@ -108,6 +108,13 @@ describe("navigation", () => {
     expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
   })
 
+  it("accepts only a single numeric smart folder parameter on declared folder routes", async () => {
+    const { client } = setup([{ ...books, routes: ["/books/:id?smart_folder_id=:folder_id"] }])
+    const urls = ["12", "0", "abc", "12&action=edit", "12&smart_folder_id=3"].map((id) => `/books/1?smart_folder_id=${id}`)
+    install({ search: () => urls.map((url) => ({ ...row, url })), resolve: () => [] })
+    expect(await client.search("book", ctx)).toEqual([{ ...row, url: urls[0] }])
+  })
+
   it("skips unsafe patterns before evaluating a query and keeps matching providers", async () => {
     const unsafe = { ...books, id: "remote.bad", local: false, owns: [], pattern: "^(a+)+$" }
     const { client } = setup([unsafe, { ...books, pattern: "^a[0-9]+$" }])

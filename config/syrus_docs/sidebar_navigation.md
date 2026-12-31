@@ -5,6 +5,14 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Smart folders in Go to…
+
+Search **All** or **Navigation** for a built-in or personal smart folder from
+any page. The parent shown next to each result distinguishes folders with the
+same name. Type `jobs blocked` or `epics blocked` to narrow the results.
+Repository folders show the repository they open. Only folders you can access
+appear, even when their sidebar section is collapsed or hidden.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items
