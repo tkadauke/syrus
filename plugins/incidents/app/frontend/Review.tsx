@@ -200,7 +200,7 @@ export function Review({ reference, reveal }: { reference: string; reveal?: (id:
                     <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                       {name === "uncertainty"
                         ? t(value === "known" ? "causeKnown" : "causeUnknown")
-                        : name === "follow_up" && version.fields.follow_up_id
+                        : name === "follow_up" && (value === "restricted" || version.fields.follow_up_id)
                           ? t("prevention." + value)
                           : value}
                     </dd>

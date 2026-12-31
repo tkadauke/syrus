@@ -8,10 +8,11 @@ module Incidents
       history = DecisionRequest.where(incident: @incident, action: %w[draft_review sign_off])
         .joins(:decision).where(incident_decision_events: { outcome: %w[accepted recorded] })
         .preload(:decision).order(id: :desc)
+      visibility = Visibility.new(history.map(&:proposal), @user, @scope)
       { revision: revision, current_id: draft&.id, editable: responding? && review.valid_state? && !@incident.merged_into_id,
         required: DecisionPolicy::Review.new(@incident, draft&.proposal || {}).required,
         planned: @incident.planned?, readers: @policy.audience.last.size,
-        versions: history.map { |row| version(row) }, suggestions: suggestions(work[:links]),
+        versions: history.map { |row| version(row, visibility) }, suggestions: suggestions(work[:links]),
         choices: choices(work).keys, **work.slice(:follow_ups, :responding, :owners) }
     end
 
@@ -40,15 +41,30 @@ module Incidents
         "review_job" => item.work_link&.target_ref, "review_repository" => item.repository_id&.to_s }.compact
     end
 
-    def self.visible_fields(proposal, user, scope)
-      job, repository = proposal.values_at("review_job", "review_repository")
-      fields = proposal.except("review_job", "review_repository")
-      if (job && !WorkTargets.new(user, scope).resolve("job", job)) || (repository && !scope.repositories.exists?(id: repository))
-        fields = fields.except("decision_reason", "owner_user_id", "due_on", "follow_up_id", "follow_up")
-      elsif job
-        fields["follow_up_job"] = "JOB-#{job}"
+    # Resolve historical targets in bulk, including links no longer in current work.
+    class Visibility
+      def initialize(proposals, user, scope = Policy.new(user))
+        jobs = proposals.filter_map { |proposal| proposal["review_job"] }
+        repositories = proposals.filter_map { |proposal| proposal["review_repository"] }.uniq
+        @jobs = WorkTargets.new(user, scope).resolve_many("job", jobs)
+        @repositories = scope.repositories.where(id: repositories).pluck(:id).map(&:to_s).to_set
       end
-      SharedText.fields(fields)
+
+      def restricted?(proposal)
+        job, repository = proposal.values_at("review_job", "review_repository")
+        (job && !@jobs.key?(job)) || (repository && !@repositories.include?(repository))
+      end
+
+      def fields(proposal)
+        fields = proposal.except("review_job", "review_repository")
+        if restricted?(proposal)
+          fields.except!("decision_reason", "owner_user_id", "due_on", "follow_up_id")
+          fields["follow_up"] = "restricted"
+        elsif (job = proposal["review_job"])
+          fields["follow_up_job"] = "JOB-#{job}"
+        end
+        SharedText.fields(fields)
+      end
     end
 
     private
@@ -71,8 +87,8 @@ module Incidents
       end.index_by { |item| item[:id] }
     end
 
-    def version(row)
-      { id: row.id, signed: row.decision.outcome == "accepted", fields: self.class.visible_fields(row.proposal, @user, @scope),
+    def version(row, visibility)
+      { id: row.id, signed: row.decision.outcome == "accepted", fields: visibility.fields(row.proposal),
         actor: row.decision.attribution, rationale: SharedText.redact(row.rationale), evidence: SharedText.redact(row.evidence) }
     end
 
