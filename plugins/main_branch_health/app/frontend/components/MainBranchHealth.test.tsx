@@ -196,7 +196,7 @@ describe("MainBranchHealthSection resume landing", () => {
   it("does not pass destructive: true for the resume action", async () => {
     // ConfirmDialog exposes the destructive distinction only through styling.
     const mockConfirm = vi.fn().mockResolvedValue(false)
-    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: null })
+    vi.spyOn(useConfirmModule, "useConfirm").mockReturnValue({ confirm: mockConfirm, dialog: <></> })
     renderSection()
 
     const resumeButton = await screen.findByRole("button", { name: "Resume work anyway" })
