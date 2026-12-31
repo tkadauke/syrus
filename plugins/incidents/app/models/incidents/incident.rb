@@ -1,6 +1,7 @@
 module Incidents
   class Incident < Syrus::Host::Record
     self.table_name = "incidents"
+    after_commit { SearchIndex.refresh(id) }
 
     SLUG_FORMAT = /\A(?!inc-\d+(?:-|\z))(?!\d+\z)[a-z0-9]+(?:-[a-z0-9]+)*\z/
 

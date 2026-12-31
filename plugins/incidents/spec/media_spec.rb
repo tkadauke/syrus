@@ -33,6 +33,8 @@ RSpec.describe "Incident media", type: :request do
     post "#{path}/timeline", params: { operation: "comment", body: "What changed?" }, as: :json
     parent = response.parsed_body.fetch("entry_id")
     result = upload(parent_id: parent)
+    expect(Incidents::SearchIndex.search("Error rate", user: user)).to include(
+      include(incident_id: incident.id, suffix: "?entry=#{result['entry_id']}#timeline"))
     expect(ActiveStorage::Blob.service).not_to receive(:upload)
     expect(upload(parent_id: parent)).to eq(result)
     upload(body: "Changed", status: 409)
@@ -52,6 +54,7 @@ RSpec.describe "Incident media", type: :request do
       expect(response.status).to eq(200)
     end
     expect(blob.service.exist?(blob.key)).to be(false)
+    expect(Incidents::SearchIndex.search("Error rate", user: user)).to be_empty
     [ url, "#{url}?preview=1" ].each do |address|
       get address
       expect(response.status).to eq(404)
