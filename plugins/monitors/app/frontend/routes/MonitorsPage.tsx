@@ -23,8 +23,10 @@ export default function MonitorsPage() {
 
   if (/^\/monitors\/new\/?$/.test(path)) return <MonitorEditorPage />
   if (/^\/monitors\/(?:failures|incidents)\/?$/.test(path)) return <MonitorFailuresPage />
-  if (/^\/monitors\/targets\/?$/.test(path)) return <MonitorTargetsPage />
-  if (/^\/monitors\/modules\/?$/.test(path)) return <MonitorModulesPage />
+  const targets = /^\/monitors\/targets(?:\/([1-9]\d*))?\/?$/.exec(path)
+  if (targets) return <MonitorTargetsPage key={path} selectedId={targets[1]} />
+  const modules = /^\/monitors\/modules(?:\/([1-9]\d*))?\/?$/.exec(path)
+  if (modules) return <MonitorModulesPage key={path} selectedId={modules[1]} />
   if (/^\/monitors\/templates\/?$/.test(path)) return <MonitorTemplatesPage />
   const edit = EDIT_PATH.exec(path)
   if (edit) return <MonitorEditorPage monitorId={Number(edit[1])} />

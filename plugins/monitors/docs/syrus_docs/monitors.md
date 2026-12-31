@@ -11,6 +11,11 @@ UI: the monitors list, the runs in flight, the run inspector, the monitor page,
 and the editor, targets and controls (see [The Monitors page](#the-monitors-page)
 and [Creating and editing monitors](#creating-and-editing-monitors)).
 
+In **Go to…**, search **All** by monitor, target or shared module name. A monitor
+opens its detail page. A target or module opens its list with the matching row
+selected. Bookmark the URL to return to that entry without opening an editor
+or starting a run.
+
 ## Settings
 
 Under **Admin → Plugins → Monitors**: `runner_pool_size` (default 2, at most
