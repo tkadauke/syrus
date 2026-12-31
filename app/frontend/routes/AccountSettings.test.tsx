@@ -89,22 +89,83 @@ describe("AccountSettings ApiTokenPanel", () => {
     expect(screen.queryByText("Old laptop")).not.toBeInTheDocument()
   })
 
-  it("creates a token with the entered name and shows the plaintext", async () => {
-    const fetchSpy = renderRoute()
-    fetchSpy.mockImplementation((input, init) => {
-      const url = String(input)
-      if (url === "/api/v1/app/credentials/api_tokens" && init?.method === "POST") {
-        return Promise.resolve(jsonResponse(credentialsPayload({ message: "Token created.", new_api_token: "new-tok-123" })))
-      }
-      return Promise.resolve(jsonResponse(credentialsPayload()))
+  describe("one-time plaintext of a newly created token", () => {
+    const created = { id: 10, name: "Laptop", created_at: "2026-12-04T10:00:00Z", last_used_at: null, revoked_at: null }
+
+    function renderWithServerState() {
+      let tokens = credentialsPayload().api_tokens as Array<Record<string, unknown>>
+      const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+        const url = String(input)
+        if (url === "/api/v1/app/credentials/api_tokens" && init?.method === "POST") {
+          tokens = [...tokens, created]
+          return Promise.resolve(jsonResponse(credentialsPayload({ api_tokens: tokens, new_api_token: "new-tok-123", new_api_token_id: 10 })))
+        }
+        const revoke = url.match(/api_tokens\/(\d+)$/)
+        if (revoke && init?.method === "DELETE") {
+          tokens = tokens.map((token) => (token.id === Number(revoke[1]) ? { ...token, revoked_at: "2026-12-05T10:00:00Z" } : token))
+          return Promise.resolve(jsonResponse(credentialsPayload({ api_tokens: tokens })))
+        }
+        // Only the core credentials slice carries the token list; the options
+        // and routing slices are merged over it client-side.
+        const { api_tokens: _tokens, ...otherSlice } = credentialsPayload()
+        return Promise.resolve(jsonResponse(url === "/api/v1/app/credentials" ? credentialsPayload({ api_tokens: tokens }) : otherSlice))
+      })
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const tree = () => (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <CredentialsRoute />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      return { fetchSpy, tree, ...render(tree()) }
+    }
+
+    async function createToken() {
+      fireEvent.change(await screen.findByLabelText("API token name"), { target: { value: "Laptop" } })
+      fireEvent.click(screen.getByRole("button", { name: "Generate token" }))
+      await screen.findByText("new-tok-123")
+    }
+
+    async function revokeToken(name: string) {
+      fireEvent.click(await screen.findByRole("button", { name: `Revoke token ${name}` }))
+      const dialog = await screen.findByRole("dialog", { name: new RegExp(name) })
+      fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    }
+
+    it("creates a token with the entered name and shows the plaintext", async () => {
+      const { fetchSpy } = renderWithServerState()
+
+      fireEvent.change(await screen.findByLabelText("API token name"), { target: { value: " Laptop " } })
+      fireEvent.click(screen.getByRole("button", { name: "Generate token" }))
+
+      expect(await screen.findByText("new-tok-123")).toBeInTheDocument()
+      const call = fetchSpy.mock.calls.find((c) => String(c[0]) === "/api/v1/app/credentials/api_tokens")
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ name: "Laptop" })
     })
 
-    fireEvent.change(await screen.findByLabelText("API token name"), { target: { value: " Laptop " } })
-    fireEvent.click(screen.getByRole("button", { name: "Generate token" }))
+    it("keeps showing the new token when a different token is revoked", async () => {
+      renderWithServerState()
+      await createToken()
 
-    expect(await screen.findByText("new-tok-123")).toBeInTheDocument()
-    const call = fetchSpy.mock.calls.find((c) => String(c[0]) === "/api/v1/app/credentials/api_tokens")
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ name: "Laptop" })
+      await revokeToken("CI")
+
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke token CI" })).not.toBeInTheDocument())
+      expect(screen.getByText("new-tok-123")).toBeInTheDocument()
+    })
+
+    it("hides the new token once it is revoked and never shows it again after a remount", async () => {
+      const { unmount, tree } = renderWithServerState()
+      await createToken()
+
+      await revokeToken("Laptop")
+
+      await waitFor(() => expect(screen.queryByText("new-tok-123")).not.toBeInTheDocument())
+      unmount()
+      render(tree())
+      expect(await screen.findByText("Default")).toBeInTheDocument()
+      expect(screen.queryByText("new-tok-123")).not.toBeInTheDocument()
+    })
   })
 
   it("marks revoking a token as destructive in the confirmation dialog", async () => {

@@ -53,7 +53,8 @@ RSpec.describe "PasswordReset model conformance", :ci_only, type: :request do
     it "permits one #{routes.map(&:name).join('/')} reset and revokes every old credential when disconnect failure is #{fail_disconnect}" do
       user = Factories.user(email_address: "reset-conformance-#{SecureRandom.hex(6)}@example.com", password: "oldsecret")
       old_session = user.sessions.create!
-      old_api_token = user.generate_api_token!
+      old_api_tokens = [ user.generate_api_token!, user.generate_api_token!("CI") ]
+      expect(old_api_tokens.map { |plaintext| ApiToken.authenticate(plaintext) }).to all(be_present)
       token = user.password_reset_token
       cable_connection = ApplicationCable::Connection.allocate
       cable_connection.current_user = user
@@ -84,8 +85,8 @@ RSpec.describe "PasswordReset model conformance", :ci_only, type: :request do
         expect(successes.count(true)).to eq(1)
         expect(User.find_by_password_reset_token(token)).to be_nil
         expect(Session.exists?(old_session.id)).to be(false)
-        expect(user.api_token).to be_nil
-        expect(User.find_by(api_token: old_api_token)).to be_nil
+        expect(user.api_token?).to be(false)
+        expect(old_api_tokens.map { |plaintext| ApiToken.authenticate(plaintext) }).to all(be_nil)
         expect(remote_connection.disconnects).to eq([ false ])
         expect(cable_connection.credentials_current?).to be(false)
 

@@ -86,6 +86,33 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
     expect(response.body).not_to include("ghp_secret")
   end
 
+  it "reports active API tokens per row with api_tokens queries that do not grow with the page" do
+    sign_in_as(admin)
+    with_token = Factories.user
+    with_token.generate_api_token!
+    revoked_only = Factories.user
+    revoked_only.generate_api_token!
+    revoked_only.revoke_api_token!
+
+    count_token_queries = lambda do
+      statements = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        statements << payload[:sql] if payload[:sql].match?(/FROM [`"]api_tokens[`"]/)
+      end
+      get "/api/v1/app/admin/users"
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+      statements.size
+    end
+
+    baseline = count_token_queries.call
+    rows = parse_body["users"].index_by { |row| row["id"] }
+    expect(rows.fetch(with_token.id)["has_api_token"]).to be(true)
+    expect(rows.fetch(revoked_only.id)["has_api_token"]).to be(false)
+
+    5.times { Factories.user.generate_api_token! }
+    expect(count_token_queries.call).to eq(baseline)
+  end
+
   it "omits detail-only provider availability from list rows" do
     sign_in_as(admin)
     healthy = Factories.user(email_address: "healthy@example.com", claude_oauth_token: "claude-ok")

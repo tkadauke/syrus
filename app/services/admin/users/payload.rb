@@ -29,6 +29,7 @@ module Admin
         total = filtered.count
         users = apply_sort(filtered).offset(offset).limit(per_page).to_a
         provider_context = provider_context_for(users)
+        @users_with_active_api_token = active_api_token_user_ids(users)
         {
           filters: filter.active_filters,
           filter: filter.to_h,
@@ -161,6 +162,17 @@ module Admin
         }
       end
 
+      # One query per page rather than one EXISTS per row.
+      def active_api_token_user_ids(users)
+        ApiToken.active.where(user_id: users.map(&:id)).distinct.pluck(:user_id).to_set
+      end
+
+      def user_has_active_api_token?(user)
+        return user.api_token? unless @users_with_active_api_token
+
+        @users_with_active_api_token.include?(user.id)
+      end
+
       def serialize_user_row(user, provider_context:)
         credential_attention = provider_context.first_attention_for(user)
         {
@@ -179,7 +191,7 @@ module Admin
           has_claude_token: user.claude_oauth_token.present?,
           has_codex_token: user.codex_api_key.present? || user.codex_auth_json.present?,
           has_muse_token: user.muse_api_key.present?,
-          has_api_token: user.api_token?,
+          has_api_token: user_has_active_api_token?(user),
           agent_max_turns: user.agent_max_turns,
           github_api_blocked: user.gh_api_blocked?,
           github_api_blocked_at: user.gh_api_blocked_at,

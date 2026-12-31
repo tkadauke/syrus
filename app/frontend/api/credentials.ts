@@ -108,6 +108,7 @@ export type CredentialsPayload = {
   provider_routing_rules: ProviderRoutingRule[]
   message?: string
   new_api_token?: string
+  new_api_token_id?: number
 }
 
 export type SignInIdentity = {
@@ -154,6 +155,7 @@ export type CredentialsMutationPayload = Partial<Pick<CredentialsPayload, "user"
   availability?: ProviderAvailability
   message?: string
   new_api_token?: string
+  new_api_token_id?: number
 }
 
 export type CredentialTestResult = {

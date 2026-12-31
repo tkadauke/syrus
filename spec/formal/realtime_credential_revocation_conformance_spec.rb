@@ -76,8 +76,8 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
   end
 
   it "rejects delivery after a concurrent token revocation completes" do
-    token = "syrus_realtime_conformance_#{SecureRandom.hex(8)}"
-    user = Factories.user(api_token: token)
+    user = Factories.user
+    token = user.generate_api_token!
     connection = connection_for(user, ApplicationCable::Connection::ApiTokenCredential.new(token))
     accepted = nil
     revoked = Queue.new
@@ -103,13 +103,13 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
   end
 
   it "serializes token revocation between the credential check and hand-off" do
-    token = "syrus_realtime_lock_conformance_#{SecureRandom.hex(8)}"
-    user = Factories.user(api_token: token)
+    user = Factories.user
+    token = user.generate_api_token!
 
     assert_revocation_waits_for_handoff(
       user:,
       credential: ApplicationCable::Connection::ApiTokenCredential.new(token),
-      blocked_sql: /UPDATE [`\"]users[`\"]/
+      blocked_sql: /UPDATE [`\"]api_tokens[`\"]/
     ) { user.revoke_api_token! }
   end
 end

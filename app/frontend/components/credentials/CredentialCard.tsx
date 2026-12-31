@@ -48,10 +48,12 @@ type CardProps = {
 // - Strips the server's generic `message` ("Credentials updated.") so the
 //   page-level payload-message effect cannot overwrite the card's specific
 //   notice with it.
+// - Never caches a freshly minted API token's plaintext: it is shown once by
+//   the component that created it and must not reappear after a remount.
 // - Revalidates only the long-cached options slice because configured chat
 //   providers can change when a credential changes.
 export function cacheCredentials(queryClient: QueryClient, updated: CredentialsMutationPayload) {
-  const { message: _ignored, provider, availability, ...changed } = updated
+  const { message: _ignored, new_api_token: _token, new_api_token_id: _tokenId, provider, availability, ...changed } = updated
   queryClient.setQueryData<CredentialsCorePayload>(queryKey, (current) => {
     if (!current) return current
     const providerAvailability = provider && availability ? { ...current.provider_availability, [provider]: availability } : current.provider_availability

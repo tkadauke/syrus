@@ -953,28 +953,44 @@ function SignInIdentitiesPanel({ identities }: { identities: NonNullable<Credent
   )
 }
 
+type CreatedApiToken = { id: number | undefined; token: string }
+const createdApiTokenKey = ["api-token-created"] as const
+
 function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onNotice: (message: string | null) => void }) {
   const { t } = useT("settings")
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
-  const [newToken, setNewToken] = useState(payload.new_api_token || "")
+  // The plaintext is shown once and tied to the id of the token it belongs to.
+  // It lives under its own cache key (not in the shared credentials payload)
+  // so it survives this panel remounting but is cleared when that exact token
+  // is revoked.
+  const { data: created = null } = useQuery<CreatedApiToken | null>({
+    queryKey: createdApiTokenKey,
+    queryFn: () => null,
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity
+  })
+  const setCreated = (next: CreatedApiToken | null | ((current: CreatedApiToken | null) => CreatedApiToken | null)) =>
+    queryClient.setQueryData<CreatedApiToken | null>(createdApiTokenKey, (current) => (typeof next === "function" ? next(current ?? null) : next))
   const [name, setName] = useState("")
   const tokens = payload.api_tokens ?? []
   const activeTokens = tokens.filter((token) => !token.revoked_at)
+  const newToken = created && (created.id === undefined || activeTokens.some((token) => token.id === created.id)) ? created.token : ""
   const create = useMutation({
     mutationFn: createApiToken,
     onSuccess: (updated) => {
       cacheCredentials(queryClient, updated)
-      setNewToken(updated.new_api_token || "")
+      setCreated(updated.new_api_token ? { id: updated.new_api_token_id, token: updated.new_api_token } : null)
       setName("")
       onNotice(updated.message || t("account_settings.api_token_created"))
     }
   })
   const revoke = useMutation({
     mutationFn: revokeApiToken,
-    onSuccess: (updated) => {
+    onSuccess: (updated, revokedId) => {
       cacheCredentials(queryClient, updated)
-      setNewToken("")
+      setCreated((current) => (current && current.id === revokedId ? null : current))
       onNotice(updated.message || t("account_settings.api_token_revoked"))
     }
   })
