@@ -8,6 +8,10 @@ import type { Batch, Context, Descriptor, Manifest, Target } from "./types"
 type Response = Omit<Batch, "source"> & { scope: string }
 type Publish = (batch: Batch) => void
 
+// Same fixed-width atoms and optional final repetition as Navigation::Catalog.
+// Validate before constructing a RegExp on the main thread.
+const queryPattern = /^\^?(?:[A-Za-z0-9_ .-]|\\[dws]|\[[A-Za-z0-9_ -]+\])+[+*]?\$?$/
+
 function ownerFor(id: string, providers: Descriptor[]) {
   if (typeof id !== "string" || id.length > 400) return
   const parts = id.split(":")
@@ -91,17 +95,17 @@ export class NavigationClient {
     const params = { page, category, repositoryId, limit, scope: manifest.scope }
     const tasks: Array<Promise<Batch>> = []
 
-    const schedule = (entry: Descriptor | undefined, body: { query: string } | { ids: string[] }) => {
-      const source = entry?.id ?? "resolve"
+    const schedule = (entry: Descriptor, body: { query: string } | { ids: string[] }) => {
+      const source = entry.id
       const timeout = AbortSignal.timeout(1500)
       const child = AbortSignal.any([signal, timeout])
       const ctx = { ...context, limit, signal: child }
       const request = async (): Promise<Batch> => {
-        const local = entry?.local ? localProvider(entry) : undefined
-        if (entry?.local && !local) return { source, targets: [], failed: true }
+        const local = entry.local ? localProvider(entry) : undefined
+        if (entry.local && !local) return { source, targets: [], failed: true }
         const response = local
           ? { targets: await ("query" in body ? local.search(body.query, ctx) : local.resolve(body.ids, ctx)), failed: false, scope: manifest.scope }
-          : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry?.id }, child)
+          : await postJson<Response>("/api/v1/app/navigation/" + ("query" in body ? "search" : "resolve"), { ...params, ...body, provider: entry.id }, child)
         if (!active() || child.aborted) return { source, targets: [], failed: true }
         if (response.scope !== scope) {
           rejectScope()
@@ -140,7 +144,8 @@ export class NavigationClient {
         if (category !== "all" && !entry.categories.includes(category)) continue
         if (query.length < entry.minQueryLength) continue
         try {
-          if (entry.pattern && !new RegExp(entry.pattern).test(query)) continue
+          const pattern = entry.pattern
+          if (pattern !== undefined && (pattern.length > 128 || !queryPattern.test(pattern) || !new RegExp(pattern).test(query))) continue
         } catch (error) {
           reportHandledError(error, { surface: "navigation", operation: "provider", stage: "pattern", recoverability: "non_retryable" })
           continue
@@ -148,13 +153,12 @@ export class NavigationClient {
         schedule(entry, { query })
       }
     } else {
-      const groups = new Map<Descriptor | undefined, string[]>()
+      const groups = new Map<Descriptor, string[]>()
       for (const id of new Set(input.ids.slice(0, limit))) {
         const owner = ownerFor(id, manifest.providers)
         if (!owner) continue
-        const entry = owner.local ? owner : undefined
-        if (!groups.has(entry)) groups.set(entry, [])
-        groups.get(entry)?.push(id)
+        if (!groups.has(owner)) groups.set(owner, [])
+        groups.get(owner)?.push(id)
       }
       groups.forEach((ids, entry) => schedule(entry, { ids }))
     }

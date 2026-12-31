@@ -76,6 +76,65 @@ RSpec.describe "Navigation", type: :request do
     provider
   end
 
+  it "keeps healthy owners when another registration fails after bootstrap" do
+    unhealthy = false
+    source = add_provider("unstable") do |ids, _context|
+      [ { id: ids.first, category: "all", title: "Private", url: "/items/1" } ]
+    end
+    source.define_singleton_method(:access_version) { |_user| unhealthy ? raise("offline") : 1 }
+    scope = manifest[:scope]
+    unhealthy = true
+    rows = request_targets(:resolve, scope:, ids: [ "entity:unstable:1", target_id ])
+    expect(rows.pluck("id")).to eq([ target_id ])
+    expect(response.parsed_body).to include("scope" => scope, "failed" => true)
+    expect(request_targets(:search, scope:, provider: provider_id, query:).pluck("id")).to include(target_id)
+  end
+
+  it "still rejects a revoked grant while an unrelated registration is offline" do
+    available = true
+    provider = add_provider("restricted") { [] }
+    provider.define_singleton_method(:available?) { |_user| available }
+    unstable = add_provider("unstable") { [] }
+    scope = manifest[:scope]
+    unstable.define_singleton_method(:navigation) { raise "offline" }
+    available = false
+
+    post "/api/v1/app/navigation/resolve", params: { scope:, ids: [ target_id ] }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(response.body).to be_empty
+  end
+
+  it "withholds hits if their discovery provider fails its final access check" do
+    unhealthy = false
+    source = add_provider("index") { [] }
+    source.define_singleton_method(:available?) { |_user| unhealthy ? raise("offline") : true }
+    source.define_singleton_method(:search) do |_query, _context|
+      unhealthy = true
+      [ { id: "slug:BOOK:1", excerpt: "Private" } ]
+    end
+    expect(request_targets(:search, provider: "core.index", query:)).to be_empty
+    expect(response.parsed_body["failed"]).to be(true)
+  end
+
+  it "reserves budget for healthy owners behind blocked batches" do
+    gate = Queue.new
+    blocked = 3.times.map do |i|
+      add_provider("blocked#{i}") { |_ids, _context| gate.pop }
+      "entity:blocked#{i}:1"
+    end
+    rows = request_targets(:resolve, ids: blocked + [ "slug:BOOK:2", target_id ])
+    expect(rows.pluck("id")).to eq([ "slug:BOOK:2", target_id ])
+    expect(response.parsed_body["failed"]).to be(true)
+  end
+
+  it "omits patterns with nested repetition while accepting simple numeric suffixes" do
+    add_provider("unsafe", pattern: "^(a+)+$") { [] }
+    add_provider("safe", pattern: "^JOB-[0-9]+$") { [] }
+    ids = manifest[:providers].pluck(:id)
+    expect(ids).to include("core.safe")
+    expect(ids).not_to include("core.unsafe")
+  end
+
   it "keeps authorized owners when another fails, times out or emits unsafe and out-of-scope rows" do
     Factories.user(global_role: "admin")
     user.update!(global_role: "user")

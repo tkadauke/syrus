@@ -33,9 +33,12 @@ module Navigation
 
       ids = ids.first(@context.limit).grep(String).uniq
       targets = {}
-      ids.group_by { |id| @catalog.owner(id) }.each do |entry, batch|
-        next unless entry
-        invoke(entry, :resolve, batch.freeze).each do |row|
+      batches = ids.group_by { |id| @catalog.owner(id) }.except(nil)
+      batches.each_with_index do |(entry, batch), index|
+        # Mixed-owner index hits share this request. Reserve a slice for every
+        # remaining owner and redistribute unused time after fast responses.
+        budget = (@deadline - now) / (batches.size - index)
+        invoke(entry, :resolve, batch.freeze, budget).each do |row|
           next unless row.is_a?(Hash) && batch.include?(row[:id])
           targets[row[:id]] = Target.render(row, entry, @context, hits[row[:id]])
         end
@@ -48,8 +51,8 @@ module Navigation
     def result(targets) = { targets:, failed: @failed }
     def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    def invoke(entry, operation, input)
-      deadline = [ @deadline, now + PROVIDER_BUDGET ].min
+    def invoke(entry, operation, input, budget = PROVIDER_BUDGET)
+      deadline = [ @deadline, now + PROVIDER_BUDGET, now + budget ].min
       context = @context.with(deadline:)
       remaining = deadline - now
       if remaining <= 0

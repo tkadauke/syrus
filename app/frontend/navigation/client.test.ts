@@ -49,7 +49,7 @@ afterEach(() => {
     .splice(0)
     .reverse()
     .forEach((dispose) => dispose())
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   vi.useRealTimers()
 })
 
@@ -90,6 +90,30 @@ describe("navigation", () => {
     await vi.advanceTimersByTimeAsync(1600)
     expect(await result).toEqual([row])
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ source: "remote.index", failed: true }))
+  })
+
+  it("skips unsafe patterns before evaluating a query and keeps matching providers", async () => {
+    const unsafe = { ...books, id: "remote.bad", local: false, owns: [], pattern: "^(a+)+$" }
+    const { client } = setup([unsafe, { ...books, pattern: "^a[0-9]+$" }])
+    install({ search: () => [row], resolve: () => [] })
+    vi.mocked(postJson).mockResolvedValueOnce({ targets: [row], failed: false, scope: "user-a" })
+    expect(await client.search("aaaa", ctx)).toEqual([])
+    expect(await client.search("a12", ctx)).toEqual([row])
+  })
+
+  it("publishes a fast remote owner while another resolution is pending", async () => {
+    const slow = { ...books, id: "remote.slow", local: false, owns: ["entity:remote.slow"] }
+    const { client, manifest } = setup([slow, { ...books, local: false }])
+    let release!: () => void
+    const pending = new Promise((resolve) => {
+      release = () => resolve({ targets: [], scope: manifest.scope, failed: true })
+    })
+    vi.mocked(postJson).mockReturnValueOnce(pending).mockResolvedValueOnce({ targets: [row], scope: manifest.scope, failed: false })
+    const publish = vi.fn()
+    const result = client.resolve(["entity:remote.slow:1", row.id], ctx, publish)
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ targets: [row] })))
+    release()
+    expect(await result).toEqual([row])
   })
 
   it("does not accept a late server response across scope changes", async () => {
