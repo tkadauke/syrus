@@ -36,7 +36,10 @@ RSpec.describe "db/schema.rb tables" do
   end
 
   it "has a creating migration for every table" do
-    orphans = schema_tables.reject { |table| created_by_migrations.include?(table) }
+    # Read the migrations once: asked per table, the scan of every migration
+    # file ran once for each of some three hundred tables.
+    created = created_by_migrations
+    orphans = schema_tables.reject { |table| created.include?(table) }
 
     expect(orphans).to be_empty, "tables in db/schema.rb that no migration creates:\n#{orphans.join("\n")}"
   end
