@@ -790,7 +790,9 @@ module Syrus
       # otherwise file health worked out from the replaced manifests under the
       # generation that replaced them. Only a still-live generation is stored.
       def health_for(plugins, enabled_names:, generation:)
-        key = [ generation, plugins.map(&:name), enabled_names.sort, I18n.locale ]
+        # Raw and annotated manifests can share health when their load states
+        # agree. An enabled plugin that failed to load cannot contribute.
+        key = [ generation, plugins.map(&:name), plugins.map(&:loaded), enabled_names.sort, I18n.locale ]
         cached = @mutex.synchronize { @health_cache[key] }
         return cached if cached
 
