@@ -90,13 +90,17 @@ class ProposalJobDependencyRequirements
 
   # Scope both forms of a target together so a confirmed slug and its
   # numeric Job ID share the same visibility check and duplicate detection.
+  #
+  # +available+ are records the caller already holds (the filed proposal's
+  # chat, Repository and parent card): the preloads link them instead of
+  # reading them again for every proposal an Epic files.
   class Targets
     attr_reader :jobs, :proposals
 
-    def initialize(user, cards, requirements)
-      @proposals = cards.preload(:repository, :parent_proposal, :chat_session).index_by(&:slug)
+    def initialize(user, cards, requirements, available: [])
+      @proposals = preload(cards.to_a, %i[repository parent_proposal chat_session], available).index_by(&:slug)
       ids = requirements.filter_map { |entry| entry["job_id"] } | proposals.values.filter_map(&:job_id)
-      @jobs = Job.visible_to(user).where(id: ids).preload(:repository, :deployment_stage_statuses).index_by(&:id)
+      @jobs = preload(Job.visible_to(user).where(id: ids).to_a, %i[repository deployment_stage_statuses], available).index_by(&:id)
       repositories = proposals.values.reject(&:job_id).filter_map { |card| card.effective_repository&.id }
       @accessible_ids = Repository.accessible_to(user).active.where(id: repositories).pluck(:id).to_set
     end
@@ -114,6 +118,13 @@ class ProposalJobDependencyRequirements
       end
 
       raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: slug)
+    end
+
+    private
+
+    def preload(records, associations, available)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: associations, available_records: available).call
+      records
     end
   end
 

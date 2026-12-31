@@ -2163,6 +2163,31 @@ class Job < ApplicationRecord
     session_ids.compact.uniq
   end
 
+  # chat_session_ids_for_status_updates for many Jobs, in three queries
+  # whatever their number: {job_id => [chat_session_id, ...]}.
+  def self.chat_session_ids_for_status_updates(jobs)
+    jobs = Array(jobs)
+    session_ids = jobs.to_h { |job| [ job.id, [] ] }
+    ChatProposal.confirmed.where(job_id: session_ids.keys).distinct.pluck(:job_id, :chat_session_id).each do |job_id, chat_session_id|
+      session_ids[job_id] << chat_session_id
+    end
+    jobs.each { |job| session_ids[job.id] << job.linked_chat_id if job.linked_chat_id.present? }
+    discussion_chat_ids_by_job_id(session_ids.keys).each { |job_id, chat_session_id| session_ids[job_id] << chat_session_id }
+    session_ids.transform_values { |ids| ids.compact.uniq }
+  end
+
+  # Job#discussion_chat's id for many Jobs: the earliest attachment to an
+  # active chat.
+  def self.discussion_chat_ids_by_job_id(job_ids)
+    ChatAttachment
+      .joins(:chat_session)
+      .merge(ChatSession.active)
+      .where(attachable_type: polymorphic_name, attachable_id: job_ids)
+      .order(:attached_at, :id)
+      .pluck(:attachable_id, :chat_session_id)
+      .each_with_object({}) { |(job_id, chat_session_id), first| first[job_id] ||= chat_session_id }
+  end
+
   public
 
   def planned_execution_requirement

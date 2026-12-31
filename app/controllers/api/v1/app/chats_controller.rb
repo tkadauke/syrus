@@ -34,8 +34,11 @@ module Api
         # dispatch code background jobs run, and they run it with the settings
         # row cached (ApplicationJob). Uncached, every write in the confirm
         # clears the query cache and the next settings read goes back to the
-        # database. A confirm never writes settings.
-        prepend_around_action :cache_app_setting_for_proposal_confirmation, only: :confirm_proposal
+        # database. A confirm never writes settings. It also opens
+        # RequestLookupMemo: every Job and Workflow an Epic's confirm files
+        # and starts read the repository's .syrus.yml and routing rules again.
+        # Outermost, so the broadcasts flushed when the action ends share both.
+        prepend_around_action :cache_proposal_confirmation_lookups, only: :confirm_proposal
 
         def index
           return unless validate_chat_index_settings
@@ -2078,8 +2081,8 @@ module Api
           proposal.parent_proposal_id.nil? && (proposal.direct_job_proposal? || proposal.epic_bundle?)
         end
 
-        def cache_app_setting_for_proposal_confirmation(&action)
-          AppSetting.with_current_cache(&action)
+        def cache_proposal_confirmation_lookups(&action)
+          AppSetting.with_current_cache { RequestLookupMemo.with(&action) }
         end
 
         def proposal_action_payload(chat_session, proposal, system_message, message:)

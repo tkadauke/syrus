@@ -50,8 +50,17 @@ class RepoDefaultBranchSyrusYml
     def determined? = loaded? || absent?
   end
 
+  # Inside RequestLookupMemo.with (confirming a chat proposal), each Job and
+  # Workflow the request creates resolved this file again -- seven times per
+  # Job. The answer is about the repository's default branch, which the
+  # request does not move, so it is resolved once per repository and user. An
+  # :unavailable answer is never memoized: the next caller tries again.
   def self.for_job(job)
-    new(repository: job.repository, user: job.user).resolve
+    memoized(job.repository_id, job.user_id) { new(repository: job.repository, user: job.user).resolve }
+  end
+
+  def self.memoized(repository_id, user_id, &)
+    RequestLookupMemo.fetch(:default_branch_syrus_yml, [ repository_id, user_id ], keep: ->(result) { result.try(:cacheable?) }, &)
   end
 
   # For display on latency-sensitive request paths such as Job detail: the
@@ -73,6 +82,12 @@ class RepoDefaultBranchSyrusYml
   end
 
   def resolve
+    self.class.memoized(repository&.id, user&.id) { read_and_parse }
+  end
+
+  private
+
+  def read_and_parse
     content = RepositoryContent.for(repository, user: user)
     revision = content.resolve(repository.default_branch)
     blob = content.read_if_present(revision, CONFIG_FILE)
@@ -88,8 +103,6 @@ class RepoDefaultBranchSyrusYml
     Rails.logger.warn("[RepoDefaultBranchSyrusYml] unavailable for #{repository.slug}: #{e.class}: #{e.message}")
     unavailable(note: e.message)
   end
-
-  private
 
   attr_reader :repository, :user
 

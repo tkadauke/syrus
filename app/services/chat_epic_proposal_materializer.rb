@@ -89,8 +89,11 @@ class ChatEpicProposalMaterializer
           "Only a repository member with write access, or an admin, can file work for #{unauthorized.slug}."
   end
 
+  # The children share one chat and usually one repository. Preloaded, every
+  # child's save validates against the same two records instead of loading
+  # its own copies (and the chat's user) again.
   def proposed_children_for(epic_proposal)
-    proposals = epic_proposal.child_proposals.lock.includes(:dependencies).where(state: "proposed").to_a
+    proposals = epic_proposal.child_proposals.lock.includes(:dependencies, :chat_session, :repository).where(state: "proposed").to_a
     ChatProposal.topological_sort(proposals)
   end
 

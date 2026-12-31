@@ -166,17 +166,25 @@ module Workflows
           **planned_execution_workflow_attributes(job, planned_execution_requirements)
         )
         steps = materialize_steps!(wf, effective_chain_template)
-        # Wire next_step_id top-down so each step points to its
-        # successor. Last step's next_step_id stays nil.
-        steps.each_cons(2) { |s, nxt| s.update!(next_step_id: nxt.id) }
-        # workflow-engine-v3 A5: the same order as graph edges, so "find next"
-        # can be a ready-set query rather than a walk. Fan-in steps get their
-        # real predecessors later, when GraderFanout materializes them.
-        steps.each_cons(2) { |s, nxt| nxt.update!(depends_on_ids: [ s.id ]) }
+        link_steps!(steps)
         wf
       end
       ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: routed_selection)
       workflow
+    end
+
+    # Each Step points to its successor through next_step_id (the last one's
+    # stays nil) and, as workflow-engine-v3 A5's graph edge, depends on its
+    # predecessor, so "find next" can be a ready-set query rather than a
+    # walk. Fan-in steps get their real predecessors later, when GraderFanout
+    # materializes them. Both edges of a Step are written in one update.
+    def self.link_steps!(steps)
+      steps.each_with_index do |step, index|
+        edges = {}
+        edges[:next_step_id] = steps[index + 1].id if index + 1 < steps.size
+        edges[:depends_on_ids] = [ steps[index - 1].id ] if index.positive?
+        step.update!(edges) if edges.any?
+      end
     end
 
     def self.steps_for(_job)

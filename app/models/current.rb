@@ -18,7 +18,9 @@ class Current < ActiveSupport::CurrentAttributes
             :cancellation_cause,
             :cancellation_parent_workflow_id,
             :cancellation_parent_event,
-            :job_rollup_broadcasts
+            :job_rollup_broadcasts,
+            :chat_header_broadcasts,
+            :request_lookup_memo
 
   # nil means an ordinary user session. Delegated calls without a
   # repository get an empty scope, including during slug resolution.

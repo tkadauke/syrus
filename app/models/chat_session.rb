@@ -634,22 +634,33 @@ class ChatSession < ApplicationRecord
   end
 
   def broadcast_app_job_status_update(job_id)
+    broadcast_app_job_status_updates([ job_id ])
+  end
+
+  # One "job_status_changed" event per Job and reader. The status list is
+  # the chat's, not the Job's, so it is read once per reader however many of
+  # the chat's Jobs changed.
+  def broadcast_app_job_status_updates(job_ids)
     app_event_readers.find_each do |recipient|
-      visible = Job.visible_to(recipient).exists?(id: job_id)
-      status_item = if visible
-        ChatJobStatusQuery.items(self, user: recipient).find do |item|
-          item[:job_id] == job_id || item[:children]&.any? { |child| child[:job_id] == job_id }
+      visible_ids = Job.visible_to(recipient).where(id: job_ids).pluck(:id).to_set
+      items = visible_ids.any? ? ChatJobStatusQuery.items(self, user: recipient) : []
+      job_ids.each do |job_id|
+        visible = visible_ids.include?(job_id)
+        status_item = if visible
+          items.find do |item|
+            item[:job_id] == job_id || item[:children]&.any? { |child| child[:job_id] == job_id }
+          end
         end
+        payload = { action: "job_status_changed" }
+        payload.merge!(job_id:, item: status_item) if visible
+        AppEvents.broadcast(
+          user: recipient,
+          type: "chat.updated",
+          resource: "chat",
+          id: id,
+          payload: payload.compact
+        )
       end
-      payload = { action: "job_status_changed" }
-      payload.merge!(job_id:, item: status_item) if visible
-      AppEvents.broadcast(
-        user: recipient,
-        type: "chat.updated",
-        resource: "chat",
-        id: id,
-        payload: payload.compact
-      )
     end
   end
 

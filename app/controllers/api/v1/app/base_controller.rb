@@ -328,8 +328,11 @@ module Api
           end
         end
 
+        # Job rollups and chat headers are sent once per record when the
+        # request ends, from its final state (see App::JobRollupBroadcasts and
+        # App::ChatHeaderBroadcasts).
         def coalesce_job_rollup_broadcasts(&)
-          ::App::JobRollupBroadcasts.coalescing(&)
+          ::App::JobRollupBroadcasts.coalescing { ::App::ChatHeaderBroadcasts.coalescing(&) }
         end
       end
     end

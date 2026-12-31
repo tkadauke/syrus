@@ -500,7 +500,8 @@ class Epic < ApplicationRecord
 
     Epic.releasing_child_job_ids << id
     begin
-      jobs.find_each do |job|
+      # The children share their Repository and creator: one read each.
+      jobs.includes(:repository, :user).find_each do |job|
         job.epic = self
         if job.blocked_by_epic? && job.may_release_epic_block?
           job.release_epic_block!

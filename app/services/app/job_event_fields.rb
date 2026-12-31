@@ -1,11 +1,15 @@
 module App
   class JobEventFields
-    def self.for(job)
-      new(job).to_h
+    # `work_unit_blocked_data` is this Job's entry of
+    # WorkUnits::Ownership.blocked_data_by_job_id, when the caller read it for
+    # many Jobs at once.
+    def self.for(job, work_unit_blocked_data: nil)
+      new(job, work_unit_blocked_data: work_unit_blocked_data).to_h
     end
 
-    def initialize(job)
+    def initialize(job, work_unit_blocked_data: nil)
       @job = job
+      @work_unit_blocked_data = work_unit_blocked_data
     end
 
     def to_h
@@ -33,7 +37,7 @@ module App
     private
 
     def start_blocked_data
-      work_unit_data = WorkUnits::Ownership.blocked_data_by_job_id([ @job.id ]).fetch(@job.id, {})
+      work_unit_data = @work_unit_blocked_data || WorkUnits::Ownership.blocked_data_by_job_id([ @job.id ]).fetch(@job.id, {})
       return work_unit_data if work_unit_data[:reason].present?
 
       workflow_for_start_blocked ? WorkUnits::StartBlock.for(workflow_for_start_blocked).data : {}

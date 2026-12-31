@@ -101,6 +101,26 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     reset_app_settings!
   end
 
+  describe ".with_current_cache" do
+    it "keeps handing out the cached instance after that instance is saved" do
+      AppSetting.with_current_cache do
+        current = AppSetting.current
+        current.update!(polling_paused: !current.polling_paused?)
+
+        expect(AppSetting.current).to equal(current)
+      end
+    end
+
+    it "reads the row again after another instance saves it" do
+      AppSetting.with_current_cache do
+        paused = AppSetting.current.polling_paused?
+        AppSetting.find(AppSetting.current.id).update!(polling_paused: !paused)
+
+        expect(AppSetting.current.polling_paused?).to eq(!paused)
+      end
+    end
+  end
+
   describe "SYRUS_BOOT_POLLING_PAUSED seeding" do
     it "treats a truthy env value as paused for first-create seeding" do
       allow(ENV).to receive(:[]).and_call_original

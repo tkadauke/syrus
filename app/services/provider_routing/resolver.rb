@@ -298,13 +298,18 @@ module ProviderRouting
 
     # One scope's rules in evaluation order, read once per resolver: a caller
     # that both resolves and asks rule_configured? (AvailabilitySelector does,
-    # on every Workflow start) otherwise reads each scope's rules twice.
+    # on every Workflow start) otherwise reads each scope's rules twice. A
+    # request that opts into RequestLookupMemo reads each scope once across
+    # resolvers: starting an Epic's children resolves the same few scopes for
+    # every Step of every child.
     def scope_rules(scope_type, scope_id)
       @scope_rules ||= {}
-      @scope_rules[[ scope_type, scope_id ]] ||= ProviderRoutingRule
-        .where(scope_type: scope_type, scope_id: scope_id)
-        .order(:position, :id)
-        .to_a
+      @scope_rules[[ scope_type, scope_id ]] ||= RequestLookupMemo.fetch(:provider_routing_rules, [ scope_type, scope_id ]) do
+        ProviderRoutingRule
+          .where(scope_type: scope_type, scope_id: scope_id)
+          .order(:position, :id)
+          .to_a
+      end
     end
 
     def invocation

@@ -18,9 +18,11 @@ RSpec.describe App::JobRollupBroadcasts, :app_events do
       .with(hash_including(type: "job.updated", id: job.id, changed: [ "run.updated" ])).once
   end
 
-  it "sends one rollup per Job, with every change, when the block ends" do
-    status_deliveries = 0
-    allow_any_instance_of(Job).to receive(:deliver_app_chat_job_status_updates) { status_deliveries += 1 }
+  it "sends one rollup per Job, with every change, and one chat status, when the block ends" do
+    chat = ChatSession.create!(user: user)
+    ChatAttachment.create!(chat_session: chat, attachable: job)
+    events = []
+    allow(AppEvents).to receive(:broadcast) { |**event| events << event }
 
     described_class.coalescing do
       described_class.job_updated(job, changed: [ "workflow.created", "state" ])
@@ -28,13 +30,34 @@ RSpec.describe App::JobRollupBroadcasts, :app_events do
       described_class.job_updated(job, changed: [ "run.updated", "state" ])
       described_class.chat_status(job)
 
-      expect(AppEvents).not_to have_received(:broadcast).with(hash_including(type: "job.updated", id: job.id))
-      expect(status_deliveries).to eq(0)
+      expect(events).to be_empty
     end
 
-    expect(AppEvents).to have_received(:broadcast)
-      .with(hash_including(type: "job.updated", id: job.id, changed: [ "workflow.created", "state", "run.updated" ])).once
-    expect(status_deliveries).to eq(1)
+    expect(events.select { |event| event[:type] == "job.updated" })
+      .to contain_exactly(hash_including(id: job.id, changed: [ "workflow.created", "state", "run.updated" ]))
+    expect(events.select { |event| event.dig(:payload, :action) == "job_status_changed" })
+      .to contain_exactly(hash_including(type: "chat.updated", id: chat.id, payload: hash_including(job_id: job.id)))
+  end
+
+  it "sends each Job's status to every chat it belongs to, once per Job" do
+    sibling = Factories.job(repository: repository, user: user)
+    chat = ChatSession.create!(user: user)
+    other_chat = ChatSession.create!(user: user)
+    ChatAttachment.create!(chat_session: chat, attachable: job)
+    ChatAttachment.create!(chat_session: chat, attachable: sibling)
+    job.update!(linked_chat: other_chat)
+    events = []
+    allow(AppEvents).to receive(:broadcast) { |**event| events << event }
+
+    described_class.coalescing do
+      described_class.chat_status(job)
+      described_class.chat_status(sibling)
+    end
+
+    statuses = events.select { |event| event.dig(:payload, :action) == "job_status_changed" }
+    expect(statuses.map { |event| [ event[:id], event.dig(:payload, :job_id) ] })
+      .to contain_exactly([ chat.id, job.id ], [ chat.id, sibling.id ], [ other_chat.id, job.id ])
+    expect(statuses).to all(include(user: user, type: "chat.updated"))
   end
 
   it "records and sends no rollup while app events are silenced" do

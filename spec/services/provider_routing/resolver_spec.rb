@@ -113,6 +113,24 @@ RSpec.describe ProviderRouting::Resolver do
     end
   end
 
+  describe "inside a memoized request" do
+    it "reads each scope's rules once and still sees a rule the request writes" do
+      job = Factories.job(repository: repository, user: user, job_provider_setting: "default")
+      ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, position: 2, task_key: "ci_failure", candidates: [ { "provider" => "codex" } ])
+      rule_reads = 0
+      counter = ->(*, payload) { rule_reads += 1 if payload[:sql].to_s.match?(/FROM [`"]provider_routing_rules[`"]/) && !payload[:cached] }
+
+      resolutions = RequestLookupMemo.with do
+        first = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { 2.times.map { resolve(job) } }
+        ProviderRoutingRule.create!(scope_type: "repository", scope_id: repository.id, position: 1, task_key: "ci_failure", candidates: [ { "provider" => "claude" } ])
+        [ *first, resolve(job) ]
+      end
+
+      expect(resolutions).to eq([ [ candidate(provider: "codex") ], [ candidate(provider: "codex") ], [ candidate(provider: "claude") ] ])
+      expect(rule_reads).to be <= 3, "routing rules were read #{rule_reads} times for two resolutions of one Job"
+    end
+  end
+
   describe "ordered scoped rules" do
     it "returns a distinct panel resolution while preserving ordered members" do
       job = Factories.job_record(repository: repository, user: user, job_provider_setting: "default")

@@ -469,7 +469,8 @@ class StepDispatcher
     waiting_job_ids = JobDependency
       .where(job_id: queued_job_ids.to_a, depends_on_job_id: queued_job_ids.to_a)
       .where.not("job_dependencies.job_id = job_dependencies.depends_on_job_id")
-      .includes(:depends_on_job)
+      # Both ends: the same-Epic approval check reads the dependent Job too.
+      .includes(:job, :depends_on_job)
       .reject(&:execution_dependency_satisfied?)
       .map(&:job_id)
       .to_set
@@ -847,7 +848,7 @@ class StepDispatcher
     )
     task_key = workflow.trigger_kind
     routed_selection = ProviderRouting::AvailabilitySelector.call(
-      job: workflow.job.reload,
+      job: LoadedParents.keep(workflow.job) { workflow.job.reload },
       task_key: task_key,
       workflow_trigger_kind: workflow.trigger_kind,
       original_candidate: current_candidate,

@@ -15,7 +15,8 @@ module ChatProposalDependencyHelpers
     requirements = ProposalJobDependencyRequirements.for_proposal(proposal)
     by_slug = requirements.select { |entry| entry["proposal_slug"] }.index_by { |entry| entry["proposal_slug"] }
     cards = ChatProposal.where(id: proposal.dependency_edges.select(:depends_on_id)).lock
-    targets = ProposalJobDependencyRequirements::Targets.new(user, cards, requirements)
+    available = LoadedParents.loaded_parents(proposal).map(&:last)
+    targets = ProposalJobDependencyRequirements::Targets.new(user, cards, requirements, available: available)
     upstreams = targets.proposals
     missing = by_slug.keys - upstreams.keys
     raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: missing.first) if missing.any?

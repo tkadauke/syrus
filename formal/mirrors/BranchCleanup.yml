@@ -24,7 +24,7 @@ models:
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.ensure_present!
-    sha: 054cab5d777e9d34
+    sha: 5f1b1423083d71ae
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.recover_stale_claim!

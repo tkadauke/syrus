@@ -85,6 +85,7 @@ class AppSetting < ApplicationRecord
 
   after_commit :refresh_beta_mode_capability_caches, if: :beta_mode_enabled_changed?
   after_save :clear_registry_beta_mode_cache, if: :beta_mode_enabled_changed?
+  after_save :forget_current_cache
 
   encrypts :github_app_private_key_pem
   encrypts :telegram_bot_token
@@ -386,5 +387,13 @@ class AppSetting < ApplicationRecord
     return unless defined?(Syrus::PluginRegistry)
 
     Syrus::PluginRegistry.clear_beta_mode_cache!
+  end
+
+  # Inside with_current_cache, `current` hands out one instance. A save
+  # through any other instance drops it, so the next read sees the change.
+  def forget_current_cache
+    return if Thread.current[:syrus_app_setting_current].equal?(self)
+
+    Thread.current[:syrus_app_setting_current] = nil
   end
 end

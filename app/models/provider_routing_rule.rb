@@ -25,6 +25,11 @@ class ProviderRoutingRule < ApplicationRecord
   before_validation :normalize_payloads
   before_validation :snapshot_reviewer_targets
 
+  # A request that memoizes routing rules (RequestLookupMemo) sees the rules
+  # it writes itself.
+  after_save :forget_memoized_rules
+  after_destroy :forget_memoized_rules
+
   def scope_type_user? = scope_type == "user"
   def scope_type_repository? = scope_type == "repository"
   def scope_type_job? = scope_type == "job"
@@ -67,6 +72,10 @@ class ProviderRoutingRule < ApplicationRecord
   end
 
   private
+
+  def forget_memoized_rules
+    RequestLookupMemo.forget(:provider_routing_rules)
+  end
 
   def normalize_scope_columns
     self.repository_id ||= scope_id if scope_type_repository?

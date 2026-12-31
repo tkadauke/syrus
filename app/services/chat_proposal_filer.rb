@@ -103,9 +103,11 @@ class ChatProposalFiler
 
   attr_reader :user, :repository
 
+  # Preloaded, the proposals of one chat share its record and their
+  # repository's instead of each loading copies for its own save.
   def lock_ordered_proposals(proposals)
     ids = proposals.map(&:id)
-    locked = ChatProposal.lock.where(id: ids).index_by(&:id)
+    locked = ChatProposal.lock.includes(:chat_session, :repository).where(id: ids).index_by(&:id)
     ids.map { |id| locked.fetch(id) }
   end
 

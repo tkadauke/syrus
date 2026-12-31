@@ -26,8 +26,9 @@ class ChatAttachment < ApplicationRecord
 
   def broadcast_chat_session_header_update
     return if suppress_header_broadcast
+    return if chat_session.destroyed?
 
-    chat_session.reload.broadcast_app_header_update unless chat_session.destroyed?
+    App::ChatHeaderBroadcasts.header_changed(chat_session)
   end
 
   def broadcast_chat_media_update

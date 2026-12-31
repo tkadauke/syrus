@@ -110,4 +110,44 @@ RSpec.describe RepoDefaultBranchSyrusYml do
       expect(described_class.for_job(job).outcome).to eq(:loaded)
     end
   end
+
+  describe "inside a memoized request" do
+    let(:job) { Factories.job_record(user: user, repository: repository) }
+    let(:sibling) { Factories.job_record(user: user, repository: repository) }
+
+    def statements
+      count = 0
+      counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+      count
+    end
+
+    it "resolves the file once for every Job of the same repository and user" do
+      stub_repository_content(repository, files: { ".syrus.yml" => "graders: []\n" })
+      job
+      sibling
+      described_class.for_job(job)
+      expect(statements { described_class.for_job(sibling) }).to be_positive
+
+      RequestLookupMemo.with do
+        expect(described_class.for_job(job)).to be_loaded
+        expect(statements { expect(described_class.for_job(sibling)).to be_loaded }).to eq(0)
+        expect(statements { expect(resolve).to be_loaded }).to eq(0)
+      end
+    end
+
+    it "reads it again after an unavailable answer" do
+      stub_repository_content_failure(repository, RepositoryContent::Unavailable.new("rate limited"))
+      job
+
+      results = RequestLookupMemo.with do
+        first = described_class.for_job(job)
+        FakeRepositoryContentProvider.failures.delete(repository.id)
+        stub_repository_content(repository, files: { ".syrus.yml" => "graders: []\n" })
+        [ first, described_class.for_job(job) ]
+      end
+
+      expect(results.map(&:outcome)).to eq(%i[unavailable loaded])
+    end
+  end
 end
