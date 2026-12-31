@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "../db/migrate/20261231051449_add_navigation_title_to_incidents"
 require Rails.root.join("spec/support/shared_examples/navigation_provider")
 
 RSpec.describe "Incident navigation", type: :request do
@@ -83,6 +84,27 @@ RSpec.describe "Incident navigation", type: :request do
     expect(search(limit: 1).sole).to include(id: target_id, matchKind: "exact")
     expect(search("synthetic123")).to be_empty
     expect(search("Investigating").sole[:title]).not_to include("synthetic123")
+  end
+
+  it "backfills searchable Unicode titles without letting legacy secrets compete for a slot" do
+    incident.update!(title: "Überlastung synthetic123")
+    probe = file_incident(repo, title: "Probe access_token=synthetic123")
+    # Reproduce rows written before the projection existed.
+    Incidents::Incident.where(id: [ incident.id, probe.id ]).update_all(navigation_title: nil)
+    2.times { AddNavigationTitleToIncidents.new.migrate(:up) }
+
+    expect(search("überlastung").pluck(:id)).to eq([ target_id ])
+    expect(search("probe").pluck(:slug)).to eq([ probe.display_id ])
+    expect(search("synthetic123", limit: 1).pluck(:id)).to eq([ target_id ])
+  end
+
+  it "keeps the same visible hit at the limit when only a masked value changes" do
+    incident.update!(title: "Report synthetic123")
+    probe = file_incident(repo, title: "Probe access_token=synthetic123")
+    expect(search("synthetic123", limit: 1).pluck(:id)).to eq([ target_id ])
+
+    probe.update!(title: "Probe access_token=other456")
+    expect(search("synthetic123", limit: 1).pluck(:id)).to eq([ target_id ])
   end
 
   it "refreshes renamed targets in a mixed batch and drops deleted or malformed references" do
