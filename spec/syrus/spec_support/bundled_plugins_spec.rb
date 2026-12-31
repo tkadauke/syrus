@@ -183,14 +183,18 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
   it "reports why it could not set beta mode instead of failing silently" do
     example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
     AppSetting.with_current_cache do
+      previous_verbose = $VERBOSE
       AppSetting.current.update!(beta_mode_enabled: true)
       # Give this failure a unique signature so warning deduplication stays local.
       error = ActiveRecord::StatementInvalid.new("write failed #{SecureRandom.uuid}")
       allow(AppSetting.current).to receive(:update!).and_call_original
       allow(AppSetting.current).to receive(:update!).with(beta_mode_enabled: false).and_raise(error)
 
+      $VERBOSE = nil
       expect { described_class.with_default_beta_mode(example) { nil } }
         .to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::StatementInvalid}).to_stderr
+    ensure
+      $VERBOSE = previous_verbose
     end
   end
 
