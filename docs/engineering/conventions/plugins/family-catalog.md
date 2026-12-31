@@ -166,7 +166,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `design_docs` | `DesignDocs::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
 | `git_mirror` | `GitMirror::Lifecycle` | - | - | `callback_providers` |
 | `global_search` | `GlobalSearch::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
-| `incidents` | `Incidents::Lifecycle` | - | - | `domain_subscribers` |
+| `incidents` | `Incidents::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
 | `k8s_cluster` | `K8sCluster::Lifecycle` | - | - | `callback_providers` |
 | `local_backups` | `LocalBackups::Lifecycle` | - | - | `callback_providers` |
 | `main_branch_health` | `MainBranchHealth::Lifecycle` | - | - | `callback_providers` |
