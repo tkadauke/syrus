@@ -101,17 +101,22 @@ module Incidents
       memberships = IncidentRepository.where(incident_id: ids, repository_id: @policy.repositories.select(:id))
       slugs = @policy.repositories.where(id: memberships.select(:repository_id)).to_h { |repo| [ repo.id, repo.slug ] }
       memberships.pluck(:incident_id, :repository_id).each { |id, repo| areas[id] << slugs.fetch(repo) }
-      recurring = Set.new
+      recurrence_links = WorkLink.active.where(incident_id: ids, relationship: "recurred_from", target_type: "incident")
+        .pluck(:incident_id, :target_ref)
+      canonical = @policy.canonical_ids_for(recurrence_links.map(&:last).uniq)
+      recurring = recurrence_links.filter_map do |source, ref|
+        destination = canonical[ref.to_i]
+        source if destination && destination != source
+      end.to_set
       jobs = []
       by_link = {}
-      links = WorkLink.active.where(incident_id: ids, relationship: %w[affected recurred_from prevents],
-        target_type: %w[repository component path incident job])
+      links = WorkLink.active.where(incident_id: ids, relationship: %w[affected prevents],
+        target_type: %w[repository component path job])
       links.group_by(&:target_type).each do |type, rows|
         targets = @targets.resolve_many(type, rows.map(&:target_ref))
         rows.each do |row|
           target = targets[row.target_ref] || next
           areas[row.incident_id] << target[:title] if row.relationship == "affected"
-          recurring << row.incident_id if row.relationship == "recurred_from"
           next unless type == "job" && row.relationship == "prevents"
 
           by_link[row.id] = row.incident_id

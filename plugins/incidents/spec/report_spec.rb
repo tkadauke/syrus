@@ -76,6 +76,26 @@ RSpec.describe "Incident dashboards", type: :request do
     expect(data.dig("impact", "months").to_h { |row| row.values_at("name", "impact") }).to eq("2025-01" => 420, "2025-02" => 120)
   end
 
+  it "counts only distinct recurrence targets reachable through readable merges" do
+    prior = record
+    intermediate = record(other)
+    current = record
+    later = record
+    link(current, "incident", prior.id, "recurred_from")
+    link(later, "incident", prior.id, "recurred_from")
+    query = Filters::QueryParam.encode(and: [ { field: "recurring", op: "is", value: "true" } ])
+    expect(report(repo).dig("impact", "total", "recurrences")).to eq(2)
+
+    change(prior, "merge", canonical: intermediate.display_id)
+    change(intermediate, "merge", canonical: current.display_id)
+    expect(report(repo).dig("impact", "total", "recurrences")).to eq(1)
+    expect(report(repo, q: query).fetch("rows").pluck("display_id")).to contain_exactly(later.display_id)
+
+    RepositoryMembership.where(repository: other, user: user).destroy_all
+    expect(report(repo).dig("impact", "total", "recurrences")).to eq(0)
+    expect(report(repo, q: query).fetch("rows")).to be_empty
+  end
+
   it "applies compound filters and access before counting areas, recurrence and unassigned Jobs" do
     visible = record
     prior = record(other)

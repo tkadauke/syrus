@@ -743,8 +743,12 @@ uses your local date. Accepted risks appear separately.
 
 **Unplanned impact** uses the same scope and filters. Each reopening starts
 a separate episode. A recurrence is a distinct incident linked to a readable
-earlier incident with **Recurrence of**. Areas include visible affected
-repositories, components and paths. An incident may affect several areas,
+earlier incident with **Recurrence of**. After a merge, the link counts only
+if you can read every incident in the chain and the link leads to a different
+incident.
+
+Areas include visible affected repositories, components and paths.
+An incident may affect several areas,
 so their totals can overlap. Merged duplicates and L4 events contribute no
 outage time. An outage filed during a drill counts independently.
 
