@@ -112,11 +112,144 @@ RSpec.describe "Incident notifications", type: :request do
     end
   end
 
-  def set_mail(enabled)
-    sign_in_as(reader)
+  def set_mail(enabled, recipient = reader)
+    sign_in_as(recipient)
     post preferences, params: { levels: [], repository_ids: [], channels: enabled ? [ "mail" ] : [] }, as: :json
     expect(response.status).to eq(200)
     sign_in_as(lead)
+  end
+
+  def register_push(recipient)
+    device = MobileDevice.register!(user: recipient, session: nil, attributes: { token: "ab" * 32, bundle_id: "dev.syrus.app" })
+    client = instance_double(Apns::Client, configured?: true)
+    allow(MobileDevices::PushDelivery).to receive(:client).and_return(client)
+    allow(client).to receive(:deliver).and_return(double(success?: true))
+    device
+  end
+
+  def accept_decision(id)
+    url = "/api/v1/app/incident_decisions/#{id}"
+    get url
+    revision = response.parsed_body.fetch("decision").fetch("revision")
+    post "#{url}/decide", params: { revision:, outcome: "accepted" }, as: :json
+    expect(response.status).to eq(200), response.body
+  end
+
+  def resolve_incident
+    accept_decision(respond_to_incident("resolve", { verification: "Replayed", risks: "None", impact_ended_at: Time.current.iso8601 }))
+  end
+
+  def deliver_queued
+    perform_enqueued_jobs(only: [ ActionMailer::MailDeliveryJob, MobilePushDeliveryJob ])
+  end
+
+  def queue_lead_reminder
+    set_mail(true, lead)
+    device = register_push(lead)
+    expect { tick }.to have_enqueued_mail(NotificationChannelMailer, :notice).and have_enqueued_job(MobilePushDeliveryJob)
+    device
+  end
+
+  def expect_suppressed(device)
+    expect { deliver_queued }.not_to change(ActionMailer::Base.deliveries, :size)
+    expect(device.reload.last_delivered_at).to be_nil
+  end
+
+  it "sends the queued update while the same lead and deadline remain current" do
+    travel 2.hours
+    device = queue_lead_reminder
+    travel 1.minute
+    expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+    expect(device.reload.last_delivered_at).to be_present
+  end
+
+  it "withdraws queued update alerts on resolution" do
+    travel 2.hours
+    device = queue_lead_reminder
+    resolve_incident
+    expect_suppressed(device)
+  end
+
+  it "withdraws queued update alerts after the lead hands over but retains access" do
+    Incidents::Responder.create!(incident: incident, user_id: reader.id)
+    travel 2.hours
+    device = queue_lead_reminder
+    post "#{path}/participants", params: { operation: "handover", target: "user-#{reader.id}", handover_id: 0, reason: "Shift" }, as: :json
+    expect(response.status).to eq(200)
+    expect_suppressed(device)
+  end
+
+  it "drops an obsolete deadline even when the replacement is also due" do
+    travel 2.hours
+    device = queue_lead_reminder
+    respond_to_incident("update", { next_update: 1.hour.from_now.iso8601 })
+    travel 1.hour
+    expect_suppressed(device)
+    tick
+    expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+    expect(device.reload.last_delivered_at).to be_present
+  end
+
+  it "withdraws queued review reminders after human sign-off" do
+    incident.update!(level: "L3")
+    resolve_incident
+    travel 12.days
+    device = queue_lead_reminder
+    post "#{path}/work/disposition", params: { disposition: "no_action", rationale: "Already fixed" }, as: :json
+    item = response.parsed_body.fetch("id")
+    url = "#{path}/review"
+    args = lambda do
+      get url
+      { revision: response.parsed_body.fetch("revision"), rationale: "Review", evidence: "Trace", idempotency_key: SecureRandom.uuid }
+    end
+    post url, params: { payload: args.call.merge(fields: { lesson: "Test recovery" }) }, as: :json
+    draft = response.parsed_body.fetch("request_id")
+    post "#{url}/request", params: { payload: args.call.merge(review_revision: draft, follow_up_id: item) }, as: :json
+    accept_decision(response.parsed_body.fetch("request_id"))
+    expect(incident.reload.decision_state).to eq("reviewed")
+    expect_suppressed(device)
+  end
+
+  it "deduplicates a failed batch when the recipient loses the first repository" do
+    set_mail(true)
+    other = Factories.repository(user: lead)
+    incident.incident_repositories.create!(repository: other)
+    RepositoryMembership.create!(repository: other, user: reader, role: "read")
+    comment
+    fail_first_broadcast
+    expect { tick }.to raise_error(IOError)
+    membership.destroy!
+    travel 1.minute
+    tick
+    expect(alerts(reader).sole.target_path).to eq(incident.web_path)
+    expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+  end
+
+  it "authorizes digest mail and push in bulk across overdue incidents" do
+    set_mail(true, lead)
+    device = register_push(lead)
+    incident.update!(level: "L3")
+    counts = [ 1, 5 ].map do |size|
+      size.times do
+        record = Incidents::Incident.create!(title: SecureRandom.uuid, level: "L3", impact: "Slow", lead_user_id: lead.id,
+          incident_repositories: [ Incidents::IncidentRepository.new(repository: repo) ])
+        Incidents::Responder.create!(incident: record, user_id: lead.id)
+        job = Factories.job_record(repository: repo)
+        url = "/api/v1/app/incidents/#{record.display_id}/work"
+        post url, params: { target_type: "job", target_ref: job.id.to_s, relationship: "prevents" }, as: :json
+        post "#{url}/disposition", params: { link_id: response.parsed_body.fetch("id"), disposition: "track",
+          due_on: Date.yesterday.iso8601, owner_user_id: lead.id }, as: :json
+        expect(response.status).to eq(200), response.body
+      end
+      tick
+      count = select_count do
+        expect { deliver_queued }.to change(ActionMailer::Base.deliveries, :size).by(1)
+      end
+      expect(device.reload.last_delivered_at).to eq(Time.current)
+      travel 1.day
+      count
+    end
+    expect(counts.last).to be <= counts.first
   end
 
   it "does not duplicate a persisted reminder when broadcast fails and the next tick retries" do
@@ -160,10 +293,7 @@ RSpec.describe "Incident notifications", type: :request do
     post "#{path}/work/disposition", params: { link_id: response.parsed_body.fetch("id"), disposition: "track",
       due_on: "2026-03-05", owner_user_id: reader.id }, as: :json
     expect(response.status).to eq(200)
-    device = MobileDevice.register!(user: reader, session: nil, attributes: { token: "ab" * 32, bundle_id: "dev.syrus.app" })
-    client = instance_double(Apns::Client, configured?: true)
-    allow(MobileDevices::PushDelivery).to receive(:client).and_return(client)
-    allow(client).to receive(:deliver).and_return(double(success?: true))
+    device = register_push(reader)
     expect { tick }.to have_enqueued_mail(NotificationChannelMailer, :notice).twice.and have_enqueued_job(MobilePushDeliveryJob).twice
     expect(alerts(reader).pluck(:target_path)).to contain_exactly(incident.web_path, "/incidents?overdue=1")
     grant.destroy!
@@ -285,12 +415,7 @@ RSpec.describe "Incident notifications", type: :request do
     it "stops response reminders on resolution and counts #{level} weekdays across daylight saving" do
       lead.update!(time_zone: "America/New_York")
       incident.update!(level: level)
-      id = respond_to_incident("resolve", { verification: "Replayed", risks: "None", impact_ended_at: Time.current.iso8601 })
-      url = "/api/v1/app/incident_decisions/#{id}"
-      get url
-      revision = response.parsed_body.fetch("decision").fetch("revision")
-      post "#{url}/decide", params: { revision:, outcome: "accepted" }, as: :json
-      expect(response.status).to eq(200)
+      resolve_incident
       travel_to Time.utc(2026, 3, day, 15, 59)
       tick
       expect(alerts(lead)).to be_empty
