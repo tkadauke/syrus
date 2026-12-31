@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
-import { Navigate, useLocation, useNavigate } from "react-router-dom"
+import { matchPath, Navigate, useLocation, useNavigate } from "react-router-dom"
 import {
   createTerminalSession,
   fetchTerminalSessions,
@@ -23,9 +23,13 @@ const pickerSections: TerminalWorkspaceRecord["section"][] = ["interesting_workf
 
 export function TerminalRoute() {
   const location = useLocation()
-  const bookmark = location.pathname.match(/^(.*\/terminal)\/sessions\/([^/]+)\/?$/)
-  if (bookmark) {
-    return <Navigate replace to={{ pathname: bookmark[1], search: `?session=${encodeURIComponent(bookmark[2])}` }} />
+  const root = location.pathname.startsWith("/app-shell/") ? "/app-shell/terminal" : "/terminal"
+  if (!matchPath(root, location.pathname)) {
+    // The sidebar also renders this page for unknown nested paths. An empty
+    // explicit ID keeps those disconnected while allowing manual tab selection.
+    const bookmark = matchPath(`${root}/sessions/:id`, location.pathname)
+    const id = bookmark?.params.id ?? ""
+    return <Navigate replace to={{ pathname: root, search: `?session=${encodeURIComponent(id)}` }} />
   }
 
   const ids = new URLSearchParams(location.search).getAll("session")

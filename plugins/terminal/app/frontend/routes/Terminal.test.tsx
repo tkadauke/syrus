@@ -154,9 +154,28 @@ describe("TerminalRoute", () => {
     expect(actionCable.createSubscription).not.toHaveBeenCalledWith(expect.objectContaining({ session_id: 1 }), expect.anything())
   })
 
-  it.each(["99", "", "bad", "1&session=2", "1e0"])("keeps an unavailable explicit session %s disconnected", async (id) => {
+  it("matches an existing session using the router's case and trailing slash rules", async () => {
+    mockFetchBody(terminalSessionsPayload())
+    renderTerminalRoute("/terminal/Sessions/2//")
+    await screen.findByRole("tab", { selected: true, name: "Deploy shell" })
+    await waitFor(() => expect(actionCable.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ session_id: 2 }), expect.anything()))
+    expect(actionCable.createSubscription).not.toHaveBeenCalledWith(expect.objectContaining({ session_id: 1 }), expect.anything())
+  })
+
+  it.each([
+    "/terminal?session=99",
+    "/terminal?session=",
+    "/terminal?session=bad",
+    "/terminal?session=1&session=2",
+    "/terminal?session=1e0",
+    "/terminal/Sessions/99",
+    "/terminal/sessions/99//",
+    "/app-shell/terminal/sessions/",
+    "/terminal/sessions/2/extra"
+  ])("keeps an unavailable explicit session disconnected at %s", async (url) => {
     const requests = mockFetchBody(terminalSessionsPayload())
-    renderTerminalRoute(`/terminal?session=${id}`)
+    renderTerminalRoute(url)
+    await screen.findByRole("tab", { name: "Scratch", selected: false })
     await screen.findByText("This terminal session is unavailable.")
     expect(screen.queryByRole("tab", { selected: true })).toBeNull()
     expect(actionCable.createSubscription).not.toHaveBeenCalled()
