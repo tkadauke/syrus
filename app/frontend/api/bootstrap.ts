@@ -38,6 +38,7 @@ export type BootstrapPayload = {
     locale: "en" | "de" | "la"
     seen_tours?: string[]
     sidebar_nav_order?: string[]
+    go_to_shortcuts_enabled?: boolean
     sidebar_nav_hidden?: string[]
     mobile_chat_auto_hide_header?: boolean
   } | null

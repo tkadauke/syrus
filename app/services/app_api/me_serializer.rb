@@ -30,6 +30,7 @@ module AppApi
         agent_provider: user.agent_provider,
         chat_provider: user.chat_provider,
         seen_tours: user.seen_tours,
+        go_to_shortcuts_enabled: user.go_to_shortcuts_enabled?,
         sidebar_nav_order: user.sidebar_nav_order,
         sidebar_nav_hidden: user.sidebar_nav_hidden,
         mobile_chat_auto_hide_header: user.mobile_chat_auto_hide_header?

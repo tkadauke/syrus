@@ -516,6 +516,10 @@ class User < ApplicationRecord
     update!(ui_preferences: ui_preferences.merge("sidebar_nav_hidden" => Array(hidden).map(&:to_s).uniq - [ "dashboard" ]))
   end
 
+  def go_to_shortcuts_enabled?
+    ui_preferences.fetch("go_to_shortcuts_enabled", true)
+  end
+
   def mobile_chat_auto_hide_header?
     ActiveModel::Type::Boolean.new.cast(ui_preferences["mobile_chat_auto_hide_header"])
   end

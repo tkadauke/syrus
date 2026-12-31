@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -22,8 +23,11 @@ import { useFavorites } from "./useFavorites"
 import { styles } from "./styles"
 import { GoToIcon, TONE_CLASSES, targetIcon } from "./icons"
 import { useGoToExtensions, type GoToActivation } from "./extensions"
-import { favoritePosition, setGoToShortcutEnabled, useGoToShortcutEnabled } from "./shortcut"
+import { favoritePosition, favoriteSurface } from "./shortcut"
+import { ShortcutPreference } from "./shortcutPreference"
 import { REMOTE_LIMIT, useLiveSearch } from "./useLiveSearch"
+
+type QueuedEnter = { mode: GoToActivation; key: string } | null
 
 type Group = { id: string; label: string; rows: Target[] }
 
@@ -127,17 +131,14 @@ function capKeeping(rows: Target[], limit: number, keepId?: string, protectedIds
 export function GoToDialog(props: GoToDialogProps) {
   const { t } = useTranslation("nav")
   const [editing, setEditing] = useState(false)
-  const shortcutEnabled = useGoToShortcutEnabled()
+  const preference = useContext(ShortcutPreference)
+  const shortcutEnabled = preference.enabled
   const saved = useFavorites(props.open, props.persistFavorites && (props.open || shortcutEnabled) ? props.client : null, props.manifest)
   const { open, navigate, prefix, onClose } = props
-  const { list, busy, refresh } = saved
-  const activation = useRef(0)
-  useLayoutEffect(() => {
-    const cancel = () => {
-      activation.current++
-    }
-    return cancel
-  }, [open, editing, prefix, shortcutEnabled])
+  const { list, busy, verify } = saved
+  const activation = useRef<AbortController | null>(null)
+  const queuedEnter = useRef<QueuedEnter>(null)
+  useLayoutEffect(() => () => activation.current?.abort(), [open, editing, prefix, shortcutEnabled, props.manifest?.scope])
   useEffect(() => {
     if (!shortcutEnabled || editing || busy || !list || list.failed) return
     function onKeyDown(event: KeyboardEvent) {
@@ -146,10 +147,29 @@ export function GoToDialog(props: GoToDialogProps) {
       const assigned = list?.targets.find((row) => row.position === position)
       if (!assigned) return
       event.preventDefault()
-      const attempt = ++activation.current
+      queuedEnter.current = null
+      activation.current?.abort()
+      const attempt = new AbortController()
+      activation.current = attempt
+      // Listen only during verification. Typing, Escape or a click supersedes the request.
+      const options = { capture: true, signal: attempt.signal }
+      const cancel = () => attempt.abort()
+      window.addEventListener(
+        "keydown",
+        (next) => {
+          if (!next.repeat) cancel()
+        },
+        options
+      )
+      window.addEventListener("pointerdown", cancel, options)
+      window.addEventListener("input", cancel, options)
+      window.addEventListener("blur", cancel, { signal: attempt.signal })
       const location = window.location.href
-      void refresh().then((fresh) => {
-        if (activation.current !== attempt || location !== window.location.href || !fresh || fresh.failed) return
+      void verify().then((fresh) => {
+        if (attempt.signal.aborted) return
+        cancel()
+        if (location !== window.location.href || !fresh || fresh.failed) return
+        if (fresh.shortcutsEnabled !== true || !favoriteSurface(open, event.target)) return
         // A concurrent reorder must not send the user somewhere unexpected.
         const current = fresh.targets.find((row) => row.position === position)
         if (current?.id !== assigned.id || current.owner !== assigned.owner) return
@@ -159,9 +179,12 @@ export function GoToDialog(props: GoToDialogProps) {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, editing, busy, list, shortcutEnabled, refresh, navigate, onClose, prefix])
+  }, [open, editing, busy, list, shortcutEnabled, verify, navigate, onClose, prefix])
   useEffect(() => {
-    if (!props.open) setEditing(false)
+    if (!props.open) {
+      setEditing(false)
+      queuedEnter.current = null
+    }
   }, [props.open])
   const close = () => {
     if (editing) setEditing(false)
@@ -171,7 +194,7 @@ export function GoToDialog(props: GoToDialogProps) {
   const maxHeight = keyboardHeight ? `${keyboardHeight - 24}px` : undefined
   return (
     <Modal open={props.open} backdropClassName={styles.backdrop} className={styles.panel} label={t("nav:go_to.dialog_label")} onClose={close}>
-      <GoToPanel {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
+      <GoToPanel queuedEnter={queuedEnter} {...props} saved={saved} onClose={close} editing={editing} setEditing={setEditing} maxHeight={maxHeight} />
     </Modal>
   )
 }
@@ -180,6 +203,7 @@ function GoToPanel({
   saved,
   editing,
   setEditing,
+  queuedEnter,
   persistFavorites,
   onClose,
   prefix,
@@ -190,14 +214,21 @@ function GoToPanel({
   page,
   navigate,
   maxHeight
-}: GoToDialogProps & { saved: ReturnType<typeof useFavorites>; maxHeight?: string; editing: boolean; setEditing: (value: boolean) => void }) {
+}: GoToDialogProps & {
+  queuedEnter: React.MutableRefObject<QueuedEnter>
+  saved: ReturnType<typeof useFavorites>
+  maxHeight?: string
+  editing: boolean
+  setEditing: (value: boolean) => void
+}) {
   const { t } = useTranslation("nav")
   const extensions = useGoToExtensions()
   const slots = useMemo(() => new Map(saved.list?.targets.map((row) => [row.id, row.position])), [saved.list])
   const favoriteRows = persistFavorites ? saved.list?.targets : extensions.favorites
   const starred = useMemo(() => new Set(favoriteRows?.map((row) => row.id)), [favoriteRows])
   const dragged = useRef<Target | null>(null)
-  const shortcutEnabled = useGoToShortcutEnabled()
+  const preference = useContext(ShortcutPreference)
+  const shortcutEnabled = preference.enabled
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -209,7 +240,6 @@ function GoToPanel({
   const [selection, setSelection] = useState<{ id: string | null; moved: boolean }>({ id: null, moved: false })
   const pointerInside = useRef(false)
   const hoveredId = useRef<string | null>(null)
-  const queuedEnter = useRef<{ mode: GoToActivation; key: string } | null>(null)
   const orderRef = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] })
   const previousIndex = useRef(0)
 
@@ -223,7 +253,7 @@ function GoToPanel({
   const resetSelection = useCallback(() => {
     setSelection({ id: null, moved: false })
     queuedEnter.current = null
-  }, [])
+  }, [queuedEnter])
 
   // A tab owned by a plugin that was just disabled cannot stay selected.
   useEffect(() => {
@@ -384,7 +414,7 @@ function GoToPanel({
     if (loading) return
     queuedEnter.current = null
     activate(rowsRef.current[activeRef.current], queued.mode)
-  }, [activate, live.key, loading, rows])
+  }, [activate, live.key, loading, rows, queuedEnter])
 
   const switchTab = useCallback(
     (index: number, focus: "input" | "tab" = "input") => {
@@ -749,12 +779,17 @@ function GoToPanel({
           </button>
         </div>
       )}
+      {preference.failed && (
+        <div className={styles.status} role="alert">
+          {t("nav:go_to.shortcut_error")}
+        </div>
+      )}
       <div className={styles.footer}>
         <FooterKeys keys={editing ? [t("nav:go_to.key_shift"), "↑", "↓"] : ["↑", "↓"]} label={t("nav:go_to.footer_move")} />
         {!editing && <FooterKeys keys={["↵"]} label={t("nav:go_to.footer_open")} />}
         <FooterKeys keys={["Tab"]} label={t("nav:go_to.footer_switch_tab")} />
         <FooterKeys keys={["Esc"]} label={t(editing ? "nav:go_to.done" : "nav:go_to.footer_close")} />
-        <button className={styles.optOut} onClick={() => setGoToShortcutEnabled(!shortcutEnabled)} type="button">
+        <button className={styles.optOut} disabled={preference.saving} onClick={preference.toggle} type="button">
           {shortcutEnabled ? t("nav:go_to.shortcut_off") : t("nav:go_to.shortcut_on")}
         </button>
       </div>

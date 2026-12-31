@@ -18,6 +18,7 @@ Read the guide that matches the work in front of you:
 - [Testing and workspace safety](testing.md) — the test quality catalog
   (rules T1–T12 and the review checklist), test seams, diffs, and workspace
   isolation.
+- [Go to… keyboard verification](go-to-keyboard-verification.md) — native browser matrix and automated shortcut checks.
 - [Runtime lifecycle acceptance](runtime-acceptance.md) — the deterministic
   Runtime provider fixture and the production slow-startup acceptance rerun.
 - [Frontend](frontend.md) — React routing, interaction patterns, and visual

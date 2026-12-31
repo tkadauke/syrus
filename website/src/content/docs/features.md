@@ -447,7 +447,9 @@ hid from the sidebar stay reachable. The sidebar **Search…** field and its
 - **G** does nothing while you type, compose text with an input method, use a
   terminal or code editor, or have another dialog open, and ignores held keys.
   Choose **Turn off Go to shortcuts** in the dialog footer to disable both
-  **G** and the favorite shortcuts. The header button keeps working.
+  **G** and the favorite shortcuts for your account across devices. Open
+  the dialog from the header to turn them back on. Arrow keys and **Enter**
+  work either way.
 
 Go to… only navigates. It does not start chats or run actions.
 
@@ -458,9 +460,12 @@ Select the star beside a destination to save it without opening it. Press
 removes the favorite. Clear the query to see favorites first, in your saved
 order. Each tab shows only matching favorites.
 
-Press **Ctrl+Shift+1** through **Ctrl+Shift+9** in the Go to field or on
-an ordinary app page to open a saved position. Filtering keeps the same
-numbers. Other text fields, editors and terminals keep their own keys.
+Press **Ctrl+Shift+1** through **Ctrl+Shift+9** on the number row to open
+a saved position from an ordinary page or anywhere in the Go to dialog
+outside edit mode, including its search field. Use the same physical keys
+even if Shift produces symbols on your layout. If your system reserves a
+combination, use the arrow keys and **Enter**. Filtering and ranking keep
+the same numbers. Other text fields, editors and terminals keep their own keys.
 If the destination changes or access cannot be verified, the shortcut
 opens nothing. Check the current order in Go to before trying again.
 

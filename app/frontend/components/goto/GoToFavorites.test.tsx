@@ -37,6 +37,7 @@ const beta = item("Beta", "jobs")
 const reply = (...rows: Target[]) => ({
   scope: manifest.scope,
   revision: "current",
+  shortcutsEnabled: true,
   failed: false,
   targets: rows.map((target, index) => ({ ...target, position: index + 1 }))
 })
@@ -268,29 +269,26 @@ it("opens a saved slot outside the dialog, leaving gaps and editors alone", asyn
     render(
       <>
         <textarea />
+        <div className="xterm">
+          <button>Terminal</button>
+        </div>
+        <div className="monaco-editor">
+          <button>Editor</button>
+        </div>
+        <div data-goto-shortcut="off">
+          <button>Reserved</button>
+        </div>
         <GoToDialog open={false} persistFavorites manifest={manifest} client={clients[0]} navigate={navigate} onClose={vi.fn()} prefix="/app" targets={[]} />
       </>
     )
   })
-  expect(fireEvent.keyDown(screen.getByRole("textbox"), slotTwo)).toBe(true)
+  for (const control of [screen.getByRole("textbox"), ...screen.getAllByRole("button")]) {
+    expect(fireEvent.keyDown(control, slotTwo)).toBe(true)
+  }
   expect(fireEvent.keyDown(window, { ...slotTwo, code: "Digit1" })).toBe(true)
   expect(navigate).not.toHaveBeenCalled()
   fireEvent.keyDown(window, slotTwo)
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app/items/Beta"))
-})
-
-it("disables both the hints and digit shortcuts from the footer", async () => {
-  api.mockResolvedValue(reply(alpha, beta))
-  const { input, navigate } = setup([])
-  await screen.findByText("Beta")
-  fireEvent.click(screen.getByRole("button", { name: "Turn off Go to shortcuts" }))
-  try {
-    expect(screen.queryByText("2")).toBeNull()
-    expect(fireEvent.keyDown(input, slotTwo)).toBe(true)
-    expect(navigate).not.toHaveBeenCalled()
-  } finally {
-    fireEvent.click(screen.getByRole("button", { name: "Turn on Go to shortcuts" }))
-  }
 })
 
 it("refreshes changed assignments without opening another device's replacement", async () => {
@@ -299,5 +297,130 @@ it("refreshes changed assignments without opening another device's replacement",
   await screen.findByText("Beta")
   fireEvent.keyDown(input, slotTwo)
   await waitFor(() => expect(screen.getAllByRole("option")[0]).toHaveTextContent("Beta"))
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it("accepts a shifted layout symbol from a focused tab even when the favorite is filtered out", async () => {
+  api.mockResolvedValue(reply(alpha, beta))
+  const { navigate } = setup([])
+  await screen.findByText("Beta")
+  const tab = screen.getByRole("button", { name: "Navigation" })
+  fireEvent.click(tab)
+  tab.focus()
+  expect(screen.queryByText("Beta")).toBeNull()
+  fireEvent.keyDown(tab, { ...slotTwo, key: '"' })
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(beta.url))
+})
+
+it("tracks positions through search ranking and explicit reorder and stops at nine", async () => {
+  const rows = [alpha, beta, ...Array.from({ length: 8 }, (_, i) => item("Book" + i))]
+  api
+    .mockResolvedValueOnce(reply(...rows))
+    .mockResolvedValueOnce(reply(beta, alpha, ...rows.slice(2)))
+    .mockResolvedValue(reply(beta, alpha, ...rows.slice(2)))
+  const { input, navigate } = setup([])
+  expect(await screen.findByRole("option", { name: /Book6/ })).toHaveAttribute("aria-keyshortcuts", "Control+Shift+9")
+  expect(screen.getByRole("option", { name: /Book7/ })).not.toHaveAttribute("aria-keyshortcuts")
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  fireEvent.click(screen.getByRole("button", { name: "Move Beta up" }))
+  await screen.findByText("Moved Beta to position 1.")
+  fireEvent.click(screen.getByRole("button", { name: "Done" }))
+  fireEvent.change(input, { target: { value: "Alpha" } })
+  expect(screen.getByRole("option")).toHaveAttribute("aria-keyshortcuts", "Control+Shift+2")
+  fireEvent.keyDown(input, { ...slotTwo, key: "2" })
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(alpha.url))
+})
+
+it("leaves modified, composing, reserved and unassigned events untouched", async () => {
+  api.mockResolvedValue(reply(alpha, beta))
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  for (const change of [
+    { repeat: true },
+    { isComposing: true },
+    { keyCode: 229 },
+    { key: "Dead" },
+    { key: "Process" },
+    { altKey: true },
+    { metaKey: true },
+    { ctrlKey: false },
+    { shiftKey: false },
+    { code: "Numpad2" },
+    { code: "Digit0" },
+    { code: "Digit3" },
+    { code: "KeyB" },
+    { ctrlKey: false, shiftKey: false, key: "2" }
+  ])
+    expect(fireEvent.keyDown(input, { ...slotTwo, ...change })).toBe(true)
+  const reserved = new KeyboardEvent("keydown", { ...slotTwo, bubbles: true, cancelable: true })
+  reserved.preventDefault()
+  fireEvent(input, reserved)
+  const modal = document.createElement("dialog")
+  modal.open = true
+  document.body.append(modal)
+  try {
+    expect(fireEvent.keyDown(input, slotTwo)).toBe(true)
+  } finally {
+    modal.remove()
+  }
+  await act(async () => {})
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it("cancels verification on subsequent typing and honors another device's opt-out", async () => {
+  const pending = pendingReply()
+  api
+    .mockResolvedValueOnce(reply(alpha, beta))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ ...reply(alpha, beta), shortcutsEnabled: false })
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  expect(fireEvent.keyDown(input, slotTwo)).toBe(false)
+  fireEvent.input(input, { target: { value: "Al" } })
+  await act(async () => pending.resolve(reply(alpha, beta)))
+  expect(navigate).not.toHaveBeenCalled()
+  await act(async () => {
+    expect(fireEvent.keyDown(input, slotTwo)).toBe(false)
+  })
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it("does not choose between conflicting owners of the same slot", async () => {
+  api.mockResolvedValueOnce(reply(alpha, beta)).mockResolvedValueOnce({
+    ...reply(alpha, beta),
+    targets: [
+      { ...alpha, position: 2 },
+      { ...beta, position: 2 }
+    ]
+  })
+  const { input, navigate } = setup([])
+  await screen.findByText("Beta")
+  fireEvent.keyDown(input, slotTwo)
+  await screen.findByRole("alert")
+  expect(navigate).not.toHaveBeenCalled()
+  expect(fireEvent.keyDown(input, slotTwo)).toBe(true)
+})
+
+it("drops queued Enter when a numbered favorite takes precedence, even if that slot disappears", async () => {
+  const lookup = pendingReply()
+  const catalog = {
+    ...manifest,
+    providers: [...manifest.providers, { ...manifest.providers[0], id: "library.books", owns: ["slug:BOOK"], minQueryLength: 1 }]
+  }
+  const client = new NavigationClient(() => catalog, vi.fn())
+  clients.push(client)
+  const navigate = vi.fn()
+  api.mockResolvedValueOnce(reply(alpha, beta)).mockReturnValueOnce(lookup.promise).mockResolvedValueOnce(reply(alpha))
+  render(<GoToDialog open persistFavorites manifest={catalog} client={client} navigate={navigate} onClose={vi.fn()} prefix="" targets={[]} />)
+  await screen.findByText("Beta")
+  const input = screen.getByRole("combobox")
+  fireEvent.change(input, { target: { value: "BOOK-7" } })
+  await waitFor(() => expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true"))
+  fireEvent.keyDown(input, { key: "Enter" })
+  await act(async () => {
+    expect(fireEvent.keyDown(input, slotTwo)).toBe(false)
+  })
+  await act(async () => lookup.resolve(reply({ ...item("Seven"), id: "slug:BOOK:7", slug: "BOOK-7", owner: "library.books" })))
+  expect(await screen.findByText("Seven")).toBeVisible()
   expect(navigate).not.toHaveBeenCalled()
 })
