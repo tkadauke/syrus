@@ -22,7 +22,7 @@ module Incidents
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
     lifecycle domain_subscribers: "Incidents::FollowUpFiling"
-    private_transcript_tools "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
+    private_transcript_tools "read_incident_review", "draft_incident_review", "request_incident_review_sign_off", "list_outstanding_incident_work", "propose_incident_follow_up", "set_incident_disposition", "list_incident_links", "link_incident_resource", "unlink_incident_resource", "connect_incident_chat", "preview_incident_chat", "read_incident_timeline", "write_incident_timeline", "list_incident_media", "attach_incident_media", "read_incident_media"
     toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
@@ -34,6 +34,9 @@ module Incidents
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
     route :get, "/api/v1/app/incident_backlinks", to: "api/v1/app/incident_decisions#backlinks"
+    route :get, "/api/v1/app/incidents/:id/review", to: "api/v1/app/incident_decisions#review"
+    route :post, "/api/v1/app/incidents/:id/review", to: "api/v1/app/incident_decisions#draft_review"
+    route :post, "/api/v1/app/incidents/:id/review/request", to: "api/v1/app/incident_decisions#request_review"
     route :get, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#work"
     route :post, "/api/v1/app/incidents/:id/work", to: "api/v1/app/incident_decisions#link_work"
     route :post, "/api/v1/app/incidents/:id/work/disposition", to: "api/v1/app/incident_decisions#disposition"
