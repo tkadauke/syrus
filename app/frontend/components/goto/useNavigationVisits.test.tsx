@@ -65,3 +65,16 @@ it("skips reloads and hidden renders and distinguishes an explicit new-tab pick 
   result.current(book, true)
   expect(api.mock.calls.map((call) => call[1])).toEqual([{ scope: "account", foreground: false, navigation_route: "/books/2", id: book.id, owner: book.owner }])
 })
+
+it("keeps a resolved record selector through polling without copying the search or counting the parent", () => {
+  const { result, rerender } = setup()
+  const selection = { ...book, url: "/books/1?edition_id=2" }
+  result.current(selection, false)
+  rerender({ path: "/books/1", search: "?edition_id=2&query=secret" })
+  rerender({ path: "/books/1", search: "?edition_id=2&query=updated" })
+  result.current(selection, false)
+  expect(api.mock.calls.slice(1).map((call) => call[1])).toEqual([
+    { scope: "account", foreground: true, navigation_route: selection.url, id: book.id, owner: book.owner },
+    { scope: "account", foreground: false, navigation_route: selection.url, id: book.id, owner: book.owner }
+  ])
+})

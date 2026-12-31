@@ -356,6 +356,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/navigation/resolve` | `api/v1/app/navigation#resolve` |
 | core | POST | `/api/v1/app/navigation/search` | `api/v1/app/navigation#search` |
 | core | PATCH | `/api/v1/app/navigation/shortcuts` | `api/v1/app/navigation#shortcuts` |
+| core | POST | `/api/v1/app/navigation/visit` | `api/v1/app/navigation#visit` |
 | core | GET | `/api/v1/app/notification_preferences` | `api/v1/app/notification_preferences#show` |
 | core | PATCH | `/api/v1/app/notification_preferences` | `api/v1/app/notification_preferences#update` |
 | core | GET | `/api/v1/app/notifications` | `api/v1/app/notifications#index` |
