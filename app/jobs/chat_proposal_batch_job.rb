@@ -1,5 +1,6 @@
 class ChatProposalBatchJob < ApplicationJob
   queue_as :control_plane
+  retry_on ChatProposalBatch::DispatchFailed, wait: 15.seconds, attempts: :unlimited
   retry_on ActiveRecord::Deadlocked, ActiveRecord::LockWaitTimeout, wait: :polynomially_longer
 
   def perform(id, locale:)

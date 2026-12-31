@@ -34,8 +34,8 @@ class ChatProposalConfirmation
     end
   end
 
-  def publish!(proposal, result)
-    publish_goal_proposal_confirmed_event(proposal, result)
+  def publish!(proposal, result, individual: false)
+    publish_goal_proposal_confirmed_event(proposal, result, individual: individual)
     self.class.broadcast_proposal_updated(proposal.chat_session, proposal)
   end
 
@@ -63,7 +63,7 @@ class ChatProposalConfirmation
     payload.fetch(:proposal)
   end
 
-  def publish_goal_proposal_confirmed_event(proposal, result)
+  def publish_goal_proposal_confirmed_event(proposal, result, individual:)
     goal = proposal.chat_goal
     return unless goal&.active?
 
@@ -74,6 +74,10 @@ class ChatProposalConfirmation
       Array(result.epic)
     else
       []
+    end
+    if individual
+      jobs = jobs.select { |job| job.id == proposal.job_id }
+      epics = epics.select { |epic| epic.id == proposal.epic_id }
     end
     materialized = [
       *jobs.map { |job| "#{job.slug}:#{job.state}" },
