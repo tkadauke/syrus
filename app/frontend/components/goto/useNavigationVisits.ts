@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { safePath } from "../../navigation/catalog"
 import type { Manifest, Target } from "../../navigation/types"
 import { matchesRoute, type NavigationClient } from "../../navigation/client"
@@ -27,23 +27,33 @@ function canonical(route: string) {
 export function useNavigationVisits(client: NavigationClient | null, manifest: Manifest | null | undefined, path: string, search: string) {
   const previous = useRef<string | undefined>(undefined)
   const pending = useRef<Target | undefined>(undefined)
-  const route = manifest && destination(path.replace(/\/$/, "") || "/", search, manifest)
+  const pathname = path.replace(/\/$/, "") || "/"
+  const route = useMemo(() => manifest && destination(pathname, search, manifest), [manifest, pathname, search])
 
   useEffect(() => {
     if (!client || !route || !manifest?.providers.length) return
     const first = previous.current === undefined
-    const key = canonical(route)
-    if (previous.current === key) return
-    previous.current = key
     const selected = pending.current
     pending.current = undefined
+    // A plugin can resolve a record selector outside the static templates.
+    // Compare its canonical parameters locally and ignore transient anchors.
+    const params = new URLSearchParams(search)
+    const matches = (url: string) => {
+      const [base, required] = url.split("?")
+      return canonical(base) === canonical(pathname) && Array.from(new URLSearchParams(required)).every(([name, value]) => params.get(name) === value)
+    }
+    const selectedRoute = selected?.url.split("#")[0]
+    const picked = selectedRoute && matches(selectedRoute) ? selected : undefined
+    const key = canonical(picked && selectedRoute ? selectedRoute : route)
+    if (previous.current === key) return
+    if (!picked && previous.current?.includes("?") && !route.includes("?") && matches(previous.current)) return
+    previous.current = key
     if (document.visibilityState !== "visible" || !safePath(route)) return
     if (first && (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") return
-    const picked = selected && canonical(selected.url.split("#")[0]) === key ? selected : undefined
-    const [pathname, selector] = route.split("?")
+    const selector = route.split("?")[1]
     if (!picked && !manifest.providers.some((provider) => matchesRoute(pathname, selector, provider.routes))) return
-    void client.visit(route, true, picked)
-  }, [client, route, manifest])
+    void client.visit(picked && selectedRoute ? selectedRoute : route, true, picked)
+  }, [client, route, manifest, pathname, search])
 
   return useCallback(
     (target: Target, newTab: boolean) => {
