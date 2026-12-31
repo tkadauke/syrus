@@ -5,7 +5,8 @@ RSpec.describe "Navigation smart folders", type: :request do
   let!(:admin) { Factories.user(global_role: "admin") }
   let(:member) { Factories.user(global_role: "user") }
 
-  # Built-in rows exist once a subject's folder list was opened.
+  # Built-in rows are created on first need; most examples start with them in
+  # place so the first bootstrap stays inside the provider's metadata budget.
   before { SmartFolder.ensure_builtins! }
 
   def sign_in_and_scope(user)
@@ -144,7 +145,7 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(row["url"]).to start_with("/dashboard/jobs?smart_folder_id=")
     end
 
-    it "does not resolve malformed, unknown or repository-scoped identities" do
+    it "does not resolve malformed, unknown or wrongly scoped identities" do
       scope = sign_in_and_scope(member)
       ids = [ "folder:job:repository.7:builtin:blocked", "folder:job:global:builtin:nope", "folder:nope:global:builtin:blocked",
               "folder:job:global:other:blocked", "folder:job:global:builtin:blocked:extra", "folder:job:global:personal:0" ]
@@ -214,12 +215,28 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(search(sign_in_and_scope(member), "blocked docs")).to be_empty
     end
 
-    it "offers a subject's built-in folders only once its list was opened" do
-      SmartFolder.where(subject_type: "epic").delete_all
+    it "offers built-in folders before their list was ever opened, without reading dashboards" do
+      SmartFolder.where(subject_type: "epic", kind: "builtin").delete_all
+      expect(SmartFolder.where(subject_type: "epic")).to be_empty
       scope = sign_in_and_scope(member)
+      # A provider that missed its metadata budget while reconciling leaves a
+      # placeholder version; the client's refresh then succeeds.
+      scope = sign_in_and_scope(member) while scope.split(".").include?("-")
 
-      expect(resolve(scope, folder_id("epic", "epics_blocked"))).to be_empty
+      expect(resolve(scope, folder_id("epic", "epics_blocked")).pluck("url")).to eq([ "/dashboard/epics?smart_folder_id=#{builtin_row('epic', 'Blocked').id}" ])
+      expect(search(scope, "blocked epics").pluck("id")).to eq([ folder_id("epic", "epics_blocked") ])
       expect(resolve(scope, folder_id("job", "blocked"))).not_to be_empty
+    end
+
+    it "offers Agent Insights folders on the admin insights page to admins only" do
+      PluginRecord.find_or_create_by!(name: "agent_insights").update!(enabled: true, disableable: true)
+      Syrus::PluginRegistry.clear_plugin_record_cache!
+      SmartFolder.ensure_builtins!
+      id = folder_id("agent_insight", "agent_insights_pending")
+
+      expect(resolve(sign_in_and_scope(member), id)).to be_empty
+      row = resolve(sign_in_and_scope(admin), id).first
+      expect(row).to include("id" => id, "url" => "/admin/insights?smart_folder_id=#{builtin_row('agent_insight', 'Pending').id}")
     end
 
     it "withholds folders of a subject whose page is not enabled" do
@@ -248,6 +265,48 @@ RSpec.describe "Navigation smart folders", type: :request do
     end
   end
 
+  describe "repository-scoped subjects" do
+    let!(:repository) { Factories.repository }
+    let!(:other) { Factories.repository }
+    let(:scoped_id) { ->(repo, key = "sdlc_pipeline_mine") { "folder:sdlc_pipeline:repository.#{repo.id}:builtin:#{key}" } }
+
+    it "offers a repository's pipeline folders to a user who can open that repository" do
+      RepositoryMembership.find_or_create_by!(user: member, repository:) { |m| m.role = "read" }
+      scope = sign_in_and_scope(member)
+
+      row = resolve(scope, scoped_id.call(repository)).first
+      expect(row).to include("id" => scoped_id.call(repository), "repositoryId" => repository.id,
+        "url" => "/repositories/#{repository.id}/plugin/sdlc-pipeline?smart_folder_id=#{builtin_row('sdlc_pipeline', 'Mine').id}")
+      expect(row["breadcrumbs"]).to include(repository.slug)
+      expect(search(scope, "mine").pluck("id")).to include(scoped_id.call(repository))
+    end
+
+    it "never resolves a repository the user cannot open, or the unscoped identity" do
+      RepositoryMembership.find_or_create_by!(user: member, repository:) { |m| m.role = "read" }
+      scope = sign_in_and_scope(member)
+
+      expect(resolve(scope, scoped_id.call(other))).to be_empty
+      expect(resolve(scope, "folder:sdlc_pipeline:global:builtin:sdlc_pipeline_mine")).to be_empty
+      expect(search(scope, "mine").pluck("id")).not_to include(scoped_id.call(other))
+    end
+
+    it "withdraws the folders once the user's access is revoked" do
+      membership = RepositoryMembership.create!(user: member, repository:, role: "read")
+      expect(resolve(sign_in_and_scope(member), scoped_id.call(repository))).not_to be_empty
+
+      membership.destroy!
+      expect(resolve(sign_in_and_scope(member), scoped_id.call(repository))).to be_empty
+    end
+
+    it "follows the plugin's own tab decision, also for an admin" do
+      RepositoryMembership.create!(user: admin, repository:, role: "read")
+      scope = sign_in_and_scope(admin)
+
+      expect(resolve(scope, scoped_id.call(repository)).pluck("id")).to eq([ scoped_id.call(repository) ])
+      expect(resolve(scope, scoped_id.call(other))).to be_empty
+    end
+  end
+
   describe "bounded work" do
     def query_count
       count = 0
@@ -273,13 +332,23 @@ RSpec.describe "Navigation smart folders", type: :request do
       expect(few).to be <= 10
     end
 
-    it "caps the personal folders offered per user" do
+    it "bounds the personal matches returned for one search" do
       stub_const("Navigation::SmartFolders::PERSONAL_LIMIT", 3)
-      5.times { |index| member.smart_folders.create!(name: "F#{index}", kind: "user_defined", subject_type: "job", filter: { "and" => [] }, position: index) }
-      sign_in_and_scope(member)
+      5.times { |index| member.smart_folders.create!(name: "Shared #{index}", kind: "user_defined", subject_type: "job", filter: { "and" => [] }, position: index) }
+      scope = sign_in_and_scope(member)
 
-      personal = Navigation::SmartFolders.folders(member, Navigation::SmartFolders.subjects_for(member)).select { |folder| folder.kind == "personal" }
-      expect(personal.size).to eq(3)
+      expect(search(scope, "shared").size).to eq(3)
+    end
+
+    it "finds and resolves a personal folder beyond the first PERSONAL_LIMIT of the list" do
+      stub_const("Navigation::SmartFolders::PERSONAL_LIMIT", 3)
+      3.times { |index| member.smart_folders.create!(name: "Early #{index}", kind: "user_defined", subject_type: "epic", filter: { "and" => [] }, position: index) }
+      late = member.smart_folders.create!(name: "Needle view", kind: "user_defined", subject_type: "job", filter: { "and" => [] }, position: 50)
+      scope = sign_in_and_scope(member)
+      id = "folder:job:global:personal:#{late.id}"
+
+      expect(search(scope, "needle view").pluck("id")).to eq([ id ])
+      expect(resolve(scope, id).pluck("title")).to eq([ "Needle view" ])
     end
   end
 end

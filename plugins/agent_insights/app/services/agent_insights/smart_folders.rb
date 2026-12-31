@@ -48,7 +48,7 @@ module AgentInsights
 
     def path(**query)
       params = query.compact_blank
-      params.empty? ? "/agent_insights" : "/agent_insights?#{params.to_query}"
+      params.empty? ? "/admin/insights" : "/admin/insights?#{params.to_query}"
     end
 
     def default_folder

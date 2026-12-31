@@ -8,15 +8,24 @@ module Navigation
   # A folder is offered only while the page that lists its subject is
   # available to the user, so disabling a plugin or lacking the admin role
   # withdraws it. Personal folders belong to their owner; another user's
-  # identity never resolves. Folders carry no repository binding, so only the
-  # unscoped (`global`) identity exists; a scoped one is never resolved.
+  # identity never resolves.
+  #
+  # Most subjects list on one page and use the `global` scope. A subject whose
+  # registered path takes a repository (the SDLC pipeline) lists inside a
+  # repository's tab instead; its folders carry a `repository.<id>` scope and
+  # are offered only for repositories the user may open and whose tab the
+  # plugin currently offers them. Built-in rows are created on first need, so
+  # a subject whose list was never opened is navigable too.
   class SmartFolders
     CATEGORY = "navigation".freeze
-    SCOPE = "global".freeze
-    # Upper bound on personal folders offered per user, which keeps the
+    # Upper bound on personal folders returned for one search, which keeps the
     # bootstrap descriptor and every request's queries independent of how many
-    # folders someone saved.
+    # folders someone saved. Resolution fetches requested identities directly,
+    # so a saved folder is never lost to this cap.
     PERSONAL_LIMIT = 100
+    # Repositories considered per search for repository-scoped subjects when
+    # the page the user is on names none.
+    SCOPED_REPOSITORY_LIMIT = 20
 
     # Core subjects open on the core page that lists them.
     CORE_PAGES = {
@@ -29,11 +38,13 @@ module Navigation
       "spawned_process" => "admin_processes"
     }.freeze
 
-    ID = /\Afolder:([A-Za-z0-9_.-]{1,80}):#{SCOPE}:(builtin|personal):([A-Za-z0-9_.-]{1,80})\z/
+    ID = /\Afolder:([A-Za-z0-9_.-]{1,80}):(global|repository\.[0-9]{1,18}):(builtin|personal):([A-Za-z0-9_.-]{1,80})\z/
 
-    # `page` is the destination that lists the subject; `plugin` is nil for core.
-    Subject = Data.define(:name, :path, :page_path, :plugin)
-    Folder = Data.define(:id, :subject, :kind, :key, :name, :url, :order)
+    # `page` is the destination that lists the subject; `plugin` is nil for
+    # core. A scoped subject's `path` is a template with a repository
+    # placeholder and its `page_path` is the repositories page.
+    Subject = Data.define(:name, :path, :page_path, :plugin, :scoped)
+    Folder = Data.define(:id, :subject, :kind, :key, :name, :url, :order, :repository, :tab_title)
 
     # Shares core page metadata's allowance: authorization reads every enabled
     # plugin's page registrations, exactly as Navigation::Pages does.
@@ -50,7 +61,7 @@ module Navigation
 
     def self.navigation_for(user)
       subjects = subjects_for(user)
-      { key: "folders", owns: subjects.keys.map { |name| "folder:#{name}" }, routes: folders(user, subjects).map(&:url),
+      { key: "folders", owns: subjects.keys.map { |name| "folder:#{name}" }, routes: routes(user, subjects),
         categories: [ CATEGORY ], minQueryLength: 1, order: 1 }
     end
 
@@ -61,30 +72,39 @@ module Navigation
       needle = Pages.normalize(query)
       return [] if needle.empty?
 
-      subjects = subjects_for(context.user)
-      parents = parent_rows(context.user, subjects)
+      user = context.user
+      subjects = subjects_for(user)
+      parents = parent_rows(user, subjects)
+      access = scoped_access(subjects, user, search_repositories(subjects, context))
+      personal = personal_candidates(user, subjects, needle)
       page = context.page&.split("?")&.first
-      hits = folders(context.user, subjects).filter_map do |folder|
-        parent = parents[folder.subject]
+      hits = folders(subjects, access, personal).filter_map do |folder|
+        parent = parent_for(folder, subjects, parents)
         kind = parent && match_kind(folder, parent, needle)
         next unless kind
 
-        hinted = page && subjects.fetch(folder.subject).page_path == page ? 0 : 1
+        on_page = page && (folder.url.split("?").first == page || subjects.fetch(folder.subject).page_path == page)
+        hinted = on_page ? 0 : 1
         [ [ Pages::KIND_ORDER.fetch(kind), hinted, folder.order ], { id: folder.id, matchKind: kind } ]
       end
       hits.sort_by(&:first).map(&:last)
     end
 
     def self.resolve(ids, context)
-      wanted = ids.grep(String).filter_map { |id| ID.match(id) && id }.to_set
-      return [] if wanted.empty?
+      requested = ids.grep(String).filter_map { |id| (match = ID.match(id)) && [ id, match ] }.to_h
+      return [] if requested.empty?
 
-      subjects = subjects_for(context.user)
-      parents = parent_rows(context.user, subjects)
-      by_id = folders(context.user, subjects).index_by(&:id)
+      user = context.user
+      subjects = subjects_for(user)
+      parents = parent_rows(user, subjects)
+      repository_ids = requested.values.filter_map { |match| match[2].delete_prefix("repository.").to_i if match[2] != "global" }
+      allowed = context.repository_ids & repository_ids.uniq
+      access = scoped_access(subjects, user, Repository.where(id: allowed).to_a)
+      personal = requested_personal(user, subjects, requested.values)
+      by_id = folders(subjects, access, personal).index_by(&:id)
       ids.filter_map do |id|
-        folder = wanted.include?(id) && by_id[id]
-        parent = folder && parents[folder.subject]
+        folder = requested.key?(id) && by_id[id]
+        parent = folder && parent_for(folder, subjects, parents)
         parent && row(folder, parent)
       end
     end
@@ -93,10 +113,17 @@ module Navigation
     def self.subjects_for(user)
       core = CorePages.visible_to(user).index_by(&:key)
       pages = nil
+      repositories = nil
       SmartFolder.subject_types.each_with_object({}) do |name, subjects|
         if (key = CORE_PAGES[name])
           definition = core[key] or next
-          subjects[name] = Subject.new(name:, path: definition.path, page_path: definition.path, plugin: nil)
+          subjects[name] = Subject.new(name:, path: definition.path, page_path: definition.path, plugin: nil, scoped: false)
+        elsif (template = scoped_template(name))
+          # Listed inside a repository: offered while the user has one to open.
+          repositories = (user.admin? ? Repository.exists? : Repository.accessible_to(user).exists?) if repositories.nil?
+          next unless repositories
+
+          subjects[name] = Subject.new(name:, path: template, page_path: core["repositories"]&.path.to_s, plugin: nil, scoped: true)
         else
           base = plugin_base_path(name) or next
           # A subject that lists on a core page is that page's own, not a plugin's.
@@ -105,7 +132,7 @@ module Navigation
           page = (pages ||= PluginPages.all).find { |candidate| candidate.paths.include?(base) }
           next unless page && PluginPages.authorized?(page, user, base)
 
-          subjects[name] = Subject.new(name:, path: base, page_path: page.path, plugin: page.plugin)
+          subjects[name] = Subject.new(name:, path: base, page_path: page.path, plugin: page.plugin, scoped: false)
         end
       end
     end
@@ -118,45 +145,124 @@ module Navigation
       nil
     end
 
-    # Built-in rows by definition, then the user's own folders. A fixed number
-    # of queries however many folders exist.
-    def self.folders(user, subjects)
-      return [] if subjects.empty?
-
-      definitions = subjects.keys.index_with { |name| SmartFolder.builtins_for_subject(name) }
-      rows = builtin_rows(subjects.keys)
-      order = 0
-      built_in = definitions.flat_map do |name, list|
-        list.filter_map do |definition|
-          row = rows[[ name, definition.fetch(:name) ]] or next
-          build(subjects.fetch(name), "builtin", definition.fetch(:key).to_s, row, definition.fetch(:name), order += 1)
-        end
-      end
-      personal = SmartFolder.user_defined.where(user_id: user.id, subject_type: subjects.keys)
-        .order(:subject_type, :position, :id).limit(PERSONAL_LIMIT).filter_map do |row|
-        build(subjects.fetch(row.subject_type), "personal", row.id.to_s, row, row.name, order += 1)
-      end
-      built_in + personal
+    # A subject whose registered path takes a repository lists under that
+    # repository, e.g. "/repositories/:id/plugin/sdlc-pipeline".
+    def self.scoped_template(name)
+      path = SmartFolder.path_for_subject(name, repository_id: ":id").to_s.split("?").first
+      path if path && path.split("/").include?(":id") && Target.safe_template?(path)
+    rescue StandardError
+      nil
     end
 
-    # The newest row wins when a reconcile race left duplicates. Rows are
-    # materialized when a subject's folder list is first opened, never from a
-    # read-only navigation request, so a never-opened subject offers none yet.
+    def self.search_repositories(subjects, context)
+      return [] unless subjects.each_value.any?(&:scoped)
+
+      ids = context.repository_id ? [ context.repository_id ] : context.repository_ids.first(SCOPED_REPOSITORY_LIMIT)
+      Repository.where(id: ids).order(:id).to_a
+    end
+
+    # `{ [subject, repository id] => tab title }` for repositories whose tab for
+    # a scoped subject the plugin currently offers this user. The tab provider
+    # decides, exactly as the repository page does.
+    def self.scoped_access(subjects, user, repositories)
+      scoped = subjects.values.select(&:scoped)
+      return {} if scoped.empty? || repositories.empty?
+
+      repositories.each_with_object({}) do |repository, access|
+        tabs = Repositories::PluginRepoTabsPayload.plugin_tabs_for(repository:, user:)
+        scoped.each do |subject|
+          path = subject.path.sub(":id", repository.id.to_s)
+          tab = tabs.find { |candidate| Array(candidate[:paths]).include?(path) } or next
+          access[[ subject.name, repository.id ]] = { repository:, title: tab[:label].to_s }
+        end
+      end
+    end
+
+    # Built-in rows by definition, then the user's own folders. A fixed number
+    # of queries however many folders exist.
+    def self.folders(subjects, access, personal)
+      return [] if subjects.empty?
+
+      rows = builtin_rows(subjects.keys)
+      order = 0
+      built_in = subjects.values.flat_map do |subject|
+        SmartFolder.builtins_for_subject(subject.name).flat_map do |definition|
+          row = rows[[ subject.name, definition.fetch(:name) ]] or next []
+          scopes(subject, access).filter_map do |scope|
+            build(subject, scope, "builtin", definition.fetch(:key).to_s, row, definition.fetch(:name), order += 1)
+          end
+        end
+      end
+      owned = personal.flat_map do |row|
+        subject = subjects[row.subject_type] or next []
+        scopes(subject, access).filter_map { |scope| build(subject, scope, "personal", row.id.to_s, row, row.name, order += 1) }
+      end
+      built_in + owned
+    end
+
+    # Global subjects have one scope; scoped ones one per authorized repository.
+    def self.scopes(subject, access)
+      return [ nil ] unless subject.scoped
+
+      access.filter_map { |(name, _id), entry| entry if name == subject.name }
+    end
+
+    # The newest row wins when a reconcile race left duplicates. A subject whose
+    # rows were never materialized is reconciled here, so it is navigable before
+    # its list is first opened; a warm read writes nothing.
     def self.builtin_rows(names)
+      rows = SmartFolder.builtin.where(user_id: nil, subject_type: names).order(:id).index_by { |row| [ row.subject_type, row.name ] }
+      missing = names.select do |name|
+        SmartFolder.builtins_for_subject(name).any? { |definition| !rows.key?([ name, definition.fetch(:name) ]) }
+      end
+      return rows if missing.empty?
+
+      missing.each { |name| SmartFolder.ensure_builtins_for_subject!(name) }
       SmartFolder.builtin.where(user_id: nil, subject_type: names).order(:id).index_by { |row| [ row.subject_type, row.name ] }
     end
 
-    def self.build(subject, kind, key, row, name, order)
-      id = kind == "builtin" ? Syrus::Host::Navigation.folder(subject.name, key) : Syrus::Host::Navigation.personal_folder(subject.name, key)
-      url = folder_url(subject, row.id) or return
+    # Own folders whose name can match the query, at most PERSONAL_LIMIT.
+    # Matching happens in the database so folders beyond any fixed page of the
+    # user's list remain findable.
+    def self.personal_candidates(user, subjects, needle)
+      return [] if subjects.empty?
+
+      table = SmartFolder.arel_table
+      likes = needle.split.uniq.first(6).map do |word|
+        table[:name].matches("%#{SmartFolder.sanitize_sql_like(word)}%", "\\")
+      end
+      SmartFolder.user_defined.where(user_id: user.id, subject_type: subjects.keys).where(likes.reduce(:or))
+        .order(:subject_type, :position, :id).limit(PERSONAL_LIMIT).to_a
+    end
+
+    # Exactly the requested own folders, in one query.
+    def self.requested_personal(user, subjects, matches)
+      ids = matches.filter_map { |match| match[4].to_i if match[3] == "personal" && match[4].match?(/\A[0-9]{1,18}\z/) }.uniq
+      return [] if ids.empty? || subjects.empty?
+
+      SmartFolder.user_defined.where(id: ids, user_id: user.id, subject_type: subjects.keys).to_a
+    end
+
+    def self.build(subject, scope, kind, key, row, name, order)
+      repository = scope && scope[:repository]
+      token = repository ? "repository.#{repository.id}" : "global"
+      id = if kind == "builtin"
+        Syrus::Host::Navigation.folder(subject.name, key, scope: token)
+      else
+        Syrus::Host::Navigation.personal_folder(subject.name, key, scope: token)
+      end
+      url = folder_url(subject, row.id, repository) or return
       # Built-in names are localized like the sidebar does; a missing
       # translation keeps the registered name.
       name = FrontendText.t("nav:smart_folder.names.#{key}", plugin: subject.plugin) || name if kind == "builtin"
-      Folder.new(id:, subject: subject.name, kind:, key:, name:, url:, order:)
+      Folder.new(id:, subject: subject.name, kind:, key:, name:, url:, order:, repository:, tab_title: scope && scope[:title])
     end
 
-    def self.folder_url(subject, record_id)
-      if subject.plugin
+    def self.folder_url(subject, record_id, repository)
+      if subject.scoped
+        url = SmartFolder.path_for_subject(subject.name, repository_id: repository.id, smart_folder_id: record_id).to_s
+        url if url.split("?").first == subject.path.sub(":id", repository.id.to_s) && Target.safe_path?(url)
+      elsif subject.plugin
         url = SmartFolder.path_for_subject(subject.name, smart_folder_id: record_id).to_s
         url if url.split("?").first == subject.path && Target.safe_path?(url)
       else
@@ -166,10 +272,40 @@ module Navigation
       nil
     end
 
+    # What the descriptor lets the client open: concrete URLs for global
+    # subjects and one template per folder row for repository-scoped ones
+    # (the repository itself is checked on every request). Every own folder is
+    # listed, by id only, so none is dropped however many were saved; search
+    # and resolution stay bounded because they never read this list.
+    def self.routes(user, subjects)
+      return [] if subjects.empty?
+
+      pairs = builtin_rows(subjects.keys).values.map { |row| [ row.subject_type, row.id ] } +
+        SmartFolder.user_defined.where(user_id: user.id, subject_type: subjects.keys).order(:id).pluck(:subject_type, :id)
+      pairs.filter_map do |subject_type, id|
+        subject = subjects[subject_type] or next
+        next folder_url(subject, id, nil) unless subject.scoped
+
+        template = SmartFolder.path_for_subject(subject.name, repository_id: ":id", smart_folder_id: id).to_s
+        template if template.split("?").first == subject.path && Target.safe_template?(template)
+      rescue StandardError
+        nil
+      end.uniq
+    end
+
     # The listing page each subject's folders sit under, for titles and breadcrumbs.
     def self.parent_rows(user, subjects)
       rows = Pages.rows(user).index_by(&:url)
       subjects.transform_values { |subject| rows[subject.page_path] }.compact
+    end
+
+    # A scoped folder sits under its repository, named for the plugin's tab.
+    def self.parent_for(folder, subjects, parents)
+      parent = parents[folder.subject]
+      return parent unless parent && subjects.fetch(folder.subject).scoped
+
+      parent.with(title: folder.tab_title.presence || parent.title,
+        breadcrumbs: [ *parent.breadcrumbs, parent.title, folder.repository.slug ].uniq)
     end
 
     # The name alone, or qualified with its page: "blocked jobs", "jobs blocked".
@@ -198,7 +334,7 @@ module Navigation
       aliases = names(folder, parent).drop(1)
       { id: folder.id, title: folder.name, url: folder.url, category: CATEGORY, aliases:,
         description: I18n.t("navigation.folders.#{folder.kind}", page: parent.title), icon: "folder",
-        breadcrumbs: crumbs, parentId: parent.id }
+        breadcrumbs: crumbs, parentId: parent.id, repositoryId: folder.repository&.id }.compact
     end
   end
 end

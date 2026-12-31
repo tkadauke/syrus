@@ -3649,3 +3649,13 @@ eagerness levels: autonomous, independent, balanced, collaborative, or
 inquisitive. Balanced is the default. An optional answer timeout can apply the
 agent's stated defaults after one hour to four weeks; without one, the workflow
 waits indefinitely.
+
+## Smart folders in Go to…
+
+Go to… finds smart folders from any page, under Navigation. Type a folder name
+such as "blocked", or add its page ("blocked jobs", "epics blocked") when the
+same name exists on several pages. Results show their page and open it with the
+folder selected. Folders appear only for pages you can open: Jobs, Epics,
+Workflows, Repositories, enabled plugin pages, repository tabs such as the
+pipeline, your own folders, and the admin folders for administrators.
+Disabling a plugin or losing access removes its folders.

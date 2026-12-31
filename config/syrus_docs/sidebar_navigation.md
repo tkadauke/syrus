@@ -45,3 +45,23 @@ as `sidebar_nav_order` and `sidebar_nav_hidden`.
 
 Both values are also exposed on the current user in the app bootstrap payload
 as `sidebar_nav_order` and `sidebar_nav_hidden`.
+
+## Smart folders in Go to…
+
+Go to… lists smart folders under Navigation, from any page and whichever
+sidebar section is active. Search for a folder by name ("blocked"), or qualify
+it with its page ("blocked jobs", "epics blocked") when several pages have a
+folder with the same name. A page name alone ("jobs") opens that page, not its
+folders. Each result shows the page it belongs to as a breadcrumb and opens
+that page with the folder selected. No counts are loaded.
+
+Folders are offered for the pages you can open: built-in and personal folders
+of Jobs, Epics, Workflows and Repositories, the admin folders of users, the
+queue and processes (admins only), and the folders of enabled plugin pages.
+Folders that list inside a repository, such as the pipeline, appear for each
+repository you can open whose tab the plugin offers you. Other people's
+personal folders never appear. Disabling a plugin or losing access removes its
+folders, and renaming, creating or deleting your own folder is reflected the
+next time Go to… refreshes. Built-in folders are available before you first
+open their page. Searching returns a bounded number of your own folders, but a
+saved folder always opens by its identity.

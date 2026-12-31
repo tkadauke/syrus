@@ -227,12 +227,17 @@ subject) and nothing else: a plugin that registers a subject with
 `SmartFolder.register_subject!` and a page that lists it needs no navigation
 registration of its own.
 
-- Identity is `folder:<subject>:global:builtin:<key>` for a built-in folder
-  and `folder:<subject>:global:personal:<record id>` for a personal one. Folders
-  have no repository binding, so only the `global` scope exists and a scoped
-  identity never resolves. The canonical URL is the subject's listing page plus
-  `?smart_folder_id=<record id>`; a client-supplied title, URL or owner is
-  ignored.
+- Identity is `folder:<subject>:<scope>:builtin:<key>` for a built-in folder
+  and `folder:<subject>:<scope>:personal:<record id>` for a personal one. The
+  scope is `global` for a subject listed on one page. A subject whose registered
+  path takes a `repository_id` (the SDLC pipeline) lists inside a repository
+  tab: its folders use `repository.<id>`, are offered only for repositories in
+  the caller's accessible set whose `repo_page_tabs` currently contain the
+  folder's path, and carry `repositoryId` plus the repository in the breadcrumb.
+  A scope that does not fit the subject never resolves. The canonical URL is the
+  registered listing path plus `?smart_folder_id=<record id>`, so a plugin's
+  subject path must be its real listing route; a client-supplied title, URL or
+  owner is ignored.
 - A subject is offered only while the page listing it is available to the user:
   a core page the user may open (admin subjects need the admin role) or an
   enabled plugin page whose `authorize_path` hook accepts it. Removing the
@@ -243,9 +248,14 @@ registration of its own.
   folder carries its page as the breadcrumb and as qualified aliases
   ("blocked jobs", "jobs blocked"). The folder's own name must match, so a
   page name alone does not list its folders and no unrelated dashboard answers.
-- No counts or dashboard payloads are read. Queries are constant per request
-  (built-in rows and at most `PERSONAL_LIMIT` personal rows). Built-in rows are
-  created when a subject's folder list is first opened; a read-only navigation
-  request never writes them, so a never-opened subject offers none yet. Creating,
-  renaming or deleting a personal folder changes the provider's access version,
-  so a client holding the old scope is rejected and refreshes.
+- No counts or dashboard payloads are read. Queries are constant per request.
+  Built-in rows are reconciled when a subject has none yet, so a subject is
+  navigable before its list is first opened; a warm request writes nothing.
+  Search matches personal folders in the database and returns at most
+  `PERSONAL_LIMIT`; resolution fetches the requested ids directly, so a saved
+  folder is never lost to that cap. Repository-scoped subjects look at the
+  current repository, or at most `SCOPED_REPOSITORY_LIMIT` accessible ones.
+  The descriptor lists every own folder's route by id so none is rejected as
+  unauthorized. Creating, renaming or deleting a personal folder changes the
+  provider's access version, so a client holding the old scope is rejected and
+  refreshes.
