@@ -4,23 +4,30 @@ import { signInAsDemo } from "./support/auth"
 const SEARCH = "**/api/v1/app/navigation/search"
 const EMPTY = { targets: [], failed: false, scope: "" }
 
-/** Holds every provider request until `release` is called, so the test controls when late answers land. */
-function holdProviders(page: Page, body: object = EMPTY) {
-  const waiting: Array<() => Promise<void>> = []
-  let seen = 0
+type Held = { query: string; answer: (targets?: object[]) => Promise<void> }
+
+/** Holds every provider request until the test answers it, echoing each request's own scope. */
+function holdProviders(page: Page) {
+  const held: Held[] = []
   void page.route(SEARCH, (route) => {
-    seen += 1
+    const body = route.request().postDataJSON() as { query: string; scope: string }
     return new Promise<void>((resolve) => {
-      waiting.push(async () => {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => undefined)
-        resolve()
+      held.push({
+        query: body.query,
+        answer: async (targets = []) => {
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ targets, failed: false, scope: body.scope }) })
+            .catch(() => undefined)
+          resolve()
+        }
       })
     })
   })
   return {
-    requests: () => seen,
+    held,
+    forQuery: (query: string) => held.filter((entry) => entry.query === query),
     release: async () => {
-      await Promise.all(waiting.splice(0).map((answer) => answer()))
+      await Promise.all(held.splice(0).map((entry) => entry.answer()))
     }
   }
 }
@@ -66,20 +73,26 @@ test.describe("Go to… shell", () => {
   })
 
   test("rapid Enter never opens a row from a superseded query", async ({ page }) => {
-    const providers = holdProviders(page, { targets: [], failed: true, scope: "" })
+    const providers = holdProviders(page)
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
     await page.keyboard.press("g")
-    const input = page.getByRole("dialog", { name: "Go to" }).getByRole("combobox")
+    const dialog = page.getByRole("dialog", { name: "Go to" })
+    const input = dialog.getByRole("combobox")
     await input.fill("repositories")
+    // The first query is genuinely in flight before it is superseded.
+    await expect.poll(() => providers.forQuery("repositories").length).toBeGreaterThan(0)
     await input.fill("zzzz-no-such-destination")
     await input.press("Enter")
-    // Let the held answers for both queries land, then check that nothing stale was opened.
-    await expect.poll(providers.requests).toBeGreaterThan(0)
+    // Now the superseded query answers with a valid, in-scope destination.
+    const stale = { id: "stale:1", owner: "core.navigation", title: "zzzz stale destination", url: "/stale-destination", category: "navigation" }
+    for (const entry of providers.forQuery("repositories")) await entry.answer([stale])
+    await expect.poll(() => providers.forQuery("zzzz-no-such-destination").length).toBeGreaterThan(0)
     await providers.release()
     await expect(page.getByTestId("goto-empty")).toBeVisible()
+    await expect(dialog.getByText("zzzz stale destination")).toHaveCount(0)
     await expect(page).toHaveURL(/\/dashboard/)
-    await expect(page.getByRole("dialog", { name: "Go to" })).toBeVisible()
+    await expect(dialog).toBeVisible()
   })
 
   test.describe("touch", () => {
