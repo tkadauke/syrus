@@ -53,10 +53,18 @@ type Page = {
   filter_schema: FilterSchemaField[]
 }
 
-function useIncidentData<T>(path: string) {
+function useIncidentData<T extends object>(path: string, listPath?: string) {
   return useQuery({
     queryKey: ["incidents", path],
     queryFn: ({ signal }) => getJson<T>(`/api/v1/app/${path}`, { signal }),
+    // Keep FilterBar mounted across edits within the same incident list.
+    placeholderData: (previous, query) => {
+      const prior = query?.queryKey[1]
+      if (listPath && typeof prior === "string" && prior.split("?")[0] === listPath && previous && "filter_schema" in previous) {
+        return previous
+      }
+      return undefined
+    },
     retry: false,
     gcTime: 0,
     refetchInterval: 30000,
@@ -118,7 +126,8 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   if (params.has("offset")) page.set("offset", params.get("offset")!)
   if (before) page.set("before", before)
   const { data, isFetching, isError } = useIncidentData<Page | Report>(
-    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : page.size ? `${path}?${page}` : path
+    report ? `${path}?${params}` : overdue ? "incidents?overdue=1" : page.size ? `${path}?${page}` : path,
+    report || overdue ? undefined : path
   )
   if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
