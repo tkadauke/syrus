@@ -33,6 +33,23 @@ RSpec.describe Achievements::Historical::Reconciler do
     record
   end
 
+  def record_closing(record)
+    StateTransition.create!(subject: record, from_state: "running", to_state: "closed", source: "aasm",
+      created_at: record.finished_at, metadata: { "closure_reason" => record.closure_reason })
+  end
+
+  # Seed model defaults once. Reconciliation reads the persisted history,
+  # so repeated creation broadcasts add no evidence to the threshold cases.
+  def hourly_landings(count, starting_at:, **cols)
+    first = job(closed_at: starting_at, **cols)
+    defaults = first.attributes.except("id")
+    Job.insert_all!((1...count).map { |i| defaults.merge("finished_at" => starting_at + i.hours) })
+    jobs = Job.where(repository: repo, id: first.id..).order(:finished_at).to_a
+    expect(jobs.size).to eq(count)
+    jobs.drop(1).each { |record| record_closing(record) }
+    jobs
+  end
+
   describe "an empty installation" do
     it "fabricates nothing and still completes the marker" do
       expect(reconcile.status).to eq(:completed)
@@ -95,7 +112,7 @@ RSpec.describe Achievements::Historical::Reconciler do
     it "recognizes Omnibus Horis with the Job that completes the twenty-fourth landing hour" do
       zone = Rails.configuration.x.server_time_zone.name
       base = Time.find_zone(zone).local(2026, 3, 1, 0, 30)
-      jobs = (0..23).map { |hour| job(closed_at: base + hour.hours) }
+      jobs = hourly_landings(24, starting_at: base)
       job(closed_at: base + 30.hours)
 
       reconcile
@@ -106,7 +123,8 @@ RSpec.describe Achievements::Historical::Reconciler do
     it "does not award Omnibus Horis when an hour is missing" do
       zone = Rails.configuration.x.server_time_zone.name
       base = Time.find_zone(zone).local(2026, 3, 1, 0, 30)
-      (0..22).each { |hour| job(closed_at: base + hour.hours) }
+      hourly_landings(23, starting_at: base)
+      job(closed_at: base + 24.hours) # A second midnight still leaves hour 23 missing.
 
       reconcile
 
@@ -233,7 +251,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "credits Ianitor at the exact hundredth landed Job of a sole approver" do
       approver = Factories.user
-      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
+      jobs = hourly_landings(101, starting_at: Time.utc(2026, 5, 1))
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at - 1.hour) }
       shared = jobs.first
       JobApproval.create!(job: shared, user: owner, approved_at: shared.finished_at - 2.hours)
@@ -249,7 +267,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "does not credit approvals given after the Job closed" do
       approver = Factories.user
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
+      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1))
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at + 1.hour) }
 
       reconcile
@@ -265,7 +283,7 @@ RSpec.describe Achievements::Historical::Reconciler do
         schedule_format: "rrule", schedule_timezone: "UTC", minute_offset: 0, auto_approve_mode: "never",
         pr_pileup_policy: "skip", after_run: "quiet", consecutive_failure_count: 0
       )
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task.id, kind: "cron") }
+      jobs = hourly_landings(100, starting_at: Time.utc(2026, 5, 1), scheduled_task.id: task.id, kind: "cron")
 
       reconcile
 
