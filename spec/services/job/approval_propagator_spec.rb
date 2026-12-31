@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe Job::ApprovalPropagator do
   let(:user) { Factories.user(email_address: "operator@example.com") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:job) { Factories.job(repository: repository, issue_number: 42) }
+  let(:job) { Factories.job_record(repository: repository, issue_number: 42) }
   let(:reviews_url) { "https://api.github.com/repos/acme/widgets/pulls/123/reviews" }
   let(:reviews) { %r{api[.]github[.]com/repos/acme/widgets/pulls/123/reviews(?:[?]|$)} }
 

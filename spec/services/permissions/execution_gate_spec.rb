@@ -28,13 +28,13 @@ RSpec.describe Permissions::ExecutionGate do
   end
 
   it "still evaluates an execution that has an actor but no kind" do
-    job = Factories.job
+    job = Factories.job_with_run
 
     expect(described_class.new.call(request(kind: nil, job: job))).not_to be_nil
   end
 
   it "still evaluates when only a workflow attributes the execution" do
-    workflow = Factories.job.workflows.first
+    workflow = Factories.job_with_run.workflows.first
 
     expect(described_class.new.call(request(kind: nil, workflow: workflow))).not_to be_nil
   end
@@ -48,22 +48,22 @@ RSpec.describe Permissions::ExecutionGate do
     # kinds only grows one outage at a time.
     %w[git grader prepare filesystem archive runtime_probe preview].each do |kind|
       it "holds no opinion on #{kind}" do
-        expect(described_class.new.call(request(kind: kind, job: Factories.job))).to be_nil
+        expect(described_class.new.call(request(kind: kind, job: Factories.job_with_run))).to be_nil
       end
     end
 
     it "does not gate a force push the harness composed" do
       push = [ "git", "push", "--force-with-lease", "https://x-access-token:s@github.com/o/r.git", "HEAD:b" ]
 
-      expect(described_class.new.call(request(kind: "git", job: Factories.job, command: push))).to be_nil
+      expect(described_class.new.call(request(kind: "git", job: Factories.job_with_run, command: push))).to be_nil
     end
 
     it "still evaluates the process that runs the model" do
-      expect(described_class.new.call(request(kind: "agent", job: Factories.job))).not_to be_nil
+      expect(described_class.new.call(request(kind: "agent", job: Factories.job_with_run))).not_to be_nil
     end
 
     it "still evaluates an operator-written shell command" do
-      expect(described_class.new.call(request(kind: "chat_shell_command", job: Factories.job))).not_to be_nil
+      expect(described_class.new.call(request(kind: "chat_shell_command", job: Factories.job_with_run))).not_to be_nil
     end
   end
 

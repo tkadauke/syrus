@@ -9,7 +9,7 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
   let_it_be(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
   def confirming_action(step: "Starting CI repair rerun...")
-    job = Factories.job(repository: repository)
+    job = Factories.job_record(repository: repository)
     action = chat_session.pending_actions.create!(action: "cancel_job", payload: { "job_id" => job.id })
     action.update!(state: "confirming", execution_status: "running", execution_step: step)
     action
@@ -52,7 +52,7 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
 
   describe "#cancel!" do
     it "does not let a cancellation from a stale instance overwrite confirmation" do
-      job = Factories.job(repository: repository)
+      job = Factories.job_record(repository: repository)
       action = chat_session.pending_actions.create!(action: "cancel_job", payload: { "job_id" => job.id })
       # Load the canceller before the confirmer commits to deterministically
       # reproduce the stale read from the racing request.
@@ -102,7 +102,7 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       action = confirming_action
       action.update!(state: "failed", execution_error: "ChatPendingAction::ConfirmationStalled: copy only", execution_error_code: "RuntimeError")
 
-      expect(action.complete_confirmation!(Factories.job(repository: repository))).to be(false)
+      expect(action.complete_confirmation!(Factories.job_record(repository: repository))).to be(false)
       expect(action.reload).to have_attributes(state: "failed", result: nil, execution_error_code: "RuntimeError")
     end
 
@@ -117,7 +117,7 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       action = confirming_action
       action.update_columns(updated_at: (described_class::CONFIRMATION_STALL_GRACE + 1.minute).ago)
       action.reload.fail_stalled_confirmation!
-      result = Factories.job(repository: repository)
+      result = Factories.job_record(repository: repository)
 
       expect(action.complete_confirmation!(result)).to be(true)
 

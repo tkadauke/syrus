@@ -22,7 +22,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   def make_workflow(state:, finished_at: nil, cleaned_up_at: nil, trigger_kind: "initial")
-    job = Factories.job
+    job = Factories.job_record
     wf  = Workflow.create!(job: job, trigger_kind: trigger_kind)
     wf.update_columns(state: state, finished_at: finished_at, cleaned_up_at: cleaned_up_at)
     wf
@@ -173,7 +173,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   # ---- db_sweep: failed non-latest pruned immediately ----
 
   it "db_sweep cleans a non-latest failed workflow immediately (regardless of finished_at)" do
-    job = Factories.job
+    job = Factories.job_record
     older_wf = Workflow.create!(job: job, trigger_kind: "initial")
     newer_wf = Workflow.create!(job: job, trigger_kind: "retry")
     # finished_at just 5 minutes ago — well inside any retry window
@@ -187,7 +187,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "db_sweep cleans the latest failed workflow when the job is closed, past the short window" do
-    job = Factories.job
+    job = Factories.job_record
     wf = Workflow.create!(job: job, trigger_kind: "initial")
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago)
     job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
@@ -196,7 +196,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "db_sweep leaves the latest failed workflow alone when the job is closed but within the short window" do
-    job = Factories.job
+    job = Factories.job_record
     wf = Workflow.create!(job: job, trigger_kind: "initial")
     wf.update_columns(state: "failed", finished_at: 30.minutes.ago)
     job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
@@ -205,7 +205,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "db_sweep leaves the latest failed workflow when the job is open, within the 7-day window" do
-    job = Factories.job
+    job = Factories.job_record
     wf = Workflow.create!(job: job, trigger_kind: "initial")
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.hour).ago)
     # job is in "running" (open) state — the operator may still retry
@@ -285,7 +285,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes a non-latest failed workflow dir immediately" do
-    job = Factories.job
+    job = Factories.job_record
     older_wf = Workflow.create!(job: job, trigger_kind: "initial")
     newer_wf = Workflow.create!(job: job, trigger_kind: "retry")
     older_wf.update_columns(state: "failed", finished_at: 5.minutes.ago)
@@ -301,7 +301,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep cannot remove a workflow checkout while a ProcessRunner subprocess is still using it even with stale DB state" do
-    job = Factories.job
+    job = Factories.job_record
     older_wf = Workflow.create!(job: job, trigger_kind: "initial")
     newer_wf = Workflow.create!(job: job, trigger_kind: "retry")
     older_wf.update_columns(state: "failed", finished_at: 5.minutes.ago)
@@ -347,7 +347,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
   end
 
   it "filesystem_sweep removes the latest failed workflow dir when the job is closed, past the short window" do
-    job = Factories.job
+    job = Factories.job_record
     wf = Workflow.create!(job: job, trigger_kind: "initial")
     wf.update_columns(state: "failed", finished_at: (described_class::RETAIN_AFTER_SUCCESS_OR_CANCEL + 1.minute).ago)
     job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")

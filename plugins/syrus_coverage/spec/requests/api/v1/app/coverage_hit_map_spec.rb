@@ -8,7 +8,7 @@ RSpec.describe "API: /api/v1/app/workflows/:workflow_id/coverage_hit_map", type:
   end
 
   def workflow_for(user)
-    job = Factories.job(user: user)
+    job = Factories.job_with_run(user: user)
     job.workflows.first
   end
 
@@ -114,7 +114,7 @@ RSpec.describe "API: /api/v1/app/workflows/:workflow_id/coverage_hit_map", type:
     admin = Factories.user(admin: true)
     repo = Factories.repository(user: admin)
     current_job = Factories.job_with_run(repository: repo, issue_number: 100, run_attrs: { state: "running" })
-    other_workflow = Factories.job(user: admin, repository: repo, issue_number: 101).workflows.first
+    other_workflow = Factories.job_with_run(user: admin, repository: repo, issue_number: 101).workflows.first
     token = McpInvocationContext.issue_for_app_run(current_job.runs.first, expires_in: 5.minutes)
     allow_any_instance_of(Api::V1::App::CoverageController).to receive(:disallowed_invocation_param?).and_return(false)
 
@@ -130,7 +130,7 @@ RSpec.describe "API: /api/v1/app/workflows/:workflow_id/visual_artifact", type: 
   let(:png_bytes) { "\x89PNG\r\n\x1a\n".b }
 
   def workflow_for(user)
-    job = Factories.job(user: user)
+    job = Factories.job_with_run(user: user)
     job.workflows.first
   end
 

@@ -11,7 +11,7 @@ RSpec.describe GithubPollingBudget do
   REFERENCE_TIME = Time.zone.local(2026, 1, 1, 0, 0, 0)
 
   def job_in_state(state, updated_at: REFERENCE_TIME - 2.hours)
-    job = Factories.job(user: user, repository: repository, pr_number: rand(1_000..999_999), branch_name: "syrus/budget-#{SecureRandom.hex(4)}")
+    job = Factories.job_record(user: user, repository: repository, pr_number: rand(1_000..999_999), branch_name: "syrus/budget-#{SecureRandom.hex(4)}")
     job.update_columns(state: state, updated_at: updated_at)
     job
   end

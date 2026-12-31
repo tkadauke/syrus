@@ -17,7 +17,7 @@ RSpec.describe "App API repository tests", type: :request do
 
   def make_test_run
     @test_run ||= begin
-      run = Factories.job(user: user, repository: repo).initial_run
+      run = Factories.job_with_run(user: user, repository: repo).initial_run
       TestInsights::TestRun.create!(
         run: run,
         repository: repo,

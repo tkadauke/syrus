@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe ProviderRouting::HoldReevaluator do
-  let(:job) { Factories.job(job_provider_setting: "default") }
+  let(:job) { Factories.job_with_run(job_provider_setting: "default") }
 
   before do
     allow(RepoGradeLoopPlan).to receive(:for_job).and_return(
