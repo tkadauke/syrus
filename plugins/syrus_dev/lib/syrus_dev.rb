@@ -21,6 +21,7 @@ module SyrusDev
       signals.syrus_repositories
     end
 
+    hosts :permission_reset_actors
     provides admin_pages: "SyrusDev::AdminPages",
              system_alert_provider: "SyrusDev::InvariantAlertProvider"
     toolkit workflow_tools: "SyrusDev::WorkflowToolSet", chat_tools: "SyrusDev::ChatToolSet", permissions: "SyrusDev::PermissionProvider"
@@ -30,6 +31,7 @@ module SyrusDev
     route :get, "/api/v1/app/admin/operational_logs", to: "api/v1/app/admin/operational_logs#index"
     route :get, "/api/v1/app/admin/invariant_violations", to: "api/v1/app/admin/invariant_violations#index"
     route :post, "/api/v1/app/admin/tool_card_jobs", to: "api/v1/app/admin/tool_card_jobs#create"
+    route :get, "/api/v1/app/admin/permission_factory_resets/targets", to: "api/v1/app/admin/permission_factory_resets#targets"
     route :post, "/api/v1/app/admin/permission_factory_resets/preview", to: "api/v1/app/admin/permission_factory_resets#preview"
     route :post, "/api/v1/app/admin/permission_factory_resets", to: "api/v1/app/admin/permission_factory_resets#create"
     route :get, "/api/v1/admin/performance", to: "api/v1/admin/performance#show"

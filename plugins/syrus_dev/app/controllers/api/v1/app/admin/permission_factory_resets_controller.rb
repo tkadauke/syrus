@@ -8,6 +8,14 @@ module Api
 
           before_action :require_syrus_dev
 
+          def targets
+            scope = ::SyrusDev::PermissionFactoryResetScope.types[params[:scope_type]]
+            return render json: { error: "invalid_reset_scope" }, status: :unprocessable_content unless scope
+
+            query = params[:q].to_s.strip
+            render json: { targets: query.blank? || query.length > 255 ? [] : scope.targets(query) }
+          end
+
           def preview
             render json: serialize_preview(reset_service.preview)
           rescue ActiveRecord::RecordNotFound => error

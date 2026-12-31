@@ -1,4 +1,4 @@
-import { postJson } from "@app/api/client"
+import { getJson, postJson } from "@app/api/client"
 
 export const permissionResetScopes = ["chat", "actor", "user", "repository", "instance"] as const
 export type PermissionResetScope = (typeof permissionResetScopes)[number]
@@ -34,4 +34,11 @@ export function applyPermissionFactoryReset(preview: PermissionResetPreview, typ
     confirmation_digest: preview.confirmation_digest,
     typed_confirmation: typedConfirmation
   })
+}
+
+export type ResetTarget = { id: string; label: string }
+
+export function searchResetTargets(scope: PermissionResetScope, query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ scope_type: scope, q: query })
+  return getJson<{ targets: ResetTarget[] }>(`/api/v1/app/admin/permission_factory_resets/targets?${params}`, { signal })
 }
