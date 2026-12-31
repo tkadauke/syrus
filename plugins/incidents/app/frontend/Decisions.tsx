@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { getJson, postJson } from "@app/api/client"
 import { Button } from "@app/components/Button"
+import { Checkbox } from "@app/components/Checkbox"
 import { Card } from "@app/components/Card"
 import { Input } from "@app/components/Input"
 import { useT } from "@app/hooks/useT"
@@ -39,8 +40,17 @@ export function DecisionCard({ row }: { row: Request }) {
   const client = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [reason, setReason] = useState("")
+  const restricted = row.action === "sign_off" && row.proposal.follow_up === "restricted"
+  const [acknowledged, setAcknowledged] = useState<string>()
+  const confirmed = restricted && acknowledged === row.revision
   const decide = useMutation({
-    mutationFn: (outcome: Outcome) => postJson(`${path}/${row.id}/decide`, { outcome, revision: row.revision, reason: reason.trim() || null }),
+    mutationFn: (outcome: Outcome) =>
+      postJson(`${path}/${row.id}/decide`, {
+        outcome,
+        revision: row.revision,
+        reason: reason.trim() || null,
+        ...(confirmed && outcome === "accepted" ? { acknowledge_restricted: true } : {})
+      }),
     retry: false,
     onSuccess: () => client.invalidateQueries({ queryKey: ["incidents"] }),
     onSettled: () => client.invalidateQueries({ queryKey: ["incidentDecisions"] })
@@ -81,7 +91,7 @@ export function DecisionCard({ row }: { row: Request }) {
                   </Link>
                 ) : field === "uncertainty" ? (
                   t(value === "known" ? "causeKnown" : "causeUnknown")
-                ) : field === "follow_up" && row.proposal.follow_up_id ? (
+                ) : field === "follow_up" && (restricted || row.proposal.follow_up_id) ? (
                   t("prevention." + value)
                 ) : field === "template" ? (
                   t(String(value))
@@ -119,13 +129,20 @@ export function DecisionCard({ row }: { row: Request }) {
                 {t("reason")}
                 <Input value={reason} onChange={(e) => setReason(e.target.value)} />
               </label>
+              {restricted && row.can_decide && (
+                <Checkbox
+                  label={t("confirmRestricted")}
+                  checked={confirmed}
+                  onChange={(event) => setAcknowledged(event.target.checked ? row.revision : undefined)}
+                />
+              )}
               <div className="flex flex-wrap gap-2">
                 {row.can_decide && (
                   <>
                     {row.action === "file" ? (
                       <Button onClick={() => setEditing(true)}>{t("review")}</Button>
                     ) : (
-                      <Button onClick={() => decide.mutate("accepted")}>
+                      <Button disabled={restricted && !confirmed} onClick={() => decide.mutate("accepted")}>
                         {t(row.action === "merge" ? "confirmMerge" : row.action === "sign_off" ? "sign_off" : "accept")}
                       </Button>
                     )}

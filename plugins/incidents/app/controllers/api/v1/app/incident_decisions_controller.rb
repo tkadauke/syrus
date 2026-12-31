@@ -186,6 +186,7 @@ module Api
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
           ids = page.rows.filter_map { |row| row.proposal["canonical_id"] }
           @destination_titles = ::Incidents::Policy.new(@human).scope.where(id: ids).pluck(:id, :title).to_h
+          @review_visibility = ::Incidents::Reviews::Visibility.new(page.rows.map(&:proposal), @human)
           rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row), decision: page.decision_for(row)) }
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
@@ -238,7 +239,7 @@ module Api
 
         def decide
           event = ::Incidents::Decisions.decide!(id: params[:id], revision: params.require(:revision),
-            outcome: params.require(:outcome), reason: params[:reason])
+            outcome: params.require(:outcome), reason: params[:reason], acknowledge_restricted: params[:acknowledge_restricted])
           render json: { event: event.attribution }
         end
 
@@ -303,7 +304,7 @@ module Api
           data[:proposal] = ::Incidents::SharedText.fields(row.proposal.except("repository_ids", "repository_id", "canonical_id"))
             .merge(::Incidents::SharedText.fields(preview.except("repositories")))
           if row.action == "sign_off"
-            data[:proposal] = ::Incidents::Reviews.visible_fields(row.proposal, @human, ::Incidents::Policy.new(@human))
+            data[:proposal] = (@review_visibility || ::Incidents::Reviews::Visibility.new([ row.proposal ], @human)).fields(row.proposal)
           end
           if (destination = row.proposal["canonical_id"])
             title = @destination_titles ? @destination_titles[destination] : ::Incidents::Policy.new(@human).scope.find(destination).title
