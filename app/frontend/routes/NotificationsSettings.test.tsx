@@ -15,6 +15,7 @@ const payload = {
     pr_merged: true,
     epic_completed: false,
     main_inconclusive: true,
+    incident_activity: true,
     monitor_incident_opened: false,
     monitor_teardown_failed: true,
     monitor_investigation_escalated: true,

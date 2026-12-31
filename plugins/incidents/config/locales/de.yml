@@ -1,5 +1,15 @@
 de:
   incidents:
+    notifications:
+      mention: "Du wurdest in einem Vorfall erwähnt"
+      team: "Das Einsatzteam hat sich geändert"
+      handover: "Die Einsatzleitung wurde übergeben"
+      approval: "Ein Vorfall benötigt eine Freigabe"
+      decision: "Der Status oder die Auswirkungen eines Vorfalls haben sich geändert"
+      assignment: "Dir wurde eine Aufgabe zu einem Vorfall zugewiesen"
+      update: "Ein Vorfallbericht ist fällig"
+      review: "Eine Vorfallanalyse benötigt eine Freigabe"
+      digest: "Überfällige Folgeaufgaben (%{total})"
     title: Vorfälle
     last_repository: Verknüpfe ein weiteres Repository, bevor du das letzte Repository aus einem Vorfall entfernst.
     retirement_failed: Die Vorfallsverknüpfungen konnten nicht geprüft werden. Versuche später erneut, das Repository zu löschen.

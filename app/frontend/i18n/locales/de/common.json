@@ -709,6 +709,7 @@
     "external_pr_feedback": "Feedback zum externen PR",
     "chat_feedback_pending": "Ausstehendes Chat-Feedback",
     "investigation_escalated": "Untersuchung eskaliert",
+    "incident_activity": "Vorfallmeldungen und Erinnerungen",
     "monitor_incident_opened": "Alarm bei bestätigtem Monitorfehler",
     "monitor_teardown_failed": "Monitor-Aufräumen fehlgeschlagen",
     "monitor_investigation_escalated": "Monitor-Untersuchung braucht eine Entscheidung"

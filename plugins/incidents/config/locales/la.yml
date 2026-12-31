@@ -1,5 +1,15 @@
 la:
   incidents:
+    notifications:
+      mention: "In incidente memoratus es"
+      team: "Grex respondentium mutatus est"
+      handover: "Dux incidentis mutatus est"
+      approval: "Approbatio incidentis petitur"
+      decision: "Status vel effectus incidentis mutatus est"
+      assignment: "Munus incidentis tibi datum est"
+      update: "Tempus est incidentis statum renovare"
+      review: "Recensio incidentis approbanda est"
+      digest: "Opera reliqua serotina (%{total})"
     title: Casus
     last_repository: Aliud repositorium coniunge antequam ultimum repositorium a casu removes.
     retirement_failed: Nexus casuum comprobari non potuerunt. Postea iterum conare repositorium delere.
