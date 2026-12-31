@@ -8,6 +8,7 @@ import { NoticeToast } from "../components/NoticeToast"
 import {
   createRepositoryDocument,
   deleteRepositoryDocument,
+  fetchRepositoryDocument,
   fetchRepositoryDocuments,
   type RepositoryDocument,
   type RepositoryDocumentInput,
@@ -29,14 +30,22 @@ export function RepositoryDocumentsRoute() {
   const location = useLocation()
   const params = useParams()
   const repositoryId = params.repositoryId || ""
+  const documentId = params.documentId
   const page = Math.max(Number(new URLSearchParams(location.search).get("page")) || 1, 1)
   const prefix = routePrefix(location.pathname)
+  const valid = /^[1-9]\d*$/.test(repositoryId) && (!documentId || /^[1-9]\d*$/.test(documentId))
   const documents = useQuery({
-    queryKey: ["repositories", repositoryId, "documents", page],
-    queryFn: () => fetchRepositoryDocuments(repositoryId, page),
-    enabled: repositoryId.length > 0
+    queryKey: ["repositories", repositoryId, "documents", documentId ?? page],
+    queryFn: async () => {
+      if (!documentId) return fetchRepositoryDocuments(repositoryId, page)
+      const { repository, document } = await fetchRepositoryDocument(repositoryId, documentId)
+      return { repository, documents: [document], can_write: false, pagination: { page: 1, per_page: 1, total: 1, total_pages: 1 } }
+    },
+    enabled: valid,
+    ...(documentId ? { refetchOnMount: "always" as const, retry: false } : {})
   })
-  const payload = documents.data
+  const loading = documents.isPending || (documentId && !documents.isFetchedAfterMount)
+  const payload = valid && !loading && !documents.isError ? documents.data : undefined
 
   return (
     <RepositoryPageShell
@@ -53,9 +62,10 @@ export function RepositoryDocumentsRoute() {
       }
       prefix={prefix}
     >
-      {documents.isPending ? <PanelMessage>{t("repository_documents.loading")}</PanelMessage> : null}
+      {valid && loading ? <PanelMessage>{t("repository_documents.loading")}</PanelMessage> : null}
+      {!valid ? <PanelMessage tone="error">{t("repository_documents.unable_to_load")}</PanelMessage> : null}
       {documents.isError ? <RepositoryDocumentsError error={documents.error} /> : null}
-      {payload ? <RepositoryDocumentsView payload={payload} prefix={prefix} /> : null}
+      {payload ? <RepositoryDocumentsView key={`${repositoryId}:${documentId ?? ""}`} payload={payload} prefix={prefix} /> : null}
     </RepositoryPageShell>
   )
 }

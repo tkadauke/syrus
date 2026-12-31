@@ -500,6 +500,7 @@
   "step_latest": "novissimum",
   "step_execution_details_toggle": "Particularia executionis",
   "run_execution_details_toggle": "Particularia executionis",
+  "run_unavailable": "Haec executio praesto non est.",
   "run_number": "Executio #{{id}}",
   "run_rate_limited": "limite ratæ affectum",
   "run_started_at": "Incepta",
