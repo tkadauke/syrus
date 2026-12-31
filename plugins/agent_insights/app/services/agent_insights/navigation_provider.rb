@@ -10,24 +10,27 @@ module AgentInsights
       term = query.strip.downcase
       return [] if term.empty? || context.cancelled?
 
-      title = Suggestion.arel_table[:title].lower
-      pattern = Suggestion.sanitize_sql_like(term, "!")
-      priority = Arel::Nodes::Case.new.when(title.eq(term)).then(0)
-        .when(title.matches("#{pattern}%", "!")).then(1).else(2)
-      visible(context).where(title.matches("%#{pattern}%", "!"))
-        .order(priority, :id).limit(context.limit).select(:id, :title).filter_map do |record|
-          displayed = record.redacted_title.downcase
-          next unless displayed.include?(term)
+      # Existing titles can contain credentials. Even a discarded raw match
+      # would reveal information if it could displace a visible result.
+      hits = { "exact" => [], "prefix" => [], "fuzzy" => [] }
+      visible(context).select(:id, :title).find_each(batch_size: 250) do |record|
+        return [] if context.cancelled?
 
-          kind = if displayed == term
-            "exact"
-          elsif displayed.start_with?(term)
-            "prefix"
-          else
-            "fuzzy"
-          end
-          { id: key(record.id), matchKind: kind }
+        displayed = record.redacted_title.downcase
+        next unless displayed.include?(term)
+
+        kind = if displayed == term
+          "exact"
+        elsif displayed.start_with?(term)
+          "prefix"
+        else
+          "fuzzy"
         end
+        bucket = hits.fetch(kind)
+        bucket << { id: key(record.id), matchKind: kind } if bucket.size < context.limit
+        break if hits["exact"].size == context.limit
+      end
+      hits.values.flatten.first(context.limit)
     end
 
     def self.resolve(ids, context)
