@@ -72,10 +72,7 @@ export function useLiveSearch({ client, manifest, query, category, repositoryId,
   useEffect(() => client?.onRejected(() => setRejections((value) => value + 1)), [client])
 
   const key = JSON.stringify([query, category, scope, providerIds, repositoryId ?? null, page ?? null, generation, rejections])
-  const expected = useMemo(
-    () => client?.eligible(query, category) ?? [],
-    [client, manifest, query, category, providerIds, scope, generation, rejections]
-  )
+  const expected = useMemo(() => client?.eligible(query, category) ?? [], [client, manifest, query, category, providerIds, scope, generation, rejections])
   const identifier = expected.some((entry) => claimsIdentifier(entry, query))
 
   useEffect(() => {
