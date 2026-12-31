@@ -289,7 +289,7 @@ function GoToPanel({ onClose, prefix, targets, manifest, client, navigate, maxHe
           value={query}
         />
         <button aria-label={t("nav:go_to.close")} className={styles.closeButton} onClick={onClose} type="button">
-          <kbd className={styles.escKey}>Esc</kbd>
+          <kbd className={styles.escKey}>{"Esc"}</kbd>
           <span className="hidden max-[620px]:inline">{t("nav:go_to.close_label")}</span>
         </button>
       </div>

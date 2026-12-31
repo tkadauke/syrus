@@ -14,7 +14,7 @@ export type GoToRowTool = {
 export type GoToActivation = "same_tab" | "new_tab"
 
 /**
- * Plugin-neutral extension points for the Go to… dialog. The dialog owns no
+ * Plugin-neutral extension points for the quick-navigation dialog. The dialog owns no
  * catalog data: favorites, recents, ranking, row tools, custom result
  * rendering, activation and foreground-visit observation are all supplied
  * from outside, and every slot is optional.
