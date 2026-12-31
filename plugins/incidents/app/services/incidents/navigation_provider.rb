@@ -8,17 +8,8 @@ module Incidents
       term = query.strip.downcase
       return [] if term.length < 2 || context.cancelled?
 
-      scope = visible(context)
       number = term[/\Ainc[- ]?([1-9]\d{0,18})\z/, 1]
-      title = Incident.arel_table[:title].lower
-      literal = Incident.sanitize_sql_like(term, "!")
-      matches = scope.where(title.matches("%#{literal}%", "!"))
-      if number
-        matches = matches.or(scope.where(id: number)).order(Incident.arel_table[:id].eq(number).desc)
-      end
-
-      matches.order(title.eq(term).desc, title.matches("#{literal}%", "!").desc, id: :desc)
-        .limit(context.limit).pluck(:id, :title).filter_map do |id, raw_title|
+      candidates(term, number, context).filter_map do |id, raw_title|
         text = SharedText.redact(raw_title).downcase
         next unless id.to_s == number || text.include?(term)
 
@@ -47,9 +38,37 @@ module Incidents
       end
     end
 
+    def self.candidates(term, number, context)
+      Incident.with_connection do |connection|
+        scope = visible(context)
+        title = lowercase_title(connection)
+        literal = Incident.sanitize_sql_like(term, "!")
+        matches = scope.where(title.matches("%#{literal}%", "!"))
+        if number
+          matches = matches.or(scope.where(id: number)).order(Incident.arel_table[:id].eq(number).desc)
+        end
+
+        matches.order(title.eq(term).desc, title.matches("#{literal}%", "!").desc, id: :desc)
+          .limit(context.limit).pluck(:id, :title)
+      end
+    end
+
+    def self.lowercase_title(connection)
+      title = Incident.arel_table[:title]
+      return title.lower unless connection.adapter_name == "SQLite"
+
+      # SQLite's LOWER only handles ASCII. Register once per connection so
+      # filtering and ranking use Ruby's downcase before applying the limit.
+      db = connection.raw_connection
+      unless db.get_first_value("SELECT 1 FROM pragma_function_list WHERE name = 'incidents_lower'")
+        db.define_function("incidents_lower") { |value| value&.downcase }
+      end
+      Arel::Nodes::NamedFunction.new("incidents_lower", [ title ])
+    end
+
     def self.visible(context)
       Policy.new(context.user).scope(repository_ids: context.repository_ids)
     end
-    private_class_method :visible
+    private_class_method :candidates, :lowercase_title, :visible
   end
 end
