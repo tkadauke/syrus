@@ -138,15 +138,104 @@ RSpec.describe "Incident guidance for agents", type: :request do
     expect(text).not_to include("signed lesson \"")
   end
 
-  it "exposes the research tools read-only to reviewers and implementers under the read capability" do
+  # An incident record that links a path, without going through filing.
+  def linked_incident(repository, title:, level: "L2", path: "app/queue.rb", symptoms: "Backpressure grows")
+    incident = Incidents::Incident.create!(title: title, impact: "Writes blocked", level: level, intake: { symptoms: symptoms },
+      objective: ("Rehearse failover" if level == "L4"),
+      incident_repositories: [ Incidents::IncidentRepository.new(repository: repository) ])
+    ref = "#{repository.id}:#{path}"
+    Incidents::WorkLink.create!(incident: incident, target_type: "path", target_ref: ref, target_key: Digest::SHA256.hexdigest(ref),
+      relationship: "implicated", author: { "actor_kind" => "human", "user_id" => user.id })
+    incident
+  end
+
+  def coworker_context(klass, repository, job, scope, **extra)
+    grants = scope.nil? ? {} : { "incidents.participate" => scope }
+    klass.new(repository: repository, job: job, agent_actor: double(id: 9), capability_scopes: grants, **extra)
+  end
+
+  it "labels scheduled work by its state and explains which path or symptom to check" do
+    active = linked_incident(repo, title: "Queue stalled")
+    planned = linked_incident(repo, title: "Rehearse queue failover", level: "L4", symptoms: "Failover drill")
+
+    text = criteria(job_for(repo), [ "app/queue.rb" ]).join("\n")
+
+    expect(text).to include("#{active.display_id} (L2, active report)", "#{planned.display_id} (L4, scheduled)")
+    expect(text).not_to include("resolved")
+    lines = text.lines.grep(/\A- INC-/)
+    expect(lines).to all(include('matched path "app/queue.rb"', "symptom excerpt"))
+    expect(lines.grep(/#{active.display_id}/).sole).to include("Backpressure grows")
+  end
+
+  it "guides a coworker only in repositories its incident grant names" do
+    linked_incident(repo, title: "Queue stalled")
+    job = job_for(repo, title: "Backpressure grows")
+    guided = lambda do |scope|
+      implement = Syrus::Plugin::Dispatch.call(:ecosystem, :prompt_context,
+        coworker_context(Syrus::Plugin::Context::JobContext, repo, job, scope)).join
+      review = Syrus::Plugin::Dispatch.call(:ecosystem, :review_criteria,
+        coworker_context(Syrus::Plugin::Context::RepoContext, repo, job, scope, repo_path: "/tmp", changed_files: [ "app/queue.rb" ])).join
+      [ implement, review ]
+    end
+
+    [ [ repo.id ], "all" ].each do |scope|
+      implement, review = guided.call(scope)
+      expect(implement).to include("find_related_incidents", "INC-")
+      expect(review).to include("INC-")
+    end
+    [ nil, [ other_repo.id ], [] ].each do |scope|
+      expect(guided.call(scope).join).not_to include("find_related_incidents", "INC-")
+    end
+  end
+
+  it "advertises the chat reminder only where the effective caller can search" do
+    linked_incident(repo, title: "Queue stalled")
+    chat = ChatSession.create!(user: user, repository: repo)
+    section = ->(session, repository) { Incidents::PromptSection.chat_prompt_section(chat_session: session, repository: repository) }
+
+    expect(section.call(chat, repo)).to include("find_related_incidents")
+    # History elsewhere does not make an unrelated, empty repository look searchable.
+    expect(section.call(ChatSession.create!(user: user, repository: other_repo), other_repo)).to be_nil
+    # Without a repository, any readable history is enough.
+    expect(section.call(ChatSession.create!(user: user), nil)).to include("find_related_incidents")
+
+    as_coworker = lambda do |scope|
+      grants = scope.nil? ? {} : { "incidents.participate" => scope }
+      context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: user, chat_session: chat,
+        agent_actor: double(id: 9), capability_scopes: grants, allowed_repository_ids: [ repo.id ])
+      allow(McpToolContext).to receive(:from_chat_session).with(chat).and_return(context)
+      section.call(chat, repo)
+    end
+    expect(as_coworker.call([ repo.id ])).to include("find_related_incidents")
+    expect(as_coworker.call(nil)).to be_nil
+    expect(as_coworker.call([ other_repo.id ])).to be_nil
+  end
+
+  it "answers the research tools to a granted coworker and refuses an ungranted one" do
+    incident = linked_incident(repo, title: "Queue stalled")
+    chat = ChatSession.create!(user: user, repository: repo)
+    call = lambda do |scope|
+      grants = scope.nil? ? {} : { "incidents.participate" => scope }
+      context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: user, chat_session: chat,
+        agent_actor: double(id: 9), capability_scopes: grants, allowed_repository_ids: [ repo.id ])
+      allow(McpToolContext).to receive(:from_server_context).with({ chat_session: chat }).and_return(context)
+      Incidents::ChatToolSet.new.handle("find_related_incidents", { path: "app/queue.rb" }, { chat_session: chat })
+    end
+
+    allowed = call.call([ repo.id ])
+    expect(allowed).not_to be_error
+    expect(JSON.parse(allowed.content.first.fetch(:text)).fetch("incidents").pluck("display_id")).to eq([ incident.display_id ])
+    expect(call.call(nil)).to be_error
+    outside = call.call([ other_repo.id ])
+    expect(JSON.parse(outside.content.first.fetch(:text)).fetch("incidents")).to be_empty
+  end
+
+  it "lists the research tools as read-only capabilities" do
     read_only = %w[search_incidents list_incidents read_incident find_related_incidents]
     descriptors = Incidents::PermissionProvider.permission_capability_descriptors.index_by(&:operation)
     read_only.each do |name|
-      descriptor = descriptors.fetch("incidents.records/#{name}@v1")
-      expect(descriptor.effects).to eq([ :confidential_read ])
-      expect(Incidents::PermissionProvider::READS).to include(name)
+      expect(descriptors.fetch("incidents.records/#{name}@v1").effects).to eq([ :confidential_read ])
     end
     expect(Incidents::Research::TOOLS.keys).to match_array(read_only)
-    expect(Incidents::PermissionProvider::READS).to include(*Incidents::Research::TOOLS.keys)
   end
 end
