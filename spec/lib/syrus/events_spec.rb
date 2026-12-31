@@ -122,6 +122,18 @@ RSpec.describe Syrus::Events, :reset_plugin_registry do
       .to have_enqueued_job(DomainEventJob).on_queue("indexing")
   end
 
+  # A home queue is registration data. Routing used to work out every
+  # registered plugin's enabled state, once for each subscriber, to find it.
+  it "routes onto a home queue without working out every plugin's enablement" do
+    klass = subscriber({ "job.closed" => :on_event })
+    register(klass, name: "queued_plugin", home_queue: :indexing)
+    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_call_original
+
+    expect { described_class.publish("job.closed", job_id: 3) }
+      .to have_enqueued_job(DomainEventJob).on_queue("indexing")
+    expect(Syrus::PluginRegistry).not_to have_received(:all_plugins)
+  end
+
   it "carries plain data, not Active Record objects" do
     klass = subscriber({ "step.grader.completed" => :on_event })
     register(klass)
