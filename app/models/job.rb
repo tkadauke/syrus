@@ -20,6 +20,7 @@ class Job < ApplicationRecord
   has_many :planned_execution_overrides, dependent: :destroy
   has_many :workflow_outcome_overrides, dependent: :restrict_with_error
   include AASM
+  include CoalescesJobRollups
   include RecordsStateTransitions
   include Revisionable
   include TracksCommittedColumns

@@ -6,6 +6,7 @@ class Step < ApplicationRecord
   before_destroy(prepend: true) { Lineage.lock_subtree!(workflow || self) }
 
   include AASM
+  include CoalescesJobRollups
   include RecordsStateTransitions
   include Revisionable
   include BroadcastsJobProgress

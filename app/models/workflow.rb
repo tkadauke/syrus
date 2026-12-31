@@ -13,6 +13,7 @@ class Workflow < ApplicationRecord
     super || ChatPendingAction.waiting_for_permission.where(origin: runs).exists?
   end
   include AASM
+  include CoalescesJobRollups
   include RecordsStateTransitions
   include Revisionable
   include TracksCommittedColumns

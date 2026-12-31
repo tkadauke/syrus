@@ -16,6 +16,7 @@ class Run < ApplicationRecord
   INLINE_HELD_RUN_IDS = :syrus_inline_held_run_ids
 
   include AASM
+  include CoalescesJobRollups
   include RecordsStateTransitions
   include Revisionable
   include BroadcastsJobProgress
