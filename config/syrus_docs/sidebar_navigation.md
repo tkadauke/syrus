@@ -17,6 +17,14 @@ These lookups work without Global Search and skip file contents and
 transcripts. Saved destinations are checked against your current access.
 If a record disappears, its link never opens a different file or Run.
 
+## Smart folders in Go to…
+
+Search **All** or **Navigation** for a built-in or personal smart folder from
+any page. The parent shown next to each result distinguishes folders with the
+same name. Type `jobs blocked` or `epics blocked` to narrow the results.
+Repository folders show the repository they open. Only folders you can access
+appear, even when their sidebar section is collapsed or hidden.
+
 ## Order
 
 `sidebar_nav_order` is the user's preferred ordering of nav item ids. Items
