@@ -1,13 +1,25 @@
 module Factories
   module_function
 
+  DEFAULT_PASSWORD = "supersecret"
+
   def user(**attrs)
     if attrs.key?(:admin) && !attrs.key?(:global_role)
       attrs = attrs.merge(global_role: attrs[:admin] ? "admin" : "user")
     end
     attrs = attrs.except(:admin)
+    # Every factory user shares one password, and hashing it -- BCrypt even at
+    # its test cost -- was a tenth of what a user cost. A given password or
+    # digest is still hashed or stored as given.
+    credentials = attrs.key?(:password) || attrs.key?(:password_digest) ? {} : { password_digest: default_password_digest }
 
-    User.create!({ email_address: "user-#{SecureRandom.hex(4)}@example.com", password: "supersecret" }.merge(attrs))
+    User.create!({ email_address: "user-#{SecureRandom.hex(4)}@example.com" }.merge(credentials, attrs))
+  end
+
+  # Hashed by the model itself, so the digest has whatever cost and format
+  # has_secure_password would give the default password.
+  def default_password_digest
+    @default_password_digest ||= User.new(password: DEFAULT_PASSWORD).password_digest
   end
 
   def codex_auth_json(access_token: "access-token", refresh_token: "refresh-token", id_token: "id-token")
