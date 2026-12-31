@@ -130,7 +130,7 @@ RSpec.describe "Incident navigation", type: :request do
 
   it "honors narrowed invocation scope independently of the current page" do
     context = Navigation::Dispatch::Context.new(user:, repository_ids: [], repository_id: nil,
-      page: "/incidents", category: "all", limit: 10, deadline: Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10, report_failure: -> {})
+      page: "/incidents", category: "all", limit: 10, deadline: Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10, report_failure: -> { })
     expect(Incidents::NavigationProvider.search(query, context)).to be_empty
     expect(Incidents::NavigationProvider.resolve([ target_id ], context)).to be_empty
   end
