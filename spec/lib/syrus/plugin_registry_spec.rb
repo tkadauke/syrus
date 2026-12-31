@@ -428,6 +428,75 @@ RSpec.describe Syrus::PluginRegistry, :reset_plugin_registry do
       expect(described_class.providers_for("host_plugin:thing")).to eq([])
     end
 
+    # Health is kept per registry generation. A contributor degraded after
+    # its providers were already looked up has to stop contributing on the
+    # next lookup, not whenever something else happens to move the generation.
+    it "withholds the providers of a contributor degraded after they were looked up" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+
+      described_class.add_validation_error("contributor_plugin", "invalid thing")
+
+      expect(described_class.providers_for("host_plugin:thing")).to eq([])
+    end
+
+    # A lookup snapshots the registered manifests, then reads plugin records,
+    # then works out health. A contributor degraded in between must not have
+    # the health that lookup worked out from its older snapshot answer the
+    # lookups that come after it.
+    it "keeps no health worked out from manifests a concurrent degradation replaced" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      described_class.clear_plugin_record_cache!
+      degraded = false
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next if degraded || !payload[:sql].to_s.include?("plugin_records")
+
+        degraded = true
+        described_class.add_validation_error("contributor_plugin", "invalid thing")
+      end
+      described_class.providers_for("host_plugin:thing")
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      expect(degraded).to be(true)
+      expect(described_class.providers_for("host_plugin:thing")).to eq([])
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    end
+
+    it "leaves the registry generation alone when a contributor repeats an error it already carries" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "contributor_plugin", version: "1.0.0")
+      described_class.add_validation_error("contributor_plugin", "invalid thing")
+
+      expect { described_class.add_validation_error("contributor_plugin", "invalid thing") }
+        .not_to change(described_class, :generation)
+      expect(described_class.health.status("contributor_plugin").reasons).to eq([ "invalid thing" ])
+    end
+
+    it "works out plugin health once for repeated lookups in one generation, and again after it moves" do
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ])
+      described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "contributor_plugin", version: "1.0.0",
+        provides: { "host_plugin:thing" => test_result_parser_class }
+      )
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+      allow(Syrus::PluginHealth).to receive(:new).and_call_original
+
+      3.times { described_class.providers_for("host_plugin:thing") }
+      expect(Syrus::PluginHealth).not_to have_received(:new)
+
+      described_class.bump_generation!
+      expect(described_class.providers_for("host_plugin:thing")).to eq([ test_result_parser_class ])
+      expect(Syrus::PluginHealth).to have_received(:new).once
+    end
+
     it "withholds every provider of a point whose host is unhealthy" do
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "host_plugin", version: "1.0.0", hosts: [ :thing ], depends_on: [ "missing_dependency" ])
       described_class.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,

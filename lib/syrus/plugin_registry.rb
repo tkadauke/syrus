@@ -227,12 +227,17 @@ module Syrus
     ENABLEMENT_READ_ATTEMPTS = 3
     ENABLEMENT_RETRY_DELAYS = [ 0.05, 0.2 ].freeze
 
+    # Distinct answers a generation-keyed cache keeps for one generation
+    # (different enabled sets or locales) before it starts over.
+    GENERATION_CACHE_LIMIT = 64
+
     @mutex            = Mutex.new
     @generation       = 0
     @plugin_name_cache = {}.compare_by_identity
     @plugins          = []
     @direct_providers = Hash.new { |h, k| h[k] = [] }
     @conformance_cache = {}
+    @health_cache = {}
     @plugin_record_cache_mutex = Mutex.new
 
     class << self
@@ -380,9 +385,11 @@ module Syrus
         raise ArgumentError, "providers_with_owner_for takes a plugin-hosted point (\"<host>:<point>\"), got #{key.inspect}" unless key.include?(":")
 
         host_name = key.split(":", 2).first
+        # Read before all_plugins takes its snapshot; see health_for.
+        snapshot_generation = generation
         plugins = all_plugins
         enabled = plugins.select(&:enabled?)
-        health = health_for(plugins, enabled_names: enabled.map(&:name))
+        health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
         live = enabled.select { |manifest| health.registrations_healthy?(manifest.name) }
 
         core_hosted = CORE_HOSTED_EXTENSION_POINTS.include?(key)
@@ -408,6 +415,12 @@ module Syrus
       # Plugin-hosted extension points own their contracts. They use this seam
       # to reject malformed contributions without preventing Syrus from
       # booting; the contributor becomes degraded in the ordinary health UI.
+      #
+      # A new error changes the registered manifest, so it moves the
+      # generation like any other registration change: health is cached per
+      # generation, and the degraded contributor must stop contributing at once
+      # (formal/SyrusModel/EffectHealth.lean). Repeating an error it already
+      # carries changes nothing and leaves every cache in place.
       def add_validation_error(plugin_name, message)
         @mutex.synchronize do
           index = @plugins.index { |manifest| manifest.name == plugin_name.to_s }
@@ -415,7 +428,11 @@ module Syrus
 
           manifest = @plugins[index]
           errors = (manifest.validation_errors + [ message.to_s ]).uniq
+          next if errors == manifest.validation_errors
+
           @plugins[index] = manifest.with(validation_errors: errors)
+          @generation += 1
+          @plugin_name_cache.clear
         end
       end
 
@@ -471,8 +488,8 @@ module Syrus
         end
 
         manifest_providers = performance_phase("plugin_registry.providers_for", extension_point: ep) do
-          plugins = performance_phase("plugin_registry.providers_for.snapshot", extension_point: ep) do
-            @mutex.synchronize { @plugins.dup }
+          plugins, snapshot_generation = performance_phase("plugin_registry.providers_for.snapshot", extension_point: ep) do
+            registered_snapshot
           end
 
           records = performance_phase("plugin_registry.providers_for.records", extension_point: ep, plugin_count: plugins.size) do
@@ -488,7 +505,7 @@ module Syrus
           else
             performance_phase("plugin_registry.providers_for.filter", extension_point: ep, plugin_count: plugins.size) do
               enabled = plugins.select { |m| plugin_enabled?(m, records[m.name]) }
-              health = health_for(plugins, enabled_names: enabled.map(&:name))
+              health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
               bridge_mapping = Syrus::Plugin::LegacyBridge.mapping_for(ep)
               conformance = conformance_for(enabled) if bridge_mapping
 
@@ -580,14 +597,14 @@ module Syrus
       private :capability_providers_from
 
       def available_capability_plugins
-        plugins = @mutex.synchronize { @plugins.dup }
+        plugins, snapshot_generation = registered_snapshot
         # The same enablement read as providers_for: declared defaults before
         # the table exists, retried and then raised on any other read error,
         # never "every installed plugin" (formal/SyrusModel/EnablementRead.lean).
         records = enablement_records(plugins)
         unless records.nil?
           enabled = plugins.select { |manifest| plugin_enabled?(manifest, records[manifest.name]) }
-          health = health_for(plugins, enabled_names: enabled.map(&:name))
+          health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
           plugins = enabled.select { |manifest| health.registrations_healthy?(manifest.name) }
         end
         sort_by_prepare_priority(plugins)
@@ -637,7 +654,7 @@ module Syrus
       end
 
       def credential_types
-        plugins = @mutex.synchronize { @plugins.dup }
+        plugins, snapshot_generation = registered_snapshot
 
         records = enablement_records(plugins)
         live =
@@ -645,7 +662,7 @@ module Syrus
             plugins
           else
             enabled = plugins.select { |manifest| plugin_enabled?(manifest, records[manifest.name]) }
-            health = health_for(plugins, enabled_names: enabled.map(&:name))
+            health = health_for(plugins, enabled_names: enabled.map(&:name), generation: snapshot_generation)
             enabled.select { |manifest| health.registrations_healthy?(manifest.name) }
           end
         live.flat_map do |manifest|
@@ -717,7 +734,7 @@ module Syrus
       # that have already resolved enablement (providers_for) avoid a second
       # PluginRecord round trip.
       def health(enabled_names: nil)
-        plugins = @mutex.synchronize { @plugins.dup }
+        plugins, snapshot_generation = registered_snapshot
 
         if enabled_names.nil?
           records = enablement_records(plugins)
@@ -729,7 +746,7 @@ module Syrus
             end
         end
 
-        health_for(plugins, enabled_names: enabled_names)
+        health_for(plugins, enabled_names: enabled_names, generation: snapshot_generation)
       end
 
       # Reports dependency problems without raising. Boot calls this instead of
@@ -747,10 +764,35 @@ module Syrus
         unhealthy
       end
 
-      def health_for(plugins, enabled_names:)
+      # Health depends only on the registered manifests -- fixed for a
+      # generation -- on which of them are enabled, and on the locale its
+      # reasons are written in. Every provider and capability lookup asks for
+      # it, and building it walks each manifest's dependencies, cycles and CLI
+      # commands, so a generation keeps the answers it has computed.
+      #
+      # +generation+ is the one the caller read with its snapshot of +plugins+
+      # (or before taking it), never one read now: a registration in between --
+      # add_validation_error degrading a contributor mid-lookup -- would
+      # otherwise file health worked out from the replaced manifests under the
+      # generation that replaced them. Only a still-live generation is stored.
+      def health_for(plugins, enabled_names:, generation:)
+        key = [ generation, plugins.map(&:name), enabled_names.sort, I18n.locale ]
+        cached = @mutex.synchronize { @health_cache[key] }
+        return cached if cached
+
         enabled = plugins.select { |manifest| enabled_names.include?(manifest.name) }
-        Syrus::PluginHealth.new(plugins, enabled_names: enabled_names, conformance: conformance_for(enabled))
+        health = Syrus::PluginHealth.new(plugins, enabled_names: enabled_names, conformance: conformance_for(enabled))
+        # Resolved before it is shared, so threads reading the cached instance
+        # never race to fill its memoized statuses.
+        health.statuses
+        @mutex.synchronize { store_for_generation(@health_cache, key, health) if @generation == generation }
+        health
       end
+
+      # The registered manifests and the generation they belong to, read
+      # together.
+      def registered_snapshot = @mutex.synchronize { [ @plugins.dup, @generation ] }
+      private :registered_snapshot
 
       def conformance_for(manifests)
         key = [ generation, manifests.map(&:name).sort ]
@@ -758,12 +800,25 @@ module Syrus
           conformance = Syrus::Plugin::Conformance.new(manifests)
           conformance.findings
           @mutex.synchronize do
-            @conformance_cache[key] = conformance
+            store_for_generation(@conformance_cache, key, conformance)
           end
           conformance
         end
       end
       private :conformance_for
+
+      # Generation-keyed caches keep only the live generation's entries.
+      # Lookups always ask with the current generation, so an older entry can
+      # never be read again; keeping them let a process that moves the
+      # generation often -- the spec harness did, several times an example --
+      # accumulate them without bound. Called inside @mutex.
+      def store_for_generation(cache, key, value)
+        live = key.first
+        cache.delete_if { |cached_key, _| cached_key.first != live }
+        cache.clear if cache.size >= GENERATION_CACHE_LIMIT
+        cache[key] = value
+      end
+      private :store_for_generation
 
       def record_load_failure(name:, state:, message:, backtrace: [], version: "unknown", external: true, requires_syrus: nil, dependencies: [])
         details = { load_state: state.to_s, load_message: message.to_s, load_backtrace: Array(backtrace).first(12) }
