@@ -111,6 +111,7 @@
   "latest": "Recentissimi",
   "older": "Casus antiquiores",
   "history": "Historia relationum",
+  "olderVersions": "Versiones antiquiores",
   "olderRequests": "Petitiones antiquiores",
   "noRequests": "Nullae petitiones ostendendae sunt.",
   "inbox": "Petitiones casuum referendorum",
