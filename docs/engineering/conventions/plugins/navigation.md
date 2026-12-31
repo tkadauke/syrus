@@ -118,7 +118,18 @@ concrete parent like `repository.7` into a contextual page or folder.
 | slug | `slug:BOOK:2` | `slug:BOOK` |
 
 Plugin namespaces begin with the registering plugin's name and a dot.
-A plugin may claim its own enabled registered slug prefix. Ambiguous owners
+The server provider `core.slugs` discovers registered prefixes and resolves
+unclaimed slug identities through the slug type's authorized lookup and
+`web_path`. Return a direct app path or nil. A simple fragment in that path
+is part of the saved destination. The resolver ignores client link templates.
+For batch lookup, implement `records_for(ids, user:)` on the declared slug
+resolver. Return a hash keyed by numeric ID containing only authorized records.
+Preload data needed by `web_path` in the same batch. Resolvers with only
+`record_for` still work through individual lookups. A failed resolver marks
+the response partial while other prefixes can still return results.
+
+A plugin may claim its own enabled registered slug prefix to supply richer
+presentation. Its explicit owner takes precedence over the fallback. Ambiguous explicit owners
 are withheld. Use the canonical displayed number for slugs. For external
 indexed records, use the enabled source registration and
 `Navigation.indexed_id(source, row)` to combine the declaring plugin,

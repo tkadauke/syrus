@@ -63,6 +63,12 @@ issues, or scheduled tasks. All of those sources still use the same Job,
 Workflow, Step, and Run records as issue-driven work. The source is different;
 the operational contract is the same.
 
+In the chat's **Jobs** panel, select proposals under **Proposed** and choose
+**Implement** or **Backlog**. Syrus processes prerequisites first and shows
+any errors alongside the affected proposal titles. Successful filings remain
+in place. Each chat receiving results acknowledges the batch once, after its
+current turn if busy.
+
 The poll-driven entries above are all scheduled in `config/recurring.yml`:
 repositories, input sources, pull requests, external PRs, checks/merge state,
 deployment stages, and scheduled-task/plugin ticks are explicit jobs rather

@@ -57,3 +57,13 @@ as `sidebar_nav_order` and `sidebar_nav_hidden`.
 
 Both values are also exposed on the current user in the app bootstrap payload
 as `sidebar_nav_order` and `sidebar_nav_hidden`.
+
+## Go to… by identifier
+
+Use a record's identifier to find it without a search index. For example,
+`JOB-123`, `job123` and `job 123` refer to the same Job. A number alone
+can match several record types. Check the prefix before opening a result.
+Only accessible records with a destination appear. Saved links are checked
+again when resolved, including links supplied by enabled plugins. If a lookup
+fails, results from other prefixes can still appear. Retry to refresh partial
+results.

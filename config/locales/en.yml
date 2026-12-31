@@ -209,6 +209,12 @@ en:
         terminal_states_mutually_exclusive: "an override cannot be both consumed and invalidated"
 
   services:
+    navigation:
+      slugs:
+        job: Job
+        epic: Epic
+        chat: Chat
+        workflow: Workflow
     proposal_dependencies:
       tracking_disabled: "requires deployment_stages to be configured for the upstream repository"
       unknown_stage: "is not configured for the upstream repository"
@@ -844,6 +850,7 @@ en:
     landing_lanes:
       feature_disabled: "Landing lanes are not enabled on this instance."
     chats:
+      proposal_batch_summary: "Confirmed standalone Jobs (%{jobs}) and Epics (%{epics}) with %{children} child Jobs."
       groups:
         shared_with_me: "Shared with me"
       messages:
@@ -888,6 +895,8 @@ en:
         pending_action_confirmation_failed: "Pending action could not be confirmed."
         pending_action_group_inactive: "Pending action group is no longer active."
         pending_action_group_unresolved: "Pending action group is not resolved."
+        invalid_batch: "Select up to 500 proposals and try again."
+        filing_failed: "Could not file this proposal. Check its details and try again."
         proposal_already_confirmed: "Proposal is already confirmed."
         proposal_inactive: "Proposal is no longer proposed."
         repository_not_attached: "No repository attached to this chat."

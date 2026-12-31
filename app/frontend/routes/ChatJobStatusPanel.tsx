@@ -10,7 +10,7 @@ import type {
   ChatJobStatusRestrictedJobItem,
   ChatJobStatusPendingProposal
 } from "../api/chats"
-import { confirmChatProposal, fetchChatJobStatus, rejectChatProposal } from "../api/chats"
+import { confirmChatProposalBatch, fetchChatJobStatus, rejectChatProposal } from "../api/chats"
 import { useT } from "../hooks/useT"
 import { CopyableSlug } from "../components/CopyableSlug"
 import { Button } from "../components/Button"
@@ -178,31 +178,6 @@ function proposalKindLabel(proposal: ChatJobStatusPendingProposal, t: (key: stri
 
 type BulkProposalAction = "backlog" | "implement" | "reject"
 
-function proposalActionPath(chatId: string | number, proposalId: number, action: "confirm" | "reject") {
-  return `/api/v1/app/chats/${encodeURIComponent(String(chatId))}/proposals/${proposalId}/${action}`
-}
-
-function proposalsInConfirmationOrder(proposals: ChatJobStatusPendingProposal[]) {
-  const selectedIds = new Set(proposals.map((proposal) => proposal.id))
-  const remaining = new Map(proposals.map((proposal) => [proposal.id, proposal]))
-  const ordered: ChatJobStatusPendingProposal[] = []
-
-  while (remaining.size > 0) {
-    const ready = proposals.filter((proposal) => {
-      if (!remaining.has(proposal.id)) return false
-      return (proposal.dependency_ids || []).every((dependencyId) => !selectedIds.has(dependencyId) || !remaining.has(dependencyId))
-    })
-    if (ready.length === 0) return proposals
-
-    for (const proposal of ready) {
-      ordered.push(proposal)
-      remaining.delete(proposal.id)
-    }
-  }
-
-  return ordered
-}
-
 function ExtensionAction({ action, chatId, includeRepository }: { action: ChatJobStatusAction; chatId: string | number; includeRepository: boolean }) {
   const namespace = action.label_i18n_key.includes(":") ? action.label_i18n_key.split(":", 1)[0] : "chat"
   const { i18n } = useT("chat")
@@ -254,28 +229,33 @@ function ProposedProposalsSection({
   const allSelected = proposals.length > 0 && selectedProposals.length === proposals.length
   const bulkAction = useMutation({
     mutationFn: async (action: BulkProposalAction) => {
+      if (action !== "reject") {
+        const results = await confirmChatProposalBatch(
+          chatId,
+          selectedProposals.map((proposal) => proposal.id),
+          action === "backlog"
+        )
+        return results.flatMap(({ proposal_id: id, error }) => {
+          const proposal = selectedProposals.find((item) => item.id === id)
+          return error ? [{ id, title: proposal?.title ?? String(id), error }] : []
+        })
+      }
+
       let firstError: unknown = null
-      const actionableProposals = action === "reject" ? selectedProposals : proposalsInConfirmationOrder(selectedProposals)
-      for (const proposal of actionableProposals) {
+      for (const proposal of selectedProposals) {
         try {
-          if (action === "reject") {
-            await rejectChatProposal(proposalActionPath(chatId, proposal.id, "reject"))
-          } else {
-            await confirmChatProposal(proposalActionPath(chatId, proposal.id, "confirm"), {
-              route_to_backlog: action === "backlog",
-              start: proposal.kind === "epic" && action === "implement"
-            })
-          }
+          await rejectChatProposal(`/api/v1/app/chats/${encodeURIComponent(String(chatId))}/proposals/${proposal.id}/reject`)
         } catch (error) {
           firstError ||= error
         }
       }
       if (firstError) throw firstError
+      return []
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["chats", String(chatId)] })
     },
-    onSuccess: () => setSelectedIds(new Set())
+    onSuccess: (failures) => setSelectedIds(new Set(failures.map(({ id }) => id)))
   })
 
   useEffect(() => {
@@ -286,7 +266,7 @@ function ProposedProposalsSection({
     })
   }, [proposals])
 
-  if (proposals.length === 0) return null
+  if (proposals.length === 0 && !bulkAction.data?.length && !bulkAction.isError) return null
 
   function toggleProposal(id: number) {
     setSelectedIds((current) => {
@@ -323,6 +303,15 @@ function ProposedProposalsSection({
           </div>
         ) : null}
       </div>
+      {bulkAction.data?.length ? (
+        <ul className="text-xs text-danger-text" role="alert">
+          {bulkAction.data.map(({ id, title, error }) => (
+            <li key={id}>
+              {title} — {error}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {bulkAction.isError ? (
         <p className="text-xs text-danger-text" role="alert">
           {errorMessage(bulkAction.error, t("job_status_bulk_action_error"))}
