@@ -58,7 +58,7 @@ module Api
           @search_result_rows = rows
 
           payload = {
-            results: rows.filter_map { |row| result_json(row) },
+            results: self.class.serialize_results(rows, controller: self, user: Syrus::Host::Current.user),
             filter: active_filter_tree
           }
           if ActiveModel::Type::Boolean.new.cast(params[:controls])
@@ -180,6 +180,11 @@ module Api
         def search_rows(type, query, limit)
           source = source_for(type)
           return [] unless source
+
+          if source.respond_to?(:filtered_search_rows) && active_filter_tree.present?
+            tree = filter_tree_for_subject(active_filter_tree, source.filter_subject)
+            return source.filtered_search_rows(query: query, user: Syrus::Host::Current.user, limit: limit, tree: tree) if tree
+          end
 
           apply_filter_to_rows(type, Array(source.search_rows(query: query, user: Syrus::Host::Current.user, limit: limit)), source.row_id_key)
         end
@@ -414,8 +419,22 @@ module Api
           ]
         end
 
-        def result_json(row)
-          source_for(row.fetch(:type))&.result_json(row: row, user: Syrus::Host::Current.user)
+        # Sources can reauthorize a whole page at once. Preserve mixed-type
+        # ranking and omit any rows that disappeared during the final read.
+        def self.serialize_results(rows, controller:, user:)
+          results = {}.compare_by_identity
+          rows.group_by { |row| row.fetch(:type) }.each do |type, group|
+            source = source_for(type, controller: controller)
+            next unless source
+
+            if source.respond_to?(:results_by_id)
+              batch = source.results_by_id(rows: group, user: user)
+              group.each { |row| results[row] = batch[row.fetch(source.row_id_key)] }
+            else
+              group.each { |row| results[row] = source.result_json(row: row, user: user) }
+            end
+          end
+          rows.filter_map { |row| results[row] }
         end
 
         def job_result_json(row)
