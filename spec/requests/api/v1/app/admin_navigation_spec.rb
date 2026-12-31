@@ -1,4 +1,5 @@
 require "rails_helper"
+require "tmpdir"
 require_relative "../../../../fixtures/navigation/library"
 require_relative "../../../../support/shared_examples/navigation_provider"
 
@@ -64,6 +65,46 @@ RSpec.describe "Admin navigation", type: :request do
     expect(search("%")).to be_empty
     expect(search(query, category: "jobs")).to be_empty
     expect(search("9" * 80)).to be_empty
+  end
+
+  it "keeps exact names alongside qualified identifiers and prioritizes the ID under a tight limit" do
+    [ "Team #{team.id}", "Team#{team.id}" ].each do |name|
+      named = Team.create!(name:)
+      expect(search(name)).to include(
+        include(url: "/admin/teams/#{team.id}", matchKind: "exact"),
+        include(url: "/admin/teams/#{named.id}", matchKind: "exact")
+      )
+      expect(search(name, limit: 1).sole[:title]).to eq(team.name)
+    end
+    named = Team.create!(name: "Task #{task.id}")
+    expect(search(named.name).pluck(:title)).to include(named.name, task.title)
+  end
+
+  it "finds localized plugin names and refreshes saved labels in the active locale" do
+    Dir.mktmpdir do |root|
+      directory = Pathname(root).join("locales/de")
+      directory.mkpath
+      directory.join("reading.json").write({ plugin: { display_name: "Leseliste" } }.to_json)
+      Syrus::PluginRegistry.register(name: "reading", version: "1.0.0", display_name: "Reading list",
+        display_name_i18n_key: "reading:plugin.display_name", plugin_root: root,
+        frontend: { i18n: [ "locales/*/*.json" ] }, default_enabled: true, experimental: false,
+        disableable: true, requires_syrus: nil)
+      id = search("Reading list").sole.fetch(:id)
+      I18n.with_locale(:de) do
+        expect(search("Leseliste")).to include(include(id:, title: "Leseliste", matchKind: "exact"))
+        expect(search("Reading list")).to include(include(id:, title: "Leseliste"))
+        expect(dispatch.resolve([ id ])[:targets].sole[:title]).to eq("Leseliste")
+      end
+    end
+  end
+
+  it "uses Rails translations for installed plugins without a frontend locale asset" do
+    Syrus::PluginRegistry.register(name: "directory", version: "1.0.0", display_name: "Directory",
+      display_name_i18n_key: "services:admin_navigation.users", default_enabled: false,
+      experimental: false, disableable: true, requires_syrus: nil)
+    I18n.with_locale(:de) do
+      expect(search("Benutzer")).to include(include(url: "/admin/plugins/directory", title: "Benutzer"))
+    end
   end
 
   it "only finds processes by explicit record ID and drops deleted or malformed identities" do
