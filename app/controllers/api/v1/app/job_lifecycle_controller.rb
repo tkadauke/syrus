@@ -370,7 +370,8 @@ module Api
             [ lifecycle_t(result.already_applied? ? "approval_already_applied" : "approved"), result.github_message, landing_note ].compact.join(" ")
           end
           changed = result.landing_workflow ? [ "state", "approval", "workflows", "runs" ] : [ "state", "approval" ]
-          render_job(result.job.reload, message:, changed:)
+          # The command reloads the Job after its last write.
+          render_job(result.job, message:, changed:)
         rescue Jobs::ApprovalCommand::AutoMergeDisabled
           render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
         rescue ArgumentError => e

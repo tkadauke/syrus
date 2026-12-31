@@ -24,6 +24,19 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(LandingQueueProcessor).to have_received(:try_land!).once
   end
 
+  # Approving refreshes the Epic's rollup, which locks the Epic row, so the
+  # Epic is locked before the Job (NY40). The spec suite raises on the reverse.
+  it "approves an Epic child under the Epic-before-Job lock order" do
+    epic = Factories.epic(user:, repository:)
+    epic.update_columns(state: "in_progress")
+    child = Factories.job_record(user:, repository:, epic:, state: "implemented")
+
+    result = described_class.call(job: child, user:)
+
+    expect(result.status).to eq(:approved)
+    expect(child.reload).to be_approved
+  end
+
   it "preserves the established validation error for a Job outside implemented state" do
     job.update!(state: "queued")
 
