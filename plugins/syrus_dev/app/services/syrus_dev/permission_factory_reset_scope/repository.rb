@@ -1,5 +1,12 @@
 module SyrusDev
   class PermissionFactoryResetScope::Repository < PermissionFactoryResetScope
+    def self.targets(query)
+      rows = Syrus::Host::RepositoryRecord.order(:owner, :name)
+      matching(rows, %w[owner name], query.split("/").compact_blank).map do |repository|
+        { id: repository.id.to_s, label: repository.slug }
+      end
+    end
+
     def repository = @repository ||= Syrus::Host::RepositoryRecord.find(id)
 
     def users
