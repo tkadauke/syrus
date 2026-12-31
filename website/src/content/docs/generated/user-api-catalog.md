@@ -346,6 +346,10 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/mobile_devices` | `api/v1/app/mobile_devices#create` |
 | core | POST | `/api/v1/app/mobile_devices/test_notification` | `api/v1/app/mobile_devices#test_notification` |
 | core | DELETE | `/api/v1/app/mobile_devices/unregister` | `api/v1/app/mobile_devices#unregister` |
+| core | POST | `/api/v1/app/navigation/favorites` | `api/v1/app/navigation#favorites` |
+| core | POST | `/api/v1/app/navigation/favorites/add` | `api/v1/app/navigation#add_favorite` |
+| core | POST | `/api/v1/app/navigation/favorites/order` | `api/v1/app/navigation#order_favorites` |
+| core | POST | `/api/v1/app/navigation/favorites/remove` | `api/v1/app/navigation#remove_favorite` |
 | core | POST | `/api/v1/app/navigation/resolve` | `api/v1/app/navigation#resolve` |
 | core | POST | `/api/v1/app/navigation/search` | `api/v1/app/navigation#search` |
 | core | GET | `/api/v1/app/notification_preferences` | `api/v1/app/notification_preferences#show` |
