@@ -671,6 +671,20 @@ card. Passing checks alone never resolve an incident. Reopening also needs human
 approval and starts a separate impact interval. Leave an unknown start blank.
 Earlier resolutions, signed reviews and peak severity remain in the history.
 
+After resolution, open **Review** to draft a lesson and choose a follow-up.
+Track a preventive Job with an owner and due date, accept a risk with a
+reason, or explain why no action is needed. If impact ever reached L1 or
+L2, also document its scope and duration, detection, timeline, causes,
+recovery evidence, response delays and safeguards. Explain how you’ll
+investigate an uncertain cause. Include warning signs, affected paths and
+regression tests to guide future changes.
+
+Request sign-off on the saved draft. Any current human responder can
+sign that version in **Decisions**. Edits require a new request. Open and
+overdue work stays visible after signing. Reopening preserves the signed
+review and requires a new resolution and review. Completed L4 plans can
+have an optional debrief.
+
 L4 plans stay Scheduled until a responder starts them. Request completion with
 the outcome and verification for a human responder to confirm. File an actual
 outage separately so its impact times stay independent of the planned window.
