@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import tlsModule from "node:tls";
 import { substitute } from "../vars.mjs";
 import { SetupError } from "../errors.mjs";
@@ -14,7 +15,10 @@ export const tls = {
     const timeout = config.timeout_ms ?? 10_000;
     const started = performance.now();
     return new Promise((resolve) => {
-      const socket = tlsModule.connect({ host: config.host, port, servername: config.host, rejectUnauthorized: false });
+      // SNI names a host, never an address (RFC 6066), and Node refuses an IP
+      // literal as servername outright, so an address target sends none.
+      const servername = isIP(String(config.host)) ? undefined : config.host;
+      const socket = tlsModule.connect({ host: config.host, port, servername, rejectUnauthorized: false });
       let settled = false;
       const finish = (value) => {
         if (settled) return;
