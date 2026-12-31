@@ -12,7 +12,7 @@ vi.mock("../../api/client", async (importOriginal) => ({
 }))
 
 type Body = { provider: string; query: string; category: string; scope: string }
-type Reply = { targets: Target[]; failed?: boolean; advancedSearch?: { url: string; title?: string } }
+type Reply = { targets: Target[]; failed?: boolean; scope?: string; advancedSearch?: { url: string; title?: string } }
 
 const provider = (id: string, owns: string[], routes: string[], extra: Partial<Descriptor> = {}): Descriptor => ({
   id,
@@ -364,5 +364,59 @@ describe("live provider coordination", () => {
     const { input } = setup([], {}, many)
     type(input, "item")
     expect(screen.getAllByRole("option").length).toBeLessThanOrEqual(50)
+  })
+
+  it("treats a patternless provider that owns the slug prefix as a recognized slug: immediate dispatch and queued Enter", async () => {
+    const incidents = provider("incidents.lookup", ["slug:INC"], ["/incidents/:id"], { categories: ["all"] })
+    handlers["incidents.lookup"] = () => "hold"
+    const { input, navigate } = setup([incidents], {}, [nav("inc", "Incident board", "/incidents", { aliases: ["inc"] })])
+    type(input, "INC-12")
+    // No debounce: the lookup is already in flight.
+    await waitFor(() => expect(pending).toHaveLength(1))
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(navigate).not.toHaveBeenCalled()
+    act(() =>
+      pending[0].resolve({
+        targets: [{ id: "slug:INC:12", owner: "incidents.lookup", title: "Outage", url: "/incidents/12", category: "all", slug: "INC-12" }]
+      })
+    )
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/incidents/12"))
+  })
+
+  it("does not evict the manually selected last row when a stronger late result arrives in a full list", async () => {
+    handlers["core.jobs"] = () => "hold"
+    const many = Array.from({ length: 50 }, (_, i) => nav(`n${i}`, `Item ${String(i).padStart(2, "0")}`, `/n${i}`))
+    const { input, navigate } = setup([jobs], {}, many)
+    type(input, "item")
+    for (let i = 0; i < 60; i++) fireEvent.keyDown(input, { key: "ArrowDown" })
+    const selected = screen.getAllByRole("option").find((option) => option.getAttribute("aria-selected") === "true")
+    expect(selected?.getAttribute("data-target-id")).toBe("page:n49:sidebar")
+    await waitFor(() => expect(pending).toHaveLength(1))
+    act(() => pending[0].resolve({ targets: [job(1, "Item")] }))
+    await settle()
+    const after = screen.getAllByRole("option").find((option) => option.getAttribute("aria-selected") === "true")
+    expect(after?.getAttribute("data-target-id")).toBe("page:n49:sidebar")
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(navigate).toHaveBeenCalledWith("/n49")
+  })
+
+  it("drops earlier results and a queued Enter the moment a provider rejects the scope", async () => {
+    handlers["core.slugs"] = () => "hold"
+    handlers["core.jobs"] = () => ({ targets: [job(7, "Job seven")] })
+    const stale = vi.fn()
+    const current = manifest(slugs, jobs)
+    const client = new NavigationClient(() => current, stale)
+    const navigate = vi.fn()
+    render(<GoToDialog client={client} manifest={current} navigate={navigate} onClose={vi.fn()} open prefix="" targets={[]} />)
+    const input = screen.getByRole("combobox")
+    type(input, "job 7")
+    await findRow(/Job seven/)
+    await waitFor(() => expect(pending).toHaveLength(1))
+    fireEvent.keyDown(input, { key: "Enter" })
+    act(() => pending[0].resolve({ targets: [], scope: "user-b" }))
+    await waitFor(() => expect(stale).toHaveBeenCalled())
+    expect(queryRow(/Job seven/)).toBeNull()
+    await settle()
+    expect(navigate).not.toHaveBeenCalled()
   })
 })

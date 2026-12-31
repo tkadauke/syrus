@@ -97,6 +97,7 @@ function validTarget(row: Target, manifest: Manifest, context: Context, local?: 
 
 export class NavigationClient {
   private rejected?: Manifest
+  private rejectionListeners = new Set<() => void>()
   private epoch = new AbortController()
   private unsubscribe = subscribeToPluginContributions(({ kind }) => {
     if (kind === "navigation_provider") this.invalidate()
@@ -106,6 +107,18 @@ export class NavigationClient {
     private current: () => Manifest | null | undefined,
     private onStale: () => void
   ) {}
+
+  /** True while the manifest in use was refused by the server and has not been replaced yet. */
+  isRejected() {
+    const manifest = this.current()
+    return Boolean(manifest && manifest === this.rejected)
+  }
+
+  /** Called immediately when a provider answer proves the manifest scope is stale. */
+  onRejected(listener: () => void) {
+    this.rejectionListeners.add(listener)
+    return () => void this.rejectionListeners.delete(listener)
+  }
 
   invalidate() {
     this.epoch.abort()
@@ -138,6 +151,7 @@ export class NavigationClient {
     const rejectScope = () => {
       this.rejected = manifest
       this.invalidate()
+      this.rejectionListeners.forEach((listener) => listener())
       this.onStale()
     }
     const scope = manifest.scope
